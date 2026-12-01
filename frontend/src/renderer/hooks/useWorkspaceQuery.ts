@@ -123,6 +123,8 @@ export function toWorkspaceSession(
 		kanbanColumn,
 		displayStatus: session.displayStatus || undefined,
 		statusReadiness,
+		statusReadinessReason: session.statusReadinessReason || undefined,
+		statusReadinessRetryAt: session.statusReadinessRetryAt ?? undefined,
 		provisionState: session.provisionState,
 		provisionError: session.provisionError || undefined,
 		provisionSteps: session.provisionSteps?.map((step) => ({
@@ -227,6 +229,8 @@ function toLocalWorkspaceSession(
 		scmStatus,
 		kanbanColumn,
 		displayStatus: session.displayStatus || undefined,
+		statusReadinessReason: session.statusReadinessReason || undefined,
+		statusReadinessRetryAt: session.statusReadinessRetryAt ?? undefined,
 		provisionState: session.provisionState,
 		provisionError: session.provisionError || undefined,
 		provisionSteps: session.provisionSteps?.map((step) => ({

@@ -162,6 +162,10 @@ export type WorkspaceSession = {
 	 */
 	displayStatus?: string;
 	statusReadiness?: "checking" | "ready" | "unavailable";
+	/** Why the latest reconnect failed. Absent when ready or when none has failed. */
+	statusReadinessReason?: "timeout" | "inconclusive" | "failed";
+	/** When AO will retry the reconnect on its own. Absent means it will not. */
+	statusReadinessRetryAt?: string;
 	/**
 	 * How far this session's start-up got. A Chat spawn answers as soon as the
 	 * session is addressable, so a session can be open and typeable while its
