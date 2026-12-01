@@ -481,6 +481,9 @@ type Manager struct {
 	// lado_launch_env.go.
 	ladoLaunchValues LadoLaunchValues
 	ladoReadDirs     LadoReadDirectories
+	// LADO fork: waits before each startup reconnect retry, see
+	// startup_reconnect_retry.go.
+	startupReconnectDelays []time.Duration
 	// lookPath is exec.LookPath in production; tests substitute a stub so
 	// they don't need real binaries on PATH. Returns ports.ErrAgentBinaryNotFound
 	// when the binary is missing so the sentinel propagates through toAPIError.
@@ -924,6 +927,7 @@ func New(d Deps) *Manager {
 	}
 	m.statusRecoveries = make(map[domain.SessionID]statusRecovery)
 	m.statusVerificationLimit = statusVerificationLimit
+	m.startupReconnectDelays = startupReconnectDelays
 	if m.reconcileWorkers < 1 {
 		m.reconcileWorkers = 1
 	}
@@ -3298,7 +3302,7 @@ func (m *Manager) ResumeAgentWithMode(ctx context.Context, id domain.SessionID) 
 		recoveryCtx, cancel := context.WithTimeout(ctx, m.statusVerificationLimit)
 		defer cancel()
 		err := m.reconcileLive(recoveryCtx, rec)
-		m.finishStatusRecovery(ctx, rec, err)
+		m.finishStatusRecovery(ctx, rec, err, statusRecoveryReason(recoveryCtx, err))
 		if err != nil {
 			return RestoreResult{}, err
 		}
@@ -4175,7 +4179,7 @@ func (m *Manager) ReconcileBackground(ctx context.Context) (resultErr error) {
 		release()
 		m.endAgentResume(rec.ID)
 	}
-	m.reconcileLivePass(ctx, recs)
+	reconnects := m.reconcileLivePass(ctx, recs)
 	for _, rec := range recs {
 		if !rec.IsTerminated {
 			continue
@@ -4188,10 +4192,12 @@ func (m *Manager) ReconcileBackground(ctx context.Context) (resultErr error) {
 		m.logger.Error("reconcile: transition-message delivery deferred for retry", "error", err)
 	}
 	m.wakeTransitionMessageDispatcher()
+	m.startStartupReconnectRetries(ctx, reconnects)
 	return nil
 }
 
-func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRecord) {
+// reconcileLivePass returns the Chat sessions whose reconnect is worth retrying.
+func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRecord) (reconnects []startupReconnectRetry) {
 	candidates := make([]domain.SessionRecord, 0, len(recs))
 	ids := make([]domain.SessionID, 0, len(recs))
 	for _, rec := range recs {
@@ -4202,7 +4208,7 @@ func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRe
 		ids = append(ids, rec.ID)
 	}
 	if len(candidates) == 0 {
-		return
+		return nil
 	}
 	// Reserve every candidate before starting the bounded worker pool. Otherwise
 	// sessions queued behind slow probes remain open to input and the periodic
@@ -4210,10 +4216,10 @@ func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRe
 	acquired, err := m.beginAgentOperations(ctx, ids, agentOperationReconcile)
 	if err != nil {
 		for _, rec := range candidates {
-			m.finishStatusRecovery(ctx, rec, err)
+			m.finishStatusRecovery(ctx, rec, err, statusRecoveryReason(ctx, err))
 		}
 		m.logger.Warn("reconcile: could not fence live sessions", "error", err)
-		return
+		return nil
 	}
 	acquiredSet := make(map[domain.SessionID]struct{}, len(acquired))
 	for _, id := range acquired {
@@ -4222,14 +4228,14 @@ func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRe
 	live := make([]domain.SessionRecord, 0, len(acquired))
 	for _, rec := range candidates {
 		if _, ok := acquiredSet[rec.ID]; !ok {
-			m.finishStatusRecovery(ctx, rec, ErrResumeInProgress)
+			m.finishStatusRecovery(ctx, rec, ErrResumeInProgress, domain.StatusReadinessReasonFailed)
 			m.logger.Warn("reconcile: session remains input-gated pending unambiguous agent-switch recovery", "sessionID", rec.ID)
 			continue
 		}
 		live = append(live, rec)
 	}
 	if len(live) == 0 {
-		return
+		return nil
 	}
 	workers := m.reconcileWorkers
 	if workers > len(live) {
@@ -4237,21 +4243,30 @@ func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRe
 	}
 	jobs := make(chan domain.SessionRecord)
 	var wg sync.WaitGroup
+	var reconnectsMu sync.Mutex
 	wg.Add(workers)
 	for range workers {
 		go func() {
 			defer wg.Done()
 			for rec := range jobs {
 				m.beginStatusRecovery(rec.ID)
+				var reason string
 				err := func() error {
 					defer m.endAgentOperation(rec.ID, agentOperationReconcile)
 					recoveryCtx, cancel := context.WithTimeout(ctx, m.statusVerificationLimit)
 					defer cancel()
-					return m.checkSessionHealth(recoveryCtx, rec)
+					err := m.checkSessionHealth(recoveryCtx, rec)
+					reason = statusRecoveryReason(recoveryCtx, err)
+					return err
 				}()
-				m.finishStatusRecovery(ctx, rec, err)
+				m.finishStatusRecovery(ctx, rec, err, reason)
 				if err != nil {
-					m.logger.Error("reconcile: live pass failed, skipping", "sessionID", rec.ID, "error", err)
+					m.logger.Error("reconcile: live pass failed, skipping", "sessionID", rec.ID, "reason", reason, "error", err)
+					if retry, ok := m.scheduleStartupReconnect(ctx, rec, reason, err); ok {
+						reconnectsMu.Lock()
+						reconnects = append(reconnects, retry)
+						reconnectsMu.Unlock()
+					}
 				}
 			}
 		}()
@@ -4261,6 +4276,7 @@ func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRe
 	}
 	close(jobs)
 	wg.Wait()
+	return reconnects
 }
 
 // RestoreAll relaunches every terminated session that was saved by the last

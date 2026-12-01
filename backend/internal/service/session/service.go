@@ -1215,10 +1215,18 @@ func (s *Service) List(ctx context.Context, filter ListFilter) ([]domain.Session
 	}
 	if s.statusRecoveryRevision() != recoveryRevision {
 		for i := range out {
-			out[i].StatusReadiness = "checking"
+			markStatusChecking(&out[i])
 		}
 	}
 	return out, nil
+}
+
+// markStatusChecking covers a snapshot that raced with recovery. Its reason and
+// retry time may belong to another attempt, so they go too.
+func markStatusChecking(sess *domain.Session) {
+	sess.StatusReadiness = "checking"
+	sess.StatusReadinessReason = ""
+	sess.StatusReadinessRetryAt = nil
 }
 
 func (s *Service) statusRecoveryRevision() uint64 {
@@ -1300,7 +1308,7 @@ func (s *Service) Get(ctx context.Context, id domain.SessionID) (domain.Session,
 		sess.ActiveAgentSwitch = &activeSwitch
 	}
 	if s.statusRecoveryRevision() != recoveryRevision {
-		sess.StatusReadiness = "checking"
+		markStatusChecking(&sess)
 	}
 	return sess, nil
 }
@@ -1367,6 +1375,13 @@ func (s *Service) toSessionWithFacts(ctx context.Context, rec domain.SessionReco
 	}); ok {
 		readiness = recovery.SessionStatusReadiness(rec)
 	}
+	var readinessReason string
+	var readinessRetryAt *time.Time
+	if recovery, ok := s.manager.(interface {
+		SessionStatusRecoveryDetail(domain.SessionRecord) (string, *time.Time)
+	}); ok && readiness != "ready" {
+		readinessReason, readinessRetryAt = recovery.SessionStatusRecoveryDetail(rec)
+	}
 	var cleanup domain.WorkspaceDisposition
 	if rec.IsTerminated {
 		// ponytail: one read per archived session; batch if archive reads become a bottleneck.
@@ -1391,6 +1406,9 @@ func (s *Service) toSessionWithFacts(ctx context.Context, rec domain.SessionReco
 		TerminalHandleID: rec.Metadata.RuntimeHandleID,
 		ArtifactFiles:    artifactFiles,
 		PRs:              prs,
+
+		StatusReadinessReason:  readinessReason,
+		StatusReadinessRetryAt: readinessRetryAt,
 	}, nil
 }
 
