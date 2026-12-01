@@ -138,6 +138,7 @@ import { QueuedMessageDock, type QueuedMessage } from "./QueuedMessageDock";
 import { SessionStartup } from "./SessionStartup";
 import { ActivityRun } from "./ActivityRun";
 import { TurnPlan } from "./TurnPlan";
+import type { MessageKey } from "../../i18n/messages";
 import type { BrowserMentionState } from "./browserMention";
 import { TurnSettingsBar } from "./TurnSettingsBar";
 import { ElicitationDock } from "./ElicitationDock";
@@ -1715,6 +1716,7 @@ function ChatWorkspaceContent({
 					) : null}
 					<ControllerBanner
 						controller={snapshot.controller}
+						reconnect={session}
 						provisionState={orchestratorStarting ? "provisioning" : session?.provisionState}
 						transitioning={controllerTransitioning || agentResuming}
 						automaticWakePending={suppressStopped}
@@ -2272,12 +2274,19 @@ function ChatHeader({
 	return inline ? header : <SessionTopbarPortal>{header}</SessionTopbarPortal>;
 }
 
+const reconnectReasonKeys: Record<NonNullable<WorkspaceSession["statusReadinessReason"]>, MessageKey> = {
+	timeout: "chat.controller.reconnect.reason.timeout",
+	inconclusive: "chat.controller.reconnect.reason.inconclusive",
+	failed: "chat.controller.reconnect.reason.failed",
+};
+
 /**
  * Controller health and hibernation. A silent surface is indistinguishable from
  * an agent that is simply thinking.
  */
 function ControllerBanner({
 	controller,
+	reconnect,
 	provisionState,
 	transitioning,
 	automaticWakePending,
@@ -2289,6 +2298,8 @@ function ControllerBanner({
 	shellError,
 }: {
 	controller: { state: ControllerState; error?: string };
+	/** Why AO could not reconnect this session, and whether it will try again. */
+	reconnect?: Pick<WorkspaceSession, "statusReadiness" | "statusReadinessReason" | "statusReadinessRetryAt">;
 	provisionState?: WorkspaceSession["provisionState"];
 	transitioning?: boolean;
 	automaticWakePending?: boolean;
@@ -2299,6 +2310,7 @@ function ControllerBanner({
 	openingShell?: boolean;
 	shellError?: string;
 }) {
+	const { t } = useTranslation();
 	// Startup failures use the checklist's Retry action.
 	if (provisionState === "provisioning" || provisionState === "failed") return null;
 	const waking = Boolean(resuming && controller.state === "stopped");
@@ -2353,6 +2365,22 @@ function ControllerBanner({
 				) : null}
 				{controller.state === "stopped" && !waking ? (
 					<>
+						{reconnect?.statusReadinessReason ? (
+							<>
+								<span className="text-xs leading-snug text-muted-foreground">
+									{t(reconnectReasonKeys[reconnect.statusReadinessReason] ?? reconnectReasonKeys.failed)}
+								</span>
+								<span className="text-xs leading-snug text-muted-foreground">
+									{t(
+										reconnect.statusReadiness === "checking"
+											? "chat.controller.reconnect.retrying"
+											: reconnect.statusReadinessRetryAt
+												? "chat.controller.reconnect.scheduled"
+												: "chat.controller.reconnect.manual",
+									)}
+								</span>
+							</>
+						) : null}
 						<span className="text-xs leading-snug text-muted-foreground">
 							History is kept. Resume the agent or open a shell in the same worktree.
 						</span>
