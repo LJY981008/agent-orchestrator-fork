@@ -267,6 +267,8 @@ export interface CommandDetail {
 	outputSource?: "stream" | "aggregate";
 	/** Accumulation stopped at the daemon's cap; the command printed more. */
 	outputTruncated?: boolean;
+	/** LADO chat retention emptied the stored output; only the summary is left. */
+	outputPruned?: boolean;
 	exitCode?: number;
 	durationMs?: number;
 	reason?: string;
@@ -280,6 +282,8 @@ export interface CommandDetail {
 	 */
 	terminalInput?: string;
 	terminalInputTruncated?: boolean;
+	/** LADO chat retention emptied the stored keystrokes. */
+	terminalInputPruned?: boolean;
 	/** The provider's own process handle, when it reported one. */
 	processId?: number;
 	/** ACP transcript hierarchy and richer provider terminal metadata. */
@@ -346,6 +350,8 @@ export interface FileChangeDetail {
 	/** Accumulated patch text for a change still being written. */
 	patchOutput?: string;
 	patchOutputTruncated?: boolean;
+	/** LADO chat retention emptied the stored patch text. */
+	patchOutputPruned?: boolean;
 }
 
 /**
@@ -370,6 +376,8 @@ export interface McpToolDetail {
 	/** Progress notes streamed while a long call runs. */
 	progress?: string;
 	progressTruncated?: boolean;
+	/** LADO chat retention emptied the stored progress notes. */
+	progressPruned?: boolean;
 }
 
 /** How much of a risk the provider judged an action to be. */

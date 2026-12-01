@@ -50,6 +50,7 @@ import {
 } from "@tanstack/react-virtual";
 import { cn } from "../../lib/utils";
 import { sessionBranchPresentation } from "../../lib/session-branch";
+import { foldedMessageWithText, splitAtLastClear } from "../../lib/chat-clear-fold";
 import { annotationBody, annotationTextMatches, annotationTextRange, highlightChatAnnotation } from "../../lib/chat-annotation-navigation";
 import {
 	acknowledgeChatInlineEditMutation,
@@ -116,6 +117,7 @@ import {
 	AssistantMessage,
 	CompactionMarker,
 	ContextClearedMarker,
+	type ClearFoldControl,
 	ContinuedMarker,
 	HumanMessage,
 	humanVisibleText,
@@ -2571,6 +2573,9 @@ export function Timeline({
 	// that adds nothing (a failed page or a source outside this branch) must end
 	// the search instead of requesting the same page again.
 	const annotationOlderRequestGroups = useRef<number | undefined>(undefined);
+	// LADO fork: the messages folded above the last /clear right now, for annotation
+	// navigation, which is set up before the fold is known.
+	const foldedItems = useRef<ConversationItem[]>([]);
 	const selectAnnotation = useCallback((annotation: { text: string; messageId?: string; revision?: number; conversationId?: string }) => {
 		if (onForeignAnnotation && annotation.conversationId && annotation.conversationId !== snapshot.conversationId) {
 			// The source lives in another conversation (a side chat quoting the main
@@ -2587,6 +2592,11 @@ export function Timeline({
 				.find((element) => annotationTextMatches(annotationBody(element), annotation.text));
 			if (source) {
 				setAnnotationTarget({ ...annotation, messageId: source.dataset.chatMessageId });
+				return;
+			}
+			const folded = foldedMessageWithText(foldedItems.current, annotation.text);
+			if (folded) {
+				setAnnotationTarget({ ...annotation, messageId: folded.id });
 				return;
 			}
 			setAnnotationNavigationError("This annotation's source is unavailable. Reselect the text to create a new reference.");
@@ -3203,13 +3213,6 @@ export function Timeline({
 	const seenHumanMessageIds = useRef<Set<string> | undefined>(undefined);
 	const lastSeenLatestSequence = useRef<number | undefined>(undefined);
 	const [newHumanMessageIds, setNewHumanMessageIds] = useState<ReadonlySet<string>>(new Set());
-	const editedMessageVisible = Boolean(
-		messageEdit &&
-		items.some(
-			(item) =>
-				item.kind === "message" && item.role === "user" && item.turnId === messageEdit.turnId,
-		),
-	);
 	const localItems = useMemo(() => {
 		const backgroundQueuedTurnIds = new Set(
 			localEchos
@@ -3272,6 +3275,37 @@ export function Timeline({
 		itemKey,
 		sameContent,
 	);
+	// LADO fork: fold what the agent no longer remembers. Off by default; a reader who
+	// opens it keeps it open until the next /clear starts another boundary.
+	const foldClearedChat = useUiStore((state) => state.foldClearedChat);
+	const [openedClearBoundary, setOpenedClearBoundary] = useState<string>();
+	const clearSplit = useMemo(
+		() => splitAtLastClear(foldClearedChat ? timelineItems : [], inFlightTurnIds(snapshot.turns)),
+		[foldClearedChat, snapshot.turns, timelineItems],
+	);
+	const clearBoundaryId =
+		clearSplit.boundaryId && (clearSplit.before.length > 0 || hasOlder) ? clearSplit.boundaryId : undefined;
+	const clearFolded = Boolean(clearBoundaryId && clearBoundaryId !== openedClearBoundary);
+	const shownItems = clearFolded ? clearSplit.after : timelineItems;
+	foldedItems.current = clearFolded ? clearSplit.before : [];
+	const clearMarkerTop = useRef<number | undefined>(undefined);
+	const findClearMarker = useLatestCallback(() => scrollContent.current?.querySelector<HTMLElement>("[data-chat-clear-boundary]"));
+	const toggleClearFold = useLatestCallback(() => {
+		releaseFollow();
+		clearMarkerTop.current = findClearMarker()?.getBoundingClientRect().top;
+		setOpenedClearBoundary(clearFolded ? clearBoundaryId : undefined);
+	});
+	const clearFold = useMemo<ClearFoldControl | undefined>(
+		() => clearBoundaryId ? { boundaryId: clearBoundaryId, folded: clearFolded, onToggle: toggleClearFold } : undefined,
+		[clearBoundaryId, clearFolded, toggleClearFold],
+	);
+	const editedMessageVisible = Boolean(
+		messageEdit &&
+		shownItems.some(
+			(item) =>
+				item.kind === "message" && item.role === "user" && item.turnId === messageEdit.turnId,
+		),
+	);
 	// Keyed by identity, not row id: the local echo already played the entrance, so the
 	// durable row that replaces it must not announce itself a second time. A layout
 	// effect, so the flag lands before the bubble's first paint: set after it, the
@@ -3312,10 +3346,10 @@ export function Timeline({
 	const grouped = useMemo(() => {
 		const hiddenTurns = hiddenTimelineTurnIds(snapshot);
 		if (openingTurnId) hiddenTurns.delete(openingTurnId);
-		return groupByTurn({ ...snapshot, items: timelineItems }).filter(
+		return groupByTurn({ ...snapshot, items: shownItems }).filter(
 			(group) => !group.turnId || !hiddenTurns.has(group.turnId),
 		);
-	}, [openingTurnId, snapshot, timelineItems]);
+	}, [openingTurnId, snapshot, shownItems]);
 	const groups = useStableList(grouped, groupKey, sameGroup);
 	// Read by syncScrollLayout (a stable callback) so the initial snap only latches
 	// once real conversation content exists (history can load after the chat opens).
@@ -3391,10 +3425,38 @@ export function Timeline({
 	const renderedGroups = virtualized
 		? virtualRows.map((row) => ({ group: groups[row.index]!, row, index: row.index }))
 		: groups.map((group, index) => ({ group, row: undefined, index }));
+	// Keep the marker the reader pressed where it was; the messages appear or go above it.
+	useLayoutEffect(() => {
+		const before = clearMarkerTop.current;
+		clearMarkerTop.current = undefined;
+		const node = scroller.current;
+		if (before === undefined || !node) return;
+		if (virtualized) {
+			const index = groups.findIndex((group) => group.items.some((item) => item.id === clearBoundaryId));
+			if (index >= 0) virtualizer.scrollToIndex(index, { align: "center" });
+			return;
+		}
+		const marker = findClearMarker();
+		if (marker) node.scrollTop += marker.getBoundingClientRect().top - before;
+		// What is left may already end in view. Once the spacer has settled, follow again
+		// rather than offer a jump that goes nowhere.
+		requestAnimationFrame(() => {
+			const { scrollHeight, scrollTop, clientHeight } = node;
+			if (pinnedRef.current || !node.isConnected || scrollHeight - scrollTop - clientHeight > 2) return;
+			skipRelatchFollow.current = true;
+			setPinnedNow(true);
+		});
+	}, [clearBoundaryId, clearFolded, findClearMarker, groups, setPinnedNow, virtualized, virtualizer]);
 	useEffect(() => {
 		if (!annotationTarget) return;
 		const index = groups.findIndex((group) => group.items.some((item) => item.id === annotationTarget.messageId));
 		if (index < 0) {
+			// The source may be folded above the last /clear, or on a page that would
+			// load folded: open the fold before looking further.
+			if (clearFolded && (hasOlder || foldedItems.current.some((item) => item.id === annotationTarget.messageId))) {
+				setOpenedClearBoundary(clearBoundaryId);
+				return;
+			}
 			if (loadingOlder) return;
 			if (hasOlder && onLoadOlder && annotationOlderRequestGroups.current !== groups.length) {
 				annotationOlderRequestGroups.current = groups.length;
@@ -3451,7 +3513,9 @@ export function Timeline({
 			setAnnotationTarget(undefined);
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [annotationTarget, groups, hasOlder, loadingOlder, onLoadOlder, virtualized, virtualizer, virtualRows, activityDisclosureOverrides]);
+	}, [annotationTarget, groups, clearBoundaryId, clearFolded, hasOlder, loadingOlder, onLoadOlder, virtualized, virtualizer, virtualRows, activityDisclosureOverrides]);
+	// A page loaded while folded would land out of sight, so paging waits for the fold.
+	const showLoadOlder = Boolean(hasOlder && !clearFolded);
 	useEffect(() => {
 		const node = scroller.current;
 		const content = virtualized ? virtualContent.current
@@ -3459,7 +3523,7 @@ export function Timeline({
 		if (node && content) {
 			setVirtualScrollMargin(content.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop);
 		}
-	}, [virtualized, hasOlder]);
+	}, [virtualized, showLoadOlder]);
 
 	// Long transcripts use measured/estimated row positions for the full minimap,
 	// including turns that are currently outside the mounted viewport.
@@ -3871,7 +3935,7 @@ export function Timeline({
 			>
 				<div ref={scrollContent} className={cn("mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4.5", revealTranscript && "chat-transcript-reveal")}>
 					{annotationNavigationError ? <p role="status" className="text-xs text-muted-foreground">{annotationNavigationError}</p> : null}
-					{hasOlder ? (
+					{showLoadOlder ? (
 						<div className="flex justify-center pb-1">
 							<Button
 								type="button"
@@ -3926,6 +3990,7 @@ export function Timeline({
 									group={group}
 									startup={showStartup && group.turnId === openingTurnId ? startup : undefined}
 									onSelectAnnotation={selectAnnotation}
+									clearFold={clearFold && group.items.some((item) => item.id === clearFold.boundaryId) ? clearFold : undefined}
 									activityDisclosureOverrides={activityDisclosureOverrides}
 									onActivityDisclosureChange={onActivityDisclosureChange}
 									sessionId={snapshot.sessionId}
@@ -4166,6 +4231,7 @@ const TurnGroup = memo(function TurnGroup({
 	newHumanMessageIds,
 	startup,
 	onSelectAnnotation,
+	clearFold,
 }: {
 	group: TimelineGroup;
 	activityDisclosureOverrides: Readonly<Record<string, boolean>>;
@@ -4206,6 +4272,8 @@ const TurnGroup = memo(function TurnGroup({
 	/** The opening turn of a starting session: its setup checklist. */
 	startup?: ComponentProps<typeof SessionStartup>;
 	onSelectAnnotation?: (annotation: { text: string; messageId?: string; revision?: number }) => void;
+	/** Set on the group that holds the last /clear marker, while folding is on. */
+	clearFold?: ClearFoldControl;
 }) {
 	const { t } = useTranslation();
 	const hasTerminalFailure =
@@ -4312,6 +4380,7 @@ const TurnGroup = memo(function TurnGroup({
 				}
 				rollbackDisabled={rollbackDisabled}
 				onSelectAnnotation={onSelectAnnotation}
+				clearFold={clearFold?.boundaryId === run.items[0]?.id ? clearFold : undefined}
 			/>
 		);
 	// One flat keyed list rather than a slot per section, so a run keeps its element
@@ -4475,6 +4544,7 @@ function TimelineItem({
 	onRollback,
 	rollbackDisabled,
 	onSelectAnnotation,
+	clearFold,
 }: {
 	item: ConversationItem;
 	sessionId: string;
@@ -4512,6 +4582,7 @@ function TimelineItem({
 	/** Keep the action row mounted while another turn is running. */
 	rollbackDisabled?: boolean;
 	onSelectAnnotation?: (annotation: { text: string; messageId?: string; revision?: number }) => void;
+	clearFold?: ClearFoldControl;
 	/** This message is the live edge of its turn, rather than an earlier fragment
 	 * followed by tool activity. */
 }) {
@@ -4582,7 +4653,7 @@ function TimelineItem({
 	// A `/clear` is a boundary like a compaction: the transcript above it stays,
 	// but the agent starts over from here.
 	if (isContextClear(item)) {
-		return <ContextClearedMarker />;
+		return <ContextClearedMarker fold={clearFold} />;
 	}
 	// Read by the event, not the kind: a steer is stored as a `system` activity
 	// because that is AO's only durable write that can attach to a turn in flight,
