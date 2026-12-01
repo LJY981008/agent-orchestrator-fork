@@ -239,6 +239,16 @@ func Run() error {
 		return fmt.Errorf("open store: %w", err)
 	}
 	defer func() { _ = store.Close() }()
+	// LADO fork: makes the database file smaller when asked, before anything
+	// else uses it (issue #110).
+	ladoChatRetention := wireLadoChatRetention(cfg, store, log)
+	if err := compactLadoDBAtStartup(context.Background(), cfg, ladoChatRetention); err != nil {
+		if errors.Is(err, errLadoCompactStopped) {
+			log.Info("daemon ends before it started", "reason", err)
+			return nil
+		}
+		return err
+	}
 	if _, err := store.RequeueClaimedReports(context.Background()); err != nil {
 		return fmt.Errorf("recover report delivery claims: %w", err)
 	}
@@ -918,6 +928,7 @@ func Run() error {
 	// when ctx ends.
 	ladoLogWatch := wireLadoLogWatch(cfg, store, ladoTasks, log)
 	ladoLogWatchDone := ladoLogWatch.Start(ctx)
+	ladoChatRetention.Start(ctx) // LADO fork: cleans old chat events and output while on (issue #110)
 	autoReview := autoreview.New(store, reviewSvc, autoreview.Config{Logger: log})
 	lcStack.autoReviewDone = autoReview.Start(ctx)
 	// Push-device registry: persisted phones that receive OS push notifications.
@@ -1071,6 +1082,7 @@ func Run() error {
 		LadoAccountLimits:  lado.watch.watch,
 		LadoDBChanges:      ladoDBChanges,
 		LadoStageAgents:    ladoStageAgents,
+		LadoChatRetention:  ladoChatRetention,
 		LadoPresence:       newLadoPresence(browserRuntimeToken, os.Getenv(browserruntime.RuntimeTokenStdinEnv) == "1", log),
 		AgentAuth:          agentAuthSvc,
 		GitHub:             newGitHubStatusService(githubpat.New(cfg.DataDir), prReader),
@@ -1278,6 +1290,8 @@ func Run() error {
 	ladoVerify.Wait()
 	// LADO fork: the database change loop and the SQL command it ran.
 	ladoDBChanges.Wait()
+	// LADO fork: the chat history clean; it writes to the store.
+	ladoChatRetention.Wait()
 	// Detach chat controllers before stopping the lifecycle stack. Persistent
 	// provider hosts deliberately survive this daemon and preserve in-flight
 	// turns; the replacement daemon reconnects to the same initialized stream and
