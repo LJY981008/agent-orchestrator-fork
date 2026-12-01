@@ -31,6 +31,7 @@ export type GlobalSettingsSection =
 	| "rules"
 	| "localSetup"
 	| "runs"
+	| "chatHistory"
 	| "billing"
 	| "remoteHosts"
 	| "coder"
