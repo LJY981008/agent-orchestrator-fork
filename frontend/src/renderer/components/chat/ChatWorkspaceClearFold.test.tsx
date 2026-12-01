@@ -41,6 +41,8 @@ const hideButton = () => screen.queryByRole("button", { name: "Hide earlier mess
 
 beforeEach(() => {
 	localStorage.clear();
+	// jsdom has none, and reaching an annotation scrolls to it.
+	HTMLElement.prototype.scrollTo = vi.fn();
 	useUiStore.setState({ foldClearedChat: false });
 });
 
