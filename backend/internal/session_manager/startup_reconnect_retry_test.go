@@ -211,6 +211,10 @@ func TestStartupReconnectOnlyRetriesUncertainChatFailures(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newReconnectFixture(t, map[domain.SessionID][]func(context.Context) error{"s1": {tc.step}})
+			if tc.reason != "timeout" {
+				// A stalled test machine must not turn another reason into a timeout.
+				f.statusVerificationLimit = time.Minute
+			}
 			f.startup(t, context.Background())
 			f.requireStatus(t, "s1", "unavailable", tc.reason, tc.retry)
 			if (len(f.work) == 1) != tc.retry {
