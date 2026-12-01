@@ -75,16 +75,54 @@ func TestLadoCompactAtStartup(t *testing.T) {
 	}
 }
 
-// TestLadoCompactAtStartupEndsTheStart: a daemon that was told to end, or that
-// another daemon took over from in the meantime, does not go on starting.
-func TestLadoCompactAtStartupEndsTheStart(t *testing.T) {
+// TestLadoCompactAtStartupStopped: a daemon told to end while it makes the
+// file smaller gives up at once, keeps what it has and goes on with the start.
+func TestLadoCompactAtStartupStopped(t *testing.T) {
 	cfg, store, retention := newWiredLadoChatRetention(t)
-	ended, end := context.WithCancel(context.Background())
-	end()
-	if err := compactLadoDBAtStartup(ended, cfg, retention); !errors.Is(err, errLadoCompactStopped) {
-		t.Fatalf("a daemon told to end = %v", err)
+	raw, err := sql.Open("sqlite", "file:"+filepath.Join(cfg.DataDir, "ao.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer func() { _ = raw.Close() }()
+	if _, err := raw.Exec(`CREATE TABLE filler (b BLOB);
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
+		INSERT INTO filler SELECT randomblob(100000) FROM n`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := retention.RequestCompact(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	ctx, end := context.WithCancel(context.Background())
+	defer end()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(filepath.Join(cfg.DataDir, "lado-compact")); err == nil {
+				end()
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	began := time.Now()
+	if err := compactLadoDBAtStartup(ctx, cfg, retention); err != nil || time.Since(began) > 5*time.Second {
+		t.Fatalf("start = %v after %v", err, time.Since(began))
+	}
+	view, err := retention.View(context.Background())
+	if err != nil || view.Settings.CompactRequestedAt != nil || view.LastCompact == nil || view.LastCompact.Outcome != domain.LadoRetentionStopped {
+		t.Fatalf("view = %+v, %v", view.LastCompact, err)
+	}
+	var rows int
+	if err := raw.QueryRow(`SELECT count(*) FROM filler`).Scan(&rows); err != nil || rows != 1000 || view.DB.AutoVacuum != 0 {
+		t.Fatalf("rows %d, auto_vacuum %d, %v", rows, view.DB.AutoVacuum, err)
+	}
+	if err := store.UpsertProject(context.Background(), domain.ProjectRecord{ID: "p", Path: t.TempDir(), RegisteredAt: time.Now().UTC()}); err != nil {
+		t.Fatalf("a write after it: %v", err)
+	}
+}
 
+// TestLadoCompactAtStartupBesideAnotherDaemon: a daemon that another one took
+// over from while it made the file smaller does not go on starting.
+func TestLadoCompactAtStartupBesideAnotherDaemon(t *testing.T) {
+	cfg, store, retention := newWiredLadoChatRetention(t)
 	other := httptest.NewServer(healthzBody(daemonmeta.ServiceName, os.Getppid()))
 	defer other.Close()
 	_, port := hostPort(t, other.URL)

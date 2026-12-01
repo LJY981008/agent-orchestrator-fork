@@ -6,7 +6,6 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -26,10 +25,6 @@ var (
 	_ ladoretention.Store                  = (*sqlite.Store)(nil)
 )
 
-// errLadoCompactStopped means the daemon was told to end while it made the
-// database file smaller.
-var errLadoCompactStopped = errors.New("told to end while the database file was made smaller")
-
 // wireLadoChatRetention builds the chat retention. The daemon runs
 // CompactAtStartup right after it opened the database (see
 // compactLadoDBAtStartup), starts the loop with Start, and calls Wait after
@@ -42,12 +37,10 @@ func wireLadoChatRetention(cfg config.Config, store *sqlite.Store, log *slog.Log
 
 // compactLadoDBAtStartup makes the database file smaller when the developer
 // asked for it. Nothing else runs yet, so it listens for the end signals
-// itself. What goes wrong in it, its time limit too, does not keep the daemon
-// from starting. An error does:
-//   - errLadoCompactStopped: a signal stopped it. The daemon was told to end
-//     and has nothing to shut down yet, so it ends instead of starting.
-//   - another daemon took over in the meantime. This one has no run-file while
-//     it compacts, so a new app may have started another.
+// itself: one stops it and, like its time limit and whatever else goes wrong
+// in it, lets the daemon go on starting. It returns an error only when another
+// daemon took over in the meantime: this one has no run-file while it
+// compacts, so a new app may have started another.
 func compactLadoDBAtStartup(ctx context.Context, cfg config.Config, retention *ladoretention.Service) error {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -55,9 +48,6 @@ func compactLadoDBAtStartup(ctx context.Context, cfg config.Config, retention *l
 	asked := err == nil && settings.CompactRequestedAt != nil
 	// Called either way: it also removes the files of one that died.
 	retention.CompactAtStartup(ctx)
-	if ctx.Err() != nil {
-		return errLadoCompactStopped
-	}
 	if !asked {
 		return nil
 	}
