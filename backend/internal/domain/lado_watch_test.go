@@ -202,25 +202,25 @@ func TestLadoNoticeAccountLines(t *testing.T) {
 	for _, tc := range []struct {
 		got, want string
 	}{
-		{LadoNoticeAccountLimited("claude:device-claude", reset, false, now, seoul), "LADO 알림: Claude 계정 한도 — 새 워커 대기, 19:00 리셋"},
-		{LadoNoticeAccountLimited("codex:work", reset, true, now, seoul), "LADO 알림: Codex 계정(work) 한도 — 새 워커 대기, 19:00 리셋 추정"},
-		{LadoNoticeAccountLimited("claude:device-claude", reset.Add(12*time.Hour), false, now, seoul), "LADO 알림: Claude 계정 한도 — 새 워커 대기, 11/11 07:00 리셋"},
-		{LadoNoticeAccountReleased("claude:device-claude", LadoLimitReleaseAccountChanged, 3), "LADO 알림: Claude 계정 한도 해제(계정 바뀜) — 계정 한도 대기 3건 다시 확인"},
-		{LadoNoticeAccountReleased("claude:sub", LadoLimitReleaseManual, 0), "LADO 알림: Claude 계정(sub) 한도 해제(수동 해제) — 계정 한도 대기 0건 다시 확인"},
-		{LadoNoticeAccountReleased("codex:device-codex", LadoLimitReleaseReset, 1), "LADO 알림: Codex 계정 한도 해제(리셋) — 계정 한도 대기 1건 다시 확인"},
-		{LadoNoticeAccountReleased("codex:device-codex", LadoLimitReleaseTurnCompleted, 2), "LADO 알림: Codex 계정 한도 해제(작업 재개 확인) — 계정 한도 대기 2건 다시 확인"},
-		{LadoNoticeAccountReleased("codex:device-codex", "other", 2), "LADO 알림: Codex 계정 한도 해제(알 수 없는 이유) — 계정 한도 대기 2건 다시 확인"},
+		{LadoNoticeAccountLimitedIn(LadoResponseLanguageKorean, "claude:device-claude", reset, false, now, seoul), "LADO 알림: Claude 계정 한도 — 새 워커 대기, 19:00 리셋"},
+		{LadoNoticeAccountLimitedIn(LadoResponseLanguageKorean, "codex:work", reset, true, now, seoul), "LADO 알림: Codex 계정(work) 한도 — 새 워커 대기, 19:00 리셋 추정"},
+		{LadoNoticeAccountLimitedIn(LadoResponseLanguageKorean, "claude:device-claude", reset.Add(12*time.Hour), false, now, seoul), "LADO 알림: Claude 계정 한도 — 새 워커 대기, 11/11 07:00 리셋"},
+		{LadoNoticeAccountReleasedIn(LadoResponseLanguageKorean, "claude:device-claude", LadoLimitReleaseAccountChanged, 3), "LADO 알림: Claude 계정 한도 해제(계정 바뀜) — 계정 한도 대기 3건 다시 확인"},
+		{LadoNoticeAccountReleasedIn(LadoResponseLanguageKorean, "claude:sub", LadoLimitReleaseManual, 0), "LADO 알림: Claude 계정(sub) 한도 해제(수동 해제) — 계정 한도 대기 0건 다시 확인"},
+		{LadoNoticeAccountReleasedIn(LadoResponseLanguageKorean, "codex:device-codex", LadoLimitReleaseReset, 1), "LADO 알림: Codex 계정 한도 해제(리셋) — 계정 한도 대기 1건 다시 확인"},
+		{LadoNoticeAccountReleasedIn(LadoResponseLanguageKorean, "codex:device-codex", LadoLimitReleaseTurnCompleted, 2), "LADO 알림: Codex 계정 한도 해제(작업 재개 확인) — 계정 한도 대기 2건 다시 확인"},
+		{LadoNoticeAccountReleasedIn(LadoResponseLanguageKorean, "codex:device-codex", "other", 2), "LADO 알림: Codex 계정 한도 해제(알 수 없는 이유) — 계정 한도 대기 2건 다시 확인"},
 	} {
 		if tc.got != tc.want {
 			t.Fatalf("notice = %q, want %q", tc.got, tc.want)
 		}
 	}
 	// A nil zone is time.Local.
-	if got, want := LadoNoticeAccountLimited("claude:device-claude", now, false, now, nil), "LADO 알림: Claude 계정 한도 — 새 워커 대기, "+now.In(time.Local).Format("15:04")+" 리셋"; got != want {
+	if got, want := LadoNoticeAccountLimitedIn(LadoResponseLanguageKorean, "claude:device-claude", now, false, now, nil), "LADO 알림: Claude 계정 한도 — 새 워커 대기, "+now.In(time.Local).Format("15:04")+" 리셋"; got != want {
 		t.Fatalf("notice in time.Local = %q, want %q", got, want)
 	}
 	// The lines never carry more than the key.
-	if line := LadoNoticeAccountLimited("claude:"+strings.Repeat("a", 300), reset, false, now, seoul); len([]rune(line)) > LadoNoticeMaxRunes {
+	if line := LadoNoticeAccountLimitedIn(LadoResponseLanguageKorean, "claude:"+strings.Repeat("a", 300), reset, false, now, seoul); len([]rune(line)) > LadoNoticeMaxRunes {
 		t.Fatalf("a long account makes a %d-rune line", len([]rune(line)))
 	}
 }
@@ -308,12 +308,12 @@ func TestLadoNoticeAccountLinesIn(t *testing.T) {
 	for _, lang := range []LadoResponseLanguage{LadoResponseLanguageKorean, ""} {
 		for _, key := range keys {
 			for _, guessed := range []bool{false, true} {
-				if got, want := LadoNoticeAccountLimitedIn(lang, key, reset, guessed, now, seoul), LadoNoticeAccountLimited(key, reset, guessed, now, seoul); got != want {
+				if got, want := LadoNoticeAccountLimitedIn(lang, key, reset, guessed, now, seoul), LadoNoticeAccountLimitedIn(LadoResponseLanguageKorean, key, reset, guessed, now, seoul); got != want {
 					t.Errorf("%q limited = %q, want %q", lang, got, want)
 				}
 			}
 			for _, reason := range reasons {
-				if got, want := LadoNoticeAccountReleasedIn(lang, key, reason, 2), LadoNoticeAccountReleased(key, reason, 2); got != want {
+				if got, want := LadoNoticeAccountReleasedIn(lang, key, reason, 2), LadoNoticeAccountReleasedIn(LadoResponseLanguageKorean, key, reason, 2); got != want {
 					t.Errorf("%q released = %q, want %q", lang, got, want)
 				}
 			}

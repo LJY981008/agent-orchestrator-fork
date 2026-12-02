@@ -714,49 +714,31 @@ func ladoLogPlanMinCount(plan string) (int, bool) {
 	return n, true
 }
 
-// LadoNoticeLogIncident is the line for a new incident's issue: its kind,
+// LadoNoticeLogIncidentIn is the line for a new incident's issue: its kind,
 // how often it was seen and what became of the plan request (LadoLogPlan*).
-func LadoNoticeLogIncident(issue int, kind string, count int, plan string) string {
-	return LadoNoticeLogIncidentIn(LadoResponseLanguageKorean, issue, kind, count, plan)
-}
-
-// LadoNoticeLogIncidentIn is LadoNoticeLogIncident in lang. plan is the
-// Korean LadoLogPlan* text; an English notice puts it in English.
+// It is in Korean for ko and in English for any other lang (#116). plan is
+// the Korean LadoLogPlan* text; an English notice puts it in English.
 func LadoNoticeLogIncidentIn(lang LadoResponseLanguage, issue int, kind string, count int, plan string) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeLogIncident, ladoNoticeLogIncidentEn),
 		issue, ladoLogNoticeKind(lang, kind), count, ladoLogNoticePlan(lang, plan))
 }
 
-// LadoNoticeLogRecurred is the line for a new issue of a fingerprint whose
-// earlier issue was closed.
-func LadoNoticeLogRecurred(issue, previous int, kind, plan string) string {
-	return LadoNoticeLogRecurredIn(LadoResponseLanguageKorean, issue, previous, kind, plan)
-}
-
-// LadoNoticeLogRecurredIn is LadoNoticeLogRecurred in lang, with plan as in
-// LadoNoticeLogIncidentIn.
+// LadoNoticeLogRecurredIn is the line for a new issue of a fingerprint whose
+// earlier issue was closed. It is in Korean for ko and in English for any
+// other lang (#116). Its plan is as in LadoNoticeLogIncidentIn.
 func LadoNoticeLogRecurredIn(lang LadoResponseLanguage, issue, previous int, kind, plan string) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeLogRecurred, ladoNoticeLogRecurredEn),
 		issue, ladoLogNoticeKind(lang, kind), previous, ladoLogNoticePlan(lang, plan))
 }
 
-// LadoNoticeLogBurst is the line for a project that reached its hourly issue
-// cap.
-func LadoNoticeLogBurst(issueCap int) string {
-	return LadoNoticeLogBurstIn(LadoResponseLanguageKorean, issueCap)
-}
-
-// LadoNoticeLogBurstIn is LadoNoticeLogBurst in lang.
+// LadoNoticeLogBurstIn is the line for a project that reached its hourly
+// issue cap. It is in Korean for ko and in English for any other lang (#116).
 func LadoNoticeLogBurstIn(lang LadoResponseLanguage, issueCap int) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeLogBurst, ladoNoticeLogBurstEn), issueCap)
 }
 
-// LadoNoticeLogSourceDown is the line for a source disconnected for minutes.
-func LadoNoticeLogSourceDown(name string, minutes int) string {
-	return LadoNoticeLogSourceDownIn(LadoResponseLanguageKorean, name, minutes)
-}
-
-// LadoNoticeLogSourceDownIn is LadoNoticeLogSourceDown in lang.
+// LadoNoticeLogSourceDownIn is the line for a source disconnected for
+// minutes. It is in Korean for ko and in English for any other lang (#116).
 func LadoNoticeLogSourceDownIn(lang LadoResponseLanguage, name string, minutes int) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeLogSourceDown, ladoNoticeLogSourceDownEn),
 		ladoLogNoticeText(name), minutes)

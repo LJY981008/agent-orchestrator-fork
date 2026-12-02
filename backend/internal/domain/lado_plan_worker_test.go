@@ -271,13 +271,13 @@ func TestParseLadoPlanReadsChangeKinds(t *testing.T) {
 
 func TestLadoNoticeLines(t *testing.T) {
 	lines := []string{
-		domain.LadoNoticeRequested(27),
-		domain.LadoNoticeRevision(27, 2),
-		domain.LadoNoticePlanFailed(27, domain.LadoPlanWorkerTimedOut),
-		domain.LadoNoticeStarted(27),
-		domain.LadoNoticePROpened(27, "https://github.com/acme/demo/pull/41"),
-		domain.LadoNoticeCompleted(27),
-		domain.LadoNoticeRunFailed(27, domain.LadoFailedEndedWithoutPR),
+		domain.LadoNoticeRequestedIn(domain.LadoResponseLanguageKorean, 27),
+		domain.LadoNoticeRevisionIn(domain.LadoResponseLanguageKorean, 27, 2),
+		domain.LadoNoticePlanFailedIn(domain.LadoResponseLanguageKorean, 27, domain.LadoPlanWorkerTimedOut),
+		domain.LadoNoticeStartedIn(domain.LadoResponseLanguageKorean, 27),
+		domain.LadoNoticePROpenedIn(domain.LadoResponseLanguageKorean, 27, "https://github.com/acme/demo/pull/41"),
+		domain.LadoNoticeCompletedIn(domain.LadoResponseLanguageKorean, 27),
+		domain.LadoNoticeRunFailedIn(domain.LadoResponseLanguageKorean, 27, domain.LadoFailedEndedWithoutPR),
 	}
 	want := []string{
 		"LADO 알림: #27 계획 요청 접수 — 계획 워커가 씁니다",
@@ -291,13 +291,13 @@ func TestLadoNoticeLines(t *testing.T) {
 	if !slices.Equal(lines, want) {
 		t.Fatalf("lines =\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
-	if got := domain.LadoNoticePROpened(3, "https://gitlab.com/g/p/-/merge_requests/9"); got != "LADO 알림: #3 PR #9 열림" {
+	if got := domain.LadoNoticePROpenedIn(domain.LadoResponseLanguageKorean, 3, "https://gitlab.com/g/p/-/merge_requests/9"); got != "LADO 알림: #3 PR #9 열림" {
 		t.Fatalf("GitLab MR line = %q", got)
 	}
-	if got := domain.LadoNoticePROpened(3, "https://example.com/review"); got != "LADO 알림: #3 PR 열림" {
+	if got := domain.LadoNoticePROpenedIn(domain.LadoResponseLanguageKorean, 3, "https://example.com/review"); got != "LADO 알림: #3 PR 열림" {
 		t.Fatalf("URL without a number = %q", got)
 	}
-	if got := domain.LadoNoticePlanFailed(1, "something_new"); !strings.HasSuffix(got, "알 수 없는 이유") {
+	if got := domain.LadoNoticePlanFailedIn(domain.LadoResponseLanguageKorean, 1, "something_new"); !strings.HasSuffix(got, "알 수 없는 이유") {
 		t.Fatalf("unknown code = %q", got)
 	}
 	for _, line := range lines {
@@ -314,14 +314,14 @@ func TestLadoNoticeLinesIn(t *testing.T) {
 	// Korean and a language LADO does not know keep the Korean lines.
 	for _, lang := range []domain.LadoResponseLanguage{ko, "", "xx"} {
 		for _, tc := range []struct{ got, want string }{
-			{domain.LadoNoticeRequestedIn(lang, 27), domain.LadoNoticeRequested(27)},
-			{domain.LadoNoticeRevisionIn(lang, 27, 2), domain.LadoNoticeRevision(27, 2)},
-			{domain.LadoNoticePlanFailedIn(lang, 27, domain.LadoPlanWorkerTimedOut), domain.LadoNoticePlanFailed(27, domain.LadoPlanWorkerTimedOut)},
-			{domain.LadoNoticeStartedIn(lang, 27), domain.LadoNoticeStarted(27)},
-			{domain.LadoNoticePROpenedIn(lang, 27, pr), domain.LadoNoticePROpened(27, pr)},
-			{domain.LadoNoticePROpenedIn(lang, 27, "x"), domain.LadoNoticePROpened(27, "x")},
-			{domain.LadoNoticeCompletedIn(lang, 27), domain.LadoNoticeCompleted(27)},
-			{domain.LadoNoticeRunFailedIn(lang, 27, "new_code"), domain.LadoNoticeRunFailed(27, "new_code")},
+			{domain.LadoNoticeRequestedIn(lang, 27), domain.LadoNoticeRequestedIn(domain.LadoResponseLanguageKorean, 27)},
+			{domain.LadoNoticeRevisionIn(lang, 27, 2), domain.LadoNoticeRevisionIn(domain.LadoResponseLanguageKorean, 27, 2)},
+			{domain.LadoNoticePlanFailedIn(lang, 27, domain.LadoPlanWorkerTimedOut), domain.LadoNoticePlanFailedIn(domain.LadoResponseLanguageKorean, 27, domain.LadoPlanWorkerTimedOut)},
+			{domain.LadoNoticeStartedIn(lang, 27), domain.LadoNoticeStartedIn(domain.LadoResponseLanguageKorean, 27)},
+			{domain.LadoNoticePROpenedIn(lang, 27, pr), domain.LadoNoticePROpenedIn(domain.LadoResponseLanguageKorean, 27, pr)},
+			{domain.LadoNoticePROpenedIn(lang, 27, "x"), domain.LadoNoticePROpenedIn(domain.LadoResponseLanguageKorean, 27, "x")},
+			{domain.LadoNoticeCompletedIn(lang, 27), domain.LadoNoticeCompletedIn(domain.LadoResponseLanguageKorean, 27)},
+			{domain.LadoNoticeRunFailedIn(lang, 27, "new_code"), domain.LadoNoticeRunFailedIn(domain.LadoResponseLanguageKorean, 27, "new_code")},
 		} {
 			if tc.got != tc.want {
 				t.Errorf("%q notice = %q, want %q", lang, tc.got, tc.want)

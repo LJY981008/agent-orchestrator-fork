@@ -450,15 +450,11 @@ func ladoNoticeClock(at, now time.Time, loc *time.Location) string {
 	return at.Format("1/2 15:04")
 }
 
-// LadoNoticeAccountLimited is the orchestrator line for an account that hit
-// its limit: "LADO 알림: Claude 계정 한도 — 새 워커 대기, 19:00 리셋", with
-// "리셋 추정" when LADO guessed the reset. The time is in loc (nil is
-// time.Local), with the date when it is not on now's day.
-func LadoNoticeAccountLimited(key string, resetAt time.Time, guessed bool, now time.Time, loc *time.Location) string {
-	return LadoNoticeAccountLimitedIn(LadoResponseLanguageKorean, key, resetAt, guessed, now, loc)
-}
-
-// LadoNoticeAccountLimitedIn is LadoNoticeAccountLimited in lang.
+// LadoNoticeAccountLimitedIn is the orchestrator line for an account that hit
+// its limit: "LADO 알림: Claude 계정 한도 — 새 워커 대기, 19:00 리셋", with "리셋 추정" when
+// LADO guessed the reset. The time is in loc (nil is time.Local), with the
+// date when it is not on now's day. It is in Korean for ko and in English for
+// any other lang (#116).
 func LadoNoticeAccountLimitedIn(lang LadoResponseLanguage, key string, resetAt time.Time, guessed bool, now time.Time, loc *time.Location) string {
 	format := ladoNoticeText(lang, ladoNoticeAccountLimited, ladoNoticeAccountLimitedEn)
 	if guessed {
@@ -467,15 +463,11 @@ func LadoNoticeAccountLimitedIn(lang LadoResponseLanguage, key string, resetAt t
 	return ladoNoticeLine(format, ladoNoticeAccount(lang, key), ladoNoticeClock(resetAt, now, loc))
 }
 
-// LadoNoticeAccountReleased is the orchestrator line for a released limit:
-// "LADO 알림: Claude 계정 한도 해제(계정 바뀜) — 계정 한도 대기 n건 다시
-// 확인". waiting is every account_limited wait, of any provider: a wait does
-// not record which provider's limit holds it.
-func LadoNoticeAccountReleased(key string, reason LadoLimitReleaseReason, waiting int) string {
-	return LadoNoticeAccountReleasedIn(LadoResponseLanguageKorean, key, reason, waiting)
-}
-
-// LadoNoticeAccountReleasedIn is LadoNoticeAccountReleased in lang.
+// LadoNoticeAccountReleasedIn is the orchestrator line for a released limit:
+// "LADO 알림: Claude 계정 한도 해제(계정 바뀜) — 계정 한도 대기 n건 다시 확인". waiting is every
+// account_limited wait, of any provider: a wait does not record which
+// provider's limit holds it. It is in Korean for ko and in English for any
+// other lang (#116).
 func LadoNoticeAccountReleasedIn(lang LadoResponseLanguage, key string, reason LadoLimitReleaseReason, waiting int) string {
 	reasons, unknown := ladoNoticeReleaseReasons, ladoNoticeAccountReasonUnknown
 	if !ladoNoticeKorean(lang) {

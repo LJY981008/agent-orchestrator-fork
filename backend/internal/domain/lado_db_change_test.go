@@ -314,21 +314,21 @@ func TestLadoNoticeDBChange(t *testing.T) {
 		got  string
 		want string
 	}{
-		{domain.LadoNoticeDBChangeFailed(97, "db/002_add.sql"), "LADO 알림: #97 운영 DB SQL 적용 실패 — db/002_add.sql, 병합하지 않았습니다. 앱에서 확인 후 다시 시도"},
-		{domain.LadoNoticeDBChangeFailed(97, "db/`x`\n.sql"), "LADO 알림: #97 운영 DB SQL 적용 실패 — db/ x .sql, 병합하지 않았습니다. 앱에서 확인 후 다시 시도"},
-		{domain.LadoNoticeDBChangeMergeFailed(97), "LADO 알림: #97 운영 DB SQL 은 적용됐지만 병합 실패 — 앱에서 병합하거나 다시 시도"},
-		{domain.LadoNoticeDBChangePreflightBlocked(97, []string{"unresolved_comments", "ci_failing"}), "LADO 알림: #97 운영 DB SQL 적용 보류 — 병합할 수 없습니다(unresolved_comments, ci_failing). SQL 은 적용하지 않았습니다"},
-		{domain.LadoNoticeDBChangePreflightBlocked(97, nil), "LADO 알림: #97 운영 DB SQL 적용 보류 — 병합할 수 없습니다(알 수 없는 이유). SQL 은 적용하지 않았습니다"},
-		{domain.LadoNoticeDBChangeAfterDeploy(97, 2), "LADO 알림: #97 배포 뒤 적용할 SQL 2개 남음 — 배포가 끝나면 앱에서 적용"},
-		{domain.LadoNoticeDBChangeMergedOutside(97, 1), "LADO 알림: #97 LADO 밖에서 병합됨 — 병합 전 SQL 1개가 적용되지 않았습니다. 앱에서 적용"},
-		{domain.LadoNoticeDBChangeUnknown(97), "LADO 알림: #97 운영 DB SQL 적용 여부 확인 불가 — 앱에서 확인"},
-		{domain.LadoNoticeDBChangeUnknown(0), "LADO 알림: 운영 DB SQL 적용 여부 확인 불가 — 앱에서 확인"},
+		{domain.LadoNoticeDBChangeFailedIn(domain.LadoResponseLanguageKorean, 97, "db/002_add.sql"), "LADO 알림: #97 운영 DB SQL 적용 실패 — db/002_add.sql, 병합하지 않았습니다. 앱에서 확인 후 다시 시도"},
+		{domain.LadoNoticeDBChangeFailedIn(domain.LadoResponseLanguageKorean, 97, "db/`x`\n.sql"), "LADO 알림: #97 운영 DB SQL 적용 실패 — db/ x .sql, 병합하지 않았습니다. 앱에서 확인 후 다시 시도"},
+		{domain.LadoNoticeDBChangeMergeFailedIn(domain.LadoResponseLanguageKorean, 97), "LADO 알림: #97 운영 DB SQL 은 적용됐지만 병합 실패 — 앱에서 병합하거나 다시 시도"},
+		{domain.LadoNoticeDBChangePreflightBlockedIn(domain.LadoResponseLanguageKorean, 97, []string{"unresolved_comments", "ci_failing"}), "LADO 알림: #97 운영 DB SQL 적용 보류 — 병합할 수 없습니다(unresolved_comments, ci_failing). SQL 은 적용하지 않았습니다"},
+		{domain.LadoNoticeDBChangePreflightBlockedIn(domain.LadoResponseLanguageKorean, 97, nil), "LADO 알림: #97 운영 DB SQL 적용 보류 — 병합할 수 없습니다(알 수 없는 이유). SQL 은 적용하지 않았습니다"},
+		{domain.LadoNoticeDBChangeAfterDeployIn(domain.LadoResponseLanguageKorean, 97, 2), "LADO 알림: #97 배포 뒤 적용할 SQL 2개 남음 — 배포가 끝나면 앱에서 적용"},
+		{domain.LadoNoticeDBChangeMergedOutsideIn(domain.LadoResponseLanguageKorean, 97, 1), "LADO 알림: #97 LADO 밖에서 병합됨 — 병합 전 SQL 1개가 적용되지 않았습니다. 앱에서 적용"},
+		{domain.LadoNoticeDBChangeUnknownIn(domain.LadoResponseLanguageKorean, 97), "LADO 알림: #97 운영 DB SQL 적용 여부 확인 불가 — 앱에서 확인"},
+		{domain.LadoNoticeDBChangeUnknownIn(domain.LadoResponseLanguageKorean, 0), "LADO 알림: 운영 DB SQL 적용 여부 확인 불가 — 앱에서 확인"},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("notice = %q, want %q", tc.got, tc.want)
 		}
 	}
-	long := domain.LadoNoticeDBChangeFailed(97, strings.Repeat("a", 300))
+	long := domain.LadoNoticeDBChangeFailedIn(domain.LadoResponseLanguageKorean, 97, strings.Repeat("a", 300))
 	if utf8.RuneCountInString(long) != domain.LadoNoticeMaxRunes || !strings.HasSuffix(long, "…") {
 		t.Fatalf("a long notice is not cut: %q", long)
 	}
@@ -340,13 +340,13 @@ func TestLadoNoticeDBChangeIn(t *testing.T) {
 	reasons := []string{"unresolved_comments", "ci_failing"}
 	for _, lang := range []domain.LadoResponseLanguage{ko, ""} {
 		for _, tc := range []struct{ got, want string }{
-			{domain.LadoNoticeDBChangeFailedIn(lang, 97, "db/002_add.sql"), domain.LadoNoticeDBChangeFailed(97, "db/002_add.sql")},
-			{domain.LadoNoticeDBChangeMergeFailedIn(lang, 97), domain.LadoNoticeDBChangeMergeFailed(97)},
-			{domain.LadoNoticeDBChangePreflightBlockedIn(lang, 97, reasons), domain.LadoNoticeDBChangePreflightBlocked(97, reasons)},
-			{domain.LadoNoticeDBChangePreflightBlockedIn(lang, 97, nil), domain.LadoNoticeDBChangePreflightBlocked(97, nil)},
-			{domain.LadoNoticeDBChangeAfterDeployIn(lang, 97, 2), domain.LadoNoticeDBChangeAfterDeploy(97, 2)},
-			{domain.LadoNoticeDBChangeMergedOutsideIn(lang, 97, 1), domain.LadoNoticeDBChangeMergedOutside(97, 1)},
-			{domain.LadoNoticeDBChangeUnknownIn(lang, 0), domain.LadoNoticeDBChangeUnknown(0)},
+			{domain.LadoNoticeDBChangeFailedIn(lang, 97, "db/002_add.sql"), domain.LadoNoticeDBChangeFailedIn(domain.LadoResponseLanguageKorean, 97, "db/002_add.sql")},
+			{domain.LadoNoticeDBChangeMergeFailedIn(lang, 97), domain.LadoNoticeDBChangeMergeFailedIn(domain.LadoResponseLanguageKorean, 97)},
+			{domain.LadoNoticeDBChangePreflightBlockedIn(lang, 97, reasons), domain.LadoNoticeDBChangePreflightBlockedIn(domain.LadoResponseLanguageKorean, 97, reasons)},
+			{domain.LadoNoticeDBChangePreflightBlockedIn(lang, 97, nil), domain.LadoNoticeDBChangePreflightBlockedIn(domain.LadoResponseLanguageKorean, 97, nil)},
+			{domain.LadoNoticeDBChangeAfterDeployIn(lang, 97, 2), domain.LadoNoticeDBChangeAfterDeployIn(domain.LadoResponseLanguageKorean, 97, 2)},
+			{domain.LadoNoticeDBChangeMergedOutsideIn(lang, 97, 1), domain.LadoNoticeDBChangeMergedOutsideIn(domain.LadoResponseLanguageKorean, 97, 1)},
+			{domain.LadoNoticeDBChangeUnknownIn(lang, 0), domain.LadoNoticeDBChangeUnknownIn(domain.LadoResponseLanguageKorean, 0)},
 		} {
 			if tc.got != tc.want {
 				t.Errorf("%q notice = %q, want %q", lang, tc.got, tc.want)

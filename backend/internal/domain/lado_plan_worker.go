@@ -746,53 +746,33 @@ func ladoNoticeReason(lang LadoResponseLanguage, code string) string {
 	return unknown
 }
 
-// LadoNoticeRequested is the line for a plan request LADO took.
-func LadoNoticeRequested(issue int) string {
-	return LadoNoticeRequestedIn(LadoResponseLanguageKorean, issue)
-}
-
-// LadoNoticeRequestedIn is LadoNoticeRequested in lang.
+// LadoNoticeRequestedIn is the line for a plan request LADO took. It is in
+// Korean for ko and in English for any other lang (#116).
 func LadoNoticeRequestedIn(lang LadoResponseLanguage, issue int) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeRequested, ladoNoticeRequestedEn), issue)
 }
 
-// LadoNoticeRevision is the line for a pinned revision.
-func LadoNoticeRevision(issue, number int) string {
-	return LadoNoticeRevisionIn(LadoResponseLanguageKorean, issue, number)
-}
-
-// LadoNoticeRevisionIn is LadoNoticeRevision in lang.
+// LadoNoticeRevisionIn is the line for a pinned revision. It is in Korean for
+// ko and in English for any other lang (#116).
 func LadoNoticeRevisionIn(lang LadoResponseLanguage, issue, number int) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeRevision, ladoNoticeRevisionEn), issue, number)
 }
 
-// LadoNoticePlanFailed is the line for a plan request that failed with code.
-func LadoNoticePlanFailed(issue int, code string) string {
-	return LadoNoticePlanFailedIn(LadoResponseLanguageKorean, issue, code)
-}
-
-// LadoNoticePlanFailedIn is LadoNoticePlanFailed in lang.
+// LadoNoticePlanFailedIn is the line for a plan request that failed with
+// code. It is in Korean for ko and in English for any other lang (#116).
 func LadoNoticePlanFailedIn(lang LadoResponseLanguage, issue int, code string) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticePlanFailed, ladoNoticePlanFailedEn), issue, ladoNoticeReason(lang, code))
 }
 
-// LadoNoticeStarted is the line for a worker LADO started.
-func LadoNoticeStarted(issue int) string {
-	return LadoNoticeStartedIn(LadoResponseLanguageKorean, issue)
-}
-
-// LadoNoticeStartedIn is LadoNoticeStarted in lang.
+// LadoNoticeStartedIn is the line for a worker LADO started. It is in Korean
+// for ko and in English for any other lang (#116).
 func LadoNoticeStartedIn(lang LadoResponseLanguage, issue int) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeStarted, ladoNoticeStartedEn), issue)
 }
 
-// LadoNoticePROpened is the line for a worker's PR, numbered when its URL
-// ends in one.
-func LadoNoticePROpened(issue int, prURL string) string {
-	return LadoNoticePROpenedIn(LadoResponseLanguageKorean, issue, prURL)
-}
-
-// LadoNoticePROpenedIn is LadoNoticePROpened in lang.
+// LadoNoticePROpenedIn is the line for a worker's PR, numbered when its URL
+// ends in one. It is in Korean for ko and in English for any other lang
+// (#116).
 func LadoNoticePROpenedIn(lang LadoResponseLanguage, issue int, prURL string) string {
 	if n := ladoTrailingNumber(prURL); n > 0 {
 		return ladoNoticeLine(ladoNoticeText(lang, ladoNoticePROpened, ladoNoticePROpenedEn), issue, n)
@@ -800,22 +780,14 @@ func LadoNoticePROpenedIn(lang LadoResponseLanguage, issue int, prURL string) st
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticePROpenedURL, ladoNoticePROpenedURLEn), issue)
 }
 
-// LadoNoticeCompleted is the line for a task whose work merged.
-func LadoNoticeCompleted(issue int) string {
-	return LadoNoticeCompletedIn(LadoResponseLanguageKorean, issue)
-}
-
-// LadoNoticeCompletedIn is LadoNoticeCompleted in lang.
+// LadoNoticeCompletedIn is the line for a task whose work merged. It is in
+// Korean for ko and in English for any other lang (#116).
 func LadoNoticeCompletedIn(lang LadoResponseLanguage, issue int) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeCompleted, ladoNoticeCompletedEn), issue)
 }
 
-// LadoNoticeRunFailed is the line for a run that failed with code.
-func LadoNoticeRunFailed(issue int, code string) string {
-	return LadoNoticeRunFailedIn(LadoResponseLanguageKorean, issue, code)
-}
-
-// LadoNoticeRunFailedIn is LadoNoticeRunFailed in lang.
+// LadoNoticeRunFailedIn is the line for a run that failed with code. It is in
+// Korean for ko and in English for any other lang (#116).
 func LadoNoticeRunFailedIn(lang LadoResponseLanguage, issue int, code string) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeRunFailed, ladoNoticeRunFailedEn), issue, ladoNoticeReason(lang, code))
 }

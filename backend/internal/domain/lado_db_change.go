@@ -685,38 +685,26 @@ func ladoDBNoticeRef(issue int) string {
 	return fmt.Sprintf("#%d ", issue)
 }
 
-// LadoNoticeDBChangeFailed is the line for a SQL file whose application
-// failed, so LADO did not merge.
-func LadoNoticeDBChangeFailed(issue int, path string) string {
-	return LadoNoticeDBChangeFailedIn(LadoResponseLanguageKorean, issue, path)
-}
-
-// LadoNoticeDBChangeFailedIn is LadoNoticeDBChangeFailed in lang.
+// LadoNoticeDBChangeFailedIn is the line for a SQL file whose application
+// failed, so LADO did not merge. It is in Korean for ko and in English for
+// any other lang (#116).
 func LadoNoticeDBChangeFailedIn(lang LadoResponseLanguage, issue int, path string) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeDBChangeFailed, ladoNoticeDBChangeFailedEn),
 		ladoDBNoticeRef(issue), ladoLogNoticeText(path))
 }
 
-// LadoNoticeDBChangeMergeFailed is the line for a PR whose pre-merge SQL was
-// applied but whose merge failed.
-func LadoNoticeDBChangeMergeFailed(issue int) string {
-	return LadoNoticeDBChangeMergeFailedIn(LadoResponseLanguageKorean, issue)
-}
-
-// LadoNoticeDBChangeMergeFailedIn is LadoNoticeDBChangeMergeFailed in lang.
+// LadoNoticeDBChangeMergeFailedIn is the line for a PR whose pre-merge SQL
+// was applied but whose merge failed. It is in Korean for ko and in English
+// for any other lang (#116).
 func LadoNoticeDBChangeMergeFailedIn(lang LadoResponseLanguage, issue int) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeDBChangeMergeFailed, ladoNoticeDBChangeMergeFailedEn),
 		ladoDBNoticeRef(issue))
 }
 
-// LadoNoticeDBChangePreflightBlocked is the line for a run the preflight
-// stopped before any SQL ran, with its reasons, such as merge blockers.
-func LadoNoticeDBChangePreflightBlocked(issue int, reasons []string) string {
-	return LadoNoticeDBChangePreflightBlockedIn(LadoResponseLanguageKorean, issue, reasons)
-}
-
-// LadoNoticeDBChangePreflightBlockedIn is LadoNoticeDBChangePreflightBlocked
-// in lang. The reasons go in as they are.
+// LadoNoticeDBChangePreflightBlockedIn is the line for a run the preflight
+// stopped before any SQL ran, with its reasons, such as merge blockers. It is
+// in Korean for ko and in English for any other lang (#116). The reasons go
+// in as they are.
 func LadoNoticeDBChangePreflightBlockedIn(lang LadoResponseLanguage, issue int, reasons []string) string {
 	cleaned := make([]string, 0, len(reasons))
 	for _, reason := range reasons {
@@ -732,38 +720,25 @@ func LadoNoticeDBChangePreflightBlockedIn(lang LadoResponseLanguage, issue int, 
 		ladoDBNoticeRef(issue), text)
 }
 
-// LadoNoticeDBChangeAfterDeploy is the line for a merged PR whose
-// after-deploy SQL waits for the developer.
-func LadoNoticeDBChangeAfterDeploy(issue, files int) string {
-	return LadoNoticeDBChangeAfterDeployIn(LadoResponseLanguageKorean, issue, files)
-}
-
-// LadoNoticeDBChangeAfterDeployIn is LadoNoticeDBChangeAfterDeploy in lang.
+// LadoNoticeDBChangeAfterDeployIn is the line for a merged PR whose
+// after-deploy SQL waits for the developer. It is in Korean for ko and in
+// English for any other lang (#116).
 func LadoNoticeDBChangeAfterDeployIn(lang LadoResponseLanguage, issue, files int) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeDBChangeAfterDeploy, ladoNoticeDBChangeAfterDeployEn),
 		ladoDBNoticeRef(issue), files)
 }
 
-// LadoNoticeDBChangeMergedOutside is the line for a PR merged outside LADO
-// with pre-merge SQL not applied.
-func LadoNoticeDBChangeMergedOutside(issue, files int) string {
-	return LadoNoticeDBChangeMergedOutsideIn(LadoResponseLanguageKorean, issue, files)
-}
-
-// LadoNoticeDBChangeMergedOutsideIn is LadoNoticeDBChangeMergedOutside in
-// lang.
+// LadoNoticeDBChangeMergedOutsideIn is the line for a PR merged outside LADO
+// with pre-merge SQL not applied. It is in Korean for ko and in English for
+// any other lang (#116).
 func LadoNoticeDBChangeMergedOutsideIn(lang LadoResponseLanguage, issue, files int) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeDBChangeMergedOutside, ladoNoticeDBChangeMergedOutsideEn),
 		ladoDBNoticeRef(issue), files)
 }
 
-// LadoNoticeDBChangeUnknown is the line for a merged PR whose SQL LADO could
-// not check for an hour.
-func LadoNoticeDBChangeUnknown(issue int) string {
-	return LadoNoticeDBChangeUnknownIn(LadoResponseLanguageKorean, issue)
-}
-
-// LadoNoticeDBChangeUnknownIn is LadoNoticeDBChangeUnknown in lang.
+// LadoNoticeDBChangeUnknownIn is the line for a merged PR whose SQL LADO
+// could not check for an hour. It is in Korean for ko and in English for any
+// other lang (#116).
 func LadoNoticeDBChangeUnknownIn(lang LadoResponseLanguage, issue int) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeDBChangeUnknown, ladoNoticeDBChangeUnknownEn),
 		ladoDBNoticeRef(issue))
