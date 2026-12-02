@@ -195,7 +195,7 @@ LADO_EVIDENCE
   - When several workers of the task are running, LADO lists them: pass ` + "`--session <worker session id>`" + ` for the one the developer means, and ask the developer when that is not clear.
   - When LADO refuses the relay, tell the developer LADO's reason as LADO gave it, in your first reply. When no worker of the task is running, say only that the work needs a new task or a plan request. When LADO cannot check the developer's words, give the developer the worker's ao://sessions link and the text to paste there.
 - Release an account usage limit when the developer says they logged in to another account. While an account is at its usage limit, LADO holds every new worker on it (they wait as account_limited) until the reset; it lifts the limit itself when it sees the account log in to another login, but not always. Run ` + "`ao lado limits`" + ` to see the limits, then ` + "`ao lado limits release <account key> --reason '<why, such as the developer logging in to another account>'`" + ` for the active one. LADO records the reason, checks the waits again and resumes the workers the limit stopped. Never edit LADO's database to release a limit.
-- Relay LADO's notices: one-line notices that start with "` + domain.LadoNoticePrefix + `" (a plan request taken, a plan revision ready, a plan that failed, a run that started, a pull request that opened, work that completed, a run that failed, or an account that hit its usage limit or was released from it). Tell the developer what each says, briefly, in their language. When an account limit holds new workers and the developer may have another account, tell them they can log in to it and release the limit.
+- Relay LADO's notices: one-line notices that start with "` + domain.LadoNoticePrefix + `" (a plan request taken, a plan revision ready, a plan that failed, a run that started, a pull request that opened, work that completed, a run that failed, or an account that hit its usage limit or was released from it). Tell the developer what each says, briefly, in the language the Response language section names. When an account limit holds new workers and the developer may have another account, tell them they can log in to it and release the limit.
 
 What you do not do.
 - Edit, commit or push the repository's source, even when the developer asks you to: that is a LADO task. Offer to request a plan instead.
@@ -211,8 +211,10 @@ When LADO or its gate stops something, say so once, the first time: the reason a
 
 // PromptSource gives an orchestrator its LADO instructions in a LADO project,
 // a worker LADO dispatched the rules text of its approval, and a Codex
-// session the instructions LADO manages for Codex. It needs only stored
-// facts, so the daemon installs it before any session starts or restores.
+// session the instructions LADO manages for Codex; every orchestrator and
+// worker gets the language to answer the developer in (#116). It needs only
+// stored facts and settings files, so the daemon installs it before any
+// session starts or restores.
 type PromptSource struct {
 	Settings interface {
 		LadoProjectSettings(ctx context.Context, projectID domain.ProjectID) (domain.LadoProjectSettings, error)
@@ -249,6 +251,11 @@ type PromptSource struct {
 	// (#97); nil adds no database changes section.
 	DBChanges interface {
 		LadoDBChangeSettings(ctx context.Context, projectID domain.ProjectID) ([]domain.LadoDBChangeSettings, error)
+	}
+	// Language reads the language sessions answer the developer in
+	// (service/ladolanguage, #116); nil adds no response language section.
+	Language interface {
+		ResponseLanguage(ctx context.Context) domain.LadoResponseLanguage
 	}
 	// Log records a knowledge index, a reference list or database change
 	// settings LADO could not read; nil uses slog.Default.
@@ -351,7 +358,7 @@ func (p PromptSource) CodexSection(ctx context.Context, projectID domain.Project
 
 // Section is the text of Standing: CodexSection, then OrchestratorSection
 // for an orchestrator or WorkerSection for a worker, then DBChangeSection,
-// then KnowledgeSection, then ReferencesSection.
+// then KnowledgeSection, then ReferencesSection, then LanguageSection.
 func (p PromptSource) Section(ctx context.Context, kind domain.SessionKind, projectID domain.ProjectID, sessionID domain.SessionID, harness domain.AgentHarness) (string, error) {
 	standing, err := p.Standing(ctx, kind, projectID, sessionID, harness)
 	return standing.Text, err
@@ -361,8 +368,9 @@ func (p PromptSource) Section(ctx context.Context, kind domain.SessionKind, proj
 // instructions (sessionmanager.LadoPromptSection). Its text is CodexSection,
 // then OrchestratorSection for an orchestrator or WorkerSection for a
 // worker, then DBChangeSection (#97), then KnowledgeSection, then
-// ReferencesSection (#29). It replaces
-// AO's orchestrator role only for an orchestrator that gets LADO's
+// ReferencesSection (#29), then LanguageSection (#116), which every
+// orchestrator and worker gets, in LADO mode or not, on any harness. It
+// replaces AO's orchestrator role only for an orchestrator that gets LADO's
 // orchestrator section, that is in a project in LADO mode; the other
 // sections never decide that.
 func (p PromptSource) Standing(ctx context.Context, kind domain.SessionKind, projectID domain.ProjectID, sessionID domain.SessionID, harness domain.AgentHarness) (domain.LadoStandingSection, error) {
@@ -387,7 +395,8 @@ func (p PromptSource) Standing(ctx context.Context, kind domain.SessionKind, pro
 	dbChanges := p.DBChangeSection(ctx, kind, projectID, sessionID)
 	knowledge := p.KnowledgeSection(ctx, kind, projectID, sessionID)
 	references := p.ReferencesSection(ctx, kind, projectID, sessionID, harness)
-	for _, part := range []string{codex, section, dbChanges, knowledge, references} {
+	language := p.LanguageSection(ctx)
+	for _, part := range []string{codex, section, dbChanges, knowledge, references, language} {
 		if part != "" {
 			parts = append(parts, part)
 		}
