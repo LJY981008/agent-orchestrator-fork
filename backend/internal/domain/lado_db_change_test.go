@@ -333,3 +333,49 @@ func TestLadoNoticeDBChange(t *testing.T) {
 		t.Fatalf("a long notice is not cut: %q", long)
 	}
 }
+
+func TestLadoNoticeDBChangeIn(t *testing.T) {
+	ko := domain.LadoResponseLanguageKorean
+	en := domain.LadoResponseLanguageEnglish
+	reasons := []string{"unresolved_comments", "ci_failing"}
+	for _, lang := range []domain.LadoResponseLanguage{ko, ""} {
+		for _, tc := range []struct{ got, want string }{
+			{domain.LadoNoticeDBChangeFailedIn(lang, 97, "db/002_add.sql"), domain.LadoNoticeDBChangeFailed(97, "db/002_add.sql")},
+			{domain.LadoNoticeDBChangeMergeFailedIn(lang, 97), domain.LadoNoticeDBChangeMergeFailed(97)},
+			{domain.LadoNoticeDBChangePreflightBlockedIn(lang, 97, reasons), domain.LadoNoticeDBChangePreflightBlocked(97, reasons)},
+			{domain.LadoNoticeDBChangePreflightBlockedIn(lang, 97, nil), domain.LadoNoticeDBChangePreflightBlocked(97, nil)},
+			{domain.LadoNoticeDBChangeAfterDeployIn(lang, 97, 2), domain.LadoNoticeDBChangeAfterDeploy(97, 2)},
+			{domain.LadoNoticeDBChangeMergedOutsideIn(lang, 97, 1), domain.LadoNoticeDBChangeMergedOutside(97, 1)},
+			{domain.LadoNoticeDBChangeUnknownIn(lang, 0), domain.LadoNoticeDBChangeUnknown(0)},
+		} {
+			if tc.got != tc.want {
+				t.Errorf("%q notice = %q, want %q", lang, tc.got, tc.want)
+			}
+		}
+	}
+	for _, tc := range []struct{ got, want string }{
+		{domain.LadoNoticeDBChangeFailedIn(en, 97, "db/`x`\n.sql"), "LADO 알림: #97 production DB SQL failed — db/ x .sql, not merged. Check it in the app and retry"},
+		{domain.LadoNoticeDBChangeMergeFailedIn(en, 97), "LADO 알림: #97 production DB SQL applied but the merge failed — merge it in the app or retry"},
+		{domain.LadoNoticeDBChangePreflightBlockedIn(en, 97, reasons), "LADO 알림: #97 production DB SQL held — cannot merge (unresolved_comments, ci_failing). No SQL was applied"},
+		{domain.LadoNoticeDBChangePreflightBlockedIn(en, 97, nil), "LADO 알림: #97 production DB SQL held — cannot merge (unknown reason). No SQL was applied"},
+		{domain.LadoNoticeDBChangeAfterDeployIn(en, 97, 2), "LADO 알림: #97 2 SQL file(s) to apply after deploy — apply them in the app once deployed"},
+		{domain.LadoNoticeDBChangeMergedOutsideIn(en, 97, 1), "LADO 알림: #97 merged outside LADO — 1 pre-merge SQL file(s) not applied. Apply them in the app"},
+		{domain.LadoNoticeDBChangeUnknownIn(en, 97), "LADO 알림: #97 could not tell whether the production DB SQL was applied — check it in the app"},
+		{domain.LadoNoticeDBChangeUnknownIn(en, 0), "LADO 알림: could not tell whether the production DB SQL was applied — check it in the app"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("English notice = %q, want %q", tc.got, tc.want)
+		}
+		checkLadoNoticeEnglish(t, tc.got)
+	}
+	for _, lang := range ladoNoticeNonKorean {
+		checkLadoNoticeEnglish(t, domain.LadoNoticeDBChangeAfterDeployIn(lang, 3, 1))
+		checkLadoNoticeEnglish(t, domain.LadoNoticeDBChangePreflightBlockedIn(lang, 3, nil))
+	}
+	for _, lang := range []domain.LadoResponseLanguage{ko, en} {
+		long := domain.LadoNoticeDBChangeFailedIn(lang, 97, strings.Repeat("a", 300))
+		if utf8.RuneCountInString(long) != domain.LadoNoticeMaxRunes || !strings.HasSuffix(long, "…") {
+			t.Fatalf("a long %q notice is not cut: %q", lang, long)
+		}
+	}
+}
