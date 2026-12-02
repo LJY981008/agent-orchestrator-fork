@@ -254,6 +254,21 @@ describe("the storage", () => {
 		expect(await screen.findByTestId("lado-chat-retention-last-clean")).toHaveTextContent("Failed: disk I/O error");
 		expect(screen.getByTestId("lado-chat-retention-last-compact")).toHaveTextContent("Not run: the disk had too little free space.");
 	});
+
+	it("says that a shrink AO's end stopped is asked for again", async () => {
+		show({ lastCompact: { ...lastRun, startedBy: "startup", outcome: "stopped" } });
+		expect(await screen.findByTestId("lado-chat-retention-last-compact")).toHaveTextContent("Stopped. Ask for it again to shrink the file.");
+	});
+
+	it("leaves the hint out once it is asked for again", async () => {
+		show({
+			lastCompact: { ...lastRun, startedBy: "startup", outcome: "interrupted" },
+			compact: { ...idle.compact, requestedAt: "2026-12-01T00:00:00Z" },
+		});
+		const row = await screen.findByTestId("lado-chat-retention-last-compact");
+		expect(row).toHaveTextContent("The daemon ended in the middle.");
+		expect(row).not.toHaveTextContent("Ask for it again");
+	});
 });
 
 describe("making the file smaller", () => {
@@ -268,6 +283,7 @@ describe("making the file smaller", () => {
 		expect(dialog).toHaveTextContent("The daemon rewrites 4 GB of data before it starts, and the app shows as starting until then.");
 		expect(dialog).toHaveTextContent("after 10 minutes it stops");
 		expect(dialog).toHaveTextContent("An automatic update that restarts the app runs it too.");
+		expect(dialog).toHaveTextContent("Closing the app meanwhile stops it, leaves the file as it was and ends AO; ask for it again then.");
 		expect(act).not.toHaveBeenCalled();
 		await user.click(within(dialog).getByRole("button", { name: "Shrink at next start" }));
 		await waitFor(() => expect(act.mock.calls[0]?.[0]).toEqual({ kind: "compact" }));

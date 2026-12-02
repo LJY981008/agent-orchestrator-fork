@@ -243,6 +243,10 @@ func Run() error {
 	// else uses it (issue #110).
 	ladoChatRetention := wireLadoChatRetention(cfg, store, log)
 	if err := compactLadoDBAtStartup(context.Background(), cfg, ladoChatRetention); err != nil {
+		if errors.Is(err, errLadoCompactStopped) {
+			log.Info("daemon ends before it started", "reason", err)
+			return nil
+		}
 		return err
 	}
 	if _, err := store.RequeueClaimedReports(context.Background()); err != nil {

@@ -76,7 +76,9 @@ func TestLadoCompactAtStartup(t *testing.T) {
 }
 
 // TestLadoCompactAtStartupStopped: a daemon told to end while it makes the
-// file smaller gives up at once, keeps what it has and goes on with the start.
+// file smaller gives up at once, keeps the rows and the result, and ends
+// instead of starting. The request is gone, so the next start does not try
+// again; a daemon told to end before it began ends too.
 func TestLadoCompactAtStartupStopped(t *testing.T) {
 	cfg, store, retention := newWiredLadoChatRetention(t)
 	raw, err := sql.Open("sqlite", "file:"+filepath.Join(cfg.DataDir, "ao.db")+"?_pragma=busy_timeout(5000)")
@@ -103,7 +105,7 @@ func TestLadoCompactAtStartupStopped(t *testing.T) {
 		}
 	}()
 	began := time.Now()
-	if err := compactLadoDBAtStartup(ctx, cfg, retention); err != nil || time.Since(began) > 5*time.Second {
+	if err := compactLadoDBAtStartup(ctx, cfg, retention); !errors.Is(err, errLadoCompactStopped) || time.Since(began) > 5*time.Second {
 		t.Fatalf("start = %v after %v", err, time.Since(began))
 	}
 	view, err := retention.View(context.Background())
@@ -116,6 +118,17 @@ func TestLadoCompactAtStartupStopped(t *testing.T) {
 	}
 	if err := store.UpsertProject(context.Background(), domain.ProjectRecord{ID: "p", Path: t.TempDir(), RegisteredAt: time.Now().UTC()}); err != nil {
 		t.Fatalf("a write after it: %v", err)
+	}
+	if err := compactLadoDBAtStartup(context.Background(), cfg, retention); err != nil {
+		t.Fatalf("the next start = %v", err)
+	}
+	if view, err := retention.View(context.Background()); err != nil || view.LastCompact.Outcome != domain.LadoRetentionStopped || view.DB.AutoVacuum != 0 {
+		t.Fatalf("the next start compacted: %+v, %v", view.LastCompact, err)
+	}
+	ended, end2 := context.WithCancel(context.Background())
+	end2()
+	if err := compactLadoDBAtStartup(ended, cfg, retention); !errors.Is(err, errLadoCompactStopped) {
+		t.Fatalf("a daemon told to end before = %v", err)
 	}
 }
 

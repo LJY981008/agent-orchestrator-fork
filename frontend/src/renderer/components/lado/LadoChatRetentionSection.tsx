@@ -324,6 +324,11 @@ function RetentionSettings({
 							lastCompact.outcome === "completed"
 								? t("lado.chatRetention.compactSizes", { before: bytes(lastCompact.dbBytesBefore), after: bytes(lastCompact.dbBytesAfter) })
 								: "",
+							// The request was taken before the work: one that AO's end stopped is
+							// not tried again by itself.
+							(lastCompact.outcome === "stopped" || lastCompact.outcome === "interrupted") && !compact.requestedAt
+								? t("lado.chatRetention.compactAskAgain")
+								: "",
 						)}
 					/>
 				) : null}
