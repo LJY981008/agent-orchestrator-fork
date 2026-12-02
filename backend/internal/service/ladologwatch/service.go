@@ -104,6 +104,9 @@ type Deps struct {
 	// the check.
 	Repos   ServiceRepos
 	Notices IncidentNotices
+	// Language tells the developer's response language, read each time a
+	// source down notice is made (issue #116); nil writes them in Korean.
+	Language Language
 	// Clock stamps what the runner records; nil uses time.Now.
 	Clock func() time.Time
 	// NewID gives new source and target ids; nil uses uuid.NewString.
@@ -876,7 +879,7 @@ func (s *Service) checkDown(ctx context.Context, now time.Time) {
 			_, err := s.deps.Notices.AddLadoOrchestratorNotice(ctx, domain.LadoOrchestratorNotice{
 				ProjectID:  run.project,
 				Key:        fmt.Sprintf("log_source_down:%s:%d", run.id, down.Unix()),
-				Text:       domain.LadoNoticeLogSourceDown(name, int(now.Sub(down)/time.Minute)),
+				Text:       domain.LadoNoticeLogSourceDownIn(noticeLanguage(ctx, s.deps.Language), name, int(now.Sub(down)/time.Minute)),
 				OccurredAt: now,
 			})
 			if err != nil {
