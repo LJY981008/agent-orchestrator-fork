@@ -136,14 +136,6 @@ type Language interface {
 	ResponseLanguage(ctx context.Context) domain.LadoResponseLanguage
 }
 
-// language is the response language notices are written in now.
-func (s *Service) language(ctx context.Context) domain.LadoResponseLanguage {
-	if s.deps.Language == nil {
-		return domain.LadoResponseLanguageKorean
-	}
-	return s.deps.Language.ResponseLanguage(ctx)
-}
-
 // Service watches the running workers.
 type Service struct {
 	deps Deps
@@ -165,6 +157,14 @@ func New(deps Deps) *Service {
 		deps.Log = slog.Default()
 	}
 	return &Service{deps: deps, checks: map[string]*identityCheck{}}
+}
+
+// language is the response language notices are written in now.
+func (s *Service) language(ctx context.Context) domain.LadoResponseLanguage {
+	if s.deps.Language == nil {
+		return domain.LadoResponseLanguageKorean
+	}
+	return s.deps.Language.ResponseLanguage(ctx)
 }
 
 // Tick counts the compactions, releases the account limits whose reset
