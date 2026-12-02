@@ -208,6 +208,9 @@ var shippedMigrations = map[int64]string{
 	210: "0210_agent_accounts.sql",
 	211: "0211_account_transitions.sql",
 	212: "0212_session_runtime_released.sql",
+	// 213 to 215 belong to upstream, which shipped them before this fork merged
+	// them; taking one here would make upstream's file be skipped silently.
+	216: "0216_conversation_turn_lookup_indexes.sql",
 }
 
 // burnedVersion reports version numbers that must never be (re)used: they

@@ -23,6 +23,11 @@ jobs:
   mac-update-helper:
     # Keep this on Intel to exercise the x64 release target natively while
     # Swift cross-compiles and lipo-verifies the arm64 helper.
+    # LADO fork: this fork does not target macOS, and GitHub macOS runner
+    # shortages kept its PRs waiting (#114), so skip this job in this repository
+    # only. Upstream the condition is true and the job runs as before. To restore
+    # it here, delete this if line.
+    if: github.repository != 'LJY981008/agent-orchestrator-fork'
     runs-on: macos-26-intel
     timeout-minutes: 15
     defaults:
