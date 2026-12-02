@@ -274,7 +274,7 @@ func (s *Service) startRun(ctx context.Context, run domain.LadoDBChangeRun) erro
 		if len(reasons) > 0 {
 			moved, err := s.transitionAttempts(ctx, run, queued, domain.LadoDBChangeRunAwaitingHuman, "preflight: "+strings.Join(reasons, ", "))
 			if err == nil && moved {
-				s.notice(ctx, run, "db_preflight", domain.LadoNoticeDBChangePreflightBlocked(s.issueOf(ctx, run.TaskID), reasons))
+				s.notice(ctx, run, "db_preflight", domain.LadoNoticeDBChangePreflightBlockedIn(s.language(ctx), s.issueOf(ctx, run.TaskID), reasons))
 			}
 			return err
 		}
@@ -337,7 +337,7 @@ func (s *Service) failRun(ctx context.Context, run domain.LadoDBChangeRun, path,
 	}
 	moved, err := s.transitionAttempts(context.WithoutCancel(ctx), run, []domain.LadoDBChangeRunState{domain.LadoDBChangeRunApplying}, domain.LadoDBChangeRunFailed, reason)
 	if err == nil && moved {
-		s.notice(ctx, run, "db_failed", domain.LadoNoticeDBChangeFailed(s.issueOf(ctx, run.TaskID), cmp.Or(path, "SQL")))
+		s.notice(ctx, run, "db_failed", domain.LadoNoticeDBChangeFailedIn(s.language(ctx), s.issueOf(ctx, run.TaskID), cmp.Or(path, "SQL")))
 	}
 	return err
 }
@@ -462,7 +462,7 @@ func (s *Service) merge(ctx context.Context, run domain.LadoDBChangeRun) error {
 func (s *Service) mergeFailed(ctx context.Context, run domain.LadoDBChangeRun, reason string) error {
 	moved, err := s.transitionAttempts(ctx, run, []domain.LadoDBChangeRunState{domain.LadoDBChangeRunMerging}, domain.LadoDBChangeRunMergeFailed, reason)
 	if err == nil && moved {
-		s.notice(ctx, run, "db_merge_failed", domain.LadoNoticeDBChangeMergeFailed(s.issueOf(ctx, run.TaskID)))
+		s.notice(ctx, run, "db_merge_failed", domain.LadoNoticeDBChangeMergeFailedIn(s.language(ctx), s.issueOf(ctx, run.TaskID)))
 	}
 	return err
 }
@@ -482,6 +482,15 @@ func (s *Service) notice(ctx context.Context, run domain.LadoDBChangeRun, kind, 
 	now := s.now()
 	key := fmt.Sprintf("%s:%s:%d", kind, run.ID, now.UnixMilli())
 	s.addNotice(ctx, run.ProjectID, key, text, now)
+}
+
+// language is the response language orchestrator notices are written in
+// now.
+func (s *Service) language(ctx context.Context) domain.LadoResponseLanguage {
+	if s.deps.Language == nil {
+		return domain.LadoResponseLanguageKorean
+	}
+	return s.deps.Language.ResponseLanguage(ctx)
 }
 
 // addNotice adds an orchestrator notice; a failure is logged.

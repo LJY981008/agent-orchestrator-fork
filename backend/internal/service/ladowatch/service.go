@@ -125,7 +125,23 @@ type Deps struct {
 	// Local is the time zone a Codex reset time is read in; nil uses
 	// time.Local.
 	Local *time.Location
-	Log   *slog.Logger
+	// Language tells the developer's response language, read each time an
+	// account notice is made (issue #116); nil writes them in Korean.
+	Language Language
+	Log      *slog.Logger
+}
+
+// Language reads the developer's response language.
+type Language interface {
+	ResponseLanguage(ctx context.Context) domain.LadoResponseLanguage
+}
+
+// language is the response language notices are written in now.
+func (s *Service) language(ctx context.Context) domain.LadoResponseLanguage {
+	if s.deps.Language == nil {
+		return domain.LadoResponseLanguageKorean
+	}
+	return s.deps.Language.ResponseLanguage(ctx)
 }
 
 // Service watches the running workers.

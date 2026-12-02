@@ -132,6 +132,9 @@ type Deps struct {
 	// ladoverify.CommandEnv takes AO's variables and the tokens out; nil
 	// uses os.Environ.
 	Env func() []string
+	// Language tells the developer's response language, read each time an
+	// orchestrator notice is made (issue #116); nil writes them in Korean.
+	Language Language
 	// Clock stamps records; nil uses time.Now.
 	Clock func() time.Time
 	// NewID returns a new unique id; nil uses uuid.NewString.
@@ -139,6 +142,11 @@ type Deps struct {
 	Log   *slog.Logger
 	// Interval is how often the loop runs; zero uses 15 seconds.
 	Interval time.Duration
+}
+
+// Language reads the developer's response language.
+type Language interface {
+	ResponseLanguage(ctx context.Context) domain.LadoResponseLanguage
 }
 
 // Service is LADO's database change service.
