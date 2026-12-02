@@ -662,41 +662,110 @@ func LadoLogPlanHeldMinCount(minCount int) string {
 	return fmt.Sprintf("보류(%d회 미만)", minCount)
 }
 
-// The log watch notice lines (docs/LJY-PRD/TDD.md §5.1). The exception kind
-// and display names come from production logs and settings, so they are
-// cleaned to one line without backticks before they go in.
+// The log watch notice lines (docs/LJY-PRD/TDD.md §5.1), in Korean and in
+// English (issue #116). The exception kind and display names come from
+// production logs and settings, so they are cleaned to one line without
+// backticks before they go in.
 const (
 	ladoNoticeLogIncident   = "서버 오류 감지 — #%d (%s, %d회, %s)"
 	ladoNoticeLogRecurred   = "서버 오류 감지 — #%d (%s, 이전 #%d, %s)"
 	ladoNoticeLogBurst      = "오류 폭주 — 시간당 이슈 상한 %d개에 닿아 이슈 없이 기록합니다"
 	ladoNoticeLogSourceDown = "로그 출처 끊김 — %s, %d분"
 	ladoLogNoticeKindRunes  = 120
+
+	ladoNoticeLogIncidentEn   = "server error detected — #%d (%s, seen %dx, %s)"
+	ladoNoticeLogRecurredEn   = "server error detected — #%d (%s, previously #%d, %s)"
+	ladoNoticeLogBurstEn      = "error burst — reached the hourly cap of %d issues, recording without issues"
+	ladoNoticeLogSourceDownEn = "log source disconnected — %s, %d min"
 )
+
+// ladoLogPlansEn are the plan parts of the incident notices in English.
+var ladoLogPlansEn = map[string]string{
+	LadoLogPlanRequested: "plan requested",
+	LadoLogPlanHeldCap:   "held (cap)",
+	LadoLogPlanOff:       "auto plan off",
+	LadoLogPlanFailed:    "held (plan request failed)",
+}
+
+// ladoLogNoticePlan is the cleaned plan part of a notice in lang. A plan
+// part of LadoLogPlan* or LadoLogPlanHeldMinCount is put in English for an
+// English notice; any other text goes in as it is.
+func ladoLogNoticePlan(lang LadoResponseLanguage, plan string) string {
+	if !ladoNoticeKorean(lang) {
+		if en, ok := ladoLogPlansEn[plan]; ok {
+			plan = en
+		} else if n, ok := ladoLogPlanMinCount(plan); ok {
+			plan = fmt.Sprintf("held (seen under %dx)", n)
+		}
+	}
+	return ladoLogNoticeText(plan)
+}
+
+// ladoLogPlanMinCount reads the count back from a LadoLogPlanHeldMinCount
+// text.
+func ladoLogPlanMinCount(plan string) (int, bool) {
+	var n int
+	if _, err := fmt.Sscanf(plan, "보류(%d회 미만)", &n); err != nil {
+		return 0, false
+	}
+	if LadoLogPlanHeldMinCount(n) != plan {
+		return 0, false
+	}
+	return n, true
+}
 
 // LadoNoticeLogIncident is the line for a new incident's issue: its kind,
 // how often it was seen and what became of the plan request (LadoLogPlan*).
 func LadoNoticeLogIncident(issue int, kind string, count int, plan string) string {
-	return ladoNoticeLine(ladoNoticeLogIncident, issue, ladoLogNoticeKind(kind), count, ladoLogNoticeText(plan))
+	return LadoNoticeLogIncidentIn(LadoResponseLanguageKorean, issue, kind, count, plan)
+}
+
+// LadoNoticeLogIncidentIn is LadoNoticeLogIncident in lang. plan is the
+// Korean LadoLogPlan* text; an English notice puts it in English.
+func LadoNoticeLogIncidentIn(lang LadoResponseLanguage, issue int, kind string, count int, plan string) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeLogIncident, ladoNoticeLogIncidentEn),
+		issue, ladoLogNoticeKind(lang, kind), count, ladoLogNoticePlan(lang, plan))
 }
 
 // LadoNoticeLogRecurred is the line for a new issue of a fingerprint whose
 // earlier issue was closed.
 func LadoNoticeLogRecurred(issue, previous int, kind, plan string) string {
-	return ladoNoticeLine(ladoNoticeLogRecurred, issue, ladoLogNoticeKind(kind), previous, ladoLogNoticeText(plan))
+	return LadoNoticeLogRecurredIn(LadoResponseLanguageKorean, issue, previous, kind, plan)
+}
+
+// LadoNoticeLogRecurredIn is LadoNoticeLogRecurred in lang, with plan as in
+// LadoNoticeLogIncidentIn.
+func LadoNoticeLogRecurredIn(lang LadoResponseLanguage, issue, previous int, kind, plan string) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeLogRecurred, ladoNoticeLogRecurredEn),
+		issue, ladoLogNoticeKind(lang, kind), previous, ladoLogNoticePlan(lang, plan))
 }
 
 // LadoNoticeLogBurst is the line for a project that reached its hourly issue
 // cap.
-func LadoNoticeLogBurst(issueCap int) string { return ladoNoticeLine(ladoNoticeLogBurst, issueCap) }
+func LadoNoticeLogBurst(issueCap int) string {
+	return LadoNoticeLogBurstIn(LadoResponseLanguageKorean, issueCap)
+}
+
+// LadoNoticeLogBurstIn is LadoNoticeLogBurst in lang.
+func LadoNoticeLogBurstIn(lang LadoResponseLanguage, issueCap int) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeLogBurst, ladoNoticeLogBurstEn), issueCap)
+}
 
 // LadoNoticeLogSourceDown is the line for a source disconnected for minutes.
 func LadoNoticeLogSourceDown(name string, minutes int) string {
-	return ladoNoticeLine(ladoNoticeLogSourceDown, ladoLogNoticeText(name), minutes)
+	return LadoNoticeLogSourceDownIn(LadoResponseLanguageKorean, name, minutes)
+}
+
+// LadoNoticeLogSourceDownIn is LadoNoticeLogSourceDown in lang.
+func LadoNoticeLogSourceDownIn(lang LadoResponseLanguage, name string, minutes int) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeLogSourceDown, ladoNoticeLogSourceDownEn),
+		ladoLogNoticeText(name), minutes)
 }
 
 // ladoLogNoticeKind keeps the characters an exception kind or location may
-// have in a title, and cuts it.
-func ladoLogNoticeKind(kind string) string {
+// have in a title, and cuts it. An empty kind is "오류", or "error" in
+// English.
+func ladoLogNoticeKind(lang LadoResponseLanguage, kind string) string {
 	var b strings.Builder
 	for _, r := range kind {
 		if r < utf8.RuneSelf && (r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || strings.ContainsRune("_.:$<>/-", r)) {
@@ -708,7 +777,7 @@ func ladoLogNoticeKind(kind string) string {
 		out = out[:ladoLogNoticeKindRunes]
 	}
 	if out == "" {
-		return "오류"
+		return ladoNoticeText(lang, "오류", "error")
 	}
 	return out
 }

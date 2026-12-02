@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 func TestLadoWatchDefaults(t *testing.T) {
@@ -292,5 +293,139 @@ func TestLadoPlanWorkerSessionRole(t *testing.T) {
 	if (LadoPlanWorkerSession{Role: LadoPlanRoleDesigner}).SessionRole() != LadoSessionDesigner ||
 		(LadoPlanWorkerSession{Role: LadoPlanRoleCritic}).SessionRole() != LadoSessionCritic {
 		t.Fatal("plan worker roles do not map to the timings roles")
+	}
+}
+
+func TestLadoNoticeAccountLinesIn(t *testing.T) {
+	seoul := time.FixedZone("KST", 9*60*60)
+	now := time.Date(2026, 11, 10, 14, 0, 0, 0, seoul)
+	reset := time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC) // 19:00 KST
+	reasons := []LadoLimitReleaseReason{
+		LadoLimitReleaseReset, LadoLimitReleaseAccountChanged, LadoLimitReleaseManual,
+		LadoLimitReleaseTurnCompleted, "other",
+	}
+	keys := []string{"claude:device-claude", "codex:work", "bad key"}
+	for _, lang := range []LadoResponseLanguage{LadoResponseLanguageKorean, ""} {
+		for _, key := range keys {
+			for _, guessed := range []bool{false, true} {
+				if got, want := LadoNoticeAccountLimitedIn(lang, key, reset, guessed, now, seoul), LadoNoticeAccountLimited(key, reset, guessed, now, seoul); got != want {
+					t.Errorf("%q limited = %q, want %q", lang, got, want)
+				}
+			}
+			for _, reason := range reasons {
+				if got, want := LadoNoticeAccountReleasedIn(lang, key, reason, 2), LadoNoticeAccountReleased(key, reason, 2); got != want {
+					t.Errorf("%q released = %q, want %q", lang, got, want)
+				}
+			}
+		}
+	}
+	en := LadoResponseLanguageEnglish
+	for _, tc := range []struct{ got, want string }{
+		{LadoNoticeAccountLimitedIn(en, "claude:device-claude", reset, false, now, seoul), "LADO 알림: Claude account limit — new workers wait, resets at 19:00"},
+		{LadoNoticeAccountLimitedIn(en, "codex:work", reset, true, now, seoul), "LADO 알림: Codex account (work) limit — new workers wait, resets at 19:00 (estimated)"},
+		{LadoNoticeAccountLimitedIn(en, "claude:device-claude", reset.Add(12*time.Hour), false, now, seoul), "LADO 알림: Claude account limit — new workers wait, resets at 11/11 07:00"},
+		{LadoNoticeAccountReleasedIn(en, "claude:device-claude", LadoLimitReleaseAccountChanged, 3), "LADO 알림: Claude account limit released (account changed) — rechecking 3 account-limited wait(s)"},
+		{LadoNoticeAccountReleasedIn(en, "claude:sub", LadoLimitReleaseManual, 0), "LADO 알림: Claude account (sub) limit released (released by hand) — rechecking 0 account-limited wait(s)"},
+		{LadoNoticeAccountReleasedIn(en, "codex:device-codex", LadoLimitReleaseReset, 1), "LADO 알림: Codex account limit released (reset) — rechecking 1 account-limited wait(s)"},
+		{LadoNoticeAccountReleasedIn(en, "codex:device-codex", LadoLimitReleaseTurnCompleted, 2), "LADO 알림: Codex account limit released (work resumed) — rechecking 2 account-limited wait(s)"},
+		{LadoNoticeAccountReleasedIn(en, "codex:device-codex", "other", 2), "LADO 알림: Codex account limit released (unknown reason) — rechecking 2 account-limited wait(s)"},
+		{LadoNoticeAccountReleasedIn(en, "bad key", LadoLimitReleaseReset, 2), "LADO 알림: account (bad key) limit released (reset) — rechecking 2 account-limited wait(s)"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("English notice = %q, want %q", tc.got, tc.want)
+		}
+	}
+	for _, lang := range ladoNoticeNonKoreanInternal() {
+		for _, key := range keys {
+			checkLadoNoticeEnglishInternal(t, LadoNoticeAccountLimitedIn(lang, key, reset, true, now, seoul))
+			for _, reason := range reasons {
+				checkLadoNoticeEnglishInternal(t, LadoNoticeAccountReleasedIn(lang, key, reason, 2))
+			}
+		}
+	}
+	for _, lang := range []LadoResponseLanguage{LadoResponseLanguageKorean, en} {
+		if line := LadoNoticeAccountLimitedIn(lang, "claude:"+strings.Repeat("a", 300), reset, false, now, seoul); len([]rune(line)) > LadoNoticeMaxRunes {
+			t.Fatalf("a long %q account makes a %d-rune line", lang, len([]rune(line)))
+		}
+	}
+}
+
+func TestLadoAlertNoticeLinesIn(t *testing.T) {
+	alerts := []LadoAlert{
+		{Kind: LadoAlertTaskCost, Level: 1, Value: 123_45, Threshold: 100_00},
+		{Kind: LadoAlertTaskCost, Level: 2, Value: 201_00, Threshold: 100_00},
+		{Kind: LadoAlertSessionCost, SessionID: "mer-7", Level: 1, Value: 31_00, Threshold: 30_00},
+		{Kind: LadoAlertSessionCost, SessionID: "mer-7", Level: 2, Value: 61_00, Threshold: 30_00},
+		{Kind: LadoAlertSessionCompactions, SessionID: "mer-7", Level: 1, Value: 3, Threshold: 3},
+		{Kind: LadoAlertLimited, SessionID: "mer-7", Level: 1},
+		{Kind: LadoAlertLimitResumed, SessionID: "mer-7", Level: 2, Value: 2, Threshold: 3},
+		{Kind: LadoAlertStallNudged, SessionID: "mer-7", Level: 1, Value: 120},
+		{Kind: LadoAlertStalled, SessionID: "mer-7", Level: 1, Value: 240},
+		{Kind: LadoAlertAgentUnavailable, Level: 1},
+		{Kind: LadoAlertConflictUnresolved, SessionID: "run-1", Level: 1},
+		{Kind: "weather", SessionID: "s"},
+	}
+	want := []string{
+		"LADO 알림: #42 task cost estimate $123.45, over the $100.00 threshold",
+		"LADO 알림: #42 task cost estimate $201.00, over twice the $100.00 threshold",
+		"LADO 알림: #42 session mer-7 cost estimate $31.00, over the $30.00 threshold",
+		"LADO 알림: #42 session mer-7 cost estimate $61.00, over twice the $30.00 threshold",
+		"LADO 알림: #42 session mer-7 compacted 3 times (threshold 3) — check whether to split the part further",
+		"LADO 알림: #42 session mer-7 stopped at its usage limit",
+		"LADO 알림: #42 session mer-7 was sent the limit resume message (2/3)",
+		"LADO 알림: #42 session mer-7 stalled for over 120 min; sent a nudge",
+		"LADO 알림: #42 session mer-7 stalled for over 240 min",
+		"LADO 알림: #42 the agent executable cannot be used, so the worker waits",
+		"LADO 알림: #42 LADO could not resolve the PR conflict of run run-1 — resolve it yourself",
+		"LADO 알림: #42 session s alert weather",
+	}
+	for i, a := range alerts {
+		for _, lang := range []LadoResponseLanguage{LadoResponseLanguageKorean, ""} {
+			if got := a.LineIn(lang, 42); got != a.Line(42) {
+				t.Errorf("%q %s line = %q, want %q", lang, a.Kind, got, a.Line(42))
+			}
+		}
+		if got := a.LineIn(LadoResponseLanguageEnglish, 42); got != want[i] {
+			t.Errorf("English %s level %d line = %q, want %q", a.Kind, a.Level, got, want[i])
+		}
+		for _, lang := range ladoNoticeNonKoreanInternal() {
+			checkLadoNoticeEnglishInternal(t, a.LineIn(lang, 42))
+		}
+	}
+	long := LadoAlert{Kind: LadoAlertSessionCompactions, SessionID: SessionID(strings.Repeat("s", 300)), Value: 3, Threshold: 3}
+	for _, lang := range []LadoResponseLanguage{LadoResponseLanguageKorean, LadoResponseLanguageEnglish} {
+		if got := []rune(long.LineIn(lang, 1)); len(got) != LadoNoticeMaxRunes {
+			t.Fatalf("a long %q line has %d runes, want it cut to %d", lang, len(got), LadoNoticeMaxRunes)
+		}
+	}
+}
+
+// ladoNoticeNonKoreanInternal are the response languages other than Korean.
+func ladoNoticeNonKoreanInternal() []LadoResponseLanguage {
+	var out []LadoResponseLanguage
+	for _, l := range LadoResponseLanguages() {
+		if l != LadoResponseLanguageKorean {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// checkLadoNoticeEnglishInternal fails unless line keeps the Korean prefix,
+// fits one notice and has no Hangul after the prefix.
+func checkLadoNoticeEnglishInternal(t *testing.T, line string) {
+	t.Helper()
+	body, ok := strings.CutPrefix(line, LadoNoticePrefix)
+	if !ok {
+		t.Errorf("notice %q does not start with %q", line, LadoNoticePrefix)
+	}
+	if len([]rune(line)) > LadoNoticeMaxRunes || strings.Contains(line, "\n") {
+		t.Errorf("notice %q is longer than one notice", line)
+	}
+	for _, r := range body {
+		if unicode.Is(unicode.Hangul, r) {
+			t.Errorf("English notice %q has Korean in its body", line)
+			return
+		}
 	}
 }

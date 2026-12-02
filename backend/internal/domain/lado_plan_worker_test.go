@@ -306,3 +306,70 @@ func TestLadoNoticeLines(t *testing.T) {
 		}
 	}
 }
+
+func TestLadoNoticeLinesIn(t *testing.T) {
+	ko := domain.LadoResponseLanguageKorean
+	en := domain.LadoResponseLanguageEnglish
+	pr := "https://github.com/acme/demo/pull/41"
+	// Korean and a language LADO does not know keep the Korean lines.
+	for _, lang := range []domain.LadoResponseLanguage{ko, "", "xx"} {
+		for _, tc := range []struct{ got, want string }{
+			{domain.LadoNoticeRequestedIn(lang, 27), domain.LadoNoticeRequested(27)},
+			{domain.LadoNoticeRevisionIn(lang, 27, 2), domain.LadoNoticeRevision(27, 2)},
+			{domain.LadoNoticePlanFailedIn(lang, 27, domain.LadoPlanWorkerTimedOut), domain.LadoNoticePlanFailed(27, domain.LadoPlanWorkerTimedOut)},
+			{domain.LadoNoticeStartedIn(lang, 27), domain.LadoNoticeStarted(27)},
+			{domain.LadoNoticePROpenedIn(lang, 27, pr), domain.LadoNoticePROpened(27, pr)},
+			{domain.LadoNoticePROpenedIn(lang, 27, "x"), domain.LadoNoticePROpened(27, "x")},
+			{domain.LadoNoticeCompletedIn(lang, 27), domain.LadoNoticeCompleted(27)},
+			{domain.LadoNoticeRunFailedIn(lang, 27, "new_code"), domain.LadoNoticeRunFailed(27, "new_code")},
+		} {
+			if tc.got != tc.want {
+				t.Errorf("%q notice = %q, want %q", lang, tc.got, tc.want)
+			}
+		}
+	}
+	if got := domain.LadoNoticeStartedIn(ko, 27); got != "LADO 알림: #27 실행 시작" {
+		t.Fatalf("Korean started = %q", got)
+	}
+
+	want := []struct{ got, want string }{
+		{domain.LadoNoticeRequestedIn(en, 27), "LADO 알림: #27 plan request taken — the plan worker writes it"},
+		{domain.LadoNoticeRevisionIn(en, 27, 2), "LADO 알림: #27 plan revision 2 — check it on the board"},
+		{domain.LadoNoticePlanFailedIn(en, 27, domain.LadoPlanWorkerTimedOut), "LADO 알림: #27 plan failed: timed out"},
+		{domain.LadoNoticeStartedIn(en, 27), "LADO 알림: #27 run started"},
+		{domain.LadoNoticePROpenedIn(en, 27, pr), "LADO 알림: #27 PR #41 opened"},
+		{domain.LadoNoticePROpenedIn(en, 27, "https://example.com/review"), "LADO 알림: #27 PR opened"},
+		{domain.LadoNoticeCompletedIn(en, 27), "LADO 알림: #27 done"},
+		{domain.LadoNoticeRunFailedIn(en, 27, domain.LadoFailedEndedWithoutPR), "LADO 알림: #27 run failed: ended without a PR"},
+		{domain.LadoNoticePlanFailedIn(en, 1, "something_new"), "LADO 알림: #1 plan failed: unknown reason"},
+	}
+	for _, tc := range want {
+		if tc.got != tc.want {
+			t.Errorf("English notice = %q, want %q", tc.got, tc.want)
+		}
+	}
+	// Every other language takes the English lines, with every reason.
+	codes := []string{
+		domain.LadoPlanWorkerSpawnFailed, domain.LadoPlanWorkerNoPlan, domain.LadoPlanWorkerTimedOut,
+		domain.LadoPlanWorkerAgentUnsupported, domain.LadoFailedTimedOut, domain.LadoFailedEndedWithoutPR,
+		domain.LadoFailedAttemptsExhausted, "unknown",
+	}
+	for _, lang := range ladoNoticeNonKorean {
+		if got := domain.LadoNoticeStartedIn(lang, 9); got != "LADO 알림: #9 run started" {
+			t.Errorf("%q started = %q", lang, got)
+		}
+		for _, code := range codes {
+			checkLadoNoticeEnglish(t, domain.LadoNoticePlanFailedIn(lang, 9, code))
+			checkLadoNoticeEnglish(t, domain.LadoNoticeRunFailedIn(lang, 9, code))
+		}
+		checkLadoNoticeEnglish(t, domain.LadoNoticeRequestedIn(lang, 9))
+		checkLadoNoticeEnglish(t, domain.LadoNoticeRevisionIn(lang, 9, 3))
+		checkLadoNoticeEnglish(t, domain.LadoNoticePROpenedIn(lang, 9, pr))
+		checkLadoNoticeEnglish(t, domain.LadoNoticeCompletedIn(lang, 9))
+	}
+	// A notice in either language is cut to one line.
+	for _, lang := range []domain.LadoResponseLanguage{ko, en} {
+		long := domain.LadoNoticePlanFailedIn(lang, 1<<62, strings.Repeat("x", 300))
+		checkLadoNoticeShape(t, long)
+	}
+}
