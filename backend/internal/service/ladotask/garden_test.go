@@ -272,11 +272,30 @@ func TestGardenAsksEachProjectEveryHalfHour(t *testing.T) {
 	if n := gardens.askedCount(); n != 2 {
 		t.Fatalf("asked %d times; a project out of LADO mode is not asked", n)
 	}
+	// A run requested before the mode went off ends instead of waiting, so it
+	// holds no other project's run (review of #117): another project that is
+	// due gets its run and its gardener.
 	gardens.worklist = "- [[x]]"
 	run := gardens.request(t, "demo")
+	zeta, _, err := pf.store.GetProject(ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zeta.ID, zeta.Path = "zeta", t.TempDir()
+	if err := pf.store.UpsertProject(ctx, zeta); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pf.store.SetLadoMode(ctx, "zeta", true, pf.now); err != nil {
+		t.Fatal(err)
+	}
+	gardens.due["zeta"] = ladoknowledge.GardenTriggerStaleCount
 	pf.svc.DriveKnowledgeGardens(ctx)
-	if got := gardens.activeRun(t, "demo"); got.WaitingReason != domain.LadoWaitingModeOff || len(pf.sessions.spawns()) != 0 {
-		t.Fatalf("run %+v (%s); want it waiting for LADO mode", got, run.ID)
+	if got := gardens.lastEnded(t, "demo"); got.ID != run.ID || got.State != ladoknowledge.GardenStateFailed || got.FailureCode != GardenFailedModeOff {
+		t.Fatalf("demo's run = %+v; want it failed as %s", got, GardenFailedModeOff)
+	}
+	pf.svc.DriveKnowledgeGardens(ctx)
+	if got := gardens.activeRun(t, "zeta"); got.SessionID == "" || len(pf.sessions.spawns()) != 1 {
+		t.Fatalf("zeta's run = %+v, %d spawns; want its gardener started", got, len(pf.sessions.spawns()))
 	}
 }
 

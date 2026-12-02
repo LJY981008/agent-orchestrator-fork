@@ -14,6 +14,7 @@ vi.mock("../../lib/lado", async (original) => ({
 	restoreLadoKnowledgeArchive: vi.fn(),
 	updateLadoKnowledgeGarden: vi.fn(),
 	requestLadoKnowledgeGardenRun: vi.fn(),
+	fetchLadoProjectSettings: vi.fn(),
 }));
 
 const dir = "/home/u/.ao/data/lado/knowledge/demo";
@@ -90,8 +91,11 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+const ladoSettings = (ladoMode: boolean) => ({ ladoMode }) as unknown as lado.LadoProjectSettings;
+
 beforeEach(() => {
 	vi.mocked(lado.fetchLadoKnowledge).mockResolvedValue(knowledge);
+	vi.mocked(lado.fetchLadoProjectSettings).mockResolvedValue(ladoSettings(true));
 });
 
 describe("LadoProjectKnowledgeCard", () => {
@@ -409,6 +413,19 @@ describe("LadoProjectKnowledgeCard", () => {
 		expect(last).toHaveTextContent("Failed — ran over 60 minutes");
 		expect(last).toHaveTextContent("0 archived · 0 merged · 0 updated · 0 confirmed · 1 restored");
 		expect(screen.queryByTestId("lado-knowledge-garden-report")).not.toBeInTheDocument();
+	});
+
+	it("does not offer to tidy a project out of LADO mode, and names a run that ended for it", async () => {
+		vi.mocked(lado.fetchLadoProjectSettings).mockResolvedValue(ladoSettings(false));
+		vi.mocked(lado.fetchLadoKnowledge).mockResolvedValue({
+			...knowledge,
+			garden: { settings: gardenSettings, runs: [run("r3", { state: "failed", failureCode: "lado_mode_off", hasReport: false, startedAt: undefined })] },
+		});
+		renderCard();
+		expect(await screen.findByTestId("lado-knowledge-garden-mode-off")).toHaveTextContent("Turn LADO mode on first.");
+		expect(screen.getByTestId("lado-knowledge-garden-run")).toBeDisabled();
+		expect(screen.getByTestId("lado-knowledge-garden-last")).toHaveTextContent("LADO mode was off before the session started");
+		expect(lado.requestLadoKnowledgeGardenRun).not.toHaveBeenCalled();
 	});
 
 	it("tidies now and says when there was nothing to do", async () => {

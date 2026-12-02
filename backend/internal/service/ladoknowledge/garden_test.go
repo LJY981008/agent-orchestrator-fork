@@ -607,3 +607,21 @@ func TestGardenDamagedState(t *testing.T) {
 	}
 	e.startRun()
 }
+
+// A project out of LADO mode gets no run, manual or not: its gardener could
+// write nothing, and its run would wait and hold every other project's runs
+// (review of #117).
+func TestGardenRunNeedsLadoMode(t *testing.T) {
+	e := newEnv(t)
+	e.areaNotes()
+	e.store.mu.Lock()
+	e.store.lado["app"] = false
+	e.store.mu.Unlock()
+	for _, trigger := range []string{GardenTriggerManual, GardenTriggerNoteCount} {
+		_, err := e.svc.RequestGardenRun(bg, "app", trigger)
+		wantCode(t, err, CodeNotLadoProject)
+	}
+	if v := e.garden(); v.Active != nil || len(v.Runs) != 0 {
+		t.Fatalf("garden = %+v; want no run", v)
+	}
+}

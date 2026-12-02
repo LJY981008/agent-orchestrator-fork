@@ -61,6 +61,10 @@
 - ADR 0010 의 Out of scope 에서 "merging duplicate or stale notes" 를 빼고 0015 를 가리켰다.
 - TDD §4.5(지식 폴더의 새 파일), §5.1(보관·합치기·되돌리기·확인, 목차 우선순위, 정원사), §13(라우트 3줄), §15(#113 기록).
 
+## 리뷰 반영
+
+- **LADO 모드가 꺼진 프로젝트의 실행이 영원히 대기하며 다른 프로젝트의 자동 정리를 막았다**(PR #117 리뷰). 지식 카드는 LADO 모드와 상관없이 그려지고 `RequestGardenRun` 이 모드를 보지 않아, 모드가 꺼진 프로젝트에 `requested` 실행이 생겼다. 루프는 그 실행을 `lado_mode_off` 로 대기만 시켰고(시간 초과는 세션이 있는 실행에만 걸림), 진행 중 실행이 있으면 다른 프로젝트를 묻지 않았다. 고친 것: `RequestGardenRun` 이 LADO 모드가 아닌 프로젝트를 `LADO_KNOWLEDGE_NOT_LADO_PROJECT` 로 거절하고, 요청 뒤 모드가 꺼진 실행은 루프가 실패 코드 `lado_mode_off` 로 끝낸다(설정 읽기 실패는 다음 패스에 다시 본다). 카드의 "지금 정리" 는 모드가 꺼져 있으면 비활성이고 이유를 보인다. 테스트: `TestGardenRunNeedsLadoMode`(ladoknowledge), `TestGardenAsksEachProjectEveryHalfHour` 가 모드가 꺼진 실행이 끝난 뒤 다른 프로젝트의 실행이 요청·시작되는지 본다(ladotask), 카드 vitest.
+
 ## 후속
 
 - 새 오류 코드(`LADO_KNOWLEDGE_UNCHECKABLE`·`INVALID_GARDEN`·`GARDEN_LIMIT`·`GARDEN_CLOSED`, `LADO_GARDENER_REQUIRED`)의 앱 문구: `lib/lado-errors.ts` 가 계획 경로 밖이라 지금은 데몬 메시지를 그대로 보인다.

@@ -399,7 +399,8 @@ func (s *Service) GardenDue(ctx context.Context, projectID domain.ProjectID) (st
 // returned as it is. When the work list (GardenWorklist) is empty no
 // session is needed: the run ends at once as nothing_to_do, which only moves
 // the last run's time. A folder of another repository is
-// LADO_KNOWLEDGE_FOREIGN.
+// LADO_KNOWLEDGE_FOREIGN, a project not in LADO mode
+// LADO_KNOWLEDGE_NOT_LADO_PROJECT.
 func (s *Service) RequestGardenRun(ctx context.Context, projectID domain.ProjectID, trigger string) (GardenRun, error) {
 	if !slices.Contains(GardenTriggers, trigger) {
 		return GardenRun{}, apierr.Invalid(CodeInvalidGarden, "trigger is one of "+strings.Join(GardenTriggers, ", ")+".", map[string]any{"field": "trigger"})
@@ -407,6 +408,16 @@ func (s *Service) RequestGardenRun(ctx context.Context, projectID domain.Project
 	p, err := s.project(ctx, projectID)
 	if err != nil {
 		return GardenRun{}, err
+	}
+	// A gardener of a project not in LADO mode could write nothing (writer),
+	// and its run would wait for its session until the mode came back,
+	// holding every other project's runs: refuse it up front.
+	settings, err := s.store.LadoProjectSettings(ctx, projectID)
+	if err != nil {
+		return GardenRun{}, apierr.Internal(CodeFailed, "LADO could not read the project's settings")
+	}
+	if !settings.LadoMode {
+		return GardenRun{}, apierr.Conflict(CodeNotLadoProject, "Only a LADO mode project's knowledge is tidied. Turn LADO mode on first.", nil)
 	}
 	sv, err := s.survey(ctx, p)
 	if err != nil {

@@ -42,7 +42,8 @@ const (
 
 // Why a run waits for its session, beside the plan workers' reasons
 // (domain.LadoPlanWaitingMemory, domain.LadoWaitingAccountLimited,
-// domain.LadoWaitingAgentUnavailable, domain.LadoWaitingModeOff).
+// domain.LadoWaitingAgentUnavailable). A project out of LADO mode does not
+// wait: its run ends as GardenFailedModeOff.
 const (
 	// GardenWaitingBusy: another project's gardener runs; one runs at a time.
 	GardenWaitingBusy = "gardener_busy"
@@ -58,6 +59,9 @@ const (
 	// GardenFailedEmptyWorklist: the work list emptied between the request
 	// and the start, so no session started.
 	GardenFailedEmptyWorklist = "empty_worklist"
+	// GardenFailedModeOff: the project left LADO mode before the run's
+	// session started.
+	GardenFailedModeOff = "lado_mode_off"
 )
 
 // Gardens is the knowledge gardener's state the loop drives.
@@ -259,8 +263,9 @@ func (s *Service) setGardenWaiting(ctx context.Context, r ladoknowledge.ActiveGa
 	}
 }
 
-// startGardener starts a requested run's session when LADO mode, memory, the
-// account and the agent allow, and records why it waits otherwise. A session
+// startGardener starts a requested run's session when memory, the account
+// and the agent allow, and records why it waits otherwise. A run of a project
+// out of LADO mode ends as GardenFailedModeOff. A session
 // AO started for the run's last attempt, before a restart or a lost reply,
 // is the run's. It reports whether a session runs now.
 func (s *Service) startGardener(ctx context.Context, r ladoknowledge.ActiveGardenRun, settings domain.LadoDispatchSettings, now time.Time) bool {
@@ -273,10 +278,18 @@ func (s *Service) startGardener(ctx context.Context, r ladoknowledge.ActiveGarde
 			return s.recordGardener(ctx, r, rec.ID, worker)
 		}
 	}
+	switch mode, err := s.deps.Store.LadoProjectSettings(ctx, project); {
+	case err != nil:
+		s.deps.Log.Warn("LADO could not read the project's settings; the knowledge gardener tries again", "project", project, "run", run.ID, "err", err)
+		return false
+	case !mode.LadoMode:
+		// Its gardener could write nothing, and a run that waited for the
+		// mode would hold every other project's runs: end it.
+		s.failGardener(ctx, project, run.ID, "", GardenFailedModeOff, "LADO mode is off for the project")
+		return false
+	}
 	var waiting string
 	switch {
-	case !s.ladoMode(ctx, project):
-		waiting = domain.LadoWaitingModeOff
 	case settings.HoldOnMemoryTight && s.deps.Queue != nil && s.deps.Queue.MemoryTight(ctx):
 		waiting = domain.LadoPlanWaitingMemory
 	default:

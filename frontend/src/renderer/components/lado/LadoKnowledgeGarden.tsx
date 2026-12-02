@@ -8,7 +8,7 @@
 // LADO recorded and the session's reason, and asks for a run now.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useRequestLadoKnowledgeGardenRun, useUpdateLadoKnowledgeGarden } from "../../hooks/useLado";
+import { useLadoProjectSettings, useRequestLadoKnowledgeGardenRun, useUpdateLadoKnowledgeGarden } from "../../hooks/useLado";
 import type { MessageKey } from "../../i18n/messages";
 import {
 	LADO_KNOWLEDGE_MAX_NOTES,
@@ -79,6 +79,7 @@ const failureKeys: Partial<Record<string, MessageKey>> = {
 	ended_without_report: "lado.knowledge.garden.failure.ended_without_report",
 	no_report: "lado.knowledge.garden.failure.no_report",
 	empty_worklist: "lado.knowledge.garden.failure.empty_worklist",
+	lado_mode_off: "lado.knowledge.garden.failure.lado_mode_off",
 };
 
 function sameSettings(a: LadoKnowledgeGardenSettings, b: LadoKnowledgeGardenSettings): boolean {
@@ -95,6 +96,9 @@ function sameSettings(a: LadoKnowledgeGardenSettings, b: LadoKnowledgeGardenSett
 export function LadoKnowledgeGarden({ projectId, garden }: { projectId: string; garden: Garden }) {
 	const { t } = useTranslation();
 	const request = useRequestLadoKnowledgeGardenRun(projectId);
+	// The daemon refuses a run of a project out of LADO mode, whose gardener
+	// could write nothing; the button says so before it is pressed.
+	const modeOff = useLadoProjectSettings(projectId).data?.ladoMode === false;
 	const active = garden.active;
 	const last = garden.runs[0];
 	const tidyNow = () => {
@@ -119,7 +123,8 @@ export function LadoKnowledgeGarden({ projectId, garden }: { projectId: string; 
 					variant="ghost"
 					size="sm"
 					className="text-settings-muted hover:text-settings-label"
-					disabled={request.isPending || Boolean(active)}
+					disabled={request.isPending || Boolean(active) || modeOff}
+					title={modeOff ? t("lado.knowledge.garden.needsLadoMode") : undefined}
 					data-testid="lado-knowledge-garden-run"
 					onClick={tidyNow}
 				>
@@ -128,6 +133,11 @@ export function LadoKnowledgeGarden({ projectId, garden }: { projectId: string; 
 			}
 		>
 			<GardenSettingsForm projectId={projectId} saved={garden.settings} />
+			{modeOff ? (
+				<p className="settings-content-row text-caption leading-4 text-settings-muted" role="status" data-testid="lado-knowledge-garden-mode-off">
+					{t("lado.knowledge.garden.needsLadoMode")}
+				</p>
+			) : null}
 			{request.isError || nothingToDo ? (
 				<p
 					role={request.isError ? "alert" : "status"}
