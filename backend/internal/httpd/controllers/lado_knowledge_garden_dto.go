@@ -1,7 +1,7 @@
 package controllers
 
 // LADO fork: DTOs of archiving, merging, confirming and the knowledge
-// gardener (issue #113, docs/LJY-PRD/adr/0014-knowledge-archive-and-gardener.md).
+// gardener (issue #113, docs/LJY-PRD/adr/0015-knowledge-archive-and-gardener.md).
 
 import (
 	"time"

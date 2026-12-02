@@ -1,7 +1,7 @@
 # 2026-12-02 지식 노트 보관·합치기와 자동 정리(정원사) (#113)
 
 - 이슈: [#113](https://github.com/LJY981008/agent-orchestrator-fork/issues/113)
-- 계획: 리비전 1, 2026-12-02 승인. 결정은 [adr/0014](../LJY-PRD/adr/0014-knowledge-archive-and-gardener.md), 설계는 [TDD §5.1](../LJY-PRD/TDD.md) 의 "Project knowledge".
+- 계획: 리비전 1, 2026-12-02 승인. 결정은 [adr/0015](../LJY-PRD/adr/0015-knowledge-archive-and-gardener.md), 설계는 [TDD §5.1](../LJY-PRD/TDD.md) 의 "Project knowledge".
 - 실행: LADO 가 파트 8개를 따로 워커로 돌리고(domain → store·readonly·prompts 동시 → gardenstate → api·garden → frontend) 통합 브랜치 `lado/b74831f1/dd9f29f3/integration` 에 병합했다. 통합 워커가 파트 사이 검수, 데몬 배선·교차 테스트(17단계), 문서·전체 검사·PR(18단계)을 맡았다.
 
 ## 파트별 결과
@@ -31,6 +31,8 @@
 2. **쓰지 않는 상수**(prompts ↔ domain). `plan_text_knowledge.go` 의 `knowledgeHeredoc` 이 domain 예시로 옮긴 뒤 쓰이지 않아 lint 가 걸렸다(garden 파트 보고). 지웠다.
 3. **화면 주석이 서버와 달랐다**(frontend ↔ store). `lib/lado.ts` 의 `restoreLadoKnowledgeArchive` 주석이 "보관 리비전이 없으면 404" 라고 했지만 저장소는 `LADO_KNOWLEDGE_CHANGED`(409)를 돌려준다. 주석을 고쳤다.
 
+4. **ADR 번호 충돌**(계획 ↔ main). 계획은 `adr/0014-knowledge-archive-and-gardener.md` 를 정했는데, PR 을 연 뒤 병합된 #110 이 `adr/0014-chat-retention.md` 를 썼다. main 을 병합하면서 새 ADR 을 0015 로 옮기고 코드 주석·TDD·ADR 0010·이 기록의 참조를 고쳤다. specgen 의 `ladoOperations` 목록과 TDD §15 도 #110 의 줄과 함께 두도록 충돌을 풀었다.
+
 `lado:` 접두를 보는 다른 곳도 확인했다(계획 17단계). `ParseLadoRunClientRequestID` 는 정원사 id 를 실행으로 읽지 않으므로 사용량(ladousage)·실행 규칙 스냅숏·파트 grant·통합 노트 목록 모두 정원사를 실행으로 잡지 않는다. 워커 감시의 계획 워커 목록은 `lado:plan/` 만 본다. `lado_chrome`(`IsLadoWorkerClientRequestID`, `lado:` 접두 전체)은 정원사를 계획 워커처럼 "LADO 워커" 로 묶어 그 설정을 따르게 하는데, 실행으로 보는 것이 아니고 정원사 훅이 Chrome 도구를 허용하지 않으므로 문제가 없다.
 
 ### 파트 경로 밖 변경
@@ -55,8 +57,8 @@
 
 ## 문서 (18단계)
 
-- 새 ADR: [adr/0014](../LJY-PRD/adr/0014-knowledge-archive-and-gardener.md)(결정, 기본값 근거 표, 워크스페이스 규칙, 대안).
-- ADR 0010 의 Out of scope 에서 "merging duplicate or stale notes" 를 빼고 0014 를 가리켰다.
+- 새 ADR(계획의 0014 는 #110 이 써서 0015): [adr/0015](../LJY-PRD/adr/0015-knowledge-archive-and-gardener.md)(결정, 기본값 근거 표, 워크스페이스 규칙, 대안).
+- ADR 0010 의 Out of scope 에서 "merging duplicate or stale notes" 를 빼고 0015 를 가리켰다.
 - TDD §4.5(지식 폴더의 새 파일), §5.1(보관·합치기·되돌리기·확인, 목차 우선순위, 정원사), §13(라우트 3줄), §15(#113 기록).
 
 ## 후속

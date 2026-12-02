@@ -7,7 +7,7 @@ package ladotask
 // also gets how to write one through `ao lado knowledge write`, and to update
 // the note on the same area before it writes a new one. Orchestrators,
 // workers and the knowledge gardener also get how to archive, merge, restore
-// and confirm notes (#113, docs/LJY-PRD/adr/0014-knowledge-archive-and-gardener.md);
+// and confirm notes (#113, docs/LJY-PRD/adr/0015-knowledge-archive-and-gardener.md);
 // a plan designer's hook takes only write, so it gets only write.
 
 import (

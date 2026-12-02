@@ -1,7 +1,7 @@
 package specgen
 
 // LADO fork: the knowledge archive, merge, confirm and gardener routes (issue
-// #113, docs/LJY-PRD/adr/0014-knowledge-archive-and-gardener.md). Their
+// #113, docs/LJY-PRD/adr/0015-knowledge-archive-and-gardener.md). Their
 // schema names join schemaNames here, as lado_operations.go does.
 
 import (

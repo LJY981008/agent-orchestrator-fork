@@ -1,7 +1,7 @@
 package ladotask
 
 // LADO fork: the knowledge gardener's standing instructions (#113,
-// docs/LJY-PRD/adr/0014-knowledge-archive-and-gardener.md). The gardener is a
+// docs/LJY-PRD/adr/0015-knowledge-archive-and-gardener.md). The gardener is a
 // read-only session LADO starts when a project's knowledge needs tidying. Its
 // section overrides AO's worker role: it implements nothing and reports to no
 // orchestrator, it checks the notes its first message lists against the

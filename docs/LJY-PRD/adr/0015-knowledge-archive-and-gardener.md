@@ -1,4 +1,4 @@
-# LADO 14. Archive, merge and a gardener keep the project knowledge current
+# LADO 15. Archive, merge and a gardener keep the project knowledge current
 
 Date: 2026-12-02
 Status: Accepted. Decided in issue #113, plan revision 1, approved 2026-12-02. Extends the project knowledge store ([adr/0010](0010-project-knowledge-store.md)), plan workers' read-only sessions ([adr/0007](0007-plan-workers.md)) and the stage models of #103. Design in TDD §5.1.

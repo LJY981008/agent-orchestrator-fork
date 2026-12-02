@@ -1,7 +1,7 @@
 package ladotask
 
 // The knowledge gardener's loop (issue #113,
-// docs/LJY-PRD/adr/0014-knowledge-archive-and-gardener.md). On the plan
+// docs/LJY-PRD/adr/0015-knowledge-archive-and-gardener.md). On the plan
 // loop's timer, after the plan workers, LADO asks each project in LADO mode
 // whose knowledge folder is its own, every gardenDueInterval, whether its
 // knowledge needs tidying (Gardens.GardenDue), requests a run when it does,

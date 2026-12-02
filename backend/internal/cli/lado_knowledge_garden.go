@@ -1,7 +1,7 @@
 package cli
 
 // LADO fork: `ao lado knowledge archive|merge|restore|confirm|garden-report`
-// (#113, docs/LJY-PRD/adr/0014-knowledge-archive-and-gardener.md). Like
+// (#113, docs/LJY-PRD/adr/0015-knowledge-archive-and-gardener.md). Like
 // write, each runs as the session in AO_SESSION_ID: the daemon picks the
 // project from the session and checks --base against the note's revision.
 // The flags are the grammar domain.LadoKnowledgeCommandUsage gives, which the

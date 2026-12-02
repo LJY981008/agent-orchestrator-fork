@@ -1,7 +1,7 @@
 package controllers
 
 // LADO fork: archiving, merging, confirming and the knowledge gardener's
-// routes (issue #113, docs/LJY-PRD/adr/0014-knowledge-archive-and-gardener.md).
+// routes (issue #113, docs/LJY-PRD/adr/0015-knowledge-archive-and-gardener.md).
 // The session routes follow the write route: the project comes from the
 // session, never from the request, and the store's refusals pass through as
 // they are (LADO_KNOWLEDGE_CHANGED keeps details.currentRevision). The

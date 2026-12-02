@@ -1,7 +1,7 @@
 package domain
 
 // LADO fork: archiving, merging and the knowledge gardener (issue #113,
-// docs/LJY-PRD/adr/0014-knowledge-archive-and-gardener.md). A note is not
+// docs/LJY-PRD/adr/0015-knowledge-archive-and-gardener.md). A note is not
 // deleted: it moves to the folder's archive with a reason and, when another
 // note replaces it, that note's slug. A merge writes one note and archives the
 // others in one step. The gardener is a read-only session LADO starts when a

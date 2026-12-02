@@ -1,7 +1,7 @@
 package ladoknowledge
 
 // The knowledge gardener's state (issue #113,
-// docs/LJY-PRD/adr/0014-knowledge-archive-and-gardener.md). The gardener is a
+// docs/LJY-PRD/adr/0015-knowledge-archive-and-gardener.md). The gardener is a
 // read-only session LADO starts when a project's knowledge needs tidying; the
 // loop that starts it lives in ladotask. This file keeps what LADO knows
 // about it, in the knowledge folder, under the project's lock:

@@ -1,7 +1,7 @@
 package ladoknowledge
 
 // Archiving and restoring notes (issue #113,
-// docs/LJY-PRD/adr/0014-knowledge-archive-and-gardener.md). A note is never
+// docs/LJY-PRD/adr/0015-knowledge-archive-and-gardener.md). A note is never
 // deleted by a session: Archive moves notes/<slug>.md to
 // archive/<slug>.r<revision>.md and records why in .lado/archive.json, which
 // takes it out of the index and the note cap. Restore brings it back as the
