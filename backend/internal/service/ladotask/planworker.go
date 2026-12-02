@@ -153,9 +153,9 @@ func (s *Service) admitDesigner(ctx context.Context, task domain.LadoTask, req d
 // planOrchestrator is the agent plan workers run and the model and effort
 // they ran with before the stage settings existed: the project's
 // orchestrator's (docs/LJY-PRD/TDD.md §5.1), in its configured agent, or the
-// project worker's agent.
-func (s *Service) planOrchestrator(ctx context.Context, task domain.LadoTask) (domain.AgentHarness, domain.AgentConfig, error) {
-	project, err := s.project(ctx, task.ProjectID)
+// project worker's agent. The knowledge gardener (garden.go) runs the same.
+func (s *Service) planOrchestrator(ctx context.Context, projectID domain.ProjectID) (domain.AgentHarness, domain.AgentConfig, error) {
+	project, err := s.project(ctx, projectID)
 	if err != nil {
 		return "", domain.AgentConfig{}, err
 	}
@@ -195,11 +195,17 @@ type planWorker struct {
 // change reaches the next designer or critic; with both scopes empty the
 // worker runs as it did before the settings existed.
 func (s *Service) planAgent(ctx context.Context, task domain.LadoTask, stage domain.LadoStage) (planWorker, error) {
-	harness, merged, err := s.planOrchestrator(ctx, task)
+	return s.projectAgent(ctx, task.ProjectID, stage)
+}
+
+// projectAgent is planAgent for a project: what a read-only session of the
+// project's stage runs with. The knowledge gardener runs the plan stage's.
+func (s *Service) projectAgent(ctx context.Context, projectID domain.ProjectID, stage domain.LadoStage) (planWorker, error) {
+	harness, merged, err := s.planOrchestrator(ctx, projectID)
 	if err != nil {
 		return planWorker{}, err
 	}
-	project, err := s.deps.Store.LadoStageAgents(ctx, task.ProjectID)
+	project, err := s.deps.Store.LadoStageAgents(ctx, projectID)
 	if err != nil {
 		return planWorker{}, planStageReadError{err}
 	}
