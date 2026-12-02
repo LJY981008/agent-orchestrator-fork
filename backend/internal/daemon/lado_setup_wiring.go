@@ -20,6 +20,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/procmem"
 	reviewcore "github.com/aoagents/agent-orchestrator/backend/internal/review"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladolanguage"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladosetup"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
@@ -130,20 +131,62 @@ func wireLadoSetup(cfg config.Config, store *sqlite.Store, blobs *ladoblob.Store
 			return setup.CodexChatServers(ctx, rec.ID, rec.ClientRequestID, rec.ProjectID)
 		})
 		// This replaces wireLado's source, so it keeps the plan worker roles'
-		// rules. The setup also lists the project's skills and agents (#29).
+		// rules. The setup also lists the project's skills and agents (#29),
+		// and every orchestrator and worker gets the response language (#116).
+		language := ladoResponseLanguage(cfg, log)
 		deps.sessions.SetLadoPrompt(ladotask.PromptSource{
-			Settings: store, Sessions: store, Policies: store, Rules: store, Setup: setup, Knowledge: deps.knowledge, References: setup, DBChanges: store, Log: log,
+			Settings: store, Sessions: store, Policies: store, Rules: store, Setup: setup, Knowledge: deps.knowledge, References: setup, DBChanges: store,
+			Language: language, Log: log,
 		}.Standing)
 		reviewers := deps.reviewers
 		if reviewers == nil {
 			reviewers = reviewcore.SetLadoSystemSection
 		}
-		reviewers(setup.ReviewerSection)
+		reviewers(ladoReviewerSection(setup.ReviewerSection, language, log))
 	}
 	if deps.agents != nil {
 		installLadoCodexOverrides(deps.agents, store, setup, log)
 	}
 	return setup
+}
+
+// ladoLanguageReader reads the language sessions answer the developer in.
+type ladoLanguageReader interface {
+	ResponseLanguage(ctx context.Context) domain.LadoResponseLanguage
+}
+
+// ladoResponseLanguage reads the developer's response language (#116) from
+// the desktop's state folder, the parent of running.json, where the app keeps
+// lado/desktop.json and ui-settings.json. Without a run file it reads no file
+// and answers the default, Korean. The session instructions and the four
+// services that make orchestrator notices share it.
+func ladoResponseLanguage(cfg config.Config, log *slog.Logger) ladolanguage.File {
+	dir := ""
+	if cfg.RunFilePath != "" {
+		dir = filepath.Dir(cfg.RunFilePath)
+	}
+	return ladolanguage.File{StateDir: dir, Log: log}
+}
+
+// ladoReviewerSection is the setup's reviewer section followed by the
+// response language section (#116). A reviewer gets the language section
+// even when the setup has no section for it, or cannot build one: that
+// error is logged at Warn, so a reviewer never starts without the language
+// rule.
+func ladoReviewerSection(section reviewcore.LadoSystemSection, language ladoLanguageReader, log *slog.Logger) reviewcore.LadoSystemSection {
+	return func(ctx context.Context, worker domain.SessionID, harness domain.AgentHarness) (string, error) {
+		lang := ladotask.ResponseLanguageSection(language.ResponseLanguage(ctx))
+		text, err := section(ctx, worker, harness)
+		if err != nil {
+			log.Warn("LADO could not add the developer's instructions to a reviewer's system prompt; the reviewer gets only the response language",
+				"worker", worker, "harness", harness, "err", err)
+			return lang, nil
+		}
+		if text = strings.TrimSpace(text); text == "" {
+			return lang, nil
+		}
+		return text + "\n\n" + lang, nil
+	}
 }
 
 // installLadoCodexOverrides puts LADO's -c options on the Codex adapter that

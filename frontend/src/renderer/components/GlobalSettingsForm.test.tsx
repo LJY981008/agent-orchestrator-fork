@@ -67,6 +67,7 @@ const {
 	onTelemetryPolicy,
 	isMacPlatform,
 	isWindowsPlatform,
+	getLadoDesktop,
 } = vi.hoisted(() => ({
 	getUpdate: vi.fn(),
 	setUpdate: vi.fn(),
@@ -97,6 +98,8 @@ const {
 	onTelemetryPolicy: vi.fn(),
 	isMacPlatform: vi.fn(() => false),
 	isWindowsPlatform: vi.fn(() => true),
+	// LADO fork: null is the browser build, where the desktop rows stay hidden.
+	getLadoDesktop: vi.fn(async () => null as unknown),
 }));
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -145,6 +148,7 @@ vi.mock("../lib/bridge", () => ({
 		},
 		featureBuilds: { list: featListBuilds, getActive: featGetActive },
 		telemetry: { getPolicy: getTelemetryPolicy, setEventsEnabled: setTelemetryEvents, onPolicy: onTelemetryPolicy, getBootstrap: vi.fn(), capture: vi.fn() },
+		lado: { desktop: { get: getLadoDesktop, set: vi.fn() } },
 	},
 }));
 
@@ -241,6 +245,21 @@ beforeEach(async () => {
 });
 
 describe("GlobalSettingsForm", () => {
+	it("places the LADO response language right under the app language in Appearance", async () => {
+		getLadoDesktop.mockResolvedValueOnce({
+			startAtLogin: { supported: false, enabled: false },
+			keepRunning: { enabled: true, setByEnvironment: false },
+			responseLanguage: "",
+		});
+		renderForm("general");
+		const responseLanguage = await screen.findByLabelText("Response language");
+		const appearance = screen.getByRole("heading", { name: "Appearance" }).closest("section")!;
+		expect(appearance).toContainElement(responseLanguage);
+		const language = within(appearance).getByLabelText("Language");
+		expect(language.compareDocumentPosition(responseLanguage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(responseLanguage).toHaveTextContent("Follow app language (now: English)");
+	});
+
 	it("keeps window transparency in Appearance when Developer Mode changes", async () => {
 		isMacPlatform.mockReturnValue(true);
 		const user = userEvent.setup();

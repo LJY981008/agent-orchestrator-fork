@@ -21,6 +21,7 @@ import (
 	reviewcore "github.com/aoagents/agent-orchestrator/backend/internal/review"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladosetup"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/ladoblob"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/sqlitetest"
@@ -190,9 +191,12 @@ func TestWireLadoInstallsTheSetupHooks(t *testing.T) {
 		harness domain.AgentHarness
 		want    string
 	}{{worker.ID, domain.HarnessCodex, "Answer in Korean."}, {worker.ID, domain.HarnessClaudeCode, "# managed"}, {claude.ID, domain.HarnessClaudeCode, "# managed"}} {
+		// The response language section (#116) follows the instructions;
+		// without a run file it names the default, Korean.
 		section, err := reviewerSection(ctx, c.worker, c.harness)
-		if err != nil || !strings.HasPrefix(section, "## User instructions (managed by LADO)") || !strings.HasSuffix(section, c.want) {
-			t.Fatalf("%s reviewer section for %s = %q, %v; want it to end with %q", c.harness, c.worker, section, err, c.want)
+		want := c.want + "\n\n" + ladotask.ResponseLanguageSection(domain.LadoResponseLanguageKorean)
+		if err != nil || !strings.HasPrefix(section, "## User instructions (managed by LADO)") || !strings.HasSuffix(section, want) {
+			t.Fatalf("%s reviewer section for %s = %q, %v; want it to end with %q", c.harness, c.worker, section, err, want)
 		}
 	}
 

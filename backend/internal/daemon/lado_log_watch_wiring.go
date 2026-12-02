@@ -37,12 +37,16 @@ var (
 // which closes once every log stream is closed. Until a project turns its
 // log watch on, the runner sends no request to any Engine.
 func wireLadoLogWatch(cfg config.Config, store *sqlite.Store, tasks *ladotask.Service, log *slog.Logger) *ladologwatch.Service {
+	// Both the handler's notices and the runner's source down notice are
+	// written in the developer's response language (#116).
+	language := ladoResponseLanguage(cfg, log)
 	handler := ladologwatch.NewIncidentHandler(ladologwatch.HandlerDeps{
-		Store:   store,
-		Tasks:   tasks,
-		Plans:   tasks,
-		Notices: store,
-		Log:     log,
+		Store:    store,
+		Tasks:    tasks,
+		Plans:    tasks,
+		Notices:  store,
+		Language: language,
+		Log:      log,
 	})
 	return ladologwatch.New(ladologwatch.Deps{
 		Store:    store,
@@ -51,6 +55,7 @@ func wireLadoLogWatch(cfg config.Config, store *sqlite.Store, tasks *ladotask.Se
 		Projects: store,
 		Repos:    tasks,
 		Notices:  store,
+		Language: language,
 		Log:      log,
 	})
 }

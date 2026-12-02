@@ -377,12 +377,18 @@ func ParseLadoAccountKey(key string) (AgentAccountProvider, string, bool) {
 	return AgentAccountProvider(m[1]), m[2], true
 }
 
-// The account limit notice lines, after LadoNoticePrefix (issue #92).
+// The account limit notice lines, after LadoNoticePrefix (issue #92), in
+// Korean and in English (issue #116).
 const (
 	ladoNoticeAccountLimited       = "%s 한도 — 새 워커 대기, %s 리셋"
 	ladoNoticeAccountLimitedGuess  = "%s 한도 — 새 워커 대기, %s 리셋 추정"
 	ladoNoticeAccountReleased      = "%s 한도 해제(%s) — 계정 한도 대기 %d건 다시 확인"
 	ladoNoticeAccountReasonUnknown = "알 수 없는 이유"
+
+	ladoNoticeAccountLimitedEn       = "%s limit — new workers wait, resets at %s"
+	ladoNoticeAccountLimitedGuessEn  = "%s limit — new workers wait, resets at %s (estimated)"
+	ladoNoticeAccountReleasedEn      = "%s limit released (%s) — rechecking %d account-limited wait(s)"
+	ladoNoticeAccountReasonUnknownEn = "unknown reason"
 )
 
 // ladoNoticeReleaseReasons are the short reasons a release notice gives.
@@ -393,22 +399,41 @@ var ladoNoticeReleaseReasons = map[LadoLimitReleaseReason]string{
 	LadoLimitReleaseTurnCompleted:  "작업 재개 확인",
 }
 
-// ladoNoticeAccount names the account of key: "Claude 계정" for the device
-// account and "Claude 계정(<id>)" for a named one. A key ParseLadoAccountKey
+// ladoNoticeReleaseReasonsEn are ladoNoticeReleaseReasons in English.
+var ladoNoticeReleaseReasonsEn = map[LadoLimitReleaseReason]string{
+	LadoLimitReleaseReset:          "reset",
+	LadoLimitReleaseAccountChanged: "account changed",
+	LadoLimitReleaseManual:         "released by hand",
+	LadoLimitReleaseTurnCompleted:  "work resumed",
+}
+
+// ladoNoticeAccount names the account of key in lang: "Claude 계정" for the
+// device account and "Claude 계정(<id>)" for a named one, or "Claude
+// account" and "Claude account (<id>)" in English. A key ParseLadoAccountKey
 // refuses is named as it is.
-func ladoNoticeAccount(key string) string {
+func ladoNoticeAccount(lang LadoResponseLanguage, key string) string {
+	korean := ladoNoticeKorean(lang)
 	provider, id, ok := ParseLadoAccountKey(key)
 	if !ok {
-		return "계정(" + key + ")"
+		if korean {
+			return "계정(" + key + ")"
+		}
+		return "account (" + key + ")"
 	}
 	name := "Claude"
 	if provider == AgentAccountProviderCodex {
 		name = "Codex"
 	}
-	if id == DeviceAgentAccountID(provider) {
-		return name + " 계정"
+	if korean {
+		if id == DeviceAgentAccountID(provider) {
+			return name + " 계정"
+		}
+		return name + " 계정(" + id + ")"
 	}
-	return name + " 계정(" + id + ")"
+	if id == DeviceAgentAccountID(provider) {
+		return name + " account"
+	}
+	return name + " account (" + id + ")"
 }
 
 // ladoNoticeClock is at in loc as "15:04", or "1/2 15:04" when it is not on
@@ -425,28 +450,34 @@ func ladoNoticeClock(at, now time.Time, loc *time.Location) string {
 	return at.Format("1/2 15:04")
 }
 
-// LadoNoticeAccountLimited is the orchestrator line for an account that hit
-// its limit: "LADO 알림: Claude 계정 한도 — 새 워커 대기, 19:00 리셋", with
-// "리셋 추정" when LADO guessed the reset. The time is in loc (nil is
-// time.Local), with the date when it is not on now's day.
-func LadoNoticeAccountLimited(key string, resetAt time.Time, guessed bool, now time.Time, loc *time.Location) string {
-	format := ladoNoticeAccountLimited
+// LadoNoticeAccountLimitedIn is the orchestrator line for an account that hit
+// its limit: "LADO 알림: Claude 계정 한도 — 새 워커 대기, 19:00 리셋", with "리셋 추정" when
+// LADO guessed the reset. The time is in loc (nil is time.Local), with the
+// date when it is not on now's day. It is in Korean for ko and in English for
+// any other lang (#116).
+func LadoNoticeAccountLimitedIn(lang LadoResponseLanguage, key string, resetAt time.Time, guessed bool, now time.Time, loc *time.Location) string {
+	format := ladoNoticeText(lang, ladoNoticeAccountLimited, ladoNoticeAccountLimitedEn)
 	if guessed {
-		format = ladoNoticeAccountLimitedGuess
+		format = ladoNoticeText(lang, ladoNoticeAccountLimitedGuess, ladoNoticeAccountLimitedGuessEn)
 	}
-	return ladoNoticeLine(format, ladoNoticeAccount(key), ladoNoticeClock(resetAt, now, loc))
+	return ladoNoticeLine(format, ladoNoticeAccount(lang, key), ladoNoticeClock(resetAt, now, loc))
 }
 
-// LadoNoticeAccountReleased is the orchestrator line for a released limit:
-// "LADO 알림: Claude 계정 한도 해제(계정 바뀜) — 계정 한도 대기 n건 다시
-// 확인". waiting is every account_limited wait, of any provider: a wait does
-// not record which provider's limit holds it.
-func LadoNoticeAccountReleased(key string, reason LadoLimitReleaseReason, waiting int) string {
-	text, ok := ladoNoticeReleaseReasons[reason]
-	if !ok {
-		text = ladoNoticeAccountReasonUnknown
+// LadoNoticeAccountReleasedIn is the orchestrator line for a released limit:
+// "LADO 알림: Claude 계정 한도 해제(계정 바뀜) — 계정 한도 대기 n건 다시 확인". waiting is every
+// account_limited wait, of any provider: a wait does not record which
+// provider's limit holds it. It is in Korean for ko and in English for any
+// other lang (#116).
+func LadoNoticeAccountReleasedIn(lang LadoResponseLanguage, key string, reason LadoLimitReleaseReason, waiting int) string {
+	reasons, unknown := ladoNoticeReleaseReasons, ladoNoticeAccountReasonUnknown
+	if !ladoNoticeKorean(lang) {
+		reasons, unknown = ladoNoticeReleaseReasonsEn, ladoNoticeAccountReasonUnknownEn
 	}
-	return ladoNoticeLine(ladoNoticeAccountReleased, ladoNoticeAccount(key), text, waiting)
+	text, ok := reasons[reason]
+	if !ok {
+		text = unknown
+	}
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeAccountReleased, ladoNoticeAccountReleasedEn), ladoNoticeAccount(lang, key), text, waiting)
 }
 
 // LadoAlertID identifies an alert.
@@ -551,38 +582,63 @@ const (
 	ladoAlertUnknown            = "#%d 세션 %s 알림 %s"
 )
 
+// ladoAlertLinesEn are the alert lines in English, by their Korean line.
+var ladoAlertLinesEn = map[string]string{
+	ladoAlertTaskCost:           "#%d task cost estimate %s, over the %s threshold",
+	ladoAlertTaskCostDoubled:    "#%d task cost estimate %s, over twice the %s threshold",
+	ladoAlertSessionCost:        "#%d session %s cost estimate %s, over the %s threshold",
+	ladoAlertSessionCostDoubled: "#%d session %s cost estimate %s, over twice the %s threshold",
+	ladoAlertCompactions:        "#%d session %s compacted %d times (threshold %d) — check whether to split the part further",
+	ladoAlertLimited:            "#%d session %s stopped at its usage limit",
+	ladoAlertLimitResumed:       "#%d session %s was sent the limit resume message (%d/%d)",
+	ladoAlertStallNudged:        "#%d session %s stalled for over %d min; sent a nudge",
+	ladoAlertStalled:            "#%d session %s stalled for over %d min",
+	ladoAlertAgentUnavailable:   "#%d the agent executable cannot be used, so the worker waits",
+	ladoAlertConflictUnresolved: "#%d LADO could not resolve the PR conflict of run %s — resolve it yourself",
+	ladoAlertUnknown:            "#%d session %s alert %s",
+}
+
 // Line is the alert's one line for the orchestrator and the desktop:
 // LadoNoticePrefix, the task's issue number and the reason.
-func (a LadoAlert) Line(issue int) string {
+func (a LadoAlert) Line(issue int) string { return a.LineIn(LadoResponseLanguageKorean, issue) }
+
+// LineIn is Line in lang.
+func (a LadoAlert) LineIn(lang LadoResponseLanguage, issue int) string {
+	line := func(format string, args ...any) string {
+		if !ladoNoticeKorean(lang) {
+			format = ladoAlertLinesEn[format]
+		}
+		return ladoNoticeLine(format, args...)
+	}
 	session := string(a.SessionID)
 	doubled := a.Level >= LadoAlertLevelDoubled
 	switch a.Kind {
 	case LadoAlertTaskCost:
 		if doubled {
-			return ladoNoticeLine(ladoAlertTaskCostDoubled, issue, LadoCents(a.Value), LadoCents(a.Threshold))
+			return line(ladoAlertTaskCostDoubled, issue, LadoCents(a.Value), LadoCents(a.Threshold))
 		}
-		return ladoNoticeLine(ladoAlertTaskCost, issue, LadoCents(a.Value), LadoCents(a.Threshold))
+		return line(ladoAlertTaskCost, issue, LadoCents(a.Value), LadoCents(a.Threshold))
 	case LadoAlertSessionCost:
 		if doubled {
-			return ladoNoticeLine(ladoAlertSessionCostDoubled, issue, session, LadoCents(a.Value), LadoCents(a.Threshold))
+			return line(ladoAlertSessionCostDoubled, issue, session, LadoCents(a.Value), LadoCents(a.Threshold))
 		}
-		return ladoNoticeLine(ladoAlertSessionCost, issue, session, LadoCents(a.Value), LadoCents(a.Threshold))
+		return line(ladoAlertSessionCost, issue, session, LadoCents(a.Value), LadoCents(a.Threshold))
 	case LadoAlertSessionCompactions:
-		return ladoNoticeLine(ladoAlertCompactions, issue, session, a.Value, a.Threshold)
+		return line(ladoAlertCompactions, issue, session, a.Value, a.Threshold)
 	case LadoAlertLimited:
-		return ladoNoticeLine(ladoAlertLimited, issue, session)
+		return line(ladoAlertLimited, issue, session)
 	case LadoAlertLimitResumed:
-		return ladoNoticeLine(ladoAlertLimitResumed, issue, session, a.Value, a.Threshold)
+		return line(ladoAlertLimitResumed, issue, session, a.Value, a.Threshold)
 	case LadoAlertStallNudged:
-		return ladoNoticeLine(ladoAlertStallNudged, issue, session, a.Value)
+		return line(ladoAlertStallNudged, issue, session, a.Value)
 	case LadoAlertStalled:
-		return ladoNoticeLine(ladoAlertStalled, issue, session, a.Value)
+		return line(ladoAlertStalled, issue, session, a.Value)
 	case LadoAlertAgentUnavailable:
-		return ladoNoticeLine(ladoAlertAgentUnavailable, issue)
+		return line(ladoAlertAgentUnavailable, issue)
 	case LadoAlertConflictUnresolved:
-		return ladoNoticeLine(ladoAlertConflictUnresolved, issue, session)
+		return line(ladoAlertConflictUnresolved, issue, session)
 	}
-	return ladoNoticeLine(ladoAlertUnknown, issue, session, a.Kind)
+	return line(ladoAlertUnknown, issue, session, a.Kind)
 }
 
 // LadoCents formats cents as dollars: "$12.34".

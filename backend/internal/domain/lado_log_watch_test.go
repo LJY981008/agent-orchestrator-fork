@@ -195,22 +195,22 @@ func TestParseLadoLogEndpoint(t *testing.T) {
 // The notices follow the issue's wording and keep log text out of the line.
 func TestLadoLogWatchNotices(t *testing.T) {
 	for _, tc := range []struct{ got, want string }{
-		{domain.LadoNoticeLogIncident(12, "java.lang.NullPointerException", 3, domain.LadoLogPlanRequested),
+		{domain.LadoNoticeLogIncidentIn(domain.LadoResponseLanguageKorean, 12, "java.lang.NullPointerException", 3, domain.LadoLogPlanRequested),
 			"LADO 알림: 서버 오류 감지 — #12 (java.lang.NullPointerException, 3회, 계획 요청됨)"},
-		{domain.LadoNoticeLogIncident(12, "Boom`\n[x](http://evil.example.test)", 1, domain.LadoLogPlanHeldCap),
+		{domain.LadoNoticeLogIncidentIn(domain.LadoResponseLanguageKorean, 12, "Boom`\n[x](http://evil.example.test)", 1, domain.LadoLogPlanHeldCap),
 			"LADO 알림: 서버 오류 감지 — #12 (Boomxhttp://evil.example.test, 1회, 보류(상한))"},
-		{domain.LadoNoticeLogIncident(3, "", 1, domain.LadoLogPlanHeldMinCount(2)),
+		{domain.LadoNoticeLogIncidentIn(domain.LadoResponseLanguageKorean, 3, "", 1, domain.LadoLogPlanHeldMinCount(2)),
 			"LADO 알림: 서버 오류 감지 — #3 (오류, 1회, 보류(2회 미만))"},
-		{domain.LadoNoticeLogRecurred(14, 12, "ValueError", domain.LadoLogPlanOff),
+		{domain.LadoNoticeLogRecurredIn(domain.LadoResponseLanguageKorean, 14, 12, "ValueError", domain.LadoLogPlanOff),
 			"LADO 알림: 서버 오류 감지 — #14 (ValueError, 이전 #12, 자동 계획 꺼짐)"},
-		{domain.LadoNoticeLogBurst(5), "LADO 알림: 오류 폭주 — 시간당 이슈 상한 5개에 닿아 이슈 없이 기록합니다"},
-		{domain.LadoNoticeLogSourceDown("운영`1\n", 12), "LADO 알림: 로그 출처 끊김 — 운영 1, 12분"},
+		{domain.LadoNoticeLogBurstIn(domain.LadoResponseLanguageKorean, 5), "LADO 알림: 오류 폭주 — 시간당 이슈 상한 5개에 닿아 이슈 없이 기록합니다"},
+		{domain.LadoNoticeLogSourceDownIn(domain.LadoResponseLanguageKorean, "운영`1\n", 12), "LADO 알림: 로그 출처 끊김 — 운영 1, 12분"},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("notice = %q\nwant     %q", tc.got, tc.want)
 		}
 	}
-	long := domain.LadoNoticeLogIncident(1, strings.Repeat("A", 300), 1, domain.LadoLogPlanRequested)
+	long := domain.LadoNoticeLogIncidentIn(domain.LadoResponseLanguageKorean, 1, strings.Repeat("A", 300), 1, domain.LadoLogPlanRequested)
 	if !strings.Contains(long, "("+strings.Repeat("A", 120)+", 1회") {
 		t.Fatalf("long kind = %q, want it cut to 120 characters", long)
 	}
@@ -221,5 +221,68 @@ func TestDefaultLadoLogWatchSettings(t *testing.T) {
 	if s.ProjectID != "p" || s.Enabled || s.HourlyIssueCap != 5 || !s.AutoPlan || s.AutoPlanDailyCap != 5 ||
 		s.AutoPlanMinCount != 1 || s.DisconnectAlertMinutes != 10 || s.Sources == nil {
 		t.Fatalf("defaults = %+v", s)
+	}
+}
+
+func TestLadoLogWatchNoticesIn(t *testing.T) {
+	ko := domain.LadoResponseLanguageKorean
+	en := domain.LadoResponseLanguageEnglish
+	plans := []string{
+		domain.LadoLogPlanRequested, domain.LadoLogPlanHeldCap, domain.LadoLogPlanOff,
+		domain.LadoLogPlanFailed, domain.LadoLogPlanHeldMinCount(2),
+	}
+	for _, lang := range []domain.LadoResponseLanguage{ko, ""} {
+		for _, plan := range plans {
+			if got, want := domain.LadoNoticeLogIncidentIn(lang, 12, "E", 3, plan), domain.LadoNoticeLogIncidentIn(domain.LadoResponseLanguageKorean, 12, "E", 3, plan); got != want {
+				t.Errorf("%q incident = %q, want %q", lang, got, want)
+			}
+			if got, want := domain.LadoNoticeLogRecurredIn(lang, 14, 12, "", plan), domain.LadoNoticeLogRecurredIn(domain.LadoResponseLanguageKorean, 14, 12, "", plan); got != want {
+				t.Errorf("%q recurred = %q, want %q", lang, got, want)
+			}
+		}
+		if got, want := domain.LadoNoticeLogBurstIn(lang, 5), domain.LadoNoticeLogBurstIn(domain.LadoResponseLanguageKorean, 5); got != want {
+			t.Errorf("%q burst = %q, want %q", lang, got, want)
+		}
+		if got, want := domain.LadoNoticeLogSourceDownIn(lang, "운영", 12), domain.LadoNoticeLogSourceDownIn(domain.LadoResponseLanguageKorean, "운영", 12); got != want {
+			t.Errorf("%q source down = %q, want %q", lang, got, want)
+		}
+	}
+	for _, tc := range []struct{ got, want string }{
+		{domain.LadoNoticeLogIncidentIn(en, 12, "java.lang.NullPointerException", 3, domain.LadoLogPlanRequested),
+			"LADO 알림: server error detected — #12 (java.lang.NullPointerException, seen 3x, plan requested)"},
+		{domain.LadoNoticeLogIncidentIn(en, 12, "Boom`\n", 1, domain.LadoLogPlanHeldCap),
+			"LADO 알림: server error detected — #12 (Boom, seen 1x, held (cap))"},
+		{domain.LadoNoticeLogIncidentIn(en, 3, "", 1, domain.LadoLogPlanHeldMinCount(2)),
+			"LADO 알림: server error detected — #3 (error, seen 1x, held (seen under 2x))"},
+		{domain.LadoNoticeLogRecurredIn(en, 14, 12, "ValueError", domain.LadoLogPlanOff),
+			"LADO 알림: server error detected — #14 (ValueError, previously #12, auto plan off)"},
+		{domain.LadoNoticeLogRecurredIn(en, 14, 12, "ValueError", domain.LadoLogPlanFailed),
+			"LADO 알림: server error detected — #14 (ValueError, previously #12, held (plan request failed))"},
+		{domain.LadoNoticeLogBurstIn(en, 5), "LADO 알림: error burst — reached the hourly cap of 5 issues, recording without issues"},
+		{domain.LadoNoticeLogSourceDownIn(en, "prod`1\n", 12), "LADO 알림: log source disconnected — prod 1, 12 min"},
+		// A plan part LADO does not know goes in as it is.
+		{domain.LadoNoticeLogIncidentIn(en, 3, "E", 1, "held (other)"),
+			"LADO 알림: server error detected — #3 (E, seen 1x, held (other))"},
+		{domain.LadoNoticeLogIncidentIn(en, 3, "E", 1, "보류(2회 미만)x"),
+			"LADO 알림: server error detected — #3 (E, seen 1x, 보류(2회 미만)x)"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("notice = %q\nwant     %q", tc.got, tc.want)
+		}
+	}
+	for _, lang := range ladoNoticeNonKorean {
+		for _, plan := range plans {
+			checkLadoNoticeEnglish(t, domain.LadoNoticeLogIncidentIn(lang, 1, "", 1, plan))
+			checkLadoNoticeEnglish(t, domain.LadoNoticeLogRecurredIn(lang, 2, 1, "E", plan))
+		}
+		checkLadoNoticeEnglish(t, domain.LadoNoticeLogBurstIn(lang, 5))
+		checkLadoNoticeEnglish(t, domain.LadoNoticeLogSourceDownIn(lang, "prod", 5))
+	}
+	for _, lang := range []domain.LadoResponseLanguage{ko, en} {
+		checkLadoNoticeShape(t, domain.LadoNoticeLogSourceDownIn(lang, strings.Repeat("a", 300), 1))
+		long := domain.LadoNoticeLogIncidentIn(lang, 1, strings.Repeat("A", 300), 1, domain.LadoLogPlanRequested)
+		if !strings.Contains(long, "("+strings.Repeat("A", 120)+", ") {
+			t.Fatalf("long %q kind = %q, want it cut to 120 characters", lang, long)
+		}
 	}
 }

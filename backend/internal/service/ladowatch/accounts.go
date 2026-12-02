@@ -115,7 +115,7 @@ func (s *Service) release(ctx context.Context, key string, reason domain.LadoLim
 		"reason": reason, "waiting": waiting, "note": note,
 	})
 	s.notice(ctx, "account_released", key, strconv.FormatInt(now.UnixNano(), 10),
-		domain.LadoNoticeAccountReleased(key, reason, waiting), now)
+		domain.LadoNoticeAccountReleasedIn(s.language(ctx), key, reason, waiting), now)
 	s.deps.Log.Info("LADO released an account's usage limit", "account", key, "reason", reason, "waiting", waiting)
 	return true, waiting, nil
 }
@@ -200,7 +200,7 @@ func (s *Service) recordAccountLimit(ctx context.Context, key string, session do
 	}
 	if !live {
 		s.notice(ctx, "account_limit", key, strconv.FormatInt(now.Unix(), 10),
-			domain.LadoNoticeAccountLimited(key, msg.ResetAt, msg.Guessed, now, s.deps.Local), now)
+			domain.LadoNoticeAccountLimitedIn(s.language(ctx), key, msg.ResetAt, msg.Guessed, now, s.deps.Local), now)
 	}
 	return nil
 }

@@ -87,6 +87,7 @@ func wireLadoWatch(cfg config.Config, store *sqlite.Store, hooks ladoWatchHooks,
 		Sessions:       ladoWatchSessionRecords{store: store},
 		Conversations:  store,
 		CompactCounter: usage,
+		Language:       ladoResponseLanguage(cfg, log),
 		Log:            log,
 	}
 	if accounts != nil {

@@ -138,7 +138,7 @@ func wireLadoWork(ctx context.Context, cfg config.Config, store *sqlite.Store, p
 	}
 	if work.sender != nil {
 		deps.Orchestrators = ladoOrchestrators{sender: work.sender, store: store, dataDir: cfg.DataDir}
-		deps.Notices = ladonotify.New(ladonotify.Deps{Store: store, Orchestrators: ladoNoticeOrchestrators{store: store, sender: work.sender}, Log: log})
+		deps.Notices = ladonotify.New(ladonotify.Deps{Store: store, Orchestrators: ladoNoticeOrchestrators{store: store, sender: work.sender}, Language: ladoResponseLanguage(cfg, log), Log: log})
 	}
 	if work.sessions != nil && work.sender != nil {
 		deps.PlanSessions = ladoPlanSessions{sessions: work.sessions, sender: work.sender, store: store}

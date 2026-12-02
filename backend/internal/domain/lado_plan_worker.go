@@ -688,6 +688,8 @@ const (
 
 // The notice lines (docs/LJY-PRD/TDD.md §5.1), in one place so their wording
 // can change without touching what sends them. They never carry plan text.
+// The Korean lines are for the Korean response language and the English
+// lines for every other one (issue #116).
 const (
 	ladoNoticeRequested   = "#%d 계획 요청 접수 — 계획 워커가 씁니다"
 	ladoNoticeRevision    = "#%d 계획 리비전 %d — 칸반에서 확인"
@@ -697,6 +699,18 @@ const (
 	ladoNoticePROpenedURL = "#%d PR 열림"
 	ladoNoticeCompleted   = "#%d 완료"
 	ladoNoticeRunFailed   = "#%d 실행 실패: %s"
+
+	ladoNoticeRequestedEn   = "#%d plan request taken — the plan worker writes it"
+	ladoNoticeRevisionEn    = "#%d plan revision %d — check it on the board"
+	ladoNoticePlanFailedEn  = "#%d plan failed: %s"
+	ladoNoticeStartedEn     = "#%d run started"
+	ladoNoticePROpenedEn    = "#%d PR #%d opened"
+	ladoNoticePROpenedURLEn = "#%d PR opened"
+	ladoNoticeCompletedEn   = "#%d done"
+	ladoNoticeRunFailedEn   = "#%d run failed: %s"
+
+	ladoNoticeReasonUnknown   = "알 수 없는 이유"
+	ladoNoticeReasonUnknownEn = "unknown reason"
 )
 
 // ladoNoticeReasons are the short reasons a notice gives, by code.
@@ -710,44 +724,72 @@ var ladoNoticeReasons = map[string]string{
 	LadoFailedAttemptsExhausted:    "워커를 띄우지 못함",
 }
 
-func ladoNoticeReason(code string) string {
-	if reason, ok := ladoNoticeReasons[code]; ok {
+// ladoNoticeReasonsEn are ladoNoticeReasons in English.
+var ladoNoticeReasonsEn = map[string]string{
+	LadoPlanWorkerSpawnFailed:      "the plan worker did not start",
+	LadoPlanWorkerNoPlan:           "ended without a plan",
+	LadoPlanWorkerTimedOut:         "timed out",
+	LadoPlanWorkerAgentUnsupported: "unsupported agent",
+	LadoFailedTimedOut:             "run timed out",
+	LadoFailedEndedWithoutPR:       "ended without a PR",
+	LadoFailedAttemptsExhausted:    "could not start a worker",
+}
+
+func ladoNoticeReason(lang LadoResponseLanguage, code string) string {
+	reasons, unknown := ladoNoticeReasons, ladoNoticeReasonUnknown
+	if !ladoNoticeKorean(lang) {
+		reasons, unknown = ladoNoticeReasonsEn, ladoNoticeReasonUnknownEn
+	}
+	if reason, ok := reasons[code]; ok {
 		return reason
 	}
-	return "알 수 없는 이유"
+	return unknown
 }
 
-// LadoNoticeRequested is the line for a plan request LADO took.
-func LadoNoticeRequested(issue int) string { return ladoNoticeLine(ladoNoticeRequested, issue) }
-
-// LadoNoticeRevision is the line for a pinned revision.
-func LadoNoticeRevision(issue, number int) string {
-	return ladoNoticeLine(ladoNoticeRevision, issue, number)
+// LadoNoticeRequestedIn is the line for a plan request LADO took. It is in
+// Korean for ko and in English for any other lang (#116).
+func LadoNoticeRequestedIn(lang LadoResponseLanguage, issue int) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeRequested, ladoNoticeRequestedEn), issue)
 }
 
-// LadoNoticePlanFailed is the line for a plan request that failed with code.
-func LadoNoticePlanFailed(issue int, code string) string {
-	return ladoNoticeLine(ladoNoticePlanFailed, issue, ladoNoticeReason(code))
+// LadoNoticeRevisionIn is the line for a pinned revision. It is in Korean for
+// ko and in English for any other lang (#116).
+func LadoNoticeRevisionIn(lang LadoResponseLanguage, issue, number int) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeRevision, ladoNoticeRevisionEn), issue, number)
 }
 
-// LadoNoticeStarted is the line for a worker LADO started.
-func LadoNoticeStarted(issue int) string { return ladoNoticeLine(ladoNoticeStarted, issue) }
+// LadoNoticePlanFailedIn is the line for a plan request that failed with
+// code. It is in Korean for ko and in English for any other lang (#116).
+func LadoNoticePlanFailedIn(lang LadoResponseLanguage, issue int, code string) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticePlanFailed, ladoNoticePlanFailedEn), issue, ladoNoticeReason(lang, code))
+}
 
-// LadoNoticePROpened is the line for a worker's PR, numbered when its URL
-// ends in one.
-func LadoNoticePROpened(issue int, prURL string) string {
+// LadoNoticeStartedIn is the line for a worker LADO started. It is in Korean
+// for ko and in English for any other lang (#116).
+func LadoNoticeStartedIn(lang LadoResponseLanguage, issue int) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeStarted, ladoNoticeStartedEn), issue)
+}
+
+// LadoNoticePROpenedIn is the line for a worker's PR, numbered when its URL
+// ends in one. It is in Korean for ko and in English for any other lang
+// (#116).
+func LadoNoticePROpenedIn(lang LadoResponseLanguage, issue int, prURL string) string {
 	if n := ladoTrailingNumber(prURL); n > 0 {
-		return ladoNoticeLine(ladoNoticePROpened, issue, n)
+		return ladoNoticeLine(ladoNoticeText(lang, ladoNoticePROpened, ladoNoticePROpenedEn), issue, n)
 	}
-	return ladoNoticeLine(ladoNoticePROpenedURL, issue)
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticePROpenedURL, ladoNoticePROpenedURLEn), issue)
 }
 
-// LadoNoticeCompleted is the line for a task whose work merged.
-func LadoNoticeCompleted(issue int) string { return ladoNoticeLine(ladoNoticeCompleted, issue) }
+// LadoNoticeCompletedIn is the line for a task whose work merged. It is in
+// Korean for ko and in English for any other lang (#116).
+func LadoNoticeCompletedIn(lang LadoResponseLanguage, issue int) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeCompleted, ladoNoticeCompletedEn), issue)
+}
 
-// LadoNoticeRunFailed is the line for a run that failed with code.
-func LadoNoticeRunFailed(issue int, code string) string {
-	return ladoNoticeLine(ladoNoticeRunFailed, issue, ladoNoticeReason(code))
+// LadoNoticeRunFailedIn is the line for a run that failed with code. It is in
+// Korean for ko and in English for any other lang (#116).
+func LadoNoticeRunFailedIn(lang LadoResponseLanguage, issue int, code string) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeRunFailed, ladoNoticeRunFailedEn), issue, ladoNoticeReason(lang, code))
 }
 
 // ladoNoticeLine formats a notice and cuts it to LadoNoticeMaxRunes.

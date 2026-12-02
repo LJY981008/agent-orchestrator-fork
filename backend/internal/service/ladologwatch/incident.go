@@ -75,10 +75,27 @@ type HandlerDeps struct {
 	Tasks   IncidentTasks
 	Plans   IncidentPlans
 	Notices IncidentNotices
+	// Language tells the developer's response language, read each time a
+	// notice is made (issue #116); nil writes them in Korean.
+	Language Language
 	// Clock stamps what Handle records; nil uses time.Now. Flush takes its
 	// own time.
 	Clock func() time.Time
 	Log   *slog.Logger
+}
+
+// Language reads the developer's response language.
+type Language interface {
+	ResponseLanguage(ctx context.Context) domain.LadoResponseLanguage
+}
+
+// noticeLanguage is the response language of a notice made now; nil
+// language is Korean.
+func noticeLanguage(ctx context.Context, language Language) domain.LadoResponseLanguage {
+	if language == nil {
+		return domain.LadoResponseLanguageKorean
+	}
+	return language.ResponseLanguage(ctx)
 }
 
 // IncidentHandler turns occurrences into LADO's records, issues, tasks,
@@ -574,9 +591,10 @@ func (h *IncidentHandler) incidentCreated(ctx context.Context, st *incidentState
 		kind = CleanKind(st.fp.ExceptionKind)
 	}
 	number := incidentIssueNumber(task.IssueRef)
-	text := domain.LadoNoticeLogIncident(number, kind, st.fp.Count, plan)
+	lang := noticeLanguage(ctx, h.deps.Language)
+	text := domain.LadoNoticeLogIncidentIn(lang, number, kind, st.fp.Count, plan)
 	if previous != "" {
-		text = domain.LadoNoticeLogRecurred(number, incidentIssueNumber(previous), kind, plan)
+		text = domain.LadoNoticeLogRecurredIn(lang, number, incidentIssueNumber(previous), kind, plan)
 	}
 	h.incidentNotice(ctx, domain.LadoOrchestratorNotice{
 		ProjectID:  st.settings.ProjectID,
@@ -656,7 +674,7 @@ func (h *IncidentHandler) incidentBurst(ctx context.Context, p *incidentProject,
 	if !h.incidentNotice(ctx, domain.LadoOrchestratorNotice{
 		ProjectID:  project,
 		Key:        "log_burst:" + string(project) + ":" + strconv.FormatInt(bucket, 10),
-		Text:       domain.LadoNoticeLogBurst(issueCap),
+		Text:       domain.LadoNoticeLogBurstIn(noticeLanguage(ctx, h.deps.Language), issueCap),
 		OccurredAt: now,
 	}) {
 		return

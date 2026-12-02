@@ -95,6 +95,7 @@ func wireLadoDBChanges(cfg config.Config, store *sqlite.Store, blobs *ladoblob.S
 		Blobs:     blobs,
 		StateDir:  cfg.StateDir,
 		LiveHeads: ladoDBChangeLiveHeads(reader),
+		Language:  ladoResponseLanguage(cfg, log),
 		Log:       log,
 	}
 	merger := ladoDBChangeMerger{}

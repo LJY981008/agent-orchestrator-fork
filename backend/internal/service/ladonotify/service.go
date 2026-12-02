@@ -65,9 +65,18 @@ type Orchestrators interface {
 type Deps struct {
 	Store         Store
 	Orchestrators Orchestrators
+	// Language tells the developer's response language, read when notices
+	// are made (issue #116); nil writes them in Korean. A notice already
+	// queued keeps its words.
+	Language Language
 	// Clock stamps notices; nil uses time.Now.
 	Clock func() time.Time
 	Log   *slog.Logger
+}
+
+// Language reads the developer's response language.
+type Language interface {
+	ResponseLanguage(ctx context.Context) domain.LadoResponseLanguage
 }
 
 // Service collects and sends notices. LADO's plan loop runs Tick on its timer
@@ -105,6 +114,7 @@ func (s *Service) Tick(ctx context.Context) error {
 // collect adds a notice for each event the stored facts show since a time.
 func (s *Service) collect(ctx context.Context, since, now time.Time) error {
 	var problems []error
+	lang := s.language(ctx)
 	requests, err := s.deps.Store.ListLadoPlanRequestNoticeFacts(ctx, since)
 	if err != nil {
 		problems = append(problems, err)
@@ -117,10 +127,10 @@ func (s *Service) collect(ctx context.Context, since, now time.Time) error {
 		}
 		n := issueNumber(req.IssueRef)
 		if !req.RequestedAt.Before(since) {
-			s.add(ctx, req.ProjectID, "request:"+string(req.ID), domain.LadoNoticeRequested(n), req.RequestedAt, now)
+			s.add(ctx, req.ProjectID, "request:"+string(req.ID), domain.LadoNoticeRequestedIn(lang, n), req.RequestedAt, now)
 		}
 		if !req.FailedAt.IsZero() && !req.FailedAt.Before(since) && req.FailureCode != domain.LadoPlanRequestReplaced {
-			s.add(ctx, req.ProjectID, "plan_failed:"+string(req.ID), domain.LadoNoticePlanFailed(n, req.FailureCode), req.FailedAt, now)
+			s.add(ctx, req.ProjectID, "plan_failed:"+string(req.ID), domain.LadoNoticePlanFailedIn(lang, n, req.FailureCode), req.FailedAt, now)
 		}
 	}
 	revisions, err := s.deps.Store.ListLadoPlanRevisionNoticeFacts(ctx, since)
@@ -129,7 +139,7 @@ func (s *Service) collect(ctx context.Context, since, now time.Time) error {
 	}
 	for _, rev := range revisions {
 		key := fmt.Sprintf("revision:%s:%d", rev.TaskID, rev.Number)
-		s.add(ctx, rev.ProjectID, key, domain.LadoNoticeRevision(issueNumber(rev.IssueRef), rev.Number), rev.CreatedAt, now)
+		s.add(ctx, rev.ProjectID, key, domain.LadoNoticeRevisionIn(lang, issueNumber(rev.IssueRef), rev.Number), rev.CreatedAt, now)
 	}
 	projects, err := s.deps.Store.ListLadoProjectsWithRunsSince(ctx, since)
 	if err != nil {
@@ -142,10 +152,10 @@ func (s *Service) collect(ctx context.Context, since, now time.Time) error {
 			continue
 		}
 		for _, task := range tasks {
-			s.collectRun(ctx, task, since, now)
+			s.collectRun(ctx, lang, task, since, now)
 		}
 	}
-	if err := s.collectAlerts(ctx, since, now); err != nil {
+	if err := s.collectAlerts(ctx, lang, since, now); err != nil {
 		problems = append(problems, err)
 	}
 	return errors.Join(problems...)
@@ -154,7 +164,7 @@ func (s *Service) collect(ctx context.Context, since, now time.Time) error {
 // collectAlerts adds a notice for each watch alert raised since notices
 // started and within the last LadoNoticeKeep: an older alert would only be
 // dropped, and reading from it again on every tick costs a growing read.
-func (s *Service) collectAlerts(ctx context.Context, since, now time.Time) error {
+func (s *Service) collectAlerts(ctx context.Context, lang domain.LadoResponseLanguage, since, now time.Time) error {
 	if from := now.Add(-domain.LadoNoticeKeep); from.After(since) {
 		since = from
 	}
@@ -163,7 +173,7 @@ func (s *Service) collectAlerts(ctx context.Context, since, now time.Time) error
 		return err
 	}
 	for _, a := range alerts {
-		s.add(ctx, a.ProjectID, fmt.Sprintf("alert:%d", a.ID), a.Line(issueNumber(a.IssueRef)), a.CreatedAt, now)
+		s.add(ctx, a.ProjectID, fmt.Sprintf("alert:%d", a.ID), a.LineIn(lang, issueNumber(a.IssueRef)), a.CreatedAt, now)
 	}
 	return nil
 }
@@ -171,26 +181,34 @@ func (s *Service) collectAlerts(ctx context.Context, since, now time.Time) error
 // collectRun adds the notices of a task's run: its start, its PR, and its
 // end when it completed or failed. A queue entry that ran out of attempts
 // failed without a run.
-func (s *Service) collectRun(ctx context.Context, task domain.LadoTask, since, now time.Time) {
+func (s *Service) collectRun(ctx context.Context, lang domain.LadoResponseLanguage, task domain.LadoTask, since, now time.Time) {
 	n := issueNumber(task.IssueRef)
 	if q := task.Queue; q.ID != "" && !q.FailedAt.IsZero() && !q.FailedAt.Before(since) {
-		s.add(ctx, task.ProjectID, "entry_failed:"+string(q.ID), domain.LadoNoticeRunFailed(n, domain.LadoFailedAttemptsExhausted), q.FailedAt, now)
+		s.add(ctx, task.ProjectID, "entry_failed:"+string(q.ID), domain.LadoNoticeRunFailedIn(lang, n, domain.LadoFailedAttemptsExhausted), q.FailedAt, now)
 	}
 	e := task.Execution
 	if e.SessionID == "" || e.StartedAt.Before(since) {
 		return
 	}
 	run := string(e.SessionID)
-	s.add(ctx, task.ProjectID, "started:"+run, domain.LadoNoticeStarted(n), e.StartedAt, now)
+	s.add(ctx, task.ProjectID, "started:"+run, domain.LadoNoticeStartedIn(lang, n), e.StartedAt, now)
 	if e.PR.URL != "" {
-		s.add(ctx, task.ProjectID, "pr:"+run+":"+e.PR.URL, domain.LadoNoticePROpened(n, e.PR.URL), now, now)
+		s.add(ctx, task.ProjectID, "pr:"+run+":"+e.PR.URL, domain.LadoNoticePROpenedIn(lang, n, e.PR.URL), now, now)
 	}
 	switch state, reason := e.State(); state {
 	case domain.LadoTaskCompleted:
-		s.add(ctx, task.ProjectID, "completed:"+run, domain.LadoNoticeCompleted(n), now, now)
+		s.add(ctx, task.ProjectID, "completed:"+run, domain.LadoNoticeCompletedIn(lang, n), now, now)
 	case domain.LadoTaskFailed:
-		s.add(ctx, task.ProjectID, "failed:"+run, domain.LadoNoticeRunFailed(n, reason), now, now)
+		s.add(ctx, task.ProjectID, "failed:"+run, domain.LadoNoticeRunFailedIn(lang, n, reason), now, now)
 	}
+}
+
+// language is the response language notices are written in now.
+func (s *Service) language(ctx context.Context) domain.LadoResponseLanguage {
+	if s.deps.Language == nil {
+		return domain.LadoResponseLanguageKorean
+	}
+	return s.deps.Language.ResponseLanguage(ctx)
 }
 
 // add queues a notice once per key. A key this process already queued, or

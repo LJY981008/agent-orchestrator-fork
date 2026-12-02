@@ -696,7 +696,7 @@ func TestServiceSourceDownIsToldOnceAndReadsOnFromTheCursor(t *testing.T) {
 	if !strings.HasPrefix(n.Key, "log_source_down:prod:") || n.ProjectID != "demo" {
 		t.Errorf("notice = %+v", n)
 	}
-	if want := domain.LadoNoticeLogSourceDown("prod", 11); n.Text != want {
+	if want := domain.LadoNoticeLogSourceDownIn(domain.LadoResponseLanguageKorean, "prod", 11); n.Text != want {
 		t.Errorf("notice text = %q, want %q", n.Text, want)
 	}
 	if got := fx.sink.occurrences(); len(got) != 0 {
