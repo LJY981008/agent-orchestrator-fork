@@ -35,7 +35,9 @@ type WriteInput struct {
 // details.unreadable): the owner fixes or removes it first. A plan critic
 // only reads knowledge (LADO_KNOWLEDGE_READ_ONLY). Each source's blob is
 // what git hash-object gives for the file in the session's folder, changes
-// not yet committed included; a missing file refuses the note.
+// not yet committed included; a missing file refuses the note. A knowledge
+// gardener's sources take the base ref's blobs instead (baseSources), and
+// each of its changes counts on its run (garden.go).
 func (s *Service) Write(ctx context.Context, in WriteInput) (domain.LadoKnowledgeEntry, error) {
 	if !domain.ValidLadoKnowledgeSlug(in.Slug) {
 		return domain.LadoKnowledgeEntry{}, apierr.Invalid(CodeInvalidNote,
@@ -60,7 +62,11 @@ func (s *Service) Write(ctx context.Context, in WriteInput) (domain.LadoKnowledg
 
 	f := s.folder(projectID)
 	unlock := s.lock(projectID)
-	entry, events, err := s.writeLocked(f, cur, note, in, commit)
+	entry, events, err := gardenGuarded(s, f, gardenerOf(rec), 1,
+		func() (domain.LadoKnowledgeEntry, []domain.LadoAuditEvent, error) {
+			return s.writeLocked(f, cur, note, in, commit)
+		},
+		func(domain.LadoKnowledgeEntry) []GardenChange { return one(in.Slug, domain.LadoGardenUpdate) })
 	unlock()
 	s.audit(ctx, events...)
 	if err != nil {
@@ -197,6 +203,11 @@ func (s *Service) prepareNote(ctx context.Context, rec domain.SessionRecord, p d
 		return domain.LadoKnowledgeNote{}, "", apierr.Invalid(CodeSecret,
 			"The note holds what looks like a credential. Notes go into later sessions' instructions; leave secrets out.", map[string]any{"kind": kind})
 	}
+	if gardenerOf(rec) != nil {
+		if commit, ok, err := s.baseSources(ctx, p, note.Sources); err != nil || ok {
+			return note, commit, err
+		}
+	}
 	workdir := rec.Metadata.WorkspacePath
 	if workdir == "" {
 		workdir = p.Path
@@ -209,6 +220,44 @@ func (s *Service) prepareNote(ctx context.Context, rec domain.SessionRecord, p d
 		commit = strings.TrimSpace(string(out))
 	}
 	return note, commit, nil
+}
+
+// baseSources fills each source's blob from the project's base ref, as a
+// knowledge gardener's notes record them: the gardener checks notes against
+// the base branch, so what it writes is current there even when its
+// worktree is not. It returns the base tip as the note's commit. A source
+// the base ref does not hold refuses the note. ok is false where LADO does
+// not compare with the base ref (a workspace project, no sources, git could
+// not read it): the note then takes the session folder's blobs.
+func (s *Service) baseSources(ctx context.Context, p domain.ProjectRecord, sources []domain.LadoKnowledgeSource) (string, bool, error) {
+	if len(sources) == 0 || p.Kind.WithDefault() == domain.ProjectKindWorkspace || p.Path == "" {
+		return "", false, nil
+	}
+	paths := make([]string, 0, len(sources))
+	for _, src := range sources {
+		paths = append(paths, src.Path)
+	}
+	gctx, cancel := context.WithTimeout(ctx, freshnessTimeout)
+	tip, blobs, err := s.baseBlobs(gctx, p, paths)
+	cancel()
+	if err != nil {
+		s.log.Warn("LADO could not read the base branch for a gardener's note; it hashes the session's files", "project", p.ID, "err", err)
+		return "", false, nil
+	}
+	var missing []string
+	for i, src := range sources {
+		blob, ok := blobs[src.Path]
+		if !ok {
+			missing = append(missing, src.Path)
+		}
+		sources[i].Blob = blob
+	}
+	if len(missing) > 0 {
+		return "", false, apierr.Invalid(CodeInvalidNote,
+			"The base branch has no "+strings.Join(missing, ", ")+". Name sources as the base branch has them, or archive the note.",
+			map[string]any{"field": "sources", "missing": missing})
+	}
+	return tip, true, nil
 }
 
 // writer resolves the session that writes and its project, and refuses a
