@@ -501,6 +501,13 @@ func (o SessionControllerOwner) ActivatedChatBranch(
 	return o
 }
 
+// Why a session's startup or explicit recovery failed. Never persisted.
+const (
+	StatusReadinessReasonTimeout      = "timeout"
+	StatusReadinessReasonInconclusive = "inconclusive"
+	StatusReadinessReasonFailed       = "failed"
+)
+
 // Session is the read-model returned across the API boundary: a SessionRecord
 // plus derived display facts. None of Status, SCMStatus, or KanbanColumn is
 // persisted.
@@ -511,6 +518,12 @@ type Session struct {
 	// StatusReadiness describes startup verification, never a persisted status.
 	// Clients must withhold activity labels until ready; unavailable permits retry.
 	StatusReadiness string `json:"statusReadiness" enum:"checking,ready,unavailable"`
+	// StatusReadinessReason says why the latest recovery failed. Empty when the
+	// session is ready or no recovery has failed yet.
+	StatusReadinessReason string `json:"statusReadinessReason,omitempty" enum:"timeout,inconclusive,failed"`
+	// StatusReadinessRetryAt is when AO will try to reconnect again on its own.
+	// Absent means it will not.
+	StatusReadinessRetryAt *time.Time `json:"statusReadinessRetryAt,omitempty"`
 	// ChatProviderPreserved is a live-controller observation, never stored.
 	// False also covers recovery/unknown ownership; callers must not infer safety.
 	ChatProviderPreserved bool          `json:"chatProviderPreserved"`

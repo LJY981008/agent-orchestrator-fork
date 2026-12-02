@@ -329,6 +329,41 @@ describe("SessionChatSurface prompt suggestions", () => {
 	});
 });
 
+describe("SessionChatSurface reconnect refresh", () => {
+	function renderSurface(initial: WorkspaceSession) {
+		const client = new QueryClient();
+		const invalidate = vi.spyOn(client, "invalidateQueries");
+		const tree = (value: WorkspaceSession) => <Wrapper client={client}><SessionChatSurface session={value} /></Wrapper>;
+		const view = render(tree(initial));
+		return {
+			show: (value: WorkspaceSession) => view.rerender(tree(value)),
+			refreshes: () => invalidate.mock.calls.map(([filters]) => filters?.queryKey).filter((key) => key?.[0] === "conversation"),
+		};
+	}
+
+	it.each(["checking", "unavailable"] as const)("reads the conversation again when the session becomes ready from %s", (statusReadiness) => {
+		const { show, refreshes } = renderSurface({ ...session, statusReadiness, statusReadinessReason: "timeout" });
+		expect(refreshes()).toEqual([]);
+		show({ ...session, statusReadiness: "ready" });
+		expect(refreshes()).toEqual([["conversation", session.id]]);
+		show({ ...session, statusReadiness: "ready", title: "renamed" });
+		expect(refreshes()).toHaveLength(1);
+	});
+
+	it("reads a standalone conversation again when its reconnect reason goes away", () => {
+		const { show, refreshes } = renderSurface({ ...session, statusReadinessReason: "timeout" });
+		show(session);
+		expect(refreshes()).toEqual([["conversation", session.id]]);
+	});
+
+	it("does not refresh between two states that are not ready, or when the route moves to a ready session", () => {
+		const { show, refreshes } = renderSurface({ ...session, statusReadiness: "unavailable", statusReadinessReason: "timeout" });
+		show({ ...session, statusReadiness: "checking", statusReadinessReason: "timeout" });
+		show({ ...session, id: "sess-2", statusReadiness: "ready" });
+		expect(refreshes()).toEqual([]);
+	});
+});
+
 describe("SessionChatSurface link routing", () => {
 	it("keeps orchestrator chat mounted until its conversation and provisioning are ready", () => {
 		const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
