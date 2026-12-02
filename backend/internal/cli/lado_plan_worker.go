@@ -55,6 +55,8 @@ var ladoKnowledgeWriteHead = regexp.MustCompile(`^(ao lado knowledge write --not
 var ladoPlanSubmitPipe = regexp.MustCompile(`^printf '%s' '[^']*(?:'\\''[^']*)*' \| (ao lado plan (?:critique )?submit(?: --(?:request [A-Za-z0-9_-]+|draft))+)$`)
 
 // ladoPlanWorkerSession reports whether the hook runs for a LADO plan worker.
+// A knowledge gardener is marked as one too (domain.LadoKnowledgeGardenerEnv
+// beside it), and answerLadoPlanWorker gives it the gardener's decision.
 func ladoPlanWorkerSession() bool {
 	return os.Getenv(domain.LadoPlanWorkerEnv) == "1"
 }
@@ -234,24 +236,31 @@ func shellPipeline(command string) ([][]string, bool) {
 // answerLadoPlanWorker answers a plan worker's PreToolUse or PermissionRequest
 // hook with LadoPlanWorkerToolDecision. It reports whether the hook is done:
 // a permission prompt it answered reports no activity, since nothing waits.
+// A knowledge gardener, marked as a plan worker too, gets
+// ladoGardenerToolDecision and its own refusal instead.
 func answerLadoPlanWorker(out io.Writer, event string, payload []byte) (bool, error) {
 	allow := ladoPlanWorkerToolDecision(payload)
+	denyMessage, allowReason := ladoPlanWorkerDenyMessage, "LADO plan worker: read-only call"
+	if ladoGardenerSession() {
+		allow = ladoGardenerToolDecision(payload)
+		denyMessage, allowReason = ladoGardenerDenyMessage, "LADO knowledge gardener: read-only call"
+	}
 	switch event {
 	case "pre-tool-use":
 		var res claudePreToolUseHookOutput
 		res.HookSpecificOutput.HookEventName = "PreToolUse"
 		res.HookSpecificOutput.PermissionDecision = "deny"
-		res.HookSpecificOutput.PermissionDecisionReason = ladoPlanWorkerDenyMessage
+		res.HookSpecificOutput.PermissionDecisionReason = denyMessage
 		if allow {
 			res.HookSpecificOutput.PermissionDecision = "allow"
-			res.HookSpecificOutput.PermissionDecisionReason = "LADO plan worker: read-only call"
+			res.HookSpecificOutput.PermissionDecisionReason = allowReason
 		}
 		return false, json.NewEncoder(out).Encode(res)
 	case "permission-request":
 		var res claudePermissionHookOutput
 		res.HookSpecificOutput.HookEventName = "PermissionRequest"
 		res.HookSpecificOutput.Decision.Behavior = "deny"
-		res.HookSpecificOutput.Decision.Message = ladoPlanWorkerDenyMessage
+		res.HookSpecificOutput.Decision.Message = denyMessage
 		if allow {
 			res.HookSpecificOutput.Decision.Behavior = "allow"
 			res.HookSpecificOutput.Decision.Message = ""
