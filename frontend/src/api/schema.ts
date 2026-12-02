@@ -1633,6 +1633,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/knowledge/garden/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End a knowledge gardener session's run with its report; the counts are the changes LADO recorded and each note's reason comes from the report */
+        post: operations["submitLadoKnowledgeGardenReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/knowledge/merges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge knowledge notes for a running session in one step: write the into note and archive every from note, superseded by it; one from note at another revision leaves every file as it was */
+        post: operations["mergeLadoKnowledgeNotes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/knowledge/notes/{slug}": {
         parameters: {
             query?: never;
@@ -1644,6 +1678,57 @@ export interface paths {
         /** Write a knowledge note for a running session of a LADO mode project into that session's project; an update sends the revision it read as baseRevision */
         put: operations["writeLadoKnowledgeNote"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/knowledge/notes/{slug}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive a knowledge note for a running session of a LADO mode project: the note leaves notes/, the index and the note count and its content stays in the folder's archive with the reason and the note that replaces it; baseRevision is the revision the session read */
+        post: operations["archiveLadoKnowledgeNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/knowledge/notes/{slug}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm a knowledge note for a running session: its next revision records each source's blob at the base branch, so the note is fresh again; a source the base branch lacks is refused, and a project LADO cannot compare is LADO_KNOWLEDGE_UNCHECKABLE */
+        post: operations["confirmLadoKnowledgeNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/knowledge/notes/{slug}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring an archived knowledge note back for a running session as the revision after the archived one; baseRevision is the revision it was archived at, and a slug notes/ holds is refused */
+        post: operations["restoreLadoKnowledgeNote"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1821,6 +1906,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/projects/{projectId}/knowledge/archive/{slug}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring an archived knowledge note back for the owner as the revision after the archived one; a slug notes/ holds is refused */
+        post: operations["restoreLadoKnowledgeArchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/projects/{projectId}/knowledge/claim": {
         parameters: {
             query?: never;
@@ -1832,6 +1934,40 @@ export interface paths {
         put?: never;
         /** Make the project the owner of its knowledge folder when the folder came from another repository, and get the folder again */
         post: operations["claimLadoProjectKnowledge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/knowledge/garden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace a project's knowledge gardener settings: on or off, the note ratio, stale count and index overflow that start a run, the changes one run may make and the hours between runs */
+        put: operations["updateLadoKnowledgeGarden"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/knowledge/garden/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request a knowledge gardener run of a project now; an active run is returned as it is, and with nothing to tidy the run ends at once as nothing_to_do without a session */
+        post: operations["requestLadoKnowledgeGardenRun"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5881,6 +6017,12 @@ export interface components {
             /** @description The revision's sha256 the developer reviewed. */
             sha256: string;
         };
+        ArchiveLadoKnowledgeNoteRequest: {
+            baseRevision: number;
+            reason: string;
+            sessionId: string;
+            supersededBy?: string;
+        };
         ArtifactFileResponse: {
             /** @description Hex SHA-256 of the file's content. */
             fileFingerprint: string;
@@ -8233,6 +8375,78 @@ export interface components {
             title: string;
             url: string;
         };
+        LadoKnowledgeArchivedResponse: {
+            /** Format: date-time */
+            archivedAt: string;
+            archivedBy: string;
+            kind?: string;
+            reason: string;
+            revision: number;
+            slug: string;
+            supersededBy?: string;
+            title?: string;
+        };
+        LadoKnowledgeGardenCountsResponse: {
+            archive: number;
+            confirm: number;
+            merge: number;
+            restore: number;
+            update: number;
+        };
+        LadoKnowledgeGardenReportNoteResponse: {
+            /** @enum {string} */
+            action: "confirm" | "update" | "merge" | "archive" | "restore" | "keep";
+            /** Format: date-time */
+            at?: string;
+            into?: string;
+            note: string;
+            reason?: string;
+        };
+        LadoKnowledgeGardenReportResponse: {
+            /** Format: date-time */
+            at: string;
+            notes: components["schemas"]["LadoKnowledgeGardenReportNoteResponse"][];
+            runId: string;
+            sessionId?: string;
+            /** @enum {string} */
+            state: "requested" | "running" | "done" | "failed" | "nothing_to_do";
+            summary?: string;
+        };
+        LadoKnowledgeGardenResponse: {
+            active?: components["schemas"]["LadoKnowledgeGardenRunResponse"];
+            lastReport?: components["schemas"]["LadoKnowledgeGardenReportResponse"];
+            runs: components["schemas"]["LadoKnowledgeGardenRunResponse"][];
+            settings: components["schemas"]["LadoKnowledgeGardenSettingsResponse"];
+        };
+        LadoKnowledgeGardenRunResponse: {
+            attempts: number;
+            counts: components["schemas"]["LadoKnowledgeGardenCountsResponse"];
+            /** Format: date-time */
+            endedAt?: string;
+            failureCode?: string;
+            failureDetail?: string;
+            hasReport: boolean;
+            id: string;
+            maxChanges: number;
+            /** Format: date-time */
+            requestedAt: string;
+            sessionId?: string;
+            /** Format: date-time */
+            startedAt?: string;
+            /** @enum {string} */
+            state: "requested" | "running" | "done" | "failed" | "nothing_to_do";
+            /** @enum {string} */
+            trigger: "note_count" | "stale_count" | "index_overflow" | "manual";
+            waitingReason?: string;
+        };
+        LadoKnowledgeGardenSettingsResponse: {
+            enabled: boolean;
+            indexOverflow: boolean;
+            maxChanges: number;
+            minIntervalHours: number;
+            noteRatio: number;
+            staleCount: number;
+        };
         LadoKnowledgeImportResponse: {
             imported: string[];
             skipped: components["schemas"]["LadoKnowledgeImportSkipResponse"][];
@@ -8247,6 +8461,10 @@ export interface components {
             ownerPath?: string;
             projectId: string;
             registered: boolean;
+        };
+        LadoKnowledgeMergeResponse: {
+            archived: components["schemas"]["LadoKnowledgeArchivedResponse"][];
+            note: components["schemas"]["LadoKnowledgeNoteResponse"];
         };
         LadoKnowledgeNoteResponse: {
             author: string;
@@ -8267,13 +8485,23 @@ export interface components {
             rootCommit?: string;
         };
         LadoKnowledgeResponse: {
+            archived: components["schemas"]["LadoKnowledgeArchivedResponse"][];
             dir: string;
             foreign: boolean;
+            garden: components["schemas"]["LadoKnowledgeGardenResponse"];
             importable: components["schemas"]["LadoKnowledgeImportableResponse"][];
             notes: components["schemas"]["LadoKnowledgeNoteResponse"][];
             owner?: components["schemas"]["LadoKnowledgeOwnerResponse"];
             projectId: string;
             truncated: boolean;
+        };
+        LadoKnowledgeRevisionRefBody: {
+            revision: number;
+            slug: string;
+        };
+        LadoKnowledgeRevisionRequest: {
+            baseRevision: number;
+            sessionId: string;
         };
         LadoLinkedProjectResponse: {
             id: string;
@@ -10414,6 +10642,13 @@ export interface components {
             /** @enum {string} */
             pressureSource: "psi" | "available_pct" | "memorystatus";
         };
+        MergeLadoKnowledgeNotesRequest: {
+            baseRevision?: number;
+            content: string;
+            from: components["schemas"]["LadoKnowledgeRevisionRefBody"][];
+            into: string;
+            sessionId: string;
+        };
         MergePRRequest: {
             expectedHeadSha: string;
             prUrl: string;
@@ -10834,6 +11069,9 @@ export interface components {
              * @description The version whose content becomes the file's content.
              */
             version: number;
+        };
+        RestoreLadoKnowledgeArchiveRequest: {
+            revision: number;
         };
         RestoreReviewResponse: {
             reviewerHandleId: string;
@@ -11689,6 +11927,10 @@ export interface components {
             /** @description The submitting session; it must be the request's running critic. */
             sessionId: string;
         };
+        SubmitLadoKnowledgeGardenReportRequest: {
+            content: string;
+            sessionId: string;
+        };
         SubmitLadoPlanRequest: {
             /** @description The whole plan file. */
             content: string;
@@ -11891,6 +12133,14 @@ export interface components {
             maxWorkers?: null | number;
             minFreeDiskGb?: null | number;
             planReview?: components["schemas"]["LadoPlanReviewSettings"];
+        };
+        UpdateLadoKnowledgeGardenRequest: {
+            enabled: boolean;
+            indexOverflow: boolean;
+            maxChanges: number;
+            minIntervalHours: number;
+            noteRatio: number;
+            staleCount: number;
         };
         UpdateLadoLogSourceRequest: {
             displayName: string;
@@ -17837,6 +18087,144 @@ export interface operations {
             };
         };
     };
+    submitLadoKnowledgeGardenReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitLadoKnowledgeGardenReportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoKnowledgeGardenRunResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    mergeLadoKnowledgeNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeLadoKnowledgeNotesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoKnowledgeMergeResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     writeLadoKnowledgeNote: {
         parameters: {
             query?: never;
@@ -17850,6 +18238,222 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WriteLadoKnowledgeNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoKnowledgeNoteResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    archiveLadoKnowledgeNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The note's slug: 1 to 64 of a-z, 0-9 and '-', starting with a letter or digit. It is the file name notes/<slug>.md. */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveLadoKnowledgeNoteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoKnowledgeArchivedResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    confirmLadoKnowledgeNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The note's slug: 1 to 64 of a-z, 0-9 and '-', starting with a letter or digit. It is the file name notes/<slug>.md. */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LadoKnowledgeRevisionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoKnowledgeNoteResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    restoreLadoKnowledgeNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The note's slug: 1 to 64 of a-z, 0-9 and '-', starting with a letter or digit. It is the file name notes/<slug>.md. */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LadoKnowledgeRevisionRequest"];
             };
         };
         responses: {
@@ -18605,6 +19209,80 @@ export interface operations {
             };
         };
     };
+    restoreLadoKnowledgeArchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+                /** @description The note's slug: 1 to 64 of a-z, 0-9 and '-', starting with a letter or digit. It is the file name notes/<slug>.md. */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreLadoKnowledgeArchiveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoKnowledgeNoteResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     claimLadoProjectKnowledge: {
         parameters: {
             query?: never;
@@ -18628,6 +19306,146 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    updateLadoKnowledgeGarden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLadoKnowledgeGardenRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoKnowledgeGardenSettingsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    requestLadoKnowledgeGardenRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoKnowledgeGardenRunResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
