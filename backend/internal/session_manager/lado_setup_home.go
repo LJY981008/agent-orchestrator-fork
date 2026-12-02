@@ -32,7 +32,8 @@ func (m *Manager) SetLadoSetupHome(home ports.LadoSetupHome) {
 // launch rather than start the session without its managed setup. A LADO
 // plan worker's environment is marked too (domain.LadoPlanWorkerEnv): AO's
 // hook command then decides each of its tool calls, and the Chat driver passes
-// its tool lists (docs/LJY-PRD/TDD.md §5.1). An execution worker's is marked
+// its tool lists (docs/LJY-PRD/TDD.md §5.1). A knowledge gardener is a
+// read-only session too and is marked the same way (markLadoReadOnlyEnv). An execution worker's is marked
 // with its base branches (applyLadoWorkerEnv), so the hook command refuses
 // its pushes to them. LADO's other launch values
 // (applyLadoLaunchEnv) go on first, for the agent being started: during a
@@ -66,9 +67,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	if m.ladoSetupHome == nil {
 		return nil
 	}
-	if domain.IsLadoPlanWorkerClientRequestID(rec.ClientRequestID) {
-		setProtectedEnv(env, domain.LadoPlanWorkerEnv, "1", envKeysCaseInsensitive)
-	}
+	markLadoReadOnlyEnv(rec, env)
 	vars, err := m.ladoSetupHome.PrepareClaudeHome(ctx, ports.LadoSetupHomeInput{
 		SessionID:       id,
 		ProjectID:       rec.ProjectID,
@@ -131,4 +130,24 @@ func ladoProjectsLinkHolds(configDir, realPath string) bool {
 	}
 	rel, err := filepath.Rel(projects, realPath)
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// markLadoReadOnlyEnv marks the launch environment of a read-only LADO
+// session (domain.IsLadoReadOnlyClientRequestID): a plan worker and a
+// knowledge gardener both get domain.LadoPlanWorkerEnv, so the Chat driver
+// passes the read-only tool lists and AO's hook command decides each tool
+// call, and a gardener gets domain.LadoKnowledgeGardenerEnv too, so the hook
+// allows its knowledge commands (#113). A plan worker loses a gardener mark
+// it inherited, which would allow it more knowledge commands; other sessions
+// are left as they are, as before.
+func markLadoReadOnlyEnv(rec domain.SessionRecord, env map[string]string) {
+	if env == nil || !domain.IsLadoReadOnlyClientRequestID(rec.ClientRequestID) {
+		return
+	}
+	setProtectedEnv(env, domain.LadoPlanWorkerEnv, "1", envKeysCaseInsensitive)
+	if domain.IsLadoGardenerClientRequestID(rec.ClientRequestID) {
+		setProtectedEnv(env, domain.LadoKnowledgeGardenerEnv, "1", envKeysCaseInsensitive)
+	} else {
+		deleteProtectedEnv(env, domain.LadoKnowledgeGardenerEnv, envKeysCaseInsensitive)
+	}
 }
