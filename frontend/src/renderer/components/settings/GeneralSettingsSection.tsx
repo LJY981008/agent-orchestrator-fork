@@ -24,6 +24,7 @@ import type { TerminalShellKind } from "../../../shared/ui-locale";
 import { isMacPlatform, isWindowsPlatform } from "../../lib/platform";
 import { LadoBackgroundSection } from "../lado/LadoBackgroundSection";
 import { LadoClaudeChromeSection } from "../lado/LadoClaudeChromeSection";
+import { LadoResponseLanguageRow } from "../lado/LadoResponseLanguageRow";
 
 /**
  * Default interface for new sessions. Daemon-owned so `ao spawn` and mobile
@@ -210,6 +211,8 @@ export function GeneralSettingsSection({
 						}}
 					/>
 				</SettingsRow>
+				{/* LADO fork (#116): the developer's response language, under the app language. */}
+				<LadoResponseLanguageRow />
 			</SettingsSection>
 
 			{/* Sessions */}
