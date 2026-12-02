@@ -93,6 +93,83 @@ describe("createLadoDesktop", () => {
 	});
 });
 
+describe("createLadoDesktop response language", () => {
+	it("follows the app language until the developer picks one", async () => {
+		const desktop = createLadoDesktop(await deps());
+		expect((await desktop.get()).responseLanguage).toBe("");
+	});
+
+	it("saves a language, reads it on a later launch and clears it with an empty value", async () => {
+		const d = await deps();
+		const desktop = createLadoDesktop(d);
+		expect((await desktop.set({ responseLanguage: "en" })).responseLanguage).toBe("en");
+		expect(JSON.parse(await readFile(prefsFile(d), "utf8"))).toEqual({ responseLanguage: "en" });
+		expect((await createLadoDesktop(d).get()).responseLanguage).toBe("en");
+
+		expect((await desktop.set({ responseLanguage: "" })).responseLanguage).toBe("");
+		expect(JSON.parse(await readFile(prefsFile(d), "utf8"))).toEqual({});
+	});
+
+	it("ignores values that are not app locales", async () => {
+		const d = await deps();
+		const desktop = createLadoDesktop(d);
+		await desktop.set({ responseLanguage: "klingon" });
+		await desktop.set({ responseLanguage: 7 });
+		await expect(readFile(prefsFile(d), "utf8")).rejects.toThrow();
+		expect((await desktop.get()).responseLanguage).toBe("");
+
+		// A hand-edited unknown code reads as no choice.
+		await mkdir(path.dirname(prefsFile(d)), { recursive: true });
+		await writeFile(prefsFile(d), JSON.stringify({ responseLanguage: "xx", keepRunning: false }));
+		const reread = await createLadoDesktop(d).get();
+		expect(reread.responseLanguage).toBe("");
+		expect(reread.keepRunning.enabled).toBe(false);
+	});
+
+	it("keeps keep-running and the response language apart when either is written", async () => {
+		const d = await deps({ fallbackKeep: true });
+		const desktop = createLadoDesktop(d);
+		await desktop.set({ responseLanguage: "ja" });
+		await desktop.set({ keepRunning: false });
+		expect(JSON.parse(await readFile(prefsFile(d), "utf8"))).toEqual({ responseLanguage: "ja", keepRunning: false });
+
+		await desktop.set({ responseLanguage: "de" });
+		expect(JSON.parse(await readFile(prefsFile(d), "utf8"))).toEqual({ responseLanguage: "de", keepRunning: false });
+
+		const view = await desktop.set({ responseLanguage: "" });
+		expect(view.keepRunning.enabled).toBe(false);
+		expect(JSON.parse(await readFile(prefsFile(d), "utf8"))).toEqual({ keepRunning: false });
+	});
+
+	it("keeps both choices from the file and keys this build does not know", async () => {
+		const d = await deps();
+		await mkdir(path.dirname(prefsFile(d)), { recursive: true });
+		await writeFile(prefsFile(d), JSON.stringify({ keepRunning: false, responseLanguage: "fr", future: { x: 1 } }));
+		const desktop = createLadoDesktop(d);
+		expect((await desktop.get()).responseLanguage).toBe("fr");
+		await desktop.set({ keepRunning: true });
+		expect(JSON.parse(await readFile(prefsFile(d), "utf8"))).toEqual({
+			keepRunning: true,
+			responseLanguage: "fr",
+			future: { x: 1 },
+		});
+	});
+
+	it("saves the response language while AO_KEEP_DAEMON locks keep-running", async () => {
+		const d = await deps({ env: { AO_KEEP_DAEMON: "1" } });
+		const desktop = createLadoDesktop(d);
+		const view = await desktop.set({ responseLanguage: "pt-BR", keepRunning: false });
+		expect(view.responseLanguage).toBe("pt-BR");
+		expect(view.keepRunning).toEqual({ enabled: true, setByEnvironment: true });
+		expect(JSON.parse(await readFile(prefsFile(d), "utf8"))).toEqual({ responseLanguage: "pt-BR" });
+	});
+
+	it("does not write without a state directory", async () => {
+		const desktop = createLadoDesktop(await deps({ stateDir: () => null }));
+		expect((await desktop.set({ responseLanguage: "en" })).responseLanguage).toBe("");
+	});
+});
+
 describe("registerLadoDesktopIpc", () => {
 	it("serves get and set on the LADO channels", async () => {
 		const handlers = new Map<string, (...args: unknown[]) => unknown>();
@@ -104,6 +181,7 @@ describe("registerLadoDesktopIpc", () => {
 		const view = {
 			startAtLogin: { supported: true, enabled: false },
 			keepRunning: { enabled: true, setByEnvironment: false },
+			responseLanguage: "" as const,
 		};
 		const desktop: LadoDesktop = {
 			keepDaemonDefault: () => true,

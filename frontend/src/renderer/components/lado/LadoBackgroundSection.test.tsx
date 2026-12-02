@@ -17,6 +17,7 @@ function view(overrides: Partial<LadoDesktopSettings> = {}): LadoDesktopSettings
 	return {
 		startAtLogin: { supported: true, enabled: false },
 		keepRunning: { enabled: true, setByEnvironment: false },
+		responseLanguage: "",
 		...overrides,
 	};
 }

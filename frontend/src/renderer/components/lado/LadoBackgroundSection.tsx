@@ -6,7 +6,7 @@ import { SettingsRow } from "../settings/SettingsRow";
 import { SettingsSection } from "../settings/SettingsSection";
 import { Switch } from "../ui/switch";
 
-type BackgroundSetting = keyof LadoDesktopSettingsPatch;
+type BackgroundSetting = keyof Pick<LadoDesktopSettingsPatch, "startAtLogin" | "keepRunning">;
 
 /**
  * LADO fork: Settings > General > Background (docs/LJY-PRD/TDD.md §10).
