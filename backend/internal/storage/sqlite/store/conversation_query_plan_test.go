@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	messagesTurnIndex   = "idx_conversation_messages_turn"
-	activitiesTurnIndex = "idx_conversation_activities_turn"
+	messagesTurnIndex   = "idx_conversation_messages_turn_sequence"
+	activitiesTurnIndex = "idx_conversation_activities_turn_sequence"
 )
 
 // turnQueryPlan says what the plan of one query that looks at messages or
