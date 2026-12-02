@@ -22,11 +22,12 @@ import {
 } from "../../hooks/useAgentSwitches";
 import { useObservedAgentSwitchLifecycle } from "../../hooks/useObservedAgentSwitchLifecycle";
 import { useAgentSwitchPresentationVisibility, useAgentSwitchRouteVisibility } from "../../hooks/useAgentSwitchVisibility";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { agentModelsQueryOptions } from "../../hooks/useAgentModelsQuery";
 import { useOfferedModels } from "../../hooks/useOfferedModels";
 import { useSwitchAgentState } from "../../hooks/useSwitchAgent";
 import {
+	conversationQueryKey,
 	useConversation,
 	useConversationCommands,
 	useConversationConfigOptions,
@@ -213,6 +214,19 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		isLoadingOlder,
 		loadOlder,
 	} = useConversation(session.id, hostId);
+	// LADO fork (#109): a background reconnect writes nothing to the database, so
+	// no live event says the controller is back. Read the conversation again when
+	// this session becomes ready. A standalone session carries no readiness; its
+	// reason goes away at the same moment.
+	const queryClient = useQueryClient();
+	const statusReady = (session.statusReadiness ?? "ready") === "ready" && !session.statusReadinessReason;
+	const lastStatusReady = useRef({ key: uiSessionId, ready: statusReady });
+	useEffect(() => {
+		const last = lastStatusReady.current;
+		lastStatusReady.current = { key: uiSessionId, ready: statusReady };
+		if (last.key !== uiSessionId || last.ready || !statusReady) return;
+		void queryClient.invalidateQueries({ queryKey: conversationQueryKey(session.id, hostId) });
+	}, [hostId, queryClient, session.id, statusReady, uiSessionId]);
 	// Route props can move to the destination before the old query observer drops
 	// its data. Treat that snapshot as unknown everywhere, especially at the work
 	// boundary that decides whether switching to Terminal needs user consent.

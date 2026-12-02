@@ -100,6 +100,27 @@ describe("useWorkspaceQuery", () => {
 		expect(captureRendererEventMock).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		{ scope: "project", projectId: "p1" },
+		{ scope: "standalone", projectId: undefined },
+	])("carries why a $scope session's reconnect failed and when AO retries it", async ({ projectId }) => {
+		const failed = { projectId, harness: "codex", status: "working", statusReadiness: "unavailable",
+			activity: { state: "idle", lastActivityAt: "2026-01-01T00:00:00Z" }, updatedAt: "2026-01-01T00:00:00Z", prs: [] };
+		respondWith({
+			projects: { data: { projects: [{ id: "p1", name: "Project", path: "/tmp/project" }] } },
+			sessions: { data: { sessions: [
+				{ ...failed, id: "s1", statusReadinessReason: "timeout", statusReadinessRetryAt: "2026-01-01T00:00:30Z" },
+				{ ...failed, id: "s2", statusReadinessReason: "failed", statusReadinessRetryAt: null },
+			] } },
+		});
+		const { result } = renderHook(() => useWorkspaceQuery(), { wrapper });
+		await waitFor(() => expect(result.current.isSuccess).toBe(true));
+		const [retrying, gaveUp] = result.current.data?.find((workspace) => workspace.sessions.length)?.sessions ?? [];
+		expect(retrying).toMatchObject({ statusReadinessReason: "timeout", statusReadinessRetryAt: "2026-01-01T00:00:30Z" });
+		expect(gaveUp.statusReadinessReason).toBe("failed");
+		expect(gaveUp.statusReadinessRetryAt).toBeUndefined();
+	});
+
 	it("keeps each artifact's inline URL, which the chat frames an HTML artifact from", async () => {
 		const inlineUrl = "http://ao-inline-artifact.x.localhost:3001/q3/report.html";
 		respondWith({

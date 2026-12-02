@@ -1808,6 +1808,53 @@ describe("ChatWorkspace timeline", () => {
 		expect(openShell).toHaveBeenCalledOnce();
 	});
 
+	it.each([
+		{
+			name: "a planned retry",
+			readiness: { statusReadiness: "unavailable", statusReadinessReason: "timeout", statusReadinessRetryAt: "2026-12-01T00:00:30Z" },
+			reason: "Reconnecting to the agent timed out.",
+			next: "AO will try again automatically.",
+		},
+		{
+			name: "a retry that is running",
+			readiness: { statusReadiness: "checking", statusReadinessReason: "inconclusive", statusReadinessRetryAt: "2026-12-01T00:00:30Z" },
+			reason: "AO couldn’t confirm the agent’s conversation while reconnecting.",
+			next: "AO is trying again now.",
+		},
+		{
+			name: "no retry left",
+			readiness: { statusReadiness: "unavailable", statusReadinessReason: "failed" },
+			reason: "Reconnecting to the agent failed.",
+			next: "AO won’t try again on its own. Use Resume agent to reconnect.",
+		},
+	] as const)("explains why the reconnect failed with $name", ({ readiness, reason, next }) => {
+		render(
+			<ChatWorkspace
+				snapshot={{ ...chatFixtureSettled, controller: { state: "stopped" } }}
+				session={{ ...chatSession, ...readiness }}
+				onResumeAgent={vi.fn()}
+			/>,
+		);
+
+		const banner = screen.getByRole("alert");
+		expect(banner).toHaveTextContent(reason);
+		const lines = ["AO will try again automatically.", "AO is trying again now.", "AO won’t try again on its own. Use Resume agent to reconnect."];
+		expect(lines.filter((line) => banner.textContent?.includes(line))).toEqual([next]);
+		expect(screen.getByRole("button", { name: "Resume agent" })).toBeEnabled();
+	});
+
+	it("says nothing about reconnecting while the controller is up or no reconnect failed", () => {
+		const failed = { ...chatSession, statusReadiness: "unavailable", statusReadinessReason: "timeout" } as const;
+		const view = render(<ChatWorkspace snapshot={{ ...chatFixtureSettled, controller: { state: "ready" } }} session={failed} />);
+		expect(screen.queryByText("Reconnecting to the agent timed out.")).not.toBeInTheDocument();
+
+		view.rerender(<ChatWorkspace snapshot={{ ...chatFixtureSettled, controller: { state: "stopped" } }} session={{ ...chatSession, statusReadiness: "ready" }} />);
+		const banner = screen.getByRole("alert");
+		expect(banner).toHaveTextContent("The agent controller stopped");
+		expect(banner).not.toHaveTextContent("AO will try again automatically.");
+		expect(banner).not.toHaveTextContent("AO won’t try again on its own.");
+	});
+
 	it("keeps a sleeping conversation usable without exposing wake controls", async () => {
 		const user = userEvent.setup();
 		const resume = vi.fn();
