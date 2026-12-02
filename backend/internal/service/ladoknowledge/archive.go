@@ -232,7 +232,7 @@ func (s *Service) Archive(ctx context.Context, in ArchiveInput) (domain.LadoKnow
 	if err != nil {
 		return domain.LadoKnowledgeArchived{}, noteInvalid(err)
 	}
-	_, p, err := s.writer(ctx, in.SessionID)
+	rec, p, err := s.writer(ctx, in.SessionID)
 	if err != nil {
 		return domain.LadoKnowledgeArchived{}, err
 	}
@@ -240,7 +240,11 @@ func (s *Service) Archive(ctx context.Context, in ArchiveInput) (domain.LadoKnow
 	projectID := domain.ProjectID(p.ID)
 	f := s.folder(projectID)
 	unlock := s.lock(projectID)
-	archived, events, err := s.archiveNoteLocked(f, cur, in, reason)
+	archived, events, err := gardenGuarded(s, f, gardenerOf(rec), 1,
+		func() (domain.LadoKnowledgeArchived, []domain.LadoAuditEvent, error) {
+			return s.archiveNoteLocked(f, cur, in, reason)
+		},
+		func(domain.LadoKnowledgeArchived) []GardenChange { return one(in.Slug, domain.LadoGardenArchive) })
 	unlock()
 	s.audit(ctx, events...)
 	if err != nil {
@@ -339,11 +343,11 @@ func (s *Service) Restore(ctx context.Context, in RestoreInput) (domain.LadoKnow
 	if err := checkRestore(in.Slug, in.BaseRevision); err != nil {
 		return domain.LadoKnowledgeEntry{}, err
 	}
-	_, p, err := s.writer(ctx, in.SessionID)
+	rec, p, err := s.writer(ctx, in.SessionID)
 	if err != nil {
 		return domain.LadoKnowledgeEntry{}, err
 	}
-	return s.restore(ctx, p, in.Slug, in.BaseRevision, string(in.SessionID), "session:"+string(in.SessionID))
+	return s.restore(ctx, p, gardenerOf(rec), in.Slug, in.BaseRevision, string(in.SessionID), "session:"+string(in.SessionID))
 }
 
 // OwnerRestore brings an archived note back for the owner in the app, the
@@ -357,7 +361,7 @@ func (s *Service) OwnerRestore(ctx context.Context, projectID domain.ProjectID, 
 	if err != nil {
 		return domain.LadoKnowledgeEntry{}, err
 	}
-	return s.restore(ctx, p, slug, revision, "api", "api")
+	return s.restore(ctx, p, nil, slug, revision, "api", "api")
 }
 
 func checkRestore(slug string, revision int) error {
@@ -371,12 +375,16 @@ func checkRestore(slug string, revision int) error {
 	return nil
 }
 
-func (s *Service) restore(ctx context.Context, p domain.ProjectRecord, slug string, revision int, author, actor string) (domain.LadoKnowledgeEntry, error) {
+func (s *Service) restore(ctx context.Context, p domain.ProjectRecord, g *gardenerRef, slug string, revision int, author, actor string) (domain.LadoKnowledgeEntry, error) {
 	cur := s.identity(ctx, p)
 	projectID := domain.ProjectID(p.ID)
 	f := s.folder(projectID)
 	unlock := s.lock(projectID)
-	entry, events, err := s.restoreLocked(f, cur, slug, revision, author)
+	entry, events, err := gardenGuarded(s, f, g, 1,
+		func() (domain.LadoKnowledgeEntry, []domain.LadoAuditEvent, error) {
+			return s.restoreLocked(f, cur, slug, revision, author)
+		},
+		func(domain.LadoKnowledgeEntry) []GardenChange { return one(slug, domain.LadoGardenRestore) })
 	unlock()
 	s.audit(ctx, events...)
 	if err != nil {

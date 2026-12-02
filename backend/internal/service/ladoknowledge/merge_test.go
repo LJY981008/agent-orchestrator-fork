@@ -143,6 +143,10 @@ func TestNotesCreatedByRun(t *testing.T) {
 	e.mustWrite("part-2", "store-map-2", nil, note("둘째 시도", "map"))
 	e.mustWrite("single", "single-note", nil, note("단일 실행", "map"))
 	e.mustWrite("other", "e2-note", nil, note("다른 실행", "map"))
+	// A gardener writes within its active run (garden.go).
+	if err := saveGarden(e.svc.folder("app"), &gardenFile{Active: &GardenRun{ID: "run1", State: GardenStateRunning, MaxChanges: 50, Attempts: 1}}); err != nil {
+		t.Fatal(err)
+	}
 	e.mustWrite("garden", "garden-note", nil, note("정원사", "map"))
 	e.mustWrite("planner", "plan-note", nil, note("계획", "map"))
 	if _, err := e.merge("integ", "integ-area", nil, refs("store-map-2", 1), note("통합 영역", "map")); err != nil {

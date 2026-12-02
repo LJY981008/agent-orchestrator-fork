@@ -11,6 +11,8 @@
 //	                    archived notes (issue #113), out of the index and the
 //	                    note cap; .lado/archive.json records why and by what
 //	                    note they were replaced
+//	.lado/garden.json   the knowledge gardener's settings and runs, and
+//	.lado/garden/       its reports (garden.go)
 //
 // Agents write through the daemon only (Write), which serializes each
 // project's changes, checks the base revision and renders the front matter.
@@ -53,6 +55,12 @@ const (
 	AuditMerged        = "knowledge.merged"
 	AuditConfirmed     = "knowledge.confirmed"
 	AuditArchivePurged = "knowledge.archive_purged"
+	// Issue #113: the knowledge gardener (garden.go).
+	AuditGardenRequested = "knowledge.garden_requested"
+	AuditGardenStarted   = "knowledge.garden_started"
+	AuditGardenFailed    = "knowledge.garden_failed"
+	AuditGardenFinished  = "knowledge.garden_finished"
+	AuditGardenSettings  = "knowledge.garden_settings"
 )
 
 // Error codes the service returns as apierr errors.
@@ -70,6 +78,9 @@ const (
 	CodeReadOnly        = "LADO_KNOWLEDGE_READ_ONLY"         // 409: plan critic sessions
 	CodeForeign         = "LADO_KNOWLEDGE_FOREIGN"           // 409, details.ownerPath
 	CodeUncheckable     = "LADO_KNOWLEDGE_UNCHECKABLE"       // 409: confirm where LADO cannot compare with the base ref
+	CodeInvalidGarden   = "LADO_KNOWLEDGE_INVALID_GARDEN"    // 400: gardener settings, trigger or report
+	CodeGardenLimit     = "LADO_KNOWLEDGE_GARDEN_LIMIT"      // 409: a gardener run's change cap, details.maxChanges
+	CodeGardenClosed    = "LADO_KNOWLEDGE_GARDEN_CLOSED"     // 409: a change or report from a gardener whose run is not active
 	CodeFailed          = "LADO_KNOWLEDGE_FAILED"            // 500
 )
 

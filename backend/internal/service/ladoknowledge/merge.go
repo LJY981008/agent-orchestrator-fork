@@ -60,7 +60,15 @@ func (s *Service) Merge(ctx context.Context, in MergeInput) (MergeResult, error)
 	projectID := domain.ProjectID(p.ID)
 	f := s.folder(projectID)
 	unlock := s.lock(projectID)
-	res, events, err := s.mergeLocked(f, cur, note, in, commit)
+	res, events, err := gardenGuarded(s, f, gardenerOf(rec), 1+len(in.From),
+		func() (MergeResult, []domain.LadoAuditEvent, error) { return s.mergeLocked(f, cur, note, in, commit) },
+		func(MergeResult) []GardenChange {
+			changes := one(in.Into, domain.LadoGardenUpdate)
+			for _, ref := range in.From {
+				changes = append(changes, GardenChange{Slug: ref.Slug, Action: domain.LadoGardenMerge, Into: in.Into})
+			}
+			return changes
+		})
 	unlock()
 	s.audit(ctx, events...)
 	if err != nil {

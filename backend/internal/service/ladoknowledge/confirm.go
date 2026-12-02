@@ -34,7 +34,7 @@ func (s *Service) Confirm(ctx context.Context, in ConfirmInput) (domain.LadoKnow
 	if in.BaseRevision < 1 {
 		return domain.LadoKnowledgeEntry{}, apierr.Invalid(CodeInvalidNote, "baseRevision is the note's revision, 1 or more.", map[string]any{"field": "baseRevision"})
 	}
-	_, p, err := s.writer(ctx, in.SessionID)
+	rec, p, err := s.writer(ctx, in.SessionID)
 	if err != nil {
 		return domain.LadoKnowledgeEntry{}, err
 	}
@@ -70,7 +70,11 @@ func (s *Service) Confirm(ctx context.Context, in ConfirmInput) (domain.LadoKnow
 	}
 
 	unlock = s.lock(projectID)
-	entry, events, err := s.confirmLocked(f, cur, in, blobs, tip)
+	entry, events, err := gardenGuarded(s, f, gardenerOf(rec), 1,
+		func() (domain.LadoKnowledgeEntry, []domain.LadoAuditEvent, error) {
+			return s.confirmLocked(f, cur, in, blobs, tip)
+		},
+		func(domain.LadoKnowledgeEntry) []GardenChange { return one(in.Slug, domain.LadoGardenConfirm) })
 	unlock()
 	s.audit(ctx, events...)
 	if err != nil {
