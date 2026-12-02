@@ -24,11 +24,6 @@ import (
 // knowledgeHeading heads the knowledge section.
 const knowledgeHeading = "## Project knowledge (LADO)"
 
-// knowledgeHeredoc ends the here-document a note is written with. AO's hook
-// decision admits a plan designer's or a gardener's note only in this form
-// (cli/lado_plan_worker.go).
-const knowledgeHeredoc = domain.LadoKnowledgeHeredocDelimiter
-
 // knowledgeBeforeFinalSubmit is the order a plan designer keeps: its session
 // stops once LADO takes the final plan, so a note written later is lost.
 const knowledgeBeforeFinalSubmit = "Write knowledge before your final `ao lado plan submit` (the one without --draft): once you submit the final plan, your session stops."

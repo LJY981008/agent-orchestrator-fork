@@ -490,3 +490,23 @@ func TestGardenerGoesOnAfterARestart(t *testing.T) {
 		t.Fatalf("run = %+v; want the restarted loop to watch it", got)
 	}
 }
+
+// The gardener's first message and reminder show the report command as the
+// domain gives it, which the gardener's hook takes (cli's cross test), and
+// the first message states the run's change cap.
+func TestGardenerMessagesShowTheDomainReportCommand(t *testing.T) {
+	run := ladoknowledge.GardenRun{ID: "20261202T000000-abcdef", Trigger: ladoknowledge.GardenTriggerManual, MaxChanges: 37}
+	want := domain.LadoKnowledgeCommandExample(domain.LadoKnowledgeCommandGardenReport)
+	for name, text := range map[string]string{
+		"prompt":   gardenerPrompt("demo", run, "- [[area-map]]\n"),
+		"reminder": gardenerReminder(),
+	} {
+		blocks := shellBlocks(text)
+		if len(blocks) != 1 || blocks[0] != want {
+			t.Fatalf("%s blocks = %q, want only the domain's report example", name, blocks)
+		}
+	}
+	if !strings.Contains(gardenerPrompt("demo", run, "- [[area-map]]\n"), "at most 37 notes") {
+		t.Fatal("the gardener's first message does not state the run's change cap")
+	}
+}

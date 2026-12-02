@@ -73,16 +73,10 @@ func ladoGardenerCommand(command string) bool {
 		return false
 	}
 	command = strings.TrimSpace(command)
-	for _, head := range domain.LadoKnowledgeCommandHeads() {
-		if head.HereDocument {
-			if ladoQuotedHereDocument(command, head.Pattern) {
-				return true
-			}
-			continue
-		}
-		// A one-line command matches the whole pattern, anchored at both
-		// ends, so nothing follows it.
-		if !strings.Contains(command, "\n") && head.Pattern.MatchString(command) {
+	for _, cmd := range domain.LadoKnowledgeCommands {
+		// A one-line command matches its whole pattern, anchored at both
+		// ends; a here-document's delimiter comes once, last.
+		if ok, _ := domain.LadoKnowledgeCommandMatches(cmd, command); ok {
 			return true
 		}
 	}

@@ -815,7 +815,8 @@ export async function claimLadoKnowledge(projectId: string): Promise<LadoKnowled
 /**
  * Puts an archived note back among the project's notes at its archived
  * revision + 1, as the developer (issue #113). A note of the same name in the
- * notes is LADO_KNOWLEDGE_EXISTS; the archived revision gone is a 404.
+ * notes is LADO_KNOWLEDGE_EXISTS; an archived revision the archive no longer
+ * holds is LADO_KNOWLEDGE_CHANGED with its latest archived revision.
  */
 export async function restoreLadoKnowledgeArchive(projectId: string, slug: string, revision: number): Promise<LadoKnowledgeNote> {
 	const { data, error } = await apiClient.POST("/api/v1/lado/projects/{projectId}/knowledge/archive/{slug}/restore", {

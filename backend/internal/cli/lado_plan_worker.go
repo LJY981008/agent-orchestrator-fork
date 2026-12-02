@@ -44,10 +44,13 @@ var (
 // the command, then a single-quoted delimiter, so the body is never expanded.
 var ladoPlanSubmitHead = regexp.MustCompile(`^(ao lado plan (?:critique )?submit(?: --(?:request [A-Za-z0-9_-]+|draft))+) <<'([A-Za-z_][A-Za-z0-9_]*)'$`)
 
-// ladoKnowledgeWriteHead is the first line of a knowledge note written with a
-// here-document: the command with a slug and an optional base revision, then
-// a single-quoted delimiter.
-var ladoKnowledgeWriteHead = regexp.MustCompile(`^(ao lado knowledge write --note [a-z0-9][a-z0-9-]{0,63}(?: --base [1-9][0-9]{0,8})?) <<'([A-Za-z_][A-Za-z0-9_]*)'$`)
+// ladoKnowledgeWrite is a knowledge note written with a here-document in the
+// grammar domain gives (#113): the command with a slug and an optional base
+// revision, then a single-quoted delimiter, which comes once, last.
+func ladoKnowledgeWrite(command string) bool {
+	ok, _ := domain.LadoKnowledgeCommandMatches(domain.LadoKnowledgeCommandWrite, command)
+	return ok
+}
 
 // ladoPlanSubmitPipe is a submission piped from printf '%s' and one
 // single-quoted literal, in which a quote is written as the four characters
@@ -84,7 +87,7 @@ func ladoPlanWorkerToolDecision(payload []byte) bool {
 // command.
 func ladoPlanWorkerCommand(command string) bool {
 	command = strings.TrimSuffix(strings.TrimSpace(command), "\n")
-	if ladoPlanSubmission(command) || ladoQuotedHereDocument(command, ladoKnowledgeWriteHead) {
+	if ladoPlanSubmission(command) || ladoKnowledgeWrite(command) {
 		return true
 	}
 	segments, ok := shellPipeline(command)
