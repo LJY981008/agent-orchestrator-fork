@@ -22,7 +22,6 @@ import (
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoretention"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladousage"
-	usagesvc "github.com/aoagents/agent-orchestrator/backend/internal/service/usage"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/store"
 )
@@ -502,7 +501,7 @@ func (c *retainedChat) verifiedTurn(t *testing.T) string {
 func (c *retainedChat) usage(t *testing.T, task domain.LadoTaskID) ladousage.TaskUsage {
 	t.Helper()
 	usage, err := ladousage.New(ladousage.Deps{
-		Store: c.st, Usage: usagesvc.NewSummaryReader(c.st), Log: slog.New(slog.DiscardHandler),
+		Store: c.st, Usage: retainedUsageReader{st: c.st}, Log: slog.New(slog.DiscardHandler),
 	}).TaskUsage(context.Background(), task)
 	if err != nil {
 		t.Fatalf("usage: %v", err)
@@ -513,6 +512,29 @@ func (c *retainedChat) usage(t *testing.T, task domain.LadoTaskID) ladousage.Tas
 	// The task is in progress, so these two run with the clock.
 	usage.EndedAt, usage.Elapsed = time.Time{}, 0
 	return usage
+}
+
+// retainedUsageReader adds a session's token counts up from the store's usage
+// aggregates. Upstream deleted the per-session summary reader LADO's task
+// usage read through (#8097); the daemon's reader is the api part's
+// (daemon/lado_watch_wiring.go). These tests only compare before and after.
+type retainedUsageReader struct{ st *store.Store }
+
+func (r retainedUsageReader) Get(ctx context.Context, id domain.SessionID) (domain.SessionUsageSummary, error) {
+	models, err := r.st.ListUsageModelAggregates(ctx, id)
+	if err != nil {
+		return domain.SessionUsageSummary{}, err
+	}
+	var input, output int64
+	for _, model := range models {
+		if model.Tokens.InputTokens != nil {
+			input += *model.Tokens.InputTokens
+		}
+		if model.Tokens.OutputTokens != nil {
+			output += *model.Tokens.OutputTokens
+		}
+	}
+	return domain.SessionUsageSummary{SessionID: id, Totals: domain.UsageMetricTotals{InputTokens: &input, OutputTokens: &output}}, nil
 }
 
 // seedUsage links the chat's session to a LADO task as its worker.

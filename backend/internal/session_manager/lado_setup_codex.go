@@ -34,7 +34,13 @@ func (m *Manager) chatMCPServers(ctx context.Context, rec domain.SessionRecord, 
 	// session options (lado_setup_home.go).
 	// A knowledge gardener is marked as a read-only session too.
 	markLadoReadOnlyEnv(rec, env)
-	servers := m.sessionMCPServers(ctx, harness, rec.ProjectID, workspace, env)
+	return m.withLadoChatServers(ctx, rec, harness, m.sessionMCPServers(ctx, harness, rec.ProjectID, workspace, env))
+}
+
+// withLadoChatServers appends the servers LADO manages for a Codex Chat
+// session to servers. A cold provider switch, which upstream launches with
+// AO's own server only, gets them this way (chat_cold_switch.go).
+func (m *Manager) withLadoChatServers(ctx context.Context, rec domain.SessionRecord, harness domain.AgentHarness, servers []ports.ChatMCPServerConfig) ([]ports.ChatMCPServerConfig, error) {
 	if m.ladoChatMCP == nil || harness != domain.HarnessCodex {
 		return servers, nil
 	}

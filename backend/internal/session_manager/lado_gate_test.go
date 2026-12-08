@@ -21,6 +21,8 @@ type recordingWorkGate struct {
 	sendErr      error
 	executionErr error
 	restoreErr   error
+	configErr    error
+	configModes  []domain.PermissionMode
 	spawns       []ports.SpawnConfig
 	sends        []ladoSendCall
 	changes      []domain.SessionID
@@ -46,8 +48,9 @@ func (g *recordingWorkGate) ClampTurnSettings(_ context.Context, _ domain.Sessio
 	return s, nil
 }
 
-func (g *recordingWorkGate) AuthorizeConfigMode(context.Context, domain.SessionID, domain.PermissionMode) error {
-	return nil
+func (g *recordingWorkGate) AuthorizeConfigMode(_ context.Context, _ domain.SessionID, mode domain.PermissionMode) error {
+	g.configModes = append(g.configModes, mode)
+	return g.configErr
 }
 
 func (g *recordingWorkGate) AuthorizeExecutionChange(_ context.Context, target domain.SessionID) error {
@@ -233,7 +236,7 @@ func TestLadoRelayLabelPassesTheGateOnlyWithoutASenderSession(t *testing.T) {
 // A Chat worker gets the label with the message, so the timeline can show it.
 func TestLadoRelayLabelReachesAChatWorker(t *testing.T) {
 	launcher := &recordingLauncher{}
-	m, st, _ := newChatManager(launcher)
+	m, st, _ := newChatManager(t, launcher)
 	rec, _, _, err := m.Spawn(ctx, ports.SpawnConfig{
 		ProjectID: chatTestProject, Kind: domain.KindWorker, Harness: domain.HarnessCodex,
 		Prompt: "initial brief", RequestedMode: domain.SessionModeChat,
@@ -347,7 +350,7 @@ func TestLadoPromptSectionComesFromTheSource(t *testing.T) {
 // uses: the Chat spawn of an execution and the rebuild when it restores.
 func TestWorkerSystemPromptAsksForTheLadoSection(t *testing.T) {
 	launcher := &recordingLauncher{}
-	m, _, _ := newChatManager(launcher)
+	m, _, _ := newChatManager(t, launcher)
 	source := &recordingLadoSource{}
 	m.SetLadoPrompt(source.section)
 
@@ -393,7 +396,7 @@ func TestWorkerSystemPromptAsksForTheLadoSection(t *testing.T) {
 // section, never AO's delegation rules (#51).
 func TestOrchestratorSystemPromptKeepsTheLadoRole(t *testing.T) {
 	launcher := &recordingLauncher{}
-	m, st, _ := newChatManager(launcher)
+	m, st, _ := newChatManager(t, launcher)
 	source := &recordingLadoSource{}
 	m.SetLadoPrompt(source.section)
 
@@ -456,29 +459,6 @@ func TestOrchestratorSystemPromptKeepsTheLadoRole(t *testing.T) {
 		t.Fatalf("RestoreWithMode (terminal): %v", err)
 	}
 	assertLadoOrchestratorPrompt(t, agent.lastRestore.SystemPrompt)
-}
-
-func TestSwitchAgentAsksTheLadoGate(t *testing.T) {
-	manager, store, _ := newSwitchTestManager(t, &fakeRestartRuntime{fakeRuntime: &fakeRuntime{}})
-	refusal := errors.New("refused by LADO")
-	gate := &recordingWorkGate{executionErr: refusal}
-	manager.SetWorkGate(gate)
-
-	_, err := manager.SwitchAgent(context.Background(), "proj-1", SwitchAgentConfig{
-		TargetHarness: domain.HarnessCodex, IdempotencyKey: "lado-execution",
-	})
-	if !errors.Is(err, refusal) {
-		t.Fatalf("SwitchAgent error = %v, want the gate's refusal", err)
-	}
-	if want := []domain.SessionID{"proj-1"}; !reflect.DeepEqual(gate.changes, want) {
-		t.Fatalf("gate saw %v, want %v", gate.changes, want)
-	}
-	if active, found, err := store.GetActiveAgentSwitch(context.Background(), "proj-1"); err != nil || found {
-		t.Fatalf("active switch after a refusal = (%+v, %v, %v), want none", active, found, err)
-	}
-	if harness := store.sessions["proj-1"].Harness; harness != domain.HarnessClaudeCode {
-		t.Fatalf("harness after a refusal = %q, want claude-code", harness)
-	}
 }
 
 func TestStartInterfaceTransitionAsksTheLadoGate(t *testing.T) {

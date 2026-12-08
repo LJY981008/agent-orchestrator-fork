@@ -7,6 +7,7 @@ package sessionmanager
 
 import (
 	"context"
+	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
@@ -86,6 +87,26 @@ func (m *Manager) authorizeLadoExecutionChange(ctx context.Context, id domain.Se
 		return nil
 	}
 	return m.workGate.AuthorizeExecutionChange(ctx, id)
+}
+
+// authorizeLadoProviderSwitch asks the gate before a provider switch of rec
+// (provider_switch_tui.go, chat_cold_switch.go): a switch to another agent or
+// another model is an execution change, and a switch that only changes the
+// approval mode must stay under an execution's ceiling. An account move on
+// the same agent and model (StartAccountTransition, upstream's usage-limit
+// handoff) is no provider switch and is not asked about, nor is an effort
+// change.
+func (m *Manager) authorizeLadoProviderSwitch(ctx context.Context, rec domain.SessionRecord, request domain.ProviderSwitchRequest) error {
+	if m.workGate == nil {
+		return nil
+	}
+	if rec.Harness != request.TargetHarness || (request.Model != "" && !strings.EqualFold(request.Model, rec.Metadata.Model)) {
+		return m.workGate.AuthorizeExecutionChange(ctx, rec.ID)
+	}
+	if request.PermissionMode != "" && ports.NormalizePermissionMode(request.PermissionMode) != ports.NormalizePermissionMode(rec.Metadata.Permissions) {
+		return m.workGate.AuthorizeConfigMode(ctx, rec.ID, ports.NormalizePermissionMode(request.PermissionMode))
+	}
+	return nil
 }
 
 // authorizeLadoRestore asks the gate before a person restores or resumes a

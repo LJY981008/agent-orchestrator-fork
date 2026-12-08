@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
@@ -41,7 +40,7 @@ func serverNames(servers []ports.ChatMCPServerConfig) []string {
 func TestChatMCPListsCarryAdoptedCodexServers(t *testing.T) {
 	ctx := context.Background()
 	launcher := &recordingLauncher{}
-	mgr, _, _ := newChatManager(launcher)
+	mgr, _, _ := newChatManager(t, launcher)
 	mgr.executable = func() (string, error) { return "/opt/ao/bin/ao", nil }
 	lado := &fakeLadoChatServers{}
 	mgr.SetLadoChatServers(lado.servers)
@@ -88,34 +87,7 @@ func TestChatMCPListsCarryAdoptedCodexServers(t *testing.T) {
 	if _, err := spawn(domain.HarnessCodex); !errors.Is(err, lado.err) || len(launcher.started) != 3 {
 		t.Fatalf("spawn with a failing hook = %v with %d controllers, want its error and no new one", err, len(launcher.started))
 	}
-
-	// A Chat agent switch to Codex gets them for its target, whose standing
-	// instructions LADO builds for Codex although the row still names the
-	// source.
-	manager, store, _ := newSwitchTestManager(t, &fakeRestartRuntime{fakeRuntime: &fakeRuntime{}})
-	rec := store.sessions["proj-1"]
-	rec.Mode = domain.SessionModeChat
-	rec.Activity = domain.Activity{State: domain.ActivityIdle, LastActivityAt: time.Now().UTC()}
-	rec.Metadata.RuntimeHandleID, rec.Metadata.RuntimeLaunchID, rec.Metadata.AgentSessionID = "", "", ""
-	rec.Metadata.ProviderConversationID = "source-chat-native"
-	rec.Metadata.ControllerGeneration = "source-chat-generation"
-	store.sessions[rec.ID] = rec
-	switcher := &switchAgentChatLauncher{recordingLauncher: &recordingLauncher{}, store: store, live: true}
-	manager.chat = switcher
-	manager.executable = mgr.executable
-	lado.err, lado.asked = nil, nil
-	manager.SetLadoChatServers(lado.servers)
-	source := &recordingLadoSource{}
-	manager.SetLadoPrompt(source.section)
-	if _, err := switchAgentSynchronously(ctx, manager, rec.ID, SwitchAgentConfig{TargetHarness: domain.HarnessCodex, IdempotencyKey: "lado-codex"}); err != nil {
-		t.Fatalf("SwitchAgent: %v", err)
-	}
-	if len(switcher.started) != 1 || !reflect.DeepEqual(serverNames(switcher.started[0].MCPServers), []string{"ao", "docs"}) || len(lado.asked) != 1 {
-		t.Fatalf("switch target started %+v after %d asks, want AO's server and the adopted one", switcher.started, len(lado.asked))
-	}
-	if asked := source.asked(); len(asked) == 0 || asked[0].harness != domain.HarnessCodex {
-		t.Fatalf("the target's LADO section was asked for %+v, want Codex", asked)
-	}
+	// A cold Chat switch gets them for its target: lado_switch_test.go.
 }
 
 // The LADO section is asked for the agent the prompt is for: the spawn's,
@@ -123,7 +95,7 @@ func TestChatMCPListsCarryAdoptedCodexServers(t *testing.T) {
 // read the row's when its section depends on it.
 func TestLadoPromptSectionKnowsTheHarness(t *testing.T) {
 	ctx := context.Background()
-	m, st, _ := newChatManager(&recordingLauncher{})
+	m, st, _ := newChatManager(t, &recordingLauncher{})
 	m.workspace.(*fakeWorkspace).path = t.TempDir()
 	m.runBackground = func(work func()) { work() }
 	source := &recordingLadoSource{}
@@ -146,15 +118,6 @@ func TestLadoPromptSectionKnowsTheHarness(t *testing.T) {
 	if got := source.asked(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("asked %+v, want %+v", got, want)
 	}
-
-	// A terminal agent switch builds its target's prompt for the target.
-	manager, _, _ := newSwitchTestManager(t, &fakeRestartRuntime{fakeRuntime: &fakeRuntime{}})
-	switched := &recordingLadoSource{}
-	manager.SetLadoPrompt(switched.section)
-	if _, err := switchAgentSynchronously(ctx, manager, "proj-1", SwitchAgentConfig{TargetHarness: domain.HarnessCodex, IdempotencyKey: "lado-tui"}); err != nil {
-		t.Fatalf("SwitchAgent: %v", err)
-	}
-	if asked := switched.asked(); len(asked) == 0 || asked[0].harness != domain.HarnessCodex {
-		t.Fatalf("the target's LADO section was asked for %+v, want Codex", asked)
-	}
+	// A provider switch builds its target's prompt for the target:
+	// lado_switch_test.go.
 }

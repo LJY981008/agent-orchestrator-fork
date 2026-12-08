@@ -2,10 +2,10 @@ package sessionmanager
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -17,7 +17,8 @@ type statusRecovery struct {
 	pending bool
 	failed  *domain.SessionRecord
 	// reason says why the latest recovery failed. retryAt is when the startup
-	// reconnect loop will try again; nil means no automatic attempt is coming.
+	// retry (retryStartupChatChecks) will try again; nil means no automatic
+	// attempt is coming.
 	reason  string
 	retryAt *time.Time
 }
@@ -104,26 +105,23 @@ func (m *Manager) beginStatusRecovery(id domain.SessionID) {
 	m.statusRecoveryRevision++
 }
 
-// setStatusRetryAt records when startup will retry a session; nil withdraws it.
-func (m *Manager) setStatusRetryAt(id domain.SessionID, at *time.Time) {
+// setStatusRetry records why a session's startup reconnect failed and when
+// upstream's retry (retryStartupChatChecks) tries again; nil withdraws the
+// time, and an empty reason keeps the one recorded. LADO fork (#109): the Chat
+// banner says why a reconnect is retrying and when.
+func (m *Manager) setStatusRetry(id domain.SessionID, reason string, at *time.Time) {
 	m.statusRecoveryMu.Lock()
 	defer m.statusRecoveryMu.Unlock()
 	result, found := m.statusRecoveries[id]
-	if !found || (result.retryAt == nil && at == nil) {
+	if !found || ((reason == "" || reason == result.reason) && result.retryAt == nil && at == nil) {
 		return
+	}
+	if reason != "" {
+		result.reason = reason
 	}
 	result.retryAt = at
 	m.statusRecoveries[id] = result
 	m.statusRecoveryRevision++
-}
-
-// failedStatusRecovery returns the record the latest recovery failed on, and
-// why. It returns nil when the session has recovered since.
-func (m *Manager) failedStatusRecovery(id domain.SessionID) (*domain.SessionRecord, string) {
-	m.statusRecoveryMu.RLock()
-	defer m.statusRecoveryMu.RUnlock()
-	result := m.statusRecoveries[id]
-	return result.failed, result.reason
 }
 
 // markFreshSessionStatusReady keeps a session created by this daemon outside
@@ -148,9 +146,9 @@ func (m *Manager) markFreshSessionStatusReady(id domain.SessionID) {
 	m.statusRecoveryRevision++
 }
 
-// finishStatusRecovery publishes a recovery's outcome. A success clears the
-// reason and retry time; a failure replaces only the reason, because the retry
-// loop owns the retry time.
+// finishStatusRecovery publishes a recovery's outcome, which settles it: a
+// success clears the reason, a failure records it, and either withdraws the
+// retry time, as no automatic attempt follows.
 func (m *Manager) finishStatusRecovery(ctx context.Context, before domain.SessionRecord, recoveryErr error, reason string) {
 	result := statusRecovery{}
 	if recoveryErr != nil {
@@ -162,9 +160,6 @@ func (m *Manager) finishStatusRecovery(ctx context.Context, before domain.Sessio
 		result.reason = reason
 	}
 	m.statusRecoveryMu.Lock()
-	if recoveryErr != nil {
-		result.retryAt = m.statusRecoveries[before.ID].retryAt
-	}
 	m.statusRecoveries[before.ID] = result
 	m.statusRecoveryRevision++
 	m.statusRecoveryMu.Unlock()

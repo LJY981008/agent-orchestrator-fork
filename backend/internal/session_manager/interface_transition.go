@@ -1051,7 +1051,7 @@ func (m *Manager) persistedNativeConversationID(
 		if registered && m.nativeConversationNotStarted(ctx, rec, agent) {
 			return "", nil
 		}
-		return "", fmt.Errorf("%w for %s", ErrNativeConversationMissing, rec.Harness)
+		return "", errors.Errorf("%w for %s", ErrNativeConversationMissing, rec.Harness)
 	}
 	return id, nil
 }

@@ -47,7 +47,7 @@ func TestBotWorkerTakesTheBotsPRSettings(t *testing.T) {
 				"## Worker Role", "## Task Source and PR/MR Behavior", "## Session Lifecycle",
 				"- For implementation work, if CI fails, fix the failures and push again.",
 				"- For implementation work, if review comments arrive, address each one, push fixes, and report progress.",
-				"## Review, CI, and Task Planning", "mark every thread you fixed as resolved",
+				"## Review, CI, and Task Planning", "resolve every thread you fixed with", // LADO fork (#85): ao pr resolve-comments
 				"## Background Work and Monitoring", "always end your turn with the result for the bot",
 				"## Git and PR/MR Rules", "configured bot rules require it",
 				"## Native Review", "`ao review trigger`",

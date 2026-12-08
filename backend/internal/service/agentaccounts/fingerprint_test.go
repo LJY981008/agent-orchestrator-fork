@@ -49,7 +49,10 @@ func TestAccountFingerprint(t *testing.T) {
 	}
 
 	// No email (a token login) and signed out are unknown, not an error.
+	// Upstream's identity read gives a token login the email it knows, so the
+	// token login here is one whose provider reports none.
 	claude.apiKey[""] = true
+	claude.signedInAs[""] = ""
 	if fp, err := svc.AccountFingerprint(ctx, device); err != nil || fp != "" {
 		t.Fatalf("token login fingerprint = %q, %v; want empty", fp, err)
 	}
