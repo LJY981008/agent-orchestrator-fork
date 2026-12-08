@@ -422,7 +422,11 @@ function DesktopSessionCard({
 			action={action}
 			artifacts={
 				interactive && onOpenArtifact ? (
-					<BoardArtifactLinks artifacts={sessionDeliverables(session)} onOpen={onOpenArtifact} onOpenInspector={onOpenArtifacts} session={session} />
+					<>
+						{/* LADO fork: a LADO run's plan revision and rules hash. */}
+						<LadoSessionLine session={session} />
+						<BoardArtifactLinks artifacts={sessionDeliverables(session)} onOpen={onOpenArtifact} onOpenInspector={onOpenArtifacts} session={session} />
+					</>
 				) : undefined
 			}
 			branchAction={branchAction}

@@ -220,13 +220,15 @@ function RowMenu({ name, busy = false, children }: { name: string; busy?: boolea
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild disabled={busy}>
-				<button
+				<Button
 					type="button"
+					variant="quiet"
+					size="icon"
+					className="shrink-0"
 					aria-label={t("lado.rules.actions", { name })}
-					className="settings-close-button shrink-0 focus-visible:bg-(--color-bg-settings-row-hover) focus-visible:text-settings-title data-[state=open]:bg-(--color-bg-settings-row-hover) data-[state=open]:text-settings-title"
 				>
 					<MoreHorizontal aria-hidden="true" className="size-4" />
-				</button>
+				</Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="min-w-40">
 				{children}

@@ -17,6 +17,8 @@ const LANGUAGE_LABEL_KEYS = {
 	fr: "settings.language.fr",
 	de: "settings.language.de",
 	"pt-BR": "settings.language.ptBR",
+	ru: "settings.language.ru",
+	tr: "settings.language.tr",
 } as const satisfies Record<AppLocale, string>;
 
 const LANGUAGES = Object.keys(LANGUAGE_LABEL_KEYS) as AppLocale[];

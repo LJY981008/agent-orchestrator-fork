@@ -532,11 +532,14 @@ function TwoRowTimelineMarker({
 	message,
 	detail,
 	detailTone = "text-muted-foreground/70",
+	action,
 	wrapDetail = false,
 }: {
 	message: string;
 	detail?: string;
 	detailTone?: string;
+	/** LADO fork: a control after the detail, such as the `/clear` fold toggle. */
+	action?: ReactNode;
 	/** The detail is an instruction the reader needs whole, so it wraps instead of truncating. */
 	wrapDetail?: boolean;
 }) {
@@ -552,6 +555,7 @@ function TwoRowTimelineMarker({
 						{detail}
 					</span>
 				) : null}
+				{action}
 			</div>
 			<span aria-hidden="true" className="h-px w-full bg-border" />
 		</div>
@@ -2873,8 +2877,22 @@ function genericActivityHasBody(activity: ConversationActivity): boolean {
 		ranCommand(detail) ||
 		summaryCommand(activity) ||
 		expandedSearchQuery(activity) ||
-		(!isFileChange && (detail?.output || detail?.reason || detail?.text || detail?.terminalInput)) || hasFileBody,
+		(!isFileChange && (
+			detail?.output || detail?.reason || detail?.text || detail?.terminalInput ||
+			detail?.outputPruned || detail?.terminalInputPruned
+		)) || hasFileBody || patchPruned(activity),
 	);
+}
+
+/**
+ * LADO fork (#112): an edit whose patch the chat retention cleanup emptied. The
+ * streamed patch only fills in for changes whose own patch never arrived, so its
+ * cleanup is worth saying only when there is no patch left to read.
+ */
+function patchPruned(activity: ConversationActivity): boolean {
+	return activity.activityKind === "file_change"
+		&& Boolean(activity.detail?.patchOutputPruned)
+		&& !fileChangeFiles(activity).some((file) => fileChangePatch(file));
 }
 
 /**
@@ -2900,7 +2918,7 @@ function GenericActivityBody({ activity, filesThreaded = false }: {
 	}
 	if (
 		activity.activityKind === "command" &&
-		(detail?.command || ranCommand(detail) || detail?.output || detail?.terminalInput || summaryCommand(activity))
+		(detail?.command || ranCommand(detail) || detail?.output || detail?.terminalInput || detail?.outputPruned || detail?.terminalInputPruned || summaryCommand(activity))
 	) {
 		const read = commandFileRead(activity);
 		if (read) return <FileReadCard path={read.path} label={read.label} file={read.file} />;
@@ -2934,6 +2952,7 @@ function GenericActivityBody({ activity, filesThreaded = false }: {
 				<FileChangePatchCard file={files[0]!} hints={{ cwd: detail?.cwd, summary: activity.summary }} />
 			) : null}
 			{files.length > 1 ? <FileChangeList files={files} cwd={detail?.cwd} /> : null}
+			{patchPruned(activity) ? <PrunedNote kind="patch" /> : null}
 			{!isFileChange && detail?.command ? (
 				// Said explicitly rather than implied by the label: "Ran command"
 				// alone never tells the reader what ran, and the collapsed row
@@ -2959,6 +2978,8 @@ function GenericActivityBody({ activity, filesThreaded = false }: {
 				</div>
 			) : null}
 			{!isFileChange && detail?.output ? <CommandOutput activity={activity} /> : null}
+			{!isFileChange && detail?.terminalInputPruned ? <PrunedNote kind="terminalInput" /> : null}
+			{!isFileChange && detail?.outputPruned ? <PrunedNote kind="output" /> : null}
 		</div>
 	);
 }
@@ -3116,6 +3137,7 @@ function CommandExploreBody({ activity, showCommand = true }: { activity: Conver
 	const binary = command ? commandBinaryLabel(command) : undefined;
 	const showPrompt = Boolean(reason && reason !== command);
 	const hasShell = Boolean(detail?.output || detail?.terminalInput);
+	const pruned = Boolean(detail?.outputPruned || detail?.terminalInputPruned);
 	const outputState = useCommandOutput(activity);
 
 	return (
@@ -3153,6 +3175,12 @@ function CommandExploreBody({ activity, showCommand = true }: { activity: Conver
 						</div>
 					) : null}
 					{detail?.output ? <CommandOutputView activity={activity} embedded state={outputState} /> : null}
+				</div>
+			) : null}
+			{pruned ? (
+				<div className="flex flex-col gap-1">
+					{detail?.terminalInputPruned ? <PrunedNote kind="terminalInput" /> : null}
+					{detail?.outputPruned ? <PrunedNote kind="output" /> : null}
 				</div>
 			) : null}
 		</div>
@@ -3926,7 +3954,8 @@ function mcpToolHasBody(activity: ConversationActivity): boolean {
 		present(detail?.result) ||
 		present(detail?.content) ||
 		detail?.error ||
-		detail?.progress,
+		detail?.progress ||
+		detail?.progressPruned,
 	);
 }
 
@@ -3965,6 +3994,7 @@ function McpToolBody({ activity }: { activity: ConversationActivity }) {
 					</pre>
 				</div>
 			) : null}
+			{detail?.progressPruned ? <PrunedNote kind="progress" /> : null}
 		</div>
 	);
 }

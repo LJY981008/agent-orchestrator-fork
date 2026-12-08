@@ -7,7 +7,7 @@
 // newest version. A plan worker role's instructions keep their category and
 // take no conflicts, so their editor leaves both out.
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, X } from "lucide-react";
+import { Check } from "lucide-react";
 import { Fragment, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useRestoreFocusOnClose } from "../../hooks/useRestoreFocusOnClose";
@@ -38,8 +38,8 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { Switch } from "../ui/switch";
 import { LadoRuleImpactDialog } from "./LadoRuleImpactDialog";
+import { CloseButton } from "../ui/close-button";
 
-const compactButtonClass = "h-8 rounded-[10px] px-4 text-sm";
 
 type Field = "name" | "category" | "instruction" | "conflicts";
 
@@ -229,14 +229,7 @@ export function LadoRuleEditorDialog({
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
 				<DialogClose asChild>
-					<button
-						type="button"
-						disabled={busy}
-						className="settings-dialog-close-button settings-close-button"
-						aria-label={t("common.close")}
-					>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 					<DialogTitle className="settings-dialog-title text-base">
@@ -337,10 +330,10 @@ export function LadoRuleEditorDialog({
 								{formError}
 							</p>
 						) : null}
-						<Button type="button" variant="footer" className={compactButtonClass} disabled={busy} onClick={close}>
+						<Button type="button" variant="secondary" disabled={busy} onClick={close}>
 							{t("confirm.cancel")}
 						</Button>
-						<Button type="submit" variant="footer-primary" className={compactButtonClass} disabled={busy || !dirty}>
+						<Button type="submit" variant="primary" disabled={busy || !dirty}>
 							{change.isPending
 								? t("lado.rules.editor.saving")
 								: base

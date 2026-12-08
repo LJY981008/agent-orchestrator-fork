@@ -5,7 +5,6 @@
 // lists them for the developer, as every rule change does (U3 of #15), then
 // goes through the desktop app's confirmation, which names the paths added
 // and removed; a cancelled confirmation keeps the edits.
-import { X } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useRestoreFocusOnClose } from "../../hooks/useRestoreFocusOnClose";
@@ -25,11 +24,11 @@ import {
 	settingsDialogFooterClass,
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
+import { CloseButton } from "../ui/close-button";
 
 /** The most paths the rule holds (domain.LadoProtectedPathsMax). */
 const MAX_PROTECTED_PATHS = 50;
 
-const compactButtonClass = "h-8 rounded-[10px] px-4 text-sm";
 
 type PathLine = { line: number; glob: string };
 
@@ -172,14 +171,7 @@ export function LadoProtectedPathsDialog({
 					onCloseAutoFocus={restoreFocusOnClose}
 				>
 					<DialogClose asChild>
-						<button
-							type="button"
-							disabled={busy}
-							className="settings-dialog-close-button settings-close-button"
-							aria-label={t("common.close")}
-						>
-							<X className="size-4" aria-hidden="true" />
-						</button>
+						<CloseButton floating disabled={busy} aria-label={t("common.close")} />
 					</DialogClose>
 					<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 						<DialogTitle className="settings-dialog-title text-base">{t("lado.protectedPaths.title")}</DialogTitle>
@@ -233,13 +225,12 @@ export function LadoProtectedPathsDialog({
 							) : null}
 						</div>
 						<div className={cn(settingsDialogFooterClass, "gap-2 border-t-0 p-4 pt-1")}>
-							<Button type="button" variant="footer" className={compactButtonClass} disabled={busy} onClick={close}>
+							<Button type="button" variant="secondary" disabled={busy} onClick={close}>
 								{t("confirm.cancel")}
 							</Button>
 							<Button
 								type="submit"
-								variant="footer-primary"
-								className={compactButtonClass}
+								variant="primary"
 								disabled={busy || !dirty || problems.length > 0}
 							>
 								{busy ? t("lado.rules.editor.saving") : t("lado.protectedPaths.save")}

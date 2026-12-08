@@ -22,6 +22,7 @@ import { cn } from "../lib/utils";
 import { SettingsOptionMenu } from "./settings/SettingsOptionMenu";
 import { SettingsSaveFooter } from "./settings/SettingsSaveFooter";
 import { cloudProjectSettingsQueryKey } from "./CloudProjectSettingsForm";
+import { hasWorkspaceAssets, WorkspaceAssetsSettings } from "./WorkspaceAssetsSettings";
 import type { ProjectSettingsSaveState } from "./ProjectSettingsForm";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";

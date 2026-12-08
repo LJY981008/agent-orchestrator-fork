@@ -180,7 +180,11 @@ import {
 	type TurnOutcomeLogin,
 	type TurnOutcomeRetryControl,
 	ChatHostId,
+	ContextClearedMarker,
+	type ClearFoldControl,
 } from "./ChatTimelineItems";
+import { foldedMessageWithText, splitAtLastClear } from "../../lib/chat-clear-fold";
+import type { MessageKey } from "../../i18n/messages";
 import { chatFailureReason } from "../../lib/chat-failure-reason";
 import {
 	type BackgroundTally,
@@ -230,6 +234,7 @@ import type { AgentSwitchProps } from "./AgentSwitchPicker";
 import type { ComposerPromptSuggestion } from "./ComposerEditor";
 import { ChatTokenSkills } from "./sentComposerTokens";
 import { ChatComposer, type ChatComposerHandle, type ComposerMentionSource, type StoredComposerAttachment } from "./ChatComposer";
+import type { BrowserMentionState } from "./browserMention";
 import type { ComposerMention } from "../../lib/cloud-mentions";
 import { ContextMeter } from "./ContextMeter";
 import { stagedAttachmentParts, attachmentName } from "./messageAttachments";
@@ -2551,7 +2556,7 @@ function ChatWorkspaceContent({
 	useOpenElsewhereRecheck(controllerInput);
 	// An archived chat reads as an ordinary one: sending to it restores it, and the
 	// composer, not a notice, says so until the agent is back.
-	const controllerState = resumeHidden ? null : controllerNotice(controllerInput, t);
+	const controllerState = resumeHidden ? null : withReconnectReason(controllerNotice(controllerInput, t), session, t);
 	// Rebuilt only when what it shows or calls changes, so the memoized composer is
 	// not redrawn on every render. The notice's handlers close over only these two.
 	const controllerKey = controllerState && JSON.stringify(controllerState);
@@ -3002,6 +3007,14 @@ function ChatWorkspaceContent({
 										compacting={compacting}
 										compactUnavailable={compactRefusal}
 										compactBlocked={Boolean(durableTurn)}
+										// LADO fork (#40): the daemon wakes a hibernated session for a clear,
+										// so only blocked new work hides it.
+										onClear={newWorkDisabled ? undefined : onClear}
+										clearing={clearing}
+										// LADO fork (#50): an orchestrator's /clear first has it write the project memo.
+										clearWritesMemo={sessionRole === "orchestrator"}
+										onOpenProjectMemo={onOpenProjectMemo}
+										browserMention={browserMention}
 										draftSessionId={draftPersistenceAvailable && !queueEdit ? draftScope.sessionId : undefined}
 										draftSessionIncarnation={draftPersistenceAvailable ? draftScope.incarnation : undefined}
 										// Kept when drafts cannot be saved, so a follow-up from the new chat page still arrives.
@@ -3631,9 +3644,43 @@ type ControllerNotice = {
 	reason?: string;
 	/** Why the last Resume or Open shell failed. */
 	failure?: string;
+	/** LADO fork (#109): why AO could not reconnect this session, and whether it will try again. */
+	reconnect?: string[];
 	resume?: { label: string; pending: boolean; onClick: () => void };
 	shell?: { label: string; pending: boolean; onClick: () => void };
 };
+
+const reconnectReasonKeys: Record<NonNullable<WorkspaceSession["statusReadinessReason"]>, MessageKey> = {
+	timeout: "chat.controller.reconnect.reason.timeout",
+	inconclusive: "chat.controller.reconnect.reason.inconclusive",
+	failed: "chat.controller.reconnect.reason.failed",
+};
+
+/**
+ * LADO fork (#109): a notice about a session AO could not reconnect at start-up
+ * also says why, and whether AO tries again on its own.
+ */
+function withReconnectReason(
+	notice: ControllerNotice | null,
+	session: Pick<WorkspaceSession, "statusReadiness" | "statusReadinessReason" | "statusReadinessRetryAt"> | undefined,
+	t: TFunction,
+): ControllerNotice | null {
+	const reason = session?.statusReadinessReason;
+	if (!notice || !reason) return notice;
+	return {
+		...notice,
+		reconnect: [
+			t(reconnectReasonKeys[reason] ?? reconnectReasonKeys.failed),
+			t(
+				session.statusReadiness === "checking"
+					? "chat.controller.reconnect.retrying"
+					: session.statusReadinessRetryAt
+						? "chat.controller.reconnect.scheduled"
+						: "chat.controller.reconnect.manual",
+			),
+		],
+	};
+}
 
 /**
  * Controller health and hibernation, or nothing when there is nothing to say. A
@@ -3756,6 +3803,7 @@ function ControllerBand({ notice }: { notice: ControllerNotice }) {
 					) : null}
 				</p>
 				{notice.reason ? <p className="line-clamp-2 text-xs text-muted-foreground" title={notice.reason}>{notice.reason}</p> : null}
+				{notice.reconnect ? <p className="text-xs leading-snug text-muted-foreground" data-testid="controller-reconnect-reason">{notice.reconnect.join(" ")}</p> : null}
 				{notice.failure ? <p className="text-xs text-destructive">{notice.failure}</p> : null}
 			</div>
 			{notice.resume || notice.shell ? (
@@ -4258,6 +4306,9 @@ export function Timeline({
 	// load that adds nothing (a failed page or a source outside this branch) must end
 	// the search instead of requesting the same page again.
 	const annotationOlderRequestCursor = useRef<number | undefined>(undefined);
+	// LADO fork (#110): the messages folded above the last /clear right now, for
+	// annotation navigation, which is set up before the fold is known.
+	const foldedItems = useRef<ConversationItem[]>([]);
 	// A search match in a tool call or command: the activity whose folds open, and
 	// the history window asked for around it (done once its request settled).
 	const [revealedActivity, setRevealedActivity] = useState<string>();
@@ -5216,7 +5267,7 @@ export function Timeline({
 		if (openingPending && firstTurn) hiddenTurns.delete(firstTurn.id);
 		// An AO action outlives a rolled-back or hidden turn, so it stands on its own there.
 		const dropped = new Set([...hiddenTurns, ...snapshot.turns.filter((turn) => turn.rolledBack).map((turn) => turn.id)]);
-		const kept = dropped.size > 0 ? timelineItems.map((item) => outlivingAction(item, dropped)) : timelineItems;
+		const kept = dropped.size > 0 ? shownItems.map((item) => outlivingAction(item, dropped)) : shownItems;
 		const items = atCarrier(kept, snapshot.batchedDeliveries ?? [], batchedReports.moved);
 		const pendingTurns = new Set(snapshot.turns.filter((turn) => turn.agentPending).map((turn) => turn.id));
 		const visible = withoutRepeatedTerminations(groupByTurn({ ...snapshot, items }, { controllerStopped })
@@ -5250,7 +5301,7 @@ export function Timeline({
 		const folded = foldBackground(cleaned, workerUpdateIndex, endedSpawns, new Set(snapshot.turns.map((turn) => turn.id)), runKeys.current, batchedReports.under, find.gapBeforeSequence, queued);
 		runKeys.current = new Map(folded.flatMap((group) => group.folded ? group.folded.members.map((member) => [member.key, group.key] as const) : []));
 		return folded;
-	}, [batchedReports, controllerStopped, developerMode, endedSpawns, find.gapBeforeSequence, openingPending, openingStartedAt, openingStartupLabel, openingTurnId, pendingTurnLabel, queued, snapshot, timelineItems, workerUpdateIndex, workerUpdates]);
+	}, [batchedReports, controllerStopped, developerMode, endedSpawns, find.gapBeforeSequence, openingPending, openingStartedAt, openingStartupLabel, openingTurnId, pendingTurnLabel, queued, snapshot, shownItems, workerUpdateIndex, workerUpdates]);
 	const groups = useStableList(grouped, groupKey, sameGroup);
 	// Read from every group, not the mounted ones: the timeline is virtualized, and the
 	// panel lists a child whose turn has scrolled far out of view.
@@ -5444,6 +5495,29 @@ export function Timeline({
 	});
 	virtualizer.shouldAdjustScrollPositionOnItemSizeChange = virtualized ? undefined : () => false;
 	const virtualRows = virtualizer.getVirtualItems();
+	// LADO fork (#110): keep the /clear marker the reader pressed where it was; the
+	// messages appear or go above it.
+	useLayoutEffect(() => {
+		const before = clearMarkerTop.current;
+		clearMarkerTop.current = undefined;
+		const node = scroller.current;
+		if (before === undefined || !node) return;
+		if (virtualized) {
+			const index = groups.findIndex((group) => group.items.some((item) => item.id === clearBoundaryId));
+			if (index >= 0) virtualizer.scrollToIndex(index, { align: "center" });
+			return;
+		}
+		const marker = findClearMarker();
+		if (marker) node.scrollTop += marker.getBoundingClientRect().top - before;
+		// What is left may already end in view. Once the spacer has settled, follow again
+		// rather than offer a jump that goes nowhere.
+		requestAnimationFrame(() => {
+			const { scrollHeight, scrollTop, clientHeight } = node;
+			if (pinnedRef.current || !node.isConnected || scrollHeight - scrollTop - clientHeight > 2) return;
+			skipRelatchFollow.current = true;
+			setPinnedNow(true);
+		});
+	}, [clearBoundaryId, clearFolded, findClearMarker, groups, setPinnedNow, virtualized, virtualizer]);
 	const virtualHeight = virtualizer.getTotalSize();
 	useEffect(() => {
 		if (!findTarget) return;
@@ -5681,7 +5755,9 @@ export function Timeline({
 			setAnnotationTarget(undefined);
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [annotationTarget, groups, hasOlder, loadingOlder, onLoadOlder, sourceSnapshot.oldestSequence, virtualized, virtualizer, virtualRows, activityDisclosureOverrides, showFindWindowAt, openSubagent, openSubagentId, subagentPanel?.container]);
+	}, [annotationTarget, groups, clearBoundaryId, clearFolded, hasOlder, loadingOlder, onLoadOlder, sourceSnapshot.oldestSequence, virtualized, virtualizer, virtualRows, activityDisclosureOverrides, showFindWindowAt, openSubagent, openSubagentId, subagentPanel?.container]);
+	// LADO fork (#110): a page loaded while folded would land out of sight, so paging waits for the fold.
+	const showLoadOlder = Boolean(hasOlder && !clearFolded);
 	const showTimelineStart = Boolean(timelineStart) && (!hasOlder || Boolean(timelineStartWithOlder));
 	// The prefix (timelineStart) sits above the virtual content: its coming or
 	// going, and any change in its height (a bot's setup answers settling), move
@@ -5703,7 +5779,7 @@ export function Timeline({
 		const observer = new ResizeObserver(measure);
 		observer.observe(box);
 		return () => observer.disconnect();
-	}, [virtualized, hasOlder, showTimelineStart]);
+	}, [virtualized, showLoadOlder, showTimelineStart]);
 
 	// Long transcripts use measured/estimated row positions for the full minimap,
 	// including turns that are currently outside the mounted viewport.
@@ -6857,6 +6933,7 @@ export function Timeline({
 								<ForkableTurnContext.Provider value={forkableGroup(turn) ? (turn.turnId as string) : null}>
 								<TurnGroup
 									group={turn}
+									clearFold={clearFold && turn.items.some((item) => item.id === clearFold.boundaryId) ? clearFold : undefined}
 									harness={snapshot.harness}
 									login={turn.turnId && turn.outcome?.state === "failed" && turn.outcome.failureCode === "auth_required"
 										? loginLines?.get(turn.turnId)
@@ -7256,6 +7333,7 @@ const LIVE_ROW_EXIT_MS = MOTION_MS.fast;
  */
 const TurnGroup = memo(function TurnGroup({
 	group,
+	clearFold,
 	harness,
 	activityDisclosureOverrides,
 	onActivityDisclosureChange,
@@ -7296,6 +7374,8 @@ const TurnGroup = memo(function TurnGroup({
 	onSelectAnnotation,
 	workerUpdates = false,
 }: {
+	/** LADO fork (#110): set on the group that holds the last /clear marker, while folding is on. */
+	clearFold?: ClearFoldControl;
 	group: TimelineGroup;
 	harness: string;
 	activityDisclosureOverrides: Readonly<Record<string, boolean>>;
@@ -7520,6 +7600,7 @@ const TurnGroup = memo(function TurnGroup({
 		<TimelineItem
 			key={run.key}
 			item={run.items[0]!}
+			clearFold={clearFold?.boundaryId === run.items[0]?.id ? clearFold : undefined}
 			pullRequestBurst={bursts.get(run.items[0]!.id)}
 			harness={harness}
 			sessionId={sessionId}
@@ -7807,6 +7888,7 @@ function TurnLiveStatus({ blocked }: { blocked?: boolean }) {
 
 const TimelineItem = memo(function TimelineItem({
 	item,
+	clearFold,
 	harness,
 	sessionId,
 	apiBaseUrl,
@@ -7843,6 +7925,8 @@ const TimelineItem = memo(function TimelineItem({
 	beforeActions,
 	pullRequestBurst,
 }: {
+	/** LADO fork (#110): the /clear fold control, on the marker it belongs to. */
+	clearFold?: ClearFoldControl;
 	item: ConversationItem;
 	harness?: string;
 	sessionId: string;
@@ -7979,6 +8063,11 @@ const TimelineItem = memo(function TimelineItem({
 	if (item.activityKind === "user_input") {
 		return item.status === "pending" ? null : <ElicitationHistory activity={item} harness={harness} />;
 	}
+	// LADO fork (#40): a `/clear` is a boundary like a compaction: the transcript
+	// above it stays, but the agent starts over from here.
+	if (isContextClear(item)) {
+		return <ContextClearedMarker fold={clearFold} />;
+	}
 	if (isCompaction(item)) {
 		return <CompactionMarker activity={item} />;
 	}
@@ -8091,6 +8180,17 @@ function withLocalSwitchMarker(echo: ConversationLocalEcho, items: ConversationI
 const NO_TURN_IDS: ReadonlySet<string> = new Set();
 
 /** Whether a durable row is the one a local echo stands in for. */
+/**
+ * LADO fork (#50): whether a durable row's client id is this send's. An
+ * orchestrator's `/clear` cancels messages queued during its memo step and
+ * records them again on the new branch with the id plus `:after-clear`
+ * (`carriedClientMessageID` in the chat service), so a send the renderer never
+ * saw before the move still finds its row.
+ */
+export function isClientMessageRow(rowClientMessageId: string, sentClientMessageId: string): boolean {
+	return rowClientMessageId === sentClientMessageId || rowClientMessageId === `${sentClientMessageId}:after-clear`;
+}
+
 function echoMatchesItem(
 	echo: ConversationLocalEcho,
 	item: ConversationItem,

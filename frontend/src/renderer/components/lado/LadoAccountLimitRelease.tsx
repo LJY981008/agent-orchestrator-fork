@@ -7,7 +7,6 @@
 // reason in its audit log, checks the waits again and resumes the workers
 // the limit stopped. The button shows only while a limit holds.
 import type { TFunction } from "i18next";
-import { X } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useRestoreFocusOnClose } from "../../hooks/useRestoreFocusOnClose";
@@ -30,6 +29,7 @@ import {
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
 import { ladoOpenPlanWorker } from "./lado-task-status";
+import { CloseButton } from "../ui/close-button";
 
 /**
  * Whether the task waits on an account usage limit: queued for one, its plan
@@ -122,16 +122,7 @@ function ReleaseDialog({
 				overlay={<DialogOverlay onClick={stop} />}
 			>
 				<DialogClose asChild>
-					<button
-						type="button"
-						disabled={busy}
-						tabIndex={-1}
-						className="settings-dialog-close-button settings-close-button"
-						aria-label={t("confirm.close")}
-						title={t("confirm.closeEsc")}
-					>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating disabled={busy} tabIndex={-1} aria-label={t("confirm.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.accountLimit.title")}</DialogTitle>
@@ -164,8 +155,8 @@ function ReleaseDialog({
 										</span>
 										<Button
 											type="button"
-											variant="footer-primary"
-											className="h-8 shrink-0 rounded-[10px] px-4 text-sm"
+											variant="primary"
+											className="shrink-0"
 											aria-label={t("lado.accountLimit.releaseLabel", { account })}
 											disabled={busy}
 											aria-busy={busy && release.variables?.accountKey === limit.accountKey}
@@ -194,7 +185,7 @@ function ReleaseDialog({
 				</div>
 				<div className={cn(settingsDialogFooterClass, "gap-2 border-t-0 p-4 pt-1")}>
 					<DialogClose asChild>
-						<Button type="button" variant="footer" className="h-8 rounded-[10px] px-4 text-sm" disabled={busy}>
+						<Button type="button" variant="secondary" disabled={busy}>
 							{t("common.close")}
 						</Button>
 					</DialogClose>

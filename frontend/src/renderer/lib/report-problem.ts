@@ -23,7 +23,8 @@ export const REPORT_PROBLEM_PROMPT = "Use the bug-triage skill to help me report
 const REDACTED_LOCAL_PATH = "[redacted-local-path]";
 const REDACTED_LOCAL_URL = "[redacted-local-url]";
 const REDACTED_SECRET = "[redacted-secret]";
-const GITHUB_NEW_ISSUE_URL = "https://github.com/OrchestratorInc/agent-orchestrator/issues/new";
+// LADO fork: issues go to the fork's tracker.
+const GITHUB_NEW_ISSUE_URL = "https://github.com/LJY981008/agent-orchestrator-fork/issues/new";
 
 const LOCAL_URL_PATTERN =
 	/(?:\bfile:\/\/\/\S+|\bapp:\/\/renderer\/\S+|\bhttps?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\S*)/gi;

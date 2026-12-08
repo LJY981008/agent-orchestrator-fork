@@ -7,7 +7,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronLeft, Folder, FolderTree, KeyRound, Link2, X } from "lucide-react";
+import { ChevronLeft, Folder, FolderTree, KeyRound, Link2 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useWorkspaceQuery, workspaceQueryKey } from "../../hooks/useWorkspaceQuery";
@@ -27,6 +27,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { CloseButton } from "../ui/close-button";
 
 type ConnectionInputs = { url: string; token: string; sshKeyPath: string };
 
@@ -243,9 +244,7 @@ export function LadoConnectDialog({
 							</Dialog.Title>
 							<Dialog.Description className="sr-only">{t("lado.connect.description")}</Dialog.Description>
 						</div>
-						<button type="button" className="settings-close-button" aria-label={t("lado.connect.close")} disabled={busy} onClick={onClose}>
-							<X className="size-4" aria-hidden="true" />
-						</button>
+						<CloseButton aria-label={t("lado.connect.close")} disabled={busy} onClick={onClose} />
 					</div>
 
 					<form className="min-h-0 overflow-y-auto" onSubmit={submit}>

@@ -69,6 +69,10 @@ import {
 import { useModelCatalogAuthRecovery } from "../hooks/useModelCatalogAuthRecovery";
 import { sessionNameFromBrief } from "../lib/report-problem";
 import { useUiStore } from "../stores/ui-store";
+import { useCreateLadoTask, useLadoModeState } from "../hooks/useLado";
+import { LadoComposerContext, useLadoIssueRepository } from "./lado/LadoComposerContext";
+import { LadoImportIssuesDialog } from "./lado/LadoImportIssuesDialog";
+import { ladoErrorText } from "../lib/lado-errors";
 import { CloudAgentLoginNotice, ModelCatalogNotice } from "./ModelCatalogNotice";
 import { CLOUD_STANDALONE_WORKSPACE_ID, STANDALONE_WORKSPACE_ID, toAgentProvider } from "../types/workspace";
 import { CODER_PROVIDER, NAME_FROM_PROMPT_FEATURE, cloudBillingQueryKey, projectSandboxProvider } from "../lib/cloud-offering";
@@ -335,6 +339,10 @@ export function useTaskLaunch({ projectId, hostId }: {
 	// Coder projects keep their own New Task dialog and start-up untouched.
 	const isCoderCloudProject = isCloudProject && !isCloudStandalone && projectSandboxProvider(cloudProject?.config, cloudOffering) === CODER_PROVIDER;
 	const isStandalone = projectId === STANDALONE_WORKSPACE_ID;
+	// LADO fork: in a LADO project a new task is an issue on the project's
+	// repository, not a session (docs/LJY-PRD/TDD.md §5.1).
+	const ladoState = useLadoModeState(!hostId && !isCloudProject && !isStandalone ? projectId : undefined);
+	const createLadoIssue = useCreateLadoTask(projectId ?? "");
 	// The org's own compute (its default cloud sandbox) is fixed in Settings >
 	// Compute, by owners and admins; a role the renderer does not know may try.
 	const computeAdmin = cloudOffering.org?.role === undefined || cloudOffering.canManageBilling;
@@ -583,7 +591,9 @@ export function useTaskLaunch({ projectId, hostId }: {
 	// for the repo's canonical name, and the preparation's git work is the long
 	// part. Any other project still waits for the read.
 	const projectListed = useCachedProjectListed(projectId, hostId);
-	const prepareProjectId = isCloudProject || isStandalone
+	// A LADO task starts no session here, so no worktree is prepared, and none
+	// is until the project's LADO mode is known.
+	const prepareProjectId = isCloudProject || isStandalone || !ladoState.known || ladoState.ladoMode
 		? undefined
 		: projectListed ? projectId : projectQuery.data?.id;
 	useEffect(() => {
@@ -1633,6 +1643,11 @@ export function useTaskLaunch({ projectId, hostId }: {
 	return {
 		launch,
 		launchFallback,
+		// LADO fork: whether this project's new tasks are LADO issues, and the create call.
+		ladoMode: ladoState.ladoMode,
+		ladoModeKnown: ladoState.known,
+		createLadoIssue: (text: string, repository?: string) =>
+			createLadoIssue.mutateAsync({ repository: repository || undefined, text, agent: selectedAgent || undefined, model: requestedModel }),
 		// What a plain send would request right now, to save alongside a send.
 		launchSnapshot: (): LaunchReplay => ({
 			agent: selectedAgent || undefined,
@@ -1825,6 +1840,8 @@ export function TaskComposer({
 	onSubmittingChange,
 	autoFocusTitle,
 	createLabel,
+	onIssueTasksCreated,
+	initialPrompt,
 }: TaskComposerProps) {
 	const { t } = useTranslation();
 	const taskPlaceholder = useMemo(() => {
@@ -1834,7 +1851,13 @@ export function TaskComposer({
 			: "";
 	}, [t]);
 	const task = useTaskLaunch({ projectId, hostId });
-	const [isPromptDirty, setIsPromptDirty] = useState(false);
+	const [isPromptDirty, setIsPromptDirty] = useState(() => Boolean(initialPrompt?.trim()));
+	// LADO fork: the composer makes an issue-backed LADO task in a LADO project.
+	const ladoMode = task.ladoMode;
+	const issueRepository = useLadoIssueRepository(projectId ?? "", ladoMode);
+	const [importOpen, setImportOpen] = useState(false);
+	const [issueSubmitting, setIssueSubmitting] = useState(false);
+	const [issueError, setIssueError] = useState<string>();
 	const isDirty = isPromptDirty || task.isDirty;
 	const handlePromptChange = useCallback((value: string) => {
 		const nextDirty = value.trim() !== "";
@@ -1850,11 +1873,36 @@ export function TaskComposer({
 	useEffect(() => () => onSubmittingChange?.(false), [onSubmittingChange]);
 	// The hook records a failure for display, so a rejected create just stays put.
 	const settle = (created: Promise<string>) => void created.then(onCreated, () => undefined);
+	const submitIssueTask = async (text: string) => {
+		if (!projectId || issueSubmitting) return;
+		if (task.attachments.items.length > 0) {
+			setIssueError(t("lado.task.attachmentsUnsupported"));
+			return;
+		}
+		if (issueRepository.needsChoice) {
+			setIssueError(t("lado.error.repositoryRequired"));
+			return;
+		}
+		setIssueSubmitting(true);
+		setIssueError(undefined);
+		try {
+			await task.createLadoIssue(text, issueRepository.selected);
+			onIssueTasksCreated?.(projectId);
+		} catch (err) {
+			setIssueError(ladoErrorText(t, err));
+		} finally {
+			setIssueSubmitting(false);
+		}
+	};
 
 	return (
 		<>
 		<TaskComposerView
 			autoFocusPrompt={autoFocusTitle}
+			initialPrompt={initialPrompt}
+			context={ladoMode ? (
+				<LadoComposerContext issueRepository={issueRepository} disabled={issueSubmitting} onImport={() => setImportOpen(true)} />
+			) : undefined}
 			canSubmit={task.canSubmit}
 			onPromptChange={handlePromptChange}
 			labels={{
@@ -1874,18 +1922,18 @@ export function TaskComposer({
 			attachments={task.attachments}
 			submission={{
 				showFallbackAction: task.fallbackAction !== undefined,
-				error: task.error ?? task.remoteLoadError ?? undefined,
+				error: (ladoMode ? issueError : undefined) ?? task.error ?? task.remoteLoadError ?? undefined,
 				status: task.status,
 				errorAction: task.error ? task.errorAction : task.remoteLoadErrorAction,
-				isSubmitting: task.isSubmitting,
+				isSubmitting: task.isSubmitting || issueSubmitting,
 				modelWarning: task.modelWarning,
 				onFallbackAction: (brief) => settle(task.launchFallback(brief)),
-				onSubmit: (brief) => settle(task.launch(brief, { interfaceMode: task.submitMode })),
+				onSubmit: (brief) => ladoMode ? void submitIssueTask(brief) : settle(task.launch(brief, { interfaceMode: task.submitMode })),
 			}}
 			renderAgentControl={task.renderAgentControl}
 			renderEffortControl={task.renderEffortControl}
 			renderModelControl={task.renderModelControl}
-			showEffort={task.showEffort}
+			showEffort={!ladoMode && task.showEffort}
 		/>
 		{ladoMode && projectId ? (
 			<LadoImportIssuesDialog

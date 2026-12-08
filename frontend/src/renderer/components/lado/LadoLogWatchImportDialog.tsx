@@ -5,7 +5,6 @@
 // unsaved sources, one compose project target per project picked in that
 // file, with the repository the file suggests when the guess is sure (see
 // ladoLogCISuggestedRepository). Nothing reaches the daemon's settings before the card's Save.
-import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportLadoLogCI } from "../../hooks/useLado";
@@ -24,8 +23,8 @@ import {
 	settingsDialogFooterClass,
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
+import { CloseButton } from "../ui/close-button";
 
-const compactButtonClass = "h-8 rounded-[10px] px-4 text-sm";
 
 /** A compose project's identity in the import list: its file, then its name. */
 function composeKey(file: LadoLogCIFile, project: string): string {
@@ -96,9 +95,7 @@ export function LadoLogWatchImportDialog({
 				data-testid="lado-log-watch-import-dialog"
 			>
 				<DialogClose asChild>
-					<button type="button" className="settings-dialog-close-button settings-close-button" aria-label={t("common.close")}>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating aria-label={t("common.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.logWatch.importTitle")}</DialogTitle>
@@ -186,10 +183,10 @@ export function LadoLogWatchImportDialog({
 					) : null}
 				</div>
 				<div className={cn(settingsDialogFooterClass, "gap-2 border-t-0 p-4 pt-1")}>
-					<Button type="button" variant="footer" className={compactButtonClass} onClick={() => onOpenChange(false)}>
+					<Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
 						{t("confirm.cancel")}
 					</Button>
-					<Button type="button" variant="footer-primary" className={compactButtonClass} disabled={hosts.size === 0 || tooMany} onClick={add}>
+					<Button type="button" variant="primary" disabled={hosts.size === 0 || tooMany} onClick={add}>
 						{t("lado.logWatch.importAdd")}
 					</Button>
 				</div>

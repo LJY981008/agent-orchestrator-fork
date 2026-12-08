@@ -1004,14 +1004,15 @@ describe("GlobalSettingsForm", () => {
 	it("opens secondary support links without requiring a draft", async () => {
 		renderForm();
 		await waitFor(() => expect(screen.getByRole("link", { name: "GitHub" }).getAttribute("href")).toContain("body="));
-		for (const name of ["GitHub", "Discord", "Email"]) {
+		// LADO fork: issues go to the fork's tracker and its owner; there is no Discord.
+		expect(screen.queryByRole("link", { name: "Discord" })).toBeNull();
+		for (const name of ["GitHub", "Email"]) {
 			await userEvent.click(await screen.findByRole("link", { name }));
 		}
 		const github = new URL(openExternal.mock.calls[0][0]);
-		expect(`${github.origin}${github.pathname}`).toBe("https://github.com/OrchestratorInc/agent-orchestrator/issues/new");
+		expect(`${github.origin}${github.pathname}`).toBe("https://github.com/LJY981008/agent-orchestrator-fork/issues/new");
 		expect(github.searchParams.get("body")).toContain("Safe diagnostics");
-		expect(openExternal).toHaveBeenCalledWith("https://discord.gg/WjKNa7EbB8");
-		expect(openExternal).toHaveBeenCalledWith("mailto:prasad@untrivial.ai?cc=prateek@orchestrator.inc");
+		expect(openExternal).toHaveBeenCalledWith("mailto:tera199810@gmail.com");
 		expect(writeText).not.toHaveBeenCalled();
 	});
 

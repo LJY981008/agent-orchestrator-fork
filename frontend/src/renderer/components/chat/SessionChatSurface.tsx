@@ -78,7 +78,8 @@ import { SessionRestoreComposerRow, useSessionRestoreInFlight } from "../Session
 import type { BackgroundTask } from "../../hooks/useBackgroundTasks";
 import { useUiStore } from "../../stores/ui-store";
 import { useTranscriptTiming } from "../../lib/performance-telemetry";
-import { CONTINUE_STOPPED_TURN_PROMPT, ChatWorkspace, SENT_OUTSIDE_TRANSCRIPT, continuableTurnId, type ChatFindRequest } from "./ChatWorkspace";
+import { CONTINUE_STOPPED_TURN_PROMPT, ChatWorkspace, SENT_OUTSIDE_TRANSCRIPT, continuableTurnId, isClientMessageRow, type ChatFindRequest } from "./ChatWorkspace";
+import { useLadoClaudeChrome } from "../../hooks/useLadoClaudeChrome";
 import { startingConversationSnapshot } from "./OrchestratorStartingChat";
 import { hasProviderPermissionMode, withUltracode } from "./TurnSettingsBar";
 
@@ -269,16 +270,24 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// LADO fork (#109): a background reconnect writes nothing to the database, so
 	// no live event says the controller is back. Read the conversation again when
 	// this session becomes ready. A standalone session carries no readiness; its
-	// reason goes away at the same moment.
+	// reason goes away at the same moment. A local readiness that settles on
+	// "ready" is refreshed by upstream's recovery-check effect below, so this one
+	// covers only the rest: the reason going away, and a remote host's session.
 	const queryClient = useQueryClient();
 	const statusReady = (session.statusReadiness ?? "ready") === "ready" && !session.statusReadinessReason;
-	const lastStatusReady = useRef({ key: uiSessionId, ready: statusReady });
+	const lastStatusReady = useRef({ key: uiSessionId, ready: statusReady, readiness: session.statusReadiness });
 	useEffect(() => {
 		const last = lastStatusReady.current;
-		lastStatusReady.current = { key: uiSessionId, ready: statusReady };
+		lastStatusReady.current = { key: uiSessionId, ready: statusReady, readiness: session.statusReadiness };
 		if (last.key !== uiSessionId || last.ready || !statusReady) return;
+		const upstreamRefreshes = !hostId && Boolean(last.readiness) && last.readiness !== "ready" && session.statusReadiness === "ready";
+		if (upstreamRefreshes) return;
 		void queryClient.invalidateQueries({ queryKey: conversationQueryKey(session.id, hostId) });
-	}, [hostId, queryClient, session.id, statusReady, uiSessionId]);
+	}, [hostId, queryClient, session.id, session.statusReadiness, statusReady, uiSessionId]);
+	// LADO fork (#40): Claude in Chrome backs @browser, and only a Claude Code agent
+	// has it. The state lives on this machine's daemon, so a remote host's session
+	// gets no mention rows.
+	const browserMention = useLadoClaudeChrome(session.id, session.provider === "claude-code" && !hostId);
 	// Route props can move to the destination before the old query observer drops
 	// its data. Treat that snapshot as unknown everywhere, especially at the work
 	// boundary that decides whether switching to Terminal needs user consent.
@@ -299,7 +308,6 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		? t("chat.welcome.orchestratorFirstHeading")
 		: undefined;
 	// Set only when this task was started from the new chat page.
-	const queryClient = useQueryClient();
 	// Whether the project has a setup script, so a start lists that step only when it
 	// runs something. Remote and cloud projects are not read here and keep the step.
 	const plansSetup = Boolean(session.provisionSteps?.some((step) => step.id === "setup"));
@@ -455,6 +463,12 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 			.finally(() => setApplyingAutoCompact(false));
 	});
 	const agentBusy = controllerBusy || hasRunningTurn || queuedTurnCount > 0;
+	// LADO fork (#50): the memo an orchestrator's /clear saved lives in its local
+	// project's settings; a remote host's project has no such page here.
+	const memoProjectId = session.kind === "orchestrator" && !hostId ? session.workspaceId : undefined;
+	const openProjectMemo = useCallback(() => {
+		if (memoProjectId) useUiStore.getState().openProjectSettings(memoProjectId, { section: "memo" });
+	}, [memoProjectId]);
 	// The restart is only safe while the agent is not working.
 	const autoCompact = useMemo(
 		() => ({ value: autoCompactWindow, disabled: applyingAutoCompact || agentBusy, onChange: saveAutoCompact }),
@@ -547,8 +561,8 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		for (const echo of localEchos) {
 			if (echo.opening && durableHumanTurnIds.size > 0) acknowledgeLocalEcho?.(undefined, echo.clientMessageId);
 			else if (
-				echo.turnId && durableHumanTurnIds.has(echo.turnId) &&
-				!(echo.backgroundWake && queuedTurnIds.has(echo.turnId))
+				echo.turnId && (carriedClientMessageIds.some((id) => isClientMessageRow(id, echo.clientMessageId)) || (durableHumanTurnIds.has(echo.turnId) &&
+				!(echo.backgroundWake && queuedTurnIds.has(echo.turnId))))
 			) acknowledgeLocalEcho?.(echo.turnId);
 		}
 	}, [acknowledgeLocalEcho, localEchos, snapshot]);
@@ -763,7 +777,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	const loopbackReach = useLoopbackReach(hostId);
 	const promptSuggestion = useConversationPromptSuggestion(snapshot, Boolean(
 		controllerCatalogsEnabled && !controllerBusy && !localEchos.length &&
-		!commands.rollbackPending && !commands.editMessagePending && !commands.activateBranchPending && !commands.compacting &&
+		!commands.rollbackPending && !commands.editMessagePending && !commands.activateBranchPending && !commands.compacting && !commands.clearing &&
 		!session.isTerminated && session.provisionState !== "failed" && session.provisionState !== "provisioning" &&
 		!isLoading && !error && !refreshError && !unavailable &&
 		!controllerTransitioning && !agentResuming && !newWorkDisabled && !arriving &&

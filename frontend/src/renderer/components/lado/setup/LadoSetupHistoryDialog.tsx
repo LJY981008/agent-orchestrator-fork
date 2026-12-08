@@ -3,7 +3,6 @@
 // the list is the item's whole history: who made each version, when, and
 // what it held: the text of a file or a value, or a folder's files.
 import type { TFunction } from "i18next";
-import { X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoSetupItem } from "../../../hooks/useLadoSetup";
@@ -14,6 +13,7 @@ import { cn } from "../../../lib/utils";
 import { Dialog, DialogClose, DialogContent, DialogTitle, settingsDialogBodyClass, settingsDialogHeaderClass } from "../../ui/dialog";
 import { LadoSetupFileList, ladoSetupWideDialogClass } from "./LadoSetupContent";
 import { ladoSetupFolderContent } from "./lado-setup-view";
+import { CloseButton } from "../../ui/close-button";
 
 // Who made a version (backend/internal/service/ladosetup/changes.go): the
 // same actors as a rule's.
@@ -60,9 +60,7 @@ export function LadoSetupHistoryDialog({
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
 				<DialogClose asChild>
-					<button type="button" className="settings-dialog-close-button settings-close-button" aria-label={t("common.close")}>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating aria-label={t("common.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.setup.history.title", { name: item?.name ?? "" })}</DialogTitle>
