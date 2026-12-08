@@ -17,7 +17,6 @@ import (
 	codexagent "github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/codex"
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	reviewcore "github.com/aoagents/agent-orchestrator/backend/internal/review"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/agentaccounts"
@@ -26,6 +25,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladousage"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladowatch"
+	usagesvc "github.com/aoagents/agent-orchestrator/backend/internal/service/usage"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
 )
@@ -81,7 +81,7 @@ type ladoWatchHooks struct {
 // session to run on the computer's login, and only records and alerts.
 func wireLadoWatch(cfg config.Config, store *sqlite.Store, hooks ladoWatchHooks, accounts ladowatch.Accounts, sender ladoMessageSender, log *slog.Logger) ladoWatchServices {
 	launch := ladolaunch.New(ladolaunch.Options{DataDir: cfg.DataDir, Store: store, Projects: store, Log: log})
-	usage := ladousage.New(ladousage.Deps{Store: store, Usage: ladoSessionUsageUnavailable{}, Log: log})
+	usage := ladousage.New(ladousage.Deps{Store: store, Usage: newLadoSessionUsageReader(store, usagesvc.NewSummaryReader(store)), Log: log})
 	deps := ladowatch.Deps{
 		Store:          store,
 		Sessions:       ladoWatchSessionRecords{store: store},
@@ -188,14 +188,4 @@ type ladoWakeMessenger struct {
 
 func (m ladoWakeMessenger) Send(ctx context.Context, id domain.SessionID, message string) error {
 	return m.sender.Send(ctx, id, message, nil)
-}
-
-// ladoSessionUsageUnavailable stands in for the per-session usage summary
-// upstream deleted (#8097).
-// TODO(upstream-sync): api — read a session's usage totals from the store's
-// usage aggregates again, so LADO's task usage (#42) adds sessions up.
-type ladoSessionUsageUnavailable struct{}
-
-func (ladoSessionUsageUnavailable) Get(context.Context, domain.SessionID) (domain.SessionUsageSummary, error) {
-	return domain.SessionUsageSummary{}, errors.New("LADO session usage: the per-session usage summary is not wired after the upstream sync")
 }

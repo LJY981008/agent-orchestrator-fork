@@ -115,6 +115,14 @@ type attributionConfig struct {
 	DisablePRFooter      bool `json:"disablePRFooter,omitempty"`
 }
 
+// workspaceAssetsConfig mirrors domain.WorkspaceAssetsConfig (LADO #22).
+// Exclude keeps no omitempty like the domain type: null means the defaults
+// and an empty list copies everything.
+type workspaceAssetsConfig struct {
+	Exclude       []string `json:"exclude"`
+	AbsoluteLinks string   `json:"absoluteLinks,omitempty"`
+}
+
 // projectConfig mirrors the daemon's typed domain.ProjectConfig for the CLI
 // client. The CLI sets common fields via flags and the whole object via
 // --config-json. Every domain key must be modeled here, or set-config drops it
@@ -149,6 +157,9 @@ type projectConfig struct {
 	Reviewers        []reviewerConfig `json:"reviewers,omitempty"`
 	// Attribution must round-trip too, so a CLI edit keeps a project's opt-out.
 	Attribution *attributionConfig `json:"attribution,omitempty"`
+	// WorkspaceAssets (LADO #22) must round-trip so a CLI edit keeps a
+	// workspace project's asset copy rules.
+	WorkspaceAssets *workspaceAssetsConfig `json:"workspaceAssets,omitempty"`
 }
 
 // setConfigRequest mirrors the daemon's SetConfigInput body for
