@@ -467,7 +467,8 @@ func migrate(db *sql.DB) (err error) {
 		return errors.Errorf("collect migrations: %w", err)
 	}
 	// LADO fork: no upstream migration or repair may meet a LADO change trigger
-	// (docs/LJY-PRD/TDD.md §4.1).
+	// (docs/LJY-PRD/TDD.md §4.1), so they go before the timestamp tracking and
+	// every repair below.
 	if err := dropLadoCDCTriggers(db); err != nil {
 		return errors.Errorf("drop LADO change triggers: %w", err)
 	}
@@ -558,7 +559,8 @@ func migrate(db *sql.DB) (err error) {
 	if err := reconcileSchema(db); err != nil {
 		return err
 	}
-	// LADO fork: the LADO migration track runs after upstream on every open.
+	// LADO fork: the LADO migration track runs after upstream and its schema
+	// reconciliation on every open, and recreates the LADO change triggers.
 	return migrateLado(db)
 }
 

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"database/sql/driver"
 
+	modernsqlite "modernc.org/sqlite"
+
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/timestamps"
 )
@@ -46,6 +48,19 @@ type sqliteConn interface {
 	driver.Validator
 }
 type timestampConn struct{ sqliteConn }
+
+// NewRestore passes modernc's backup API through to conn.Raw callers.
+// LADO fork (issue #130): the LADO database compaction (#110) copies a packed
+// file back into the open database with it.
+func (c timestampConn) NewRestore(srcURI string) (*modernsqlite.Backup, error) {
+	restorer, ok := c.sqliteConn.(interface {
+		NewRestore(srcURI string) (*modernsqlite.Backup, error)
+	})
+	if !ok {
+		return nil, errors.Errorf("sqlite driver lacks the backup API")
+	}
+	return restorer.NewRestore(srcURI)
+}
 
 func (c timestampConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
 	r, err := c.sqliteConn.QueryContext(ctx, q, args)
