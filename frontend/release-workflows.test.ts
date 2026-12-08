@@ -207,9 +207,12 @@ run: |
     expect(host).toMatch(/permissions:\s*\n\s*contents:\s*read/);
     // Unsigned here, like the app: the release conductor signs the macOS ones.
     expect(host).not.toContain("${{ secrets.");
+    // LADO fork (#114): the matrix is a fromJSON list so this repository can
+    // build the Linux entry only; upstream's branch keeps all three entries.
     for (const [os, target] of [["macos-latest", "darwin-arm64"], ["macos-15-intel", "darwin-x64"], ["ubuntu-22.04", "linux-x64"]]) {
-      expect(host).toContain(`- os: ${os}\n            target: ${target}`);
+      expect(host).toContain(`{"os":"${os}","target":"${target}"`);
     }
+    expect(host).toContain(`'[{"os":"ubuntu-22.04","target":"linux-x64","file":"x86-64"}]'`);
     // The conductor stages artifacts/<target>-host/ao-host-<target>.tar.gz and merges digest-* fragments.
     expect(host).toContain("name: ${{ matrix.target }}-host\n          path: frontend/dist-artifact/ao-host-${{ matrix.target }}.tar.gz");
     expect(host).toContain("name: digest-${{ matrix.target }}-host");
