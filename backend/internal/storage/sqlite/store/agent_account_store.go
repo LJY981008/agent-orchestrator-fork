@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"iter"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -24,20 +25,85 @@ func (s *Store) ListAgentAccounts(ctx context.Context) ([]domain.AgentAccount, e
 	for _, row := range rows {
 		out = append(out, domain.AgentAccount{
 			ID: row.ID, Provider: domain.AgentAccountProvider(row.Provider), Home: row.Home,
-			Email: row.Email, Plan: row.Plan, CreatedAt: row.CreatedAt,
+			Email: row.Email, Plan: row.Plan, Kind: domain.AgentAccountKind(row.Kind), Name: row.Name, KeyHint: row.KeyHint,
+			Color: row.Color.String, CreatedAt: row.CreatedAt,
 		})
 	}
 	return out, nil
 }
 
-// CreateAgentAccount saves a signed-in account folder.
+// CreateAgentAccount saves a signed-in account folder, or an API key account.
 func (s *Store) CreateAgentAccount(ctx context.Context, a domain.AgentAccount) error {
+	kind := a.Kind
+	if kind == "" {
+		kind = domain.AgentAccountKindSubscription
+	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	if err := s.qw.CreateAgentAccount(ctx, gen.CreateAgentAccountParams{
-		ID: a.ID, Provider: string(a.Provider), Home: a.Home, Email: a.Email, Plan: a.Plan, CreatedAt: a.CreatedAt.UTC(),
+		ID: a.ID, Provider: string(a.Provider), Home: a.Home, Email: a.Email, Plan: a.Plan,
+		Kind: string(kind), Name: a.Name, KeyHint: a.KeyHint, Color: nullColor(a.Color), CreatedAt: a.CreatedAt.UTC(),
 	}); err != nil {
 		return fmt.Errorf("create agent account %s: %w", a.ID, err)
+	}
+	return nil
+}
+
+func nullColor(color string) sql.NullString {
+	return sql.NullString{String: color, Valid: color != ""}
+}
+
+// UpdateAgentAccountIdentity sets an account's name and color; an empty color
+// stores NULL.
+func (s *Store) UpdateAgentAccountIdentity(ctx context.Context, id, name, color string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	n, err := s.qw.UpdateAgentAccountIdentity(ctx, gen.UpdateAgentAccountIdentityParams{Name: name, Color: nullColor(color), ID: id})
+	if err != nil {
+		return fmt.Errorf("update agent account %s identity: %w", id, err)
+	}
+	if n == 0 {
+		return ports.ErrAgentAccountUnknown
+	}
+	return nil
+}
+
+// ListDeviceAgentAccountIdentities returns the saved name and color of each
+// "This computer" account, by account id.
+func (s *Store) ListDeviceAgentAccountIdentities(ctx context.Context) (map[string]domain.AgentAccountLabel, error) {
+	rows, err := s.qr.ListDeviceAgentAccountIdentities(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list device agent account identities: %w", err)
+	}
+	out := make(map[string]domain.AgentAccountLabel, len(rows))
+	for _, row := range rows {
+		out[row.AccountID] = domain.AgentAccountLabel{Name: row.Name, Color: row.Color.String}
+	}
+	return out, nil
+}
+
+// SetDeviceAgentAccountIdentity saves a "This computer" account's name and
+// color; an empty color stores NULL.
+func (s *Store) SetDeviceAgentAccountIdentity(ctx context.Context, id, name, color string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if err := s.qw.SetDeviceAgentAccountIdentity(ctx, gen.SetDeviceAgentAccountIdentityParams{AccountID: id, Name: name, Color: nullColor(color)}); err != nil {
+		return fmt.Errorf("set device agent account %s identity: %w", id, err)
+	}
+	return nil
+}
+
+// UpdateAgentAccountKeyHint records the last characters of an API key or
+// setup token account's new key or token. Any other account is unknown here.
+func (s *Store) UpdateAgentAccountKeyHint(ctx context.Context, id, hint string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	n, err := s.qw.UpdateAgentAccountKeyHint(ctx, gen.UpdateAgentAccountKeyHintParams{KeyHint: hint, ID: id})
+	if err != nil {
+		return fmt.Errorf("update agent account %s key hint: %w", id, err)
+	}
+	if n == 0 {
+		return ports.ErrAgentAccountUnknown
 	}
 	return nil
 }
@@ -82,12 +148,35 @@ func (s *Store) SetAgentAccountDefault(ctx context.Context, p domain.AgentAccoun
 func (s *Store) BindSessionAgentAccount(ctx context.Context, id domain.SessionID, p domain.AgentAccountProvider, accountID string, at time.Time) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	if err := s.qw.BindSessionAgentAccount(ctx, gen.BindSessionAgentAccountParams{
-		SessionID: string(id), Provider: string(p), AccountID: accountID, BoundAt: at.UTC(),
-	}); err != nil {
-		return fmt.Errorf("bind session %s to %s account: %w", id, p, err)
-	}
-	return nil
+	return s.inTx(ctx, fmt.Sprintf("bind session %s to %s account", id, p), func(q *gen.Queries) error {
+		binding := gen.GetSessionAgentAccountParams{SessionID: string(id), Provider: string(p)}
+		previous, previousErr := q.GetSessionAgentAccount(ctx, binding)
+		if previousErr != nil && !errors.Is(previousErr, sql.ErrNoRows) {
+			return previousErr
+		}
+		if err := q.BindSessionAgentAccount(ctx, gen.BindSessionAgentAccountParams{
+			SessionID: string(id), Provider: string(p), AccountID: accountID, BoundAt: at.UTC(),
+		}); err != nil {
+			return err
+		}
+		if errors.Is(previousErr, sql.ErrNoRows) {
+			return nil
+		}
+		current, err := q.GetSessionAgentAccount(ctx, binding)
+		if err != nil {
+			return err
+		}
+		if current == previous {
+			return nil
+		}
+		harness, ok := domain.AgentHarnessFor(p)
+		if !ok {
+			return nil
+		}
+		return q.CancelSessionTurnAutoResume(ctx, gen.CancelSessionTurnAutoResumeParams{
+			SessionID: id, Harness: harness,
+		})
+	})
 }
 
 // GetSessionAgentAccount returns the account the session uses now for the provider.
@@ -102,13 +191,27 @@ func (s *Store) GetSessionAgentAccount(ctx context.Context, id domain.SessionID,
 	return accountID, true, nil
 }
 
-// AgentAccountUsageSince sums model usage per account, UTC day and model.
+// AgentAccountUsageSince sums model usage per account, UTC day and model,
+// including the spend of sessions deleted since. Callers pass the start of a
+// UTC day, so the deleted sessions' day totals line up with the live events.
+// An account, day and model may appear twice (live and deleted); callers sum.
 func (s *Store) AgentAccountUsageSince(ctx context.Context, since time.Time) ([]domain.AgentAccountUsage, error) {
-	rows, err := s.qr.AgentAccountUsageSince(ctx, sql.NullTime{Time: since.UTC(), Valid: true})
-	if err != nil {
-		return nil, fmt.Errorf("read agent account usage: %w", err)
+	since = since.UTC()
+	var rows []gen.AgentAccountUsageSinceRow
+	for p, harness := range accountProviderHarnesses() {
+		providerRows, err := s.qr.AgentAccountUsageSince(ctx, gen.AgentAccountUsageSinceParams{
+			Provider: string(p), Harness: harness, Since: sql.NullTime{Time: since, Valid: true},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("read %s account usage: %w", p, err)
+		}
+		rows = append(rows, providerRows...)
 	}
-	out := make([]domain.AgentAccountUsage, 0, len(rows))
+	deleted, err := s.qr.DeletedSessionAccountUsageSince(ctx, since.Format(time.DateOnly))
+	if err != nil {
+		return nil, fmt.Errorf("read deleted sessions' agent account usage: %w", err)
+	}
+	out := make([]domain.AgentAccountUsage, 0, len(rows)+len(deleted))
 	for _, row := range rows {
 		out = append(out, domain.AgentAccountUsage{
 			AccountID: row.AccountID, Day: row.Day, Model: row.ModelID,
@@ -116,5 +219,61 @@ func (s *Store) AgentAccountUsageSince(ctx context.Context, since time.Time) ([]
 			CostNanos: row.EstimatedCostNanos,
 		})
 	}
+	for _, row := range deleted {
+		out = append(out, domain.AgentAccountUsage{
+			AccountID: row.AccountID, Day: row.Day, Model: row.ModelID,
+			InputTokens: row.InputTokens, CachedInputTokens: row.CachedInputTokens, OutputTokens: row.OutputTokens,
+			CostNanos: row.EstimatedCostNanos,
+		})
+	}
 	return out, nil
+}
+
+// foldDeletedSessionAccountUsage adds a session's usage, attributed to its
+// accounts exactly as AgentAccountUsageSince does, to the deleted-session
+// totals. It runs inside the delete's transaction, before the session row (and
+// with it the usage events and account bindings) cascades away.
+func foldDeletedSessionAccountUsage(ctx context.Context, q *gen.Queries, id domain.SessionID) error {
+	for p, harness := range accountProviderHarnesses() {
+		rows, err := q.SessionAgentAccountUsageSince(ctx, gen.SessionAgentAccountUsageSinceParams{
+			Provider: string(p), Harness: harness, SessionID: id, Since: sql.NullTime{Time: time.Time{}, Valid: true},
+		})
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if err := q.AddDeletedSessionAccountUsage(ctx, gen.AddDeletedSessionAccountUsageParams(row)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// accountProviderHarnesses yields each account provider with the harness it
+// signs in. The account queries take the pair as arguments, so this mapping
+// is the only one.
+func accountProviderHarnesses() iter.Seq2[domain.AgentAccountProvider, domain.AgentHarness] {
+	return func(yield func(domain.AgentAccountProvider, domain.AgentHarness) bool) {
+		for _, p := range domain.AgentAccountProviders {
+			if harness, ok := domain.AgentHarnessFor(p); ok && !yield(p, harness) {
+				return
+			}
+		}
+	}
+}
+
+// sessionAgentAccountChangedSince reports whether the session's account for
+// its harness's provider changed after requestedAt. Only the provider of the
+// session's own harness can match.
+func sessionAgentAccountChangedSince(ctx context.Context, q *gen.Queries, id domain.SessionID, requestedAt time.Time) (bool, error) {
+	for p, harness := range accountProviderHarnesses() {
+		changed, err := q.SessionAgentAccountChangedSince(ctx, gen.SessionAgentAccountChangedSinceParams{
+			SessionID: id, Provider: string(p), Harness: harness, RequestedAt: requestedAt,
+		})
+		if err != nil || changed {
+			return changed, err
+		}
+	}
+	return false, nil
 }

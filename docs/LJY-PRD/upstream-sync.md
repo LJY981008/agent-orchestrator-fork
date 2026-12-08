@@ -68,294 +68,377 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 
 | 파일 | 포크 커밋(PR) | 종류 | upstream 쪽 | 맡을 파트 | 처리(3단계) |
 |---|---|---|---|---|---|
-| `.github/.gitleaks.toml` | #13 | CI | 수정(+24/-2) | merge |  |
-| `.github/workflows/cli-e2e.yml` | #115 | CI | 수정(+19/-11) | merge |  |
-| `.github/workflows/frontend.yml` | #115 | CI | 수정(+317/-50) | merge |  |
-| `.github/workflows/go.yml` | #31, #100 | CI | 수정(+130/-160) | merge |  |
-| `AGENTS.md` | #3 | 문서(포크 줄) | 수정(+33/-13) | merge(R7) |  |
-| `CLAUDE.md` | #3 | 문서(포크 줄) | 수정(+13/-2) | merge(R7) |  |
-| `DESIGN.md` | #6, #8, #11, #13, #14, #31, #37, #38, #45, #72, #88 | 문서 | 수정(+81/-20) | merge(R7) |  |
-| `README.md` | #9 | 문서 | 수정(+132/-125) | merge(R7) |  |
-| `backend/internal/adapters/agent/claudecode/auth_test.go` | #47 | 포크 기능(§1.2 밖) (테스트) | 수정(+60/-5) | adapters |  |
-| `backend/internal/adapters/agent/claudecode/claudecode.go` | #47 | 포크 기능(§1.2 밖) | 수정(+197/-16) | adapters |  |
-| `backend/internal/adapters/agent/claudecode/hooks.go` | #14 | TDD §1.2 훅 | 수정(+13/-4) | adapters |  |
-| `backend/internal/adapters/agent/claudecode/install.go` | #47 | 포크 기능(§1.2 밖) | 그대로 | adapters |  |
-| `backend/internal/adapters/agent/codex/codex.go` | #14, #47 | TDD §1.2 훅 | 수정(+121/-12) | adapters |  |
-| `backend/internal/adapters/agent/codex/codex_test.go` | #47 | 포크 기능(§1.2 밖) (테스트) | 수정(+142/-0) | adapters |  |
-| `backend/internal/adapters/agent/codex/hooks.go` | #14 | TDD §1.2 훅 | 수정(+4/-3) | adapters |  |
-| `backend/internal/adapters/agentaccount/claude.go` | #14 | TDD §1.2 훅 | 수정(+242/-12) | adapters |  |
-| `backend/internal/adapters/chatdriver/acp/driver_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 수정(+2722/-77) | adapters |  |
-| `backend/internal/adapters/chatdriver/acp/history.go` | #55 | TDD §1.2 훅 | 수정(+104/-15) | adapters |  |
-| `backend/internal/adapters/chatdriver/claudeacp/driver.go` | #37 | TDD §1.2 훅 | 수정(+275/-13) | adapters |  |
-| `backend/internal/adapters/chatdriver/claudeacp/driver_test.go` | #45 | 포크 기능(§1.2 밖) (테스트) | 수정(+431/-3) | adapters |  |
-| `backend/internal/adapters/chatdriver/codexappserver/conversation.go` | #47 | 포크 기능(§1.2 밖) | 수정(+472/-59) | adapters |  |
-| `backend/internal/adapters/chatdriver/codexappserver/driver.go` | #14, #47 | TDD §1.2 훅 | 수정(+261/-15) | adapters |  |
-| `backend/internal/adapters/scm/gitlab/cache.go` | #78 | 포크 기능(§1.2 밖) | 그대로 | adapters |  |
-| `backend/internal/adapters/scm/gitlab/observer_provider.go` | #52, #78, #80, #84 | 포크 버그 수정·포크 기능(§1.2 밖) | 수정(+55/-8) | adapters |  |
-| `backend/internal/adapters/scm/gitlab/provider.go` | #80 | 포크 기능(§1.2 밖) | 그대로 | adapters |  |
-| `backend/internal/adapters/scm/multi/provider.go` | #52 | 포크 기능(§1.2 밖) | 수정(+209/-0) | adapters |  |
-| `backend/internal/adapters/tracker/gitlab/tracker.go` | #80 | 포크 기능(§1.2 밖) | 수정(+26/-1) | adapters |  |
-| `backend/internal/adapters/workspace/gitworktree/workspace.go` | #66, #81 | TDD §1.2 훅·포크 버그 수정 | 수정(+477/-181) | adapters |  |
-| `backend/internal/cli/client.go` | #58 | TDD §1.2 훅 | 수정(+415/-44) | api |  |
-| `backend/internal/cli/doctor.go` | #52 | 포크 기능(§1.2 밖) | 수정(+247/-11) | api |  |
-| `backend/internal/cli/hooks.go` | #37, #52 | TDD §1.2 훅 | 수정(+476/-54) | api |  |
-| `backend/internal/cli/review.go` | #52 | 포크 기능(§1.2 밖) | 수정(+201/-23) | api |  |
-| `backend/internal/cli/root.go` | #37, #52 | TDD §1.2 훅 | 수정(+197/-16) | api |  |
-| `backend/internal/cli/start.go` | #2 | 배포 기본값 | 수정(+161/-19) | api |  |
-| `backend/internal/daemon/daemon.go` | #5, #6, #8, #11, #13, #14, #31, #37, #45, #47, #56, #58, #77, #80, #88, #94, #98, #108, #112, #117 | TDD §1.2 훅·포크 버그 수정 | 수정(+1297/-272) | api |  |
-| `backend/internal/daemon/lifecycle_wiring.go` | #5, #8, #13, #14, #52, #67 | 포크 버그 수정·TDD §1.2 훅 | 수정(+326/-43) | api |  |
-| `backend/internal/daemon/scm_wiring.go` | #6, #57, #80 | TDD §1.2 훅 | 수정(+67/-2) | api |  |
-| `backend/internal/daemon/tracker_wiring.go` | #6, #80 | TDD §1.2 훅 | 수정(+1/-1) | api |  |
-| `backend/internal/domain/conversation.go` | #68 | 포크 버그 수정 | 수정(+181/-11) | api |  |
-| `backend/internal/domain/pr.go` | #78 | 포크 기능(§1.2 밖) | 수정(+123/-4) | api |  |
-| `backend/internal/domain/projectconfig.go` | #81 | 포크 기능(§1.2 밖) | 수정(+73/-17) | api |  |
-| `backend/internal/domain/repository_identity.go` | #52 | 포크 기능(§1.2 밖) | 수정(+35/-5) | api |  |
-| `backend/internal/domain/session.go` | #68, #111 | 포크 버그 수정 | 수정(+311/-13) | api |  |
-| `backend/internal/httpd/api.go` | #5, #6, #8, #11, #13, #14, #31, #45, #47, #55, #56, #58, #88, #94, #98, #108, #112 | TDD §1.2 훅 | 수정(+338/-29) | api |  |
-| `backend/internal/httpd/apispec/openapi.yaml` | #5, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #52, #55, #56, #57, #58, #62, #63, #70, #76, #77, #78, #81, #86, #88, #93, #94, #98, #108, #111, #112, #117 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+28572/-11470) | merge(R2 재생성) |  |
-| `backend/internal/httpd/apispec/specgen/build.go` | #5, #31, #45, #52, #55 | TDD §1.2 훅 | 수정(+2663/-289) | api |  |
-| `backend/internal/httpd/controllers/conversations.go` | #45, #55, #112 | TDD §1.2 훅 | 수정(+528/-47) | api |  |
-| `backend/internal/httpd/controllers/dto.go` | #45, #55 | TDD §1.2 훅 | 수정(+2897/-308) | api |  |
-| `backend/internal/httpd/controllers/prs.go` | #31, #78 | TDD §1.2 훅 | 수정(+353/-3) | api |  |
-| `backend/internal/httpd/controllers/reviews.go` | #52 | 포크 기능(§1.2 밖) | 수정(+11/-2) | api |  |
-| `backend/internal/httpd/lan_listener.go` | #5 | TDD §1.2 훅 | 수정(+96/-12) | api |  |
-| `backend/internal/lifecycle/manager.go` | #74 | 포크 버그 수정 | 수정(+423/-292) | adapters |  |
-| `backend/internal/lifecycle/manager_test.go` | #74, #90 | 포크 버그 수정 (테스트) | 수정(+711/-619) | adapters |  |
-| `backend/internal/lifecycle/reactions.go` | #67, #86, #90 | 포크 버그 수정 | 수정(+279/-37) | adapters |  |
-| `backend/internal/lifecycle/toolflight_test.go` | #74 | 포크 버그 수정 (테스트) | 수정(+174/-7) | adapters |  |
-| `backend/internal/observe/scm/observer.go` | #57, #84 | 포크 버그 수정·포크 기능(§1.2 밖) | 수정(+577/-194) | adapters |  |
-| `backend/internal/observe/scm/observer_test.go` | #84 | 포크 버그 수정 (테스트) | 수정(+1020/-58) | adapters |  |
-| `backend/internal/ports/chat.go` | #14, #55, #58 | TDD §1.2 훅 | 수정(+177/-24) | session |  |
-| `backend/internal/ports/outbound.go` | #66, #81 | TDD §1.2 훅·포크 버그 수정 | 수정(+152/-35) | session |  |
-| `backend/internal/ports/scm_observations.go` | #78 | 포크 기능(§1.2 밖) | 수정(+104/-1) | session |  |
-| `backend/internal/ports/session.go` | #66 | 포크 버그 수정 | 수정(+128/-6) | session |  |
-| `backend/internal/review/launcher.go` | #31, #47 | TDD §1.2 훅 | 수정(+646/-76) | api |  |
-| `backend/internal/review/prompt.go` | #52 | 포크 기능(§1.2 밖) | 수정(+78/-14) | api |  |
-| `backend/internal/service/chat/controller.go` | #55, #74 | 포크 버그 수정·TDD §1.2 훅 | 수정(+1376/-291) | session |  |
-| `backend/internal/service/chat/controller_test.go` | #74 | 포크 버그 수정 (테스트) | 수정(+631/-27) | session |  |
-| `backend/internal/service/chat/export_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 수정(+34/-1) | session |  |
-| `backend/internal/service/chat/hibernate.go` | #55 | TDD §1.2 훅 | 수정(+288/-23) | session |  |
-| `backend/internal/service/chat/history.go` | #55, #68 | 포크 버그 수정·TDD §1.2 훅 | 수정(+148/-68) | session |  |
-| `backend/internal/service/chat/service.go` | #5, #13, #37, #55, #58 | TDD §1.2 훅 | 수정(+1077/-145) | session |  |
-| `backend/internal/service/chat/steer.go` | #5, #55 | TDD §1.2 훅 | 수정(+276/-87) | session |  |
-| `backend/internal/service/importer/importer.go` | #81 | 포크 기능(§1.2 밖) | 수정(+19/-19) | adapters |  |
-| `backend/internal/service/pr/action_service.go` | #31, #78 | TDD §1.2 훅 | 수정(+684/-40) | adapters |  |
-| `backend/internal/service/pr/errors.go` | #78 | 포크 기능(§1.2 밖) | 수정(+33/-5) | adapters |  |
-| `backend/internal/service/project/clone.go` | #6 | TDD §1.2 훅 | 수정(+252/-28) | adapters |  |
-| `backend/internal/service/project/dto.go` | #6 | TDD §1.2 훅 | 수정(+56/-0) | adapters |  |
-| `backend/internal/service/project/store.go` | #6 | TDD §1.2 훅 | 수정(+1/-0) | adapters |  |
-| `backend/internal/service/review/review.go` | #52 | 포크 기능(§1.2 밖) | 수정(+255/-93) | session |  |
-| `backend/internal/service/session/claim_pr.go` | #52 | 포크 기능(§1.2 밖) | 수정(+257/-23) | adapters |  |
-| `backend/internal/service/session/pr_files.go` | #52 | 포크 기능(§1.2 밖) | 수정(+32/-13) | adapters |  |
-| `backend/internal/service/session/service.go` | #81, #111 | 포크 버그 수정·TDD §1.2 훅 | 수정(+1174/-186) | adapters |  |
-| `backend/internal/service/session/status_readiness_test.go` | #111 | 포크 버그 수정 (테스트) | 그대로 | adapters |  |
-| `backend/internal/session_manager/agent_switching.go` | #13, #14 | TDD §1.2 훅 | 삭제 | session |  |
-| `backend/internal/session_manager/agent_switching_chat.go` | #14, #47 | TDD §1.2 훅 | 삭제 | session |  |
-| `backend/internal/session_manager/chat_spawn.go` | #14, #47, #68 | 포크 버그 수정·TDD §1.2 훅 | 수정(+282/-58) | session |  |
-| `backend/internal/session_manager/chat_spawn_async.go` | #81 | 포크 기능(§1.2 밖) | 수정(+165/-84) | session |  |
-| `backend/internal/session_manager/interface_transition.go` | #13, #68 | 포크 버그 수정·TDD §1.2 훅 | 수정(+440/-85) | session |  |
-| `backend/internal/session_manager/manager.go` | #5, #8, #13, #14, #45, #47, #54, #55, #66, #81, #111 | 포크 버그 수정·TDD §1.2 훅 | 수정(+3281/-931) | session |  |
-| `backend/internal/session_manager/manager_test.go` | #55, #66, #86 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 수정(+2151/-173) | session |  |
-| `backend/internal/session_manager/prompt.go` | #54, #55, #86 | 포크 버그 수정·TDD §1.2 훅 | 수정(+355/-110) | session |  |
-| `backend/internal/session_manager/prompt_test.go` | #54, #55 | 포크 기능(§1.2 밖) (테스트) | 수정(+185/-36) | session |  |
-| `backend/internal/session_manager/status_readiness.go` | #111 | 포크 버그 수정 | 수정(+3/-0) | session |  |
-| `backend/internal/skillassets/skillassets.go` | #14 | TDD §1.2 훅 | 수정(+46/-10) | session |  |
-| `backend/internal/skillassets/skillassets_test.go` | #86, #94 | 포크 기능(§1.2 밖)·포크 버그 수정 (테스트) | 수정(+199/-15) | session |  |
-| `backend/internal/skillassets/using-ao/SKILL.md` | #86, #94 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+48/-20) | session |  |
-| `backend/internal/skillassets/using-ao/references.md` | #86, #94 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+14/-8) | session |  |
-| `backend/internal/storage/sqlite/db.go` | #4 | TDD §1.2 훅 | 수정(+613/-205) | storage |  |
-| `backend/internal/storage/sqlite/gen/conversations.sql.go` | #68 | 포크 버그 수정 | 수정(+2087/-163) | merge(R2 재생성) |  |
-| `backend/internal/storage/sqlite/gen/models.go` | #4, #5, #6, #8, #11, #13, #14, #31, #37, #38, #43, #47, #57, #58, #70, #77, #88, #93, #94, #98, #108, #112 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+460/-95) | merge(R2 재생성) |  |
-| `backend/internal/storage/sqlite/gen/sessions.sql.go` | #68 | 포크 버그 수정 | 수정(+962/-86) | merge(R2 재생성) |  |
-| `backend/internal/storage/sqlite/migrate_burned_versions_test.go` | #111 | 포크 버그 수정 (테스트) | 수정(+149/-1) | storage |  |
-| `backend/internal/storage/sqlite/queries/conversations.sql` | #68 | 포크 버그 수정 | 수정(+849/-54) | storage |  |
-| `backend/internal/storage/sqlite/queries/sessions.sql` | #68 | 포크 버그 수정 | 수정(+223/-30) | storage |  |
-| `backend/internal/storage/sqlite/store/conversation_store.go` | #68 | 포크 버그 수정 | 수정(+2117/-385) | storage |  |
-| `backend/internal/storage/sqlite/store/session_interface_transition_store.go` | #68 | 포크 버그 수정 | 수정(+184/-59) | storage |  |
-| `backend/internal/telemetrymeta/cli.go` | #37 | TDD §1.2 훅 | 수정(+195/-103) | api |  |
-| `backend/pkg/agentcreds/resolve.go` | #14 | TDD §1.2 훅 | 수정(+13/-8) | adapters |  |
-| `backend/sqlc.yaml` | #4 | TDD §1.2 훅 | 수정(+74/-75) | storage |  |
-| `cloud/Dockerfile` | #102 | 포크 버그 수정 | 삭제 | merge(R3 삭제 수용) |  |
-| `desktop-version-floor.json` | #2 | 배포 기본값 | 그대로 | merge |  |
-| `docs/architecture.md` | #74 | 문서 | 수정(+251/-23) | merge(R7 문서) |  |
-| `frontend/e2e/support/fake-bridge.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+426/-21) | 통합 |  |
-| `frontend/forge.config.ts` | #2 | 배포 기본값 | 수정(+138/-12) | 통합 |  |
-| `frontend/scripts/mac-differential-v2.test.mjs` | #2 | 배포 기본값 (테스트) | 그대로 | merge |  |
-| `frontend/scripts/sync-tray-catalog.mjs` | #8, #11, #13, #14, #31, #45, #57, #63, #70, #78, #98 | TDD §1.2 훅·포크 버그 수정 | 수정(+13/-2) | 통합 |  |
-| `frontend/src/api/schema.ts` | #5, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #52, #55, #56, #57, #58, #62, #63, #70, #76, #77, #78, #81, #86, #88, #93, #94, #98, #108, #111, #112, #117 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+25926/-7610) | merge(R2 재생성) |  |
-| `frontend/src/docs/content/configuration/projects.mdx` | #81 | 문서 | 수정(+27/-16) | merge(R7 문서) |  |
-| `frontend/src/docs/content/dashboard.mdx` | #45 | 문서 | 수정(+10/-12) | merge(R7 문서) |  |
-| `frontend/src/main.ts` | #2, #3, #7, #8 | TDD §1.2 훅·배포 기본값 | 수정(+2792/-492) | fe |  |
-| `frontend/src/main/daemon-owner.ts` | #2 | 배포 기본값 | 그대로 | fe |  |
-| `frontend/src/main/desktop-version-floor.ts` | #2 | 배포 기본값 | 수정(+40/-20) | fe |  |
-| `frontend/src/main/feature-builds.ts` | #2 | 배포 기본값 | 그대로 | fe |  |
-| `frontend/src/main/mac-differential-v2-protocol.ts` | #2 | 배포 기본값 | 그대로 | fe |  |
-| `frontend/src/main/notification-signals.test.ts` | #47 | 포크 기능(§1.2 밖) (테스트) | 수정(+74/-1) | fe |  |
-| `frontend/src/main/tray-catalog.generated.ts` | #7, #8, #11, #13, #14, #31, #45, #57, #63, #70, #78, #98 | 포크 기능(§1.2 밖)·포크 버그 수정·배포 기본값 | 수정(+86/-26) | 통합(R2 재생성) |  |
-| `frontend/src/main/ui-settings.test.ts` | #7 | 배포 기본값 (테스트) | 수정(+5/-0) | fe |  |
-| `frontend/src/main/ui-settings.ts` | #7 | 배포 기본값 | 그대로 | fe |  |
-| `frontend/src/preload.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+516/-35) | fe |  |
-| `frontend/src/renderer/components/CommandPalette.tsx` | #6 | TDD §1.2 훅 | 수정(+1262/-285) | feboard |  |
-| `frontend/src/renderer/components/CreateProjectFlow.test.tsx` | #81 | 포크 기능(§1.2 밖) (테스트) | 수정(+728/-137) | feboard |  |
-| `frontend/src/renderer/components/CreateProjectFlow.tsx` | #6, #81 | TDD §1.2 훅 | 수정(+556/-676) | feboard |  |
-| `frontend/src/renderer/components/GlobalNewTaskDialog.test.tsx` | #14 | 포크 기능(§1.2 밖) (테스트) | 삭제 | feboard |  |
-| `frontend/src/renderer/components/GlobalNewTaskDialog.tsx` | #6, #14 | TDD §1.2 훅 | 삭제 | feboard |  |
-| `frontend/src/renderer/components/GlobalSettingsForm.test.tsx` | #2, #11, #13, #14, #112, #118 | TDD §1.2 훅·배포 기본값 (테스트) | 수정(+264/-142) | feboard |  |
-| `frontend/src/renderer/components/HomePage.tsx` | #2 | 배포 기본값 | 수정(+67/-58) | feboard |  |
-| `frontend/src/renderer/components/MarkdownEditor.tsx` | #14 | TDD §1.2 훅 | 수정(+2/-2) | feboard |  |
-| `frontend/src/renderer/components/NewTaskDialog.tsx` | #6, #14 | TDD §1.2 훅 | 수정(+24/-119) | feboard |  |
-| `frontend/src/renderer/components/ProjectScriptsSettings.tsx` | #81 | 포크 기능(§1.2 밖) | 수정(+156/-30) | feboard |  |
-| `frontend/src/renderer/components/SessionInspector.tsx` | #13 | TDD §1.2 훅 | 수정(+2035/-1099) | feboard |  |
-| `frontend/src/renderer/components/SessionsBoard.tsx` | #6, #8, #72 | TDD §1.2 훅 | 수정(+273/-227) | feboard |  |
-| `frontend/src/renderer/components/SessionsBoardAdapters.tsx` | #13 | TDD §1.2 훅 | 수정(+625/-90) | feboard |  |
-| `frontend/src/renderer/components/SettingsDialog.test.tsx` | #13, #14, #55, #112 | TDD §1.2 훅 (테스트) | 수정(+419/-94) | feboard |  |
-| `frontend/src/renderer/components/SettingsDialog.tsx` | #11, #13, #55 | TDD §1.2 훅 | 수정(+420/-114) | feboard |  |
-| `frontend/src/renderer/components/TaskComposer.test.tsx` | #6 | 포크 기능(§1.2 밖) (테스트) | 수정(+3044/-74) | feboard |  |
-| `frontend/src/renderer/components/TaskComposer.tsx` | #6, #14 | TDD §1.2 훅 | 수정(+1400/-422) | feboard |  |
-| `frontend/src/renderer/components/chat/ChatCompaction.test.tsx` | #45 | 포크 기능(§1.2 밖) (테스트) | 수정(+250/-13) | feboard |  |
-| `frontend/src/renderer/components/chat/ChatComposer.test.tsx` | #45, #55 | 포크 기능(§1.2 밖) (테스트) | 수정(+1588/-63) | feboard |  |
-| `frontend/src/renderer/components/chat/ChatComposer.tsx` | #45, #55 | TDD §1.2 훅 | 수정(+1772/-360) | feboard |  |
-| `frontend/src/renderer/components/chat/ChatTimelineItems.tsx` | #45, #58, #112 | TDD §1.2 훅 | 수정(+3526/-922) | feboard |  |
-| `frontend/src/renderer/components/chat/ChatWorkspace.test.tsx` | #55, #74, #111 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 수정(+3960/-317) | feboard |  |
-| `frontend/src/renderer/components/chat/ChatWorkspace.tsx` | #45, #55, #74, #111, #112 | TDD §1.2 훅·포크 버그 수정 | 수정(+5755/-1054) | feboard |  |
-| `frontend/src/renderer/components/chat/ComposerEditor.tsx` | #45 | TDD §1.2 훅 | 수정(+1016/-54) | feboard |  |
-| `frontend/src/renderer/components/chat/ComposerSuggestMenu.tsx` | #45 | TDD §1.2 훅 | 수정(+134/-132) | feboard |  |
-| `frontend/src/renderer/components/chat/SessionChatSurface.test.tsx` | #45, #55, #111 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 수정(+1910/-809) | feboard |  |
-| `frontend/src/renderer/components/chat/SessionChatSurface.tsx` | #45, #55, #111 | 포크 버그 수정·TDD §1.2 훅 | 수정(+869/-425) | feboard |  |
-| `frontend/src/renderer/components/chat/composerSuggest.test.ts` | #45 | 포크 기능(§1.2 밖) (테스트) | 수정(+110/-1) | feboard |  |
-| `frontend/src/renderer/components/chat/composerSuggest.ts` | #45 | TDD §1.2 훅 | 수정(+152/-8) | feboard |  |
-| `frontend/src/renderer/components/settings/GeneralSettingsSection.tsx` | #3, #45, #80, #118 | TDD §1.2 훅 | 수정(+556/-93) | fe |  |
-| `frontend/src/renderer/components/settings/ReportProblemContent.tsx` | #2 | 배포 기본값 | 수정(+41/-224) | fe |  |
-| `frontend/src/renderer/components/settings/settingsCatalog.tsx` | #11, #13, #14, #112 | TDD §1.2 훅 | 수정(+102/-22) | fe |  |
-| `frontend/src/renderer/hooks/useConversation.test.tsx` | #45, #55, #74 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 수정(+1891/-39) | feboard |  |
-| `frontend/src/renderer/hooks/useConversation.ts` | #45, #55, #74 | 포크 버그 수정·TDD §1.2 훅 | 수정(+1626/-156) | feboard |  |
-| `frontend/src/renderer/hooks/useConversationConnecting.test.tsx` | #74 | 포크 버그 수정 (테스트) | 수정(+15/-3) | feboard |  |
-| `frontend/src/renderer/hooks/useWorkspaceQuery.test.tsx` | #111 | 포크 버그 수정 (테스트) | 수정(+507/-41) | feboard |  |
-| `frontend/src/renderer/hooks/useWorkspaceQuery.ts` | #111 | 포크 버그 수정 | 수정(+833/-91) | feboard |  |
-| `frontend/src/renderer/i18n/de.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4494/-648) | fe |  |
-| `frontend/src/renderer/i18n/en.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4486/-641) | fe |  |
-| `frontend/src/renderer/i18n/es.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4678/-652) | fe |  |
-| `frontend/src/renderer/i18n/fr.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4678/-652) | fe |  |
-| `frontend/src/renderer/i18n/ja.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4481/-635) | fe |  |
-| `frontend/src/renderer/i18n/ko.json` | #3, #6, #7, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | TDD §1.2 훅·포크 버그 수정·배포 기본값 | 수정(+4481/-635) | fe |  |
-| `frontend/src/renderer/i18n/pt-BR.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4681/-655) | fe |  |
-| `frontend/src/renderer/i18n/zh-CN.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4484/-638) | fe |  |
-| `frontend/src/renderer/lib/bridge.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+227/-16) | fe |  |
-| `frontend/src/renderer/lib/event-transport.test.ts` | #6, #8, #11, #13, #47, #74 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 수정(+547/-105) | feboard |  |
-| `frontend/src/renderer/lib/event-transport.ts` | #6, #8, #11, #13, #47 | TDD §1.2 훅 | 수정(+379/-177) | feboard |  |
-| `frontend/src/renderer/lib/report-problem.test.ts` | #2 | 배포 기본값 (테스트) | 수정(+115/-174) | feboard |  |
-| `frontend/src/renderer/lib/report-problem.ts` | #2 | 배포 기본값 | 수정(+99/-141) | feboard |  |
-| `frontend/src/renderer/lib/telemetry.init.test.ts` | #2 | 배포 기본값 (테스트) | 수정(+929/-2) | feboard |  |
-| `frontend/src/renderer/stores/ui-store.test.ts` | #112 | 포크 기능(§1.2 밖) (테스트) | 수정(+786/-4) | fe |  |
-| `frontend/src/renderer/stores/ui-store.ts` | #11, #13, #14, #55, #112 | TDD §1.2 훅 | 수정(+1012/-69) | fe |  |
-| `frontend/src/renderer/test/setup.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+260/-33) | feboard |  |
-| `frontend/src/renderer/types/conversation.ts` | #45, #112 | TDD §1.2 훅 | 수정(+366/-36) | feboard |  |
-| `frontend/src/renderer/types/workspace.ts` | #111 | 포크 버그 수정 | 수정(+321/-47) | feboard |  |
-| `frontend/src/shared/posthog-config.ts` | #2 | 배포 기본값 | 수정(+1/-1) | fe |  |
-| `frontend/src/shared/sentry-config.ts` | #2 | 배포 기본값 | 수정(+62/-13) | fe |  |
-| `packages/product-ui/src/SessionsBoardView.test.tsx` | #6, #8, #72 | 포크 기능(§1.2 밖) (테스트) | 수정(+350/-92) | feboard |  |
-| `packages/product-ui/src/SessionsBoardView.tsx` | #6, #8, #72 | TDD §1.2 훅 | 수정(+322/-239) | feboard |  |
-| `translations/README.ko.md` | #9 | 문서 | 수정(+111/-119) | merge(R7 문서) |  |
+| `.github/.gitleaks.toml` | #13 | CI | 수정(+24/-2) | merge | 자동 병합(포크 줄 + upstream 쪽); 포크의 LADO 합성 토큰 허용 줄(`ghp_[Ll]ado…`)이 자동 병합으로 남음 |
+| `.github/workflows/cli-e2e.yml` | #115 | CI | 수정(+19/-11) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); #114 macOS exclude 를 upstream 의 `inputs.native` 행렬 아래에 다시 넣음 |
+| `.github/workflows/frontend.yml` | #115 | CI | 수정(+317/-50) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); #114 저장소 조건을 upstream 의 mac-update-helper·mac-dmg-layout 두 작업의 `if` 에 더함 |
+| `.github/workflows/go.yml` | #31, #100 | CI | 수정(+130/-160) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); Windows ladoverify 단계를 windows-workspace 에 다시 넣음; #99/#100 sqlite-race 6샤드는 upstream storage-race 로 대체 |
+| `AGENTS.md` | #3 | 문서(포크 줄) | 수정(+33/-13) | merge(R7) | R7: upstream 쪽 + 포크 줄; 포크의 로그인 시 시작 쓰기 예외 줄 유지 |
+| `CLAUDE.md` | #3 | 문서(포크 줄) | 수정(+13/-2) | merge(R7) | R7: upstream 쪽 + 포크 줄; 포크의 로그인 시 시작 쓰기 예외 줄 유지 |
+| `DESIGN.md` | #6, #8, #11, #13, #14, #31, #37, #38, #45, #72, #88 | 문서 | 수정(+81/-20) | merge(R7) | R7: upstream 쪽 + 포크 줄; 결정 기록 행은 양쪽 모두(포크 행 뒤 upstream 행) |
+| `README.md` | #9 | 문서 | 수정(+132/-125) | merge(R7) | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/agent/claudecode/auth_test.go` | #47 | 포크 기능(§1.2 밖) (테스트) | 수정(+60/-5) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/agent/claudecode/claudecode.go` | #47 | 포크 기능(§1.2 밖) | 수정(+197/-16) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/agent/claudecode/hooks.go` | #14 | TDD §1.2 훅 | 수정(+13/-4) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/agent/claudecode/install.go` | #47 | 포크 기능(§1.2 밖) | 그대로 | adapters | 포크 쪽 + 컴파일 수정(4단계); 포크의 `InvalidateBinaryResolution` 을 지움(upstream 이 같은 이름·같은 뜻의 메서드를 더함, 컴파일 중복) |
+| `backend/internal/adapters/agent/codex/codex.go` | #14, #47 | TDD §1.2 훅 | 수정(+121/-12) | adapters | R4: upstream 쪽 + 포크 훅 재적용; launch·restore 모두 upstream `appendFastTierFlag`/`appendEndpointFlags` 뒤에 `appendLadoOverrides` |
+| `backend/internal/adapters/agent/codex/codex_test.go` | #47 | 포크 기능(§1.2 밖) (테스트) | 수정(+142/-0) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/agent/codex/hooks.go` | #14 | TDD §1.2 훅 | 수정(+4/-3) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/agentaccount/claude.go` | #14 | TDD §1.2 훅 | 수정(+242/-12) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/chatdriver/acp/driver_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 수정(+2722/-77) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/chatdriver/acp/history.go` | #55 | TDD §1.2 훅 | 수정(+104/-15) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/chatdriver/claudeacp/driver.go` | #37 | TDD §1.2 훅 | 수정(+275/-13) | adapters | R4: upstream 쪽 + 포크 훅 재적용; upstream `claudeSessionMeta` 끝에서 `withLadoPlanWorkerTools(cfg, meta)`; lado_plan_worker.go 가 기존 `claudeCode.options` 에 도구 목록을 합치게 바꿈 |
+| `backend/internal/adapters/chatdriver/claudeacp/driver_test.go` | #45 | 포크 기능(§1.2 밖) (테스트) | 수정(+431/-3) | adapters | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/adapters/chatdriver/codexappserver/conversation.go` | #47 | 포크 기능(§1.2 밖) | 수정(+472/-59) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/chatdriver/codexappserver/driver.go` | #14, #47 | TDD §1.2 훅 | 수정(+261/-15) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/scm/gitlab/cache.go` | #78 | 포크 기능(§1.2 밖) | 그대로 | adapters | 포크 쪽 그대로(upstream 안 바꿈) |
+| `backend/internal/adapters/scm/gitlab/observer_provider.go` | #52, #78, #80, #84 | 포크 버그 수정·포크 기능(§1.2 밖) | 수정(+55/-8) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/scm/gitlab/provider.go` | #80 | 포크 기능(§1.2 밖) | 그대로 | adapters | 포크 쪽 그대로(upstream 안 바꿈) |
+| `backend/internal/adapters/scm/multi/provider.go` | #52 | 포크 기능(§1.2 밖) | 수정(+209/-0) | adapters | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/adapters/tracker/gitlab/tracker.go` | #80 | 포크 기능(§1.2 밖) | 수정(+26/-1) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/adapters/workspace/gitworktree/workspace.go` | #66, #81 | TDD §1.2 훅·포크 버그 수정 | 수정(+477/-181) | adapters | R4: upstream 쪽 + 포크 훅 재적용; StartRef → `ladoRequireGitLFS` → `addWorktree(RequireNewBranch)`; #60 `ladoReuseWorkspaceBranch`·#22 `ladoCopyWorkspaceAssets` 유지(upstream #8701 이 자산 복사를 지웠지만 포크 기능이라 남김) |
+| `backend/internal/cli/client.go` | #58 | TDD §1.2 훅 | 수정(+415/-44) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/cli/doctor.go` | #52 | 포크 기능(§1.2 밖) | 수정(+247/-11) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/cli/hooks.go` | #37, #52 | TDD §1.2 훅 | 수정(+476/-54) | api | R4: upstream 쪽 + 포크 훅 재적용; 계획 워커·push 가드 블록을 upstream `emitArtifactNudge`·`emitComputerUsePermissionNotice` 앞에 |
+| `backend/internal/cli/review.go` | #52 | 포크 기능(§1.2 밖) | 수정(+201/-23) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/cli/root.go` | #37, #52 | TDD §1.2 훅 | 수정(+197/-16) | api | R4: upstream 쪽 + 포크 훅 재적용; `DoctorGitLabHostRESTBase` 와 upstream 새 필드; 명령 목록은 upstream 것 + `newLadoCommand`(upstream 이 cue 명령을 지움) |
+| `backend/internal/cli/start.go` | #2 | 배포 기본값 | 수정(+161/-19) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/daemon/daemon.go` | #5, #6, #8, #11, #13, #14, #31, #37, #45, #47, #56, #58, #77, #80, #88, #94, #98, #108, #112, #117 | TDD §1.2 훅·포크 버그 수정 | 수정(+1297/-272) | api | R4: upstream 쪽 + 포크 훅 재적용; `wireLado` 는 switcher/accounts 앞, `wireLadoWork` 는 projectSvc·WarmCanonicalRepos 뒤; LADO API deps 더하고 Cues 뺌; LADO 대기를 upstream 의 새 채팅 정지 앞에; `deviceClaudeFolder()` |
+| `backend/internal/daemon/lifecycle_wiring.go` | #5, #8, #13, #14, #52, #67 | 포크 버그 수정·TDD §1.2 훅 | 수정(+326/-43) | api | R4: upstream 쪽 + 포크 훅 재적용; 인터페이스에 upstream `PersistChatEffort` + LADO setter |
+| `backend/internal/daemon/scm_wiring.go` | #6, #57, #80 | TDD §1.2 훅 | 수정(+67/-2) | api | R4: upstream 쪽 + 포크 훅 재적용; upstream `scmObserverConfig`·reviewRefresher.Bind + 포크 `SetReviewThreadReader` |
+| `backend/internal/daemon/tracker_wiring.go` | #6, #80 | TDD §1.2 훅 | 수정(+1/-1) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/domain/conversation.go` | #68 | 포크 버그 수정 | 수정(+181/-11) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/domain/pr.go` | #78 | 포크 기능(§1.2 밖) | 수정(+123/-4) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/domain/projectconfig.go` | #81 | 포크 기능(§1.2 밖) | 수정(+73/-17) | api | R4: upstream 쪽 + 포크 훅 재적용; `WorkspaceAssets` + upstream `BrowserTemporary`·`Attribution` |
+| `backend/internal/domain/repository_identity.go` | #52 | 포크 기능(§1.2 밖) | 수정(+35/-5) | api | R4: upstream 쪽 + 포크 훅 재적용; 포크의 SSH 포트 sameHost 유지, `errors.Errorf` 로 |
+| `backend/internal/domain/session.go` | #68, #111 | 포크 버그 수정 | 수정(+311/-13) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/httpd/api.go` | #5, #6, #8, #11, #13, #14, #31, #45, #47, #55, #56, #58, #88, #94, #98, #108, #112 | TDD §1.2 훅 | 수정(+338/-29) | api | R4: upstream 쪽 + 포크 훅 재적용; upstream deps + LADO deps, lado·projectMemos 컨트롤러 등록, clear 경로 시간 제한 유지 |
+| `backend/internal/httpd/apispec/openapi.yaml` | #5, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #52, #55, #56, #57, #58, #62, #63, #70, #76, #77, #78, #81, #86, #88, #93, #94, #98, #108, #111, #112, #117 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+28572/-11470) | merge(R2 재생성) | R2: upstream 쪽 받고 `npm run sqlc`·`npm run api` 로 다시 만듦 |
+| `backend/internal/httpd/apispec/specgen/build.go` | #5, #31, #45, #52, #55 | TDD §1.2 훅 | 수정(+2663/-289) | api | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/httpd/controllers/conversations.go` | #45, #55, #112 | TDD §1.2 훅 | 수정(+528/-47) | api | R4: upstream 쪽 + 포크 훅 재적용; clear 경로·`clearContext`·`clearMemoPayload` + upstream prewarm·permission-modes 경로 |
+| `backend/internal/httpd/controllers/dto.go` | #45, #55 | TDD §1.2 훅 | 수정(+2897/-308) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/httpd/controllers/prs.go` | #31, #78 | TDD §1.2 훅 | 수정(+353/-3) | api | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/httpd/controllers/reviews.go` | #52 | 포크 기능(§1.2 밖) | 수정(+11/-2) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/httpd/lan_listener.go` | #5 | TDD §1.2 훅 | 수정(+96/-12) | api | R4: upstream 쪽 + 포크 훅 재적용; upstream 경로 + `/api/v1/lado` |
+| `backend/internal/lifecycle/manager.go` | #74 | 포크 버그 수정 | 수정(+423/-292) | adapters | R4: upstream 쪽 + 포크 훅 재적용; upstream 조건 + `\|\| isChatReleaseEvent(event)` |
+| `backend/internal/lifecycle/manager_test.go` | #74, #90 | 포크 버그 수정 (테스트) | 수정(+711/-619) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/lifecycle/reactions.go` | #67, #86, #90 | 포크 버그 수정 | 수정(+279/-37) | adapters | R4: upstream 쪽 + 포크 훅 재적용; #89 묶음 전송·`reviewThreadResolveInstructions` 유지, 문구는 upstream "Orchestrator"; 묶음이 upstream 의 보낼 때 다시 확인(threadID)에 안 맞음 |
+| `backend/internal/lifecycle/toolflight_test.go` | #74 | 포크 버그 수정 (테스트) | 수정(+174/-7) | adapters | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/observe/scm/observer.go` | #57, #84 | 포크 버그 수정·포크 기능(§1.2 밖) | 수정(+577/-194) | adapters | R4: upstream 쪽 + 포크 훅 재적용; `discoverSubjects` 다시 씀: #53 retained 세션 + upstream bot 세션 분기; 증분 탐색은 upstream 쪽(포크 #83 `gitlabCIPending` 을 upstream 의 비-GitHub 상시 max-age backstop 이 대체) |
+| `backend/internal/observe/scm/observer_test.go` | #84 | 포크 버그 수정 (테스트) | 수정(+1020/-58) | adapters | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/ports/chat.go` | #14, #55, #58 | TDD §1.2 훅 | 수정(+177/-24) | session | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/ports/outbound.go` | #66, #81 | TDD §1.2 훅·포크 버그 수정 | 수정(+152/-35) | session | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/ports/scm_observations.go` | #78 | 포크 기능(§1.2 밖) | 수정(+104/-1) | session | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/ports/session.go` | #66 | 포크 버그 수정 | 수정(+128/-6) | session | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/review/launcher.go` | #31, #47 | TDD §1.2 훅 | 수정(+646/-76) | api | R4: upstream 쪽 + 포크 훅 재적용; upstream 문구 + `ladoSystemText`; `endpointEnv` + `prepareIdleInvocation` |
+| `backend/internal/review/prompt.go` | #52 | 포크 기능(§1.2 밖) | 수정(+78/-14) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/service/chat/controller.go` | #55, #74 | 포크 버그 수정·TDD §1.2 훅 | 수정(+1376/-291) | session | R4: upstream 쪽 + 포크 훅 재적용; 메모 필드·`dispatchFenced` 유지, `withProjectMemo` 는 upstream 발췌 전달 뒤; `keepQueuedThroughHandoff` 받음 |
+| `backend/internal/service/chat/controller_test.go` | #74 | 포크 버그 수정 (테스트) | 수정(+631/-27) | session | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/service/chat/export_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 수정(+34/-1) | session | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/service/chat/hibernate.go` | #55 | TDD §1.2 훅 | 수정(+288/-23) | session | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/service/chat/history.go` | #55, #68 | 포크 버그 수정·TDD §1.2 훅 | 수정(+148/-68) | session | R4: upstream 쪽 + 포크 훅 재적용; 세 곳에서 `replacement.memo = source.memo`; 포크 #68 `ActivatedChatBranch` 유지(upstream AgentSessionID 수정과 같은 뜻) |
+| `backend/internal/service/chat/service.go` | #5, #13, #37, #55, #58 | TDD §1.2 훅 | 수정(+1077/-145) | session | R4: upstream 쪽 + 포크 훅 재적용; workGate·메모 필드 + upstream 필드; `ladoReadOnly`; #58 relay 이름은 upstream `SenderName` 으로(`firstNonEmpty`) |
+| `backend/internal/service/chat/steer.go` | #5, #55 | TDD §1.2 훅 | 수정(+276/-87) | session | 자동 병합 + 컴파일 수정(4단계); `sendLocked(..., nil, nil)` |
+| `backend/internal/service/importer/importer.go` | #81 | 포크 기능(§1.2 밖) | 수정(+19/-19) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/service/pr/action_service.go` | #31, #78 | TDD §1.2 훅 | 수정(+684/-40) | adapters | R4: upstream 쪽 + 포크 훅 재적용; MergeQueue 확인 → `ladoMerge.authorizeFresh` → `noChecksSettled` → `mergeBlockersWith(fresh, review, noChecks)` |
+| `backend/internal/service/pr/errors.go` | #78 | 포크 기능(§1.2 밖) | 수정(+33/-5) | adapters | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/service/project/clone.go` | #6 | TDD §1.2 훅 | 수정(+252/-28) | adapters | R4: upstream 쪽 + 포크 훅 재적용; upstream 재시도 루프 + `in.GitConfig` 의 `--config` 쌍 |
+| `backend/internal/service/project/dto.go` | #6 | TDD §1.2 훅 | 수정(+56/-0) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/service/project/store.go` | #6 | TDD §1.2 훅 | 수정(+1/-0) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/service/review/review.go` | #52 | 포크 기능(§1.2 밖) | 수정(+255/-93) | session | R4: upstream 쪽 + 포크 훅 재적용; upstream reviewRefresher + 포크 `postGitLabReview` |
+| `backend/internal/service/session/claim_pr.go` | #52 | 포크 기능(§1.2 밖) | 수정(+257/-23) | adapters | R4: upstream 쪽 + 포크 훅 재적용; `normalizePRRefWith(ref, claimOrigin, s.originRepo)` |
+| `backend/internal/service/session/pr_files.go` | #52 | 포크 기능(§1.2 밖) | 수정(+32/-13) | adapters | R4: upstream 쪽 + 포크 훅 재적용; upstream 패키지 함수 `remoteURLMatchesPR` + 포크 SSH 포트 메서드 |
+| `backend/internal/service/session/service.go` | #81, #111 | 포크 버그 수정·TDD §1.2 훅 | 수정(+1174/-186) | adapters | R4: upstream 쪽 + 포크 훅 재적용; `readinessReason`·`RetryAt` + upstream `deriveStatus`·statusObserver |
+| `backend/internal/service/session/status_readiness_test.go` | #111 | 포크 버그 수정 (테스트) | 그대로 | adapters | 포크 쪽 그대로(upstream 안 바꿈) |
+| `backend/internal/session_manager/agent_switching.go` | #13, #14 | TDD §1.2 훅 | 삭제 | session | 삭제 수용(R3); LADO 게이트·`safeNativeTranscriptPath`·프롬프트 harness 훅은 session 파트가 새 전환 경로로 옮김 |
+| `backend/internal/session_manager/agent_switching_chat.go` | #14, #47 | TDD §1.2 훅 | 삭제 | session | 삭제 수용(R3); LADO 훅은 session 파트가 새 전환 경로로 옮김 |
+| `backend/internal/session_manager/chat_spawn.go` | #14, #47, #68 | 포크 버그 수정·TDD §1.2 훅 | 수정(+282/-58) | session | R4: upstream 쪽 + 포크 훅 재적용; upstream fork 필드 + `additionalDirectories`·`mcpServers`; restore 는 `ladoChatDirectories`, `chatMCPServers` 에 workspace 인자 |
+| `backend/internal/session_manager/chat_spawn_async.go` | #81 | 포크 기능(§1.2 밖) | 수정(+165/-84) | session | R4: upstream 쪽 + 포크 훅 재적용; `ladoProvisionError(cause)` 뒤 upstream SetupStepError·ProjectNotARepo |
+| `backend/internal/session_manager/interface_transition.go` | #13, #68 | 포크 버그 수정·TDD §1.2 훅 | 수정(+440/-85) | session | R4: upstream 쪽 + 포크 훅 재적용; `nativeHistoryExists` 를 upstream 서명(bool, error)에 맞춤 |
+| `backend/internal/session_manager/manager.go` | #5, #8, #13, #14, #45, #47, #54, #55, #66, #81, #111 | 포크 버그 수정·TDD §1.2 훅 | 수정(+3281/-931) | session | R4: upstream 쪽 + 포크 훅 재적용; Spawn 은 upstream 서명에 `authorizeLadoSpawn`(isBotSpawn 앞); 작업 공간 설정에 자산·재사용 브랜치; Restore·Resume 게이트; 시작 재연결은 upstream `retryChats` + #109 reconnects 둘 다; 프롬프트 harness·설정 홈·메모 훅 유지 |
+| `backend/internal/session_manager/manager_test.go` | #55, #66, #86 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 수정(+2151/-173) | session | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/session_manager/prompt.go` | #54, #55, #86 | 포크 버그 수정·TDD §1.2 훅 | 수정(+355/-110) | session | R4: upstream 쪽 + 포크 훅 재적용; `ProjectMemoPath`·`LadoOrchestrator` + upstream `TimeZone`·`AdditionalSections`; 링크 덩어리는 upstream 쪽 |
+| `backend/internal/session_manager/prompt_test.go` | #54, #55 | 포크 기능(§1.2 밖) (테스트) | 수정(+185/-36) | session | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/session_manager/status_readiness.go` | #111 | 포크 버그 수정 | 수정(+3/-0) | session | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/skillassets/skillassets.go` | #14 | TDD §1.2 훅 | 수정(+46/-10) | session | R4: upstream 쪽 + 포크 훅 재적용; `Files()` + upstream Install 주석 |
+| `backend/internal/skillassets/skillassets_test.go` | #86, #94 | 포크 기능(§1.2 밖)·포크 버그 수정 (테스트) | 수정(+199/-15) | session | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/skillassets/using-ao/SKILL.md` | #86, #94 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+48/-20) | session | R7: upstream 쪽 + 포크 줄 |
+| `backend/internal/skillassets/using-ao/references.md` | #86, #94 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+14/-8) | session | R7: upstream 쪽 + 포크 줄 |
+| `backend/internal/storage/sqlite/db.go` | #4 | TDD §1.2 훅 | 수정(+613/-205) | storage | R4: upstream 쪽 + 포크 훅 재적용; `dropLadoCDCTriggers` 를 upstream `prepareTimestampSchemaMigration` 앞에 |
+| `backend/internal/storage/sqlite/gen/conversations.sql.go` | #68 | 포크 버그 수정 | 수정(+2087/-163) | merge(R2 재생성) | R2: upstream 쪽 받고 `npm run sqlc`·`npm run api` 로 다시 만듦 |
+| `backend/internal/storage/sqlite/gen/models.go` | #4, #5, #6, #8, #11, #13, #14, #31, #37, #38, #43, #47, #57, #58, #70, #77, #88, #93, #94, #98, #108, #112 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+460/-95) | merge(R2 재생성) | 자동 병합 + 컴파일 수정(4단계) |
+| `backend/internal/storage/sqlite/gen/sessions.sql.go` | #68 | 포크 버그 수정 | 수정(+962/-86) | merge(R2 재생성) | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/storage/sqlite/migrate_burned_versions_test.go` | #111 | 포크 버그 수정 (테스트) | 수정(+149/-1) | storage | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/storage/sqlite/queries/conversations.sql` | #68 | 포크 버그 수정 | 수정(+849/-54) | storage | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/storage/sqlite/queries/sessions.sql` | #68 | 포크 버그 수정 | 수정(+223/-30) | storage | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/storage/sqlite/store/conversation_store.go` | #68 | 포크 버그 수정 | 수정(+2117/-385) | storage | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/internal/storage/sqlite/store/session_interface_transition_store.go` | #68 | 포크 버그 수정 | 수정(+184/-59) | storage | 자동 병합 + 컴파일 수정(4단계); fmt.Errorf → errors.Errorf |
+| `backend/internal/telemetrymeta/cli.go` | #37 | TDD §1.2 훅 | 수정(+195/-103) | api | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/pkg/agentcreds/resolve.go` | #14 | TDD §1.2 훅 | 수정(+13/-8) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
+| `backend/sqlc.yaml` | #4 | TDD §1.2 훅 | 수정(+74/-75) | storage | 자동 병합(포크 줄 + upstream 쪽) |
+| `cloud/Dockerfile` | #102 | 포크 버그 수정 | 삭제 | merge(R3 삭제 수용) | 삭제 수용(R3); upstream 이 cloud/ 를 공개 저장소에서 뺌(#102 Debian 고정은 같이 사라짐) |
+| `desktop-version-floor.json` | #2 | 배포 기본값 | 그대로 | merge | 포크 쪽 그대로(upstream 안 바꿈) |
+| `docs/architecture.md` | #74 | 문서 | 수정(+251/-23) | merge(R7 문서) | R7: upstream 쪽 + 포크 줄 |
+| `frontend/e2e/support/fake-bridge.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+426/-21) | 통합 | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/forge.config.ts` | #2 | 배포 기본값 | 수정(+138/-12) | 통합 | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: 통합 |
+| `frontend/scripts/mac-differential-v2.test.mjs` | #2 | 배포 기본값 (테스트) | 그대로 | merge | 포크 쪽 그대로(upstream 안 바꿈) |
+| `frontend/scripts/sync-tray-catalog.mjs` | #8, #11, #13, #14, #31, #45, #57, #63, #70, #78, #98 | TDD §1.2 훅·포크 버그 수정 | 수정(+13/-2) | 통합 | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: 통합 |
+| `frontend/src/api/schema.ts` | #5, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #52, #55, #56, #57, #58, #62, #63, #70, #76, #77, #78, #81, #86, #88, #93, #94, #98, #108, #111, #112, #117 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+25926/-7610) | merge(R2 재생성) | R2: upstream 쪽 받고 `npm run sqlc`·`npm run api` 로 다시 만듦 |
+| `frontend/src/docs/content/configuration/projects.mdx` | #81 | 문서 | 수정(+27/-16) | merge(R7 문서) | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/docs/content/dashboard.mdx` | #45 | 문서 | 수정(+10/-12) | merge(R7 문서) | R7: upstream 쪽 + 포크 절("Claude commands in Chat") |
+| `frontend/src/main.ts` | #2, #3, #7, #8 | TDD §1.2 훅·배포 기본값 | 수정(+2792/-492) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/main/daemon-owner.ts` | #2 | 배포 기본값 | 그대로 | fe | 포크 쪽 그대로(upstream 안 바꿈) |
+| `frontend/src/main/desktop-version-floor.ts` | #2 | 배포 기본값 | 수정(+40/-20) | fe | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/main/feature-builds.ts` | #2 | 배포 기본값 | 그대로 | fe | 포크 쪽 그대로(upstream 안 바꿈) |
+| `frontend/src/main/mac-differential-v2-protocol.ts` | #2 | 배포 기본값 | 그대로 | fe | 포크 쪽 그대로(upstream 안 바꿈) |
+| `frontend/src/main/notification-signals.test.ts` | #47 | 포크 기능(§1.2 밖) (테스트) | 수정(+74/-1) | fe | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: fe |
+| `frontend/src/main/tray-catalog.generated.ts` | #7, #8, #11, #13, #14, #31, #45, #57, #63, #70, #78, #98 | 포크 기능(§1.2 밖)·포크 버그 수정·배포 기본값 | 수정(+86/-26) | 통합(R2 재생성) | R2: upstream 쪽 받고 `npm run sqlc`·`npm run api` 로 다시 만듦 |
+| `frontend/src/main/ui-settings.test.ts` | #7 | 배포 기본값 (테스트) | 수정(+5/-0) | fe | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/main/ui-settings.ts` | #7 | 배포 기본값 | 그대로 | fe | 포크 쪽 그대로(upstream 안 바꿈) |
+| `frontend/src/preload.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+516/-35) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/components/CommandPalette.tsx` | #6 | TDD §1.2 훅 | 수정(+1262/-285) | feboard | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/CreateProjectFlow.test.tsx` | #81 | 포크 기능(§1.2 밖) (테스트) | 수정(+728/-137) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/components/CreateProjectFlow.tsx` | #6, #81 | TDD §1.2 훅 | 수정(+556/-676) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/GlobalNewTaskDialog.test.tsx` | #14 | 포크 기능(§1.2 밖) (테스트) | 삭제 | feboard | 삭제 수용(R3); feboard 가 새 진입점 테스트로 옮김 |
+| `frontend/src/renderer/components/GlobalNewTaskDialog.tsx` | #6, #14 | TDD §1.2 훅 | 삭제 | feboard | 삭제 수용(R3); `onIssueTasksCreated`·`initialPrompt` 훅은 feboard 가 새 진입점으로 옮김 |
+| `frontend/src/renderer/components/GlobalSettingsForm.test.tsx` | #2, #11, #13, #14, #112, #118 | TDD §1.2 훅·배포 기본값 (테스트) | 수정(+264/-142) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/HomePage.tsx` | #2 | 배포 기본값 | 수정(+67/-58) | feboard | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/MarkdownEditor.tsx` | #14 | TDD §1.2 훅 | 수정(+2/-2) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/components/NewTaskDialog.tsx` | #6, #14 | TDD §1.2 훅 | 수정(+24/-119) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/components/ProjectScriptsSettings.tsx` | #81 | 포크 기능(§1.2 밖) | 수정(+156/-30) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/SessionInspector.tsx` | #13 | TDD §1.2 훅 | 수정(+2035/-1099) | feboard | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/SessionsBoard.tsx` | #6, #8, #72 | TDD §1.2 훅 | 수정(+273/-227) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/components/SessionsBoardAdapters.tsx` | #13 | TDD §1.2 훅 | 수정(+625/-90) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/SettingsDialog.test.tsx` | #13, #14, #55, #112 | TDD §1.2 훅 (테스트) | 수정(+419/-94) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/SettingsDialog.tsx` | #11, #13, #55 | TDD §1.2 훅 | 수정(+420/-114) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/TaskComposer.test.tsx` | #6 | 포크 기능(§1.2 밖) (테스트) | 수정(+3044/-74) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/TaskComposer.tsx` | #6, #14 | TDD §1.2 훅 | 수정(+1400/-422) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/chat/ChatCompaction.test.tsx` | #45 | 포크 기능(§1.2 밖) (테스트) | 수정(+250/-13) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/components/chat/ChatComposer.test.tsx` | #45, #55 | 포크 기능(§1.2 밖) (테스트) | 수정(+1588/-63) | feboard | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/chat/ChatComposer.tsx` | #45, #55 | TDD §1.2 훅 | 수정(+1772/-360) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/chat/ChatTimelineItems.tsx` | #45, #58, #112 | TDD §1.2 훅 | 수정(+3526/-922) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/chat/ChatWorkspace.test.tsx` | #55, #74, #111 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 수정(+3960/-317) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/chat/ChatWorkspace.tsx` | #45, #55, #74, #111, #112 | TDD §1.2 훅·포크 버그 수정 | 수정(+5755/-1054) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/chat/ComposerEditor.tsx` | #45 | TDD §1.2 훅 | 수정(+1016/-54) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/chat/ComposerSuggestMenu.tsx` | #45 | TDD §1.2 훅 | 수정(+134/-132) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/chat/SessionChatSurface.test.tsx` | #45, #55, #111 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 수정(+1910/-809) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/chat/SessionChatSurface.tsx` | #45, #55, #111 | 포크 버그 수정·TDD §1.2 훅 | 수정(+869/-425) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/chat/composerSuggest.test.ts` | #45 | 포크 기능(§1.2 밖) (테스트) | 수정(+110/-1) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/components/chat/composerSuggest.ts` | #45 | TDD §1.2 훅 | 수정(+152/-8) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/components/settings/GeneralSettingsSection.tsx` | #3, #45, #80, #118 | TDD §1.2 훅 | 수정(+556/-93) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/components/settings/ReportProblemContent.tsx` | #2 | 배포 기본값 | 수정(+41/-224) | fe | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: fe |
+| `frontend/src/renderer/components/settings/settingsCatalog.tsx` | #11, #13, #14, #112 | TDD §1.2 훅 | 수정(+102/-22) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/hooks/useConversation.test.tsx` | #45, #55, #74 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 수정(+1891/-39) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/hooks/useConversation.ts` | #45, #55, #74 | 포크 버그 수정·TDD §1.2 훅 | 수정(+1626/-156) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/hooks/useConversationConnecting.test.tsx` | #74 | 포크 버그 수정 (테스트) | 수정(+15/-3) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/hooks/useWorkspaceQuery.test.tsx` | #111 | 포크 버그 수정 (테스트) | 수정(+507/-41) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/hooks/useWorkspaceQuery.ts` | #111 | 포크 버그 수정 | 수정(+833/-91) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/i18n/de.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4494/-648) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/en.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4486/-641) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/es.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4678/-652) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/fr.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4678/-652) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/ja.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4481/-635) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/ko.json` | #3, #6, #7, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | TDD §1.2 훅·포크 버그 수정·배포 기본값 | 수정(+4481/-635) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/pt-BR.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4681/-655) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/zh-CN.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4484/-638) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/lib/bridge.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+227/-16) | fe | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/lib/event-transport.test.ts` | #6, #8, #11, #13, #47, #74 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 수정(+547/-105) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/lib/event-transport.ts` | #6, #8, #11, #13, #47 | TDD §1.2 훅 | 수정(+379/-177) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/lib/report-problem.test.ts` | #2 | 배포 기본값 (테스트) | 수정(+115/-174) | feboard | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: feboard |
+| `frontend/src/renderer/lib/report-problem.ts` | #2 | 배포 기본값 | 수정(+99/-141) | feboard | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: feboard |
+| `frontend/src/renderer/lib/telemetry.init.test.ts` | #2 | 배포 기본값 (테스트) | 수정(+929/-2) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/stores/ui-store.test.ts` | #112 | 포크 기능(§1.2 밖) (테스트) | 수정(+786/-4) | fe | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/stores/ui-store.ts` | #11, #13, #14, #55, #112 | TDD §1.2 훅 | 수정(+1012/-69) | fe | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: fe |
+| `frontend/src/renderer/test/setup.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+260/-33) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/types/conversation.ts` | #45, #112 | TDD §1.2 훅 | 수정(+366/-36) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
+| `frontend/src/renderer/types/workspace.ts` | #111 | 포크 버그 수정 | 수정(+321/-47) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/shared/posthog-config.ts` | #2 | 배포 기본값 | 수정(+1/-1) | fe | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: fe |
+| `frontend/src/shared/sentry-config.ts` | #2 | 배포 기본값 | 수정(+62/-13) | fe | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: fe |
+| `packages/product-ui/src/SessionsBoardView.test.tsx` | #6, #8, #72 | 포크 기능(§1.2 밖) (테스트) | 수정(+350/-92) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `packages/product-ui/src/SessionsBoardView.tsx` | #6, #8, #72 | TDD §1.2 훅 | 수정(+322/-239) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `translations/README.ko.md` | #9 | 문서 | 수정(+111/-119) | merge(R7 문서) | 자동 병합(포크 줄 + upstream 쪽) |
 
 ### 포크가 더한 lado 접두어 없는 파일 (176)
 
 | 파일 | 포크 커밋(PR) | 종류 | upstream 쪽 | 맡을 파트 | 처리(3단계) |
 |---|---|---|---|---|---|
-| `.github/scripts/sqlite-race-shard.sh` | #100 | CI | 없음(포크만) | merge |  |
-| `.github/sqlite-race-weights.tsv` | #100 | CI | 없음(포크만) | merge |  |
-| `backend/internal/adapters/agent/binaryutil/cached.go` | #47 | 포크 기능(§1.2 밖) | 없음(포크만) | adapters |  |
-| `backend/internal/adapters/agent/claudecode/binary_cache_test.go` | #47 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/adapters/chatdriver/acp/resume_fresh_preamble_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/adapters/scm/gitlab/ci_observe_test.go` | #78, #84 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/adapters/scm/gitlab/observer_provider_ssh_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/adapters/scm/gitlab/provider_hosts_test.go` | #80 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/adapters/scm/gitlab/review_post.go` | #52 | 포크 기능(§1.2 밖) | 없음(포크만) | adapters |  |
-| `backend/internal/adapters/scm/gitlab/review_post_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/adapters/scm/multi/review_post_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/adapters/tracker/gitlab/tracker_hosts_test.go` | #80 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/adapters/workspace/gitworktree/workspace_reuse_branch_test.go` | #66 | 포크 버그 수정 (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/cli/doctor_lado_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api |  |
-| `backend/internal/cli/review_gitlab_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api |  |
-| `backend/internal/domain/pr_test.go` | #78 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api |  |
-| `backend/internal/domain/repository_identity_ssh_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api |  |
-| `backend/internal/domain/session_owner_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | api |  |
-| `backend/internal/gitlfs/gitlfs.go` | #81 | 포크 기능(§1.2 밖) | 없음(포크만) | 통합(파트 경로 밖, upstream 에 없음) |  |
-| `backend/internal/gitlfs/gitlfs_test.go` | #81 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | 통합(파트 경로 밖, upstream 에 없음) |  |
-| `backend/internal/httpd/controllers/conversation_clear_test.go` | #45, #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api |  |
-| `backend/internal/httpd/controllers/conversations_retention_test.go` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api |  |
-| `backend/internal/httpd/controllers/project_memo.go` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | api |  |
-| `backend/internal/httpd/controllers/project_memo_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api |  |
-| `backend/internal/httpd/controllers/prs_lado_test.go` | #31, #78 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api |  |
-| `backend/internal/httpd/project_memo_service.go` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | api |  |
-| `backend/internal/httpd/project_memo_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api |  |
-| `backend/internal/lifecycle/review_comment_batch_test.go` | #90 | 포크 버그 수정 (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/lifecycle/review_reply_filter.go` | #67 | 포크 버그 수정 | 없음(포크만) | adapters |  |
-| `backend/internal/lifecycle/review_reply_filter_test.go` | #67, #90 | 포크 버그 수정 (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/lifecycle/review_resolve_message_test.go` | #86, #90 | 포크 버그 수정 (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/observe/scm/observer_gitlab_ssh_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/observe/scm/observer_retained_test.go` | #57 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/ports/scm_review_post.go` | #52 | 포크 기능(§1.2 밖) | 없음(포크만) | session |  |
-| `backend/internal/projectmemo/clear_outcome.go` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | 통합(파트 경로 밖, upstream 에 없음) |  |
-| `backend/internal/projectmemo/projectmemo.go` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | 통합(파트 경로 밖, upstream 에 없음) |  |
-| `backend/internal/projectmemo/projectmemo_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | 통합(파트 경로 밖, upstream 에 없음) |  |
-| `backend/internal/review/prompt_gitlab_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api |  |
-| `backend/internal/review/trigger_gitlab_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api |  |
-| `backend/internal/service/agent/launch_preflight.go` | #47 | 포크 기능(§1.2 밖) | 없음(포크만) | session |  |
-| `backend/internal/service/agent/launch_preflight_test.go` | #47 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | session |  |
-| `backend/internal/service/agentaccounts/fingerprint.go` | #94 | 포크 기능(§1.2 밖) | 없음(포크만) | session |  |
-| `backend/internal/service/agentaccounts/fingerprint_test.go` | #94 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | session |  |
-| `backend/internal/service/chat/clear.go` | #45, #55, #68 | 포크 버그 수정·TDD §1.2 훅 | 없음(포크만) | session |  |
-| `backend/internal/service/chat/clear_memo.go` | #55 | TDD §1.2 훅 | 없음(포크만) | session |  |
-| `backend/internal/service/chat/clear_memo_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | session |  |
-| `backend/internal/service/chat/clear_repeat_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | session |  |
-| `backend/internal/service/chat/clear_test.go` | #45 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | session |  |
-| `backend/internal/service/chat/fresh_if_missing_cleared_branch_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | session |  |
-| `backend/internal/service/chat/project_memo.go` | #55 | TDD §1.2 훅 | 없음(포크만) | session |  |
-| `backend/internal/service/review/gitlab_post.go` | #52 | 포크 기능(§1.2 밖) | 없음(포크만) | session |  |
-| `backend/internal/service/review/gitlab_post_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | session |  |
-| `backend/internal/service/session/claim_ssh_port_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/service/session/pr_files_ssh_port_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters |  |
-| `backend/internal/session_manager/chat_cleared_branch.go` | #68 | 포크 버그 수정 | 없음(포크만) | session |  |
-| `backend/internal/session_manager/chat_resume_cleared_branch_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | session |  |
-| `backend/internal/session_manager/startup_reconnect_retry.go` | #111 | 포크 버그 수정 | 없음(포크만) | session |  |
-| `backend/internal/session_manager/startup_reconnect_retry_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | session |  |
-| `backend/internal/skillassets/using-ao/commands/pr.md` | #86 | 포크 버그 수정 | 없음(포크만) | session |  |
-| `backend/internal/storage/sqlite/migrate_conversation_turn_indexes_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | storage |  |
-| `backend/internal/storage/sqlite/migrations/0216_conversation_turn_lookup_indexes.sql` | #111 | 포크 버그 수정 | 없음(포크만) | storage |  |
-| `backend/internal/storage/sqlite/store/branch_owner_sync_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | storage |  |
-| `backend/internal/storage/sqlite/store/cleared_branch_provider_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | storage |  |
-| `backend/internal/storage/sqlite/store/conversation_query_plan_norace_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | storage |  |
-| `backend/internal/storage/sqlite/store/conversation_query_plan_race_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | storage |  |
-| `backend/internal/storage/sqlite/store/conversation_query_plan_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | storage |  |
-| `frontend/src/renderer/components/WorkspaceAssetsSettings.test.tsx` | #81 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/components/WorkspaceAssetsSettings.tsx` | #81 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/components/chat/ChatTimelineItemsPruned.test.tsx` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/components/chat/ChatWorkspaceClearFold.test.tsx` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/components/chat/OriginMessage.lado.test.tsx` | #58 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/components/chat/browserMention.test.ts` | #45 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/components/chat/browserMention.ts` | #45 | TDD §1.2 훅 | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/components/chat/chatCommands.test.ts` | #45 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/components/chat/chatCommands.ts` | #45 | TDD §1.2 훅 | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/components/settings/DaemonRestartRow.test.tsx` | #80 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe |  |
-| `frontend/src/renderer/components/settings/DaemonRestartRow.tsx` | #80 | 포크 기능(§1.2 밖) | 없음(포크만) | fe |  |
-| `frontend/src/renderer/components/settings/LocalSetupSection.test.tsx` | #14, #82 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe |  |
-| `frontend/src/renderer/components/settings/LocalSetupSection.tsx` | #14, #82 | 포크 기능(§1.2 밖) | 없음(포크만) | fe |  |
-| `frontend/src/renderer/components/settings/ProjectMemoSection.test.tsx` | #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe |  |
-| `frontend/src/renderer/components/settings/ProjectMemoSection.tsx` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | fe |  |
-| `frontend/src/renderer/components/settings/RulesSection.test.tsx` | #11, #31, #37 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe |  |
-| `frontend/src/renderer/components/settings/RulesSection.tsx` | #11, #31, #37 | 포크 기능(§1.2 밖) | 없음(포크만) | fe |  |
-| `frontend/src/renderer/components/settings/RunsSection.test.tsx` | #13, #37, #38, #47, #108 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe |  |
-| `frontend/src/renderer/components/settings/RunsSection.tsx` | #13, #37, #38, #47, #108 | 포크 기능(§1.2 밖) | 없음(포크만) | fe |  |
-| `frontend/src/renderer/hooks/useLado.ts` | #6, #8, #11, #13, #31, #38, #47, #56, #58, #70, #88, #94, #98, #108, #117 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/hooks/useLadoChatRetention.test.tsx` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/hooks/useLadoChatRetention.ts` | #112 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/hooks/useLadoClaudeChrome.test.tsx` | #45 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/hooks/useLadoClaudeChrome.ts` | #45 | TDD §1.2 훅 | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/hooks/useLadoSetup.ts` | #14 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/hooks/useProjectMemo.ts` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/lib/chat-clear-fold.test.ts` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard |  |
-| `frontend/src/renderer/lib/chat-clear-fold.ts` | #112 | TDD §1.2 훅 | 없음(포크만) | feboard |  |
-| `docs/work-history/2026-1*-lado-*.md` (82개, 묶음) | #11, #13, #14, #31, #37, #38, #47, #56, #81, #117 | 문서(체인·작업 기록) | 없음(포크만, upstream 같은 경로 0개) | merge(R1 에 준해 포크 쪽) |  |
+| `.github/scripts/sqlite-race-shard.sh` | #100 | CI | 없음(포크만) | merge | 삭제(5단계): upstream storage-race 로 대체 |
+| `.github/sqlite-race-weights.tsv` | #100 | CI | 없음(포크만) | merge | 삭제(5단계): upstream storage-race 로 대체 |
+| `backend/internal/adapters/agent/binaryutil/cached.go` | #47 | 포크 기능(§1.2 밖) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/adapters/agent/claudecode/binary_cache_test.go` | #47 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/adapters/chatdriver/acp/resume_fresh_preamble_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/adapters/scm/gitlab/ci_observe_test.go` | #78, #84 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/adapters/scm/gitlab/observer_provider_ssh_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/adapters/scm/gitlab/provider_hosts_test.go` | #80 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/adapters/scm/gitlab/review_post.go` | #52 | 포크 기능(§1.2 밖) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/adapters/scm/gitlab/review_post_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/adapters/scm/multi/review_post_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/adapters/tracker/gitlab/tracker_hosts_test.go` | #80 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/adapters/workspace/gitworktree/workspace_reuse_branch_test.go` | #66 | 포크 버그 수정 (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/cli/doctor_lado_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/cli/review_gitlab_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/domain/pr_test.go` | #78 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/domain/repository_identity_ssh_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/domain/session_owner_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/gitlfs/gitlfs.go` | #81 | 포크 기능(§1.2 밖) | 없음(포크만) | 통합(파트 경로 밖, upstream 에 없음) | 포크 파일 그대로 |
+| `backend/internal/gitlfs/gitlfs_test.go` | #81 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | 통합(파트 경로 밖, upstream 에 없음) | 포크 파일 그대로 |
+| `backend/internal/httpd/controllers/conversation_clear_test.go` | #45, #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/httpd/controllers/conversations_retention_test.go` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/httpd/controllers/project_memo.go` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/httpd/controllers/project_memo_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/httpd/controllers/prs_lado_test.go` | #31, #78 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/httpd/project_memo_service.go` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/httpd/project_memo_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/lifecycle/review_comment_batch_test.go` | #90 | 포크 버그 수정 (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/lifecycle/review_reply_filter.go` | #67 | 포크 버그 수정 | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/lifecycle/review_reply_filter_test.go` | #67, #90 | 포크 버그 수정 (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/lifecycle/review_resolve_message_test.go` | #86, #90 | 포크 버그 수정 (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/observe/scm/observer_gitlab_ssh_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/observe/scm/observer_retained_test.go` | #57 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/ports/scm_review_post.go` | #52 | 포크 기능(§1.2 밖) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/projectmemo/clear_outcome.go` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | 통합(파트 경로 밖, upstream 에 없음) | 포크 파일 그대로 |
+| `backend/internal/projectmemo/projectmemo.go` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | 통합(파트 경로 밖, upstream 에 없음) | 포크 파일 그대로 |
+| `backend/internal/projectmemo/projectmemo_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | 통합(파트 경로 밖, upstream 에 없음) | 포크 파일 그대로 |
+| `backend/internal/review/prompt_gitlab_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/review/trigger_gitlab_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | api | 포크 파일 그대로 |
+| `backend/internal/service/agent/launch_preflight.go` | #47 | 포크 기능(§1.2 밖) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/service/agent/launch_preflight_test.go` | #47 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/service/agentaccounts/fingerprint.go` | #94 | 포크 기능(§1.2 밖) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/service/agentaccounts/fingerprint_test.go` | #94 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/service/chat/clear.go` | #45, #55, #68 | 포크 버그 수정·TDD §1.2 훅 | 없음(포크만) | session | 포크 파일 + 컴파일 수정(4단계); upstream `newController` 새 서명에 맞춤 |
+| `backend/internal/service/chat/clear_memo.go` | #55 | TDD §1.2 훅 | 없음(포크만) | session | 포크 파일 + 컴파일 수정(4단계); `sendLocked(..., nil, nil)` |
+| `backend/internal/service/chat/clear_memo_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/service/chat/clear_repeat_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/service/chat/clear_test.go` | #45 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/service/chat/fresh_if_missing_cleared_branch_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/service/chat/project_memo.go` | #55 | TDD §1.2 훅 | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/service/review/gitlab_post.go` | #52 | 포크 기능(§1.2 밖) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/service/review/gitlab_post_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/service/session/claim_ssh_port_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/service/session/pr_files_ssh_port_test.go` | #52 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | adapters | 포크 파일 그대로 |
+| `backend/internal/session_manager/chat_cleared_branch.go` | #68 | 포크 버그 수정 | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/session_manager/chat_resume_cleared_branch_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/session_manager/startup_reconnect_retry.go` | #111 | 포크 버그 수정 | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/session_manager/startup_reconnect_retry_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/skillassets/using-ao/commands/pr.md` | #86 | 포크 버그 수정 | 없음(포크만) | session | 포크 파일 그대로 |
+| `backend/internal/storage/sqlite/migrate_conversation_turn_indexes_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | storage | 포크 파일 그대로 |
+| `backend/internal/storage/sqlite/migrations/0216_conversation_turn_lookup_indexes.sql` | #111 | 포크 버그 수정 | 없음(포크만) | storage | 포크 파일 그대로 |
+| `backend/internal/storage/sqlite/store/branch_owner_sync_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | storage | 포크 파일 그대로 |
+| `backend/internal/storage/sqlite/store/cleared_branch_provider_test.go` | #68 | 포크 버그 수정 (테스트) | 없음(포크만) | storage | 포크 파일 그대로 |
+| `backend/internal/storage/sqlite/store/conversation_query_plan_norace_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | storage | 포크 파일 그대로 |
+| `backend/internal/storage/sqlite/store/conversation_query_plan_race_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | storage | 포크 파일 그대로 |
+| `backend/internal/storage/sqlite/store/conversation_query_plan_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | storage | 포크 파일 그대로 |
+| `frontend/src/renderer/components/WorkspaceAssetsSettings.test.tsx` | #81 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/components/WorkspaceAssetsSettings.tsx` | #81 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/components/chat/ChatTimelineItemsPruned.test.tsx` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/components/chat/ChatWorkspaceClearFold.test.tsx` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/components/chat/OriginMessage.lado.test.tsx` | #58 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/components/chat/browserMention.test.ts` | #45 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/components/chat/browserMention.ts` | #45 | TDD §1.2 훅 | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/components/chat/chatCommands.test.ts` | #45 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/components/chat/chatCommands.ts` | #45 | TDD §1.2 훅 | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/DaemonRestartRow.test.tsx` | #80 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/DaemonRestartRow.tsx` | #80 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/LocalSetupSection.test.tsx` | #14, #82 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/LocalSetupSection.tsx` | #14, #82 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/ProjectMemoSection.test.tsx` | #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/ProjectMemoSection.tsx` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/RulesSection.test.tsx` | #11, #31, #37 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/RulesSection.tsx` | #11, #31, #37 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/RunsSection.test.tsx` | #13, #37, #38, #47, #108 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/RunsSection.tsx` | #13, #37, #38, #47, #108 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/hooks/useLado.ts` | #6, #8, #11, #13, #31, #38, #47, #56, #58, #70, #88, #94, #98, #108, #117 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/hooks/useLadoChatRetention.test.tsx` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/hooks/useLadoChatRetention.ts` | #112 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/hooks/useLadoClaudeChrome.test.tsx` | #45 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/hooks/useLadoClaudeChrome.ts` | #45 | TDD §1.2 훅 | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/hooks/useLadoSetup.ts` | #14 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/hooks/useProjectMemo.ts` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/lib/chat-clear-fold.test.ts` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/lib/chat-clear-fold.ts` | #112 | TDD §1.2 훅 | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `docs/work-history/2026-1*-lado-*.md` (82개, 묶음) | #11, #13, #14, #31, #37, #38, #47, #56, #81, #117 | 문서(체인·작업 기록) | 없음(포크만, upstream 같은 경로 0개) | merge(R1 에 준해 포크 쪽) | 포크 파일 그대로(upstream 에 같은 경로 없음) |
+
+### 병합 처리 요약 (merge 파트, 3·4단계)
+
+명령: `git fetch upstream` 뒤 `git -c merge.renameLimit=20000 -c diff.renameLimit=20000 merge --no-ff --no-commit 117d16aa1735d9e3a14277b0a74602579182b91d`. 충돌 파일은 113개(내용 충돌과 수정/삭제 충돌, `git merge-tree --write-tree --name-only origin/main <upstream>` 으로 다시 셀 수 있다)이고 모두 위 표의 처리 열 규칙으로 풀었다. 처리 열의 말뜻:
+
+- `자동 병합(포크 줄 + upstream 쪽)`: git 이 충돌 없이 합쳤고 결과를 고치지 않았다.
+- `R4: upstream 쪽 + 포크 훅 재적용`: 충돌 덩어리마다 upstream 코드를 받고 포크 훅을 그 위에 다시 넣었다. 뒤에 붙은 메모가 훅의 새 자리다.
+- `R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지`: 프런트 파일. 충돌 덩어리(40개 파일, 167곳)는 upstream 쪽만 받았다. 그 자리에 있던 포크 변경은 맡을 파트(fe·feboard·통합)가 다시 넣는다. `R5: upstream 쪽(포크 변경 남지 않음)` 은 결과가 upstream 파일과 같아 포크 변경이 하나도 남지 않은 파일이다. 맡을 파트가 먼저 볼 곳이다. 특히 `posthog-config.ts`·`sentry-config.ts` 의 #2 배포 기본값과 `sync-tray-catalog.mjs` 의 LADO 키가 여기에 든다.
+- `R2`: 생성 파일. upstream 쪽을 받은 뒤 병합 결과에서 다시 만들었다(`npm run sqlc`, `npm run api:spec`, `openapi-typescript@7.4.4`). `frontend/src/main/tray-catalog.generated.ts` 는 upstream 쪽만 받았다. 통합 19단계가 `sync-tray-catalog.mjs` 를 맞춘 뒤 다시 만든다.
+- `컴파일 수정(4단계)`: `go build ./...` 를 통과시키려고 고친 파일이다.
+
+4단계 결과: `cd backend && go build ./...` 는 통과한다. 테스트 파일은 아직 컴파일되지 않는다. upstream 서명 변경(`newChatManager`, `settingsFromConfigOptions`, `ErrSwitchInProgress` 등)과 병합된 테스트 import 때문이며, 각 영역 파트가 고친다.
+
+컴파일 때문에 merge 파트가 내린 결정:
+
+- **#83 GitLab CI pending max-age 갱신**: upstream 이 GitHub 이 아닌 공급자에 max-age backstop 을 늘 거는 방식으로 바꿨다. 그래서 `observe/scm/observer.go` 의 증분 탐색은 upstream 쪽을 받았다. 포크의 `gitlabCIPending` 분기는 없어졌다. adapters 가 #83 점검표 행으로 확인한다.
+- **`claudecode.InvalidateBinaryResolution`**: upstream 이 같은 이름·같은 뜻의 메서드를 더했다. 그래서 포크 쪽(`install.go`)을 지웠다.
+- **#22 작업 공간 자산 복사**: upstream #8701 이 자산 복사를 지웠다. 포크 기능이라 `ladoCopyWorkspaceAssets` 와 `WorkspaceProjectConfig.Assets` 는 남겼다. 수집 루프에는 TODO 가 있다(아래 표).
+- **#109 시작 재연결 재시도**: upstream 의 시작 채팅 재시도(#9188, #9524)와 겹친다. 컴파일을 위해 둘 다 남겼다(TODO session).
+- **세션 사용량 요약**: upstream #8097 이 세션별 사용량 요약(usagesvc)을 지웠다. 그래서 LADO 작업 사용량(#42)이 쓰는 `domain.SessionUsageSummary`·`UsageMetricTotals` 를 `domain/lado_usage_summary.go` 로 다시 두었다. 읽는 쪽은 오류를 돌려주는 임시 구현이다(TODO api).
+- **#58 relay 보낸 이 이름**: upstream 의 `SenderName` 으로 옮겼다(`firstNonEmpty(SenderName, SenderDisplayName)`).
+- **#68 `ActivatedChatBranch`**: upstream 의 AgentSessionID 수정과 뜻이 같다. 포크 쪽을 남겼다.
+- **cue**: upstream 이 cues 패키지와 `ao cue` 를 지웠다. 그래서 daemon·cli 의 Cues 연결도 뺐다.
+- **`safeNativeTranscriptPath`**: upstream 이 `agent_switching.go` 와 함께 지웠다. LADO 가 쓰므로 `lado_setup_home.go` 에 사본을 두었다(TODO session).
+- **린트 예외**: `backend/.golangci.yml` 에 경로 조각이 `lado` 로 시작하는 패키지·파일을 depguard `stack-errors`·forbidigo `fmt.Errorf` 에서 빼는 규칙을 더했다(`path: (^|/)lado[\w.-]*(/|$)`, 문구 `use internal/errors`). 확인: `golangci-lint run --tests=false --enable-only depguard,forbidigo ./...` 의 남은 38건은 모두 lado 접두어 없는 포크 파일과 훅 줄이다. 아래 "internal/errors 로 바꿀 곳" 표에 있다.
+
+### 미완 훅 (`TODO(upstream-sync)`)
+
+통합 전에 0 이 되어야 한다(`grep -rn 'TODO(upstream-sync)' backend frontend packages`).
+
+| 자리 | 파트 | 남은 일 |
+|---|---|---|
+| `backend/internal/session_manager/lado_setup_home.go` `safeNativeTranscriptPath` | session | upstream 이 지운 함수의 사본이다. 새 전환 경로(`provider_switch_tui.go`, `chat_cold_switch.go`, `chat_handoff.go`, `legacy_switch_handoff.go`)에 `ladoSafeNativeTranscriptPath` 를 걸거나, 이 사본을 지운다 |
+| `backend/internal/session_manager/manager.go` 시작 재연결(`scheduleStartupReconnect`) | session | #109 재시도와 upstream `retryStartupChatChecks`(#9188, #9524)가 겹친다. 하나만 남긴다 |
+| `backend/internal/session_manager/manager.go` 작업 공간 자산 수집 루프 | adapters | upstream 의 저장소 등록이 의존성·빌드·점 폴더를 건너뛰게 됐다. 남는 비저장소 폴더가 무엇인지 보고 #22 자산 규칙을 맞춘다 |
+| `backend/internal/lifecycle/reactions.go` #89 묶음 전송 | adapters | upstream 은 보내기 직전에 코멘트 스레드를 다시 확인한다(`pendingNudge.threadID`). #89 묶음은 아직 그 확인에 thread ID 를 넘기지 않는다 |
+| `backend/internal/daemon/lado_watch_wiring.go` `ladoSessionUsageUnavailable` | api | upstream #8097 뒤 세션 사용량 합계를 store 의 사용량 집계에서 다시 읽게 한다(LADO 작업 사용량 #42) |
+| `backend/internal/storage/sqlite/migrate_burned_versions_test.go` | storage | 포크 0216 마이그레이션을 6단계가 시각 번호 마이그레이션으로 바꾼 뒤 이 표시를 지운다 |
+
+옮길 훅(파일이 사라져 TODO 표시를 달 자리가 없는 것):
+
+| 사라진 파일 | 파트 | 남은 일 |
+|---|---|---|
+| `session_manager/agent_switching.go`, `agent_switching_chat.go` | session | `authorizeLadoExecutionChange`, `withLadoPromptHarness`, `applyLadoSetupHome`, `ladoChatDirectories` 를 새 전환 경로에 건다(계획 8단계) |
+| `frontend/src/renderer/components/GlobalNewTaskDialog.tsx`(+test) | feboard | `onIssueTasksCreated`, `initialPrompt` 를 새 작업 진입점에 건다 |
+
+### internal/errors 로 바꿀 곳 (lado 접두어 없는 포크 파일·훅 줄)
+
+| 파일 | 건수 | 파트 |
+|---|---|---|
+| `httpd/project_memo_service.go`, `httpd/controllers/project_memo.go` | 3 | api |
+| `lifecycle/reactions.go` | 1 | adapters |
+| `service/review/gitlab_post.go` | 4 | session |
+| `service/agent/launch_preflight.go` | 8 | session |
+| `service/agentaccounts/fingerprint.go` | 2 | session |
+| `service/chat/clear.go`, `clear_memo.go`, `project_memo.go` | 15 | session |
+| `session_manager/chat_cleared_branch.go`, `startup_reconnect_retry.go`, `status_readiness.go`, `interface_transition.go`, `manager.go` | 5 | session |
+
+## CI 워크플로 표
+
+upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작업이 `scripts/ci-lanes.mjs` 로 레인을 고르고, `go.yml`·`cli-e2e.yml`·`frontend.yml`·`mobile.yml` 을 `workflow_call` 로 부른다. 마지막 `ci-ok` 가 레인 결과를 모은다. 포크 PR 도 같은 저장소 브랜치라 이 흐름을 그대로 탄다. LADO 의 required_checks 이름도 그래서 바뀐다(예: 옛 `Go / sqlite-race (n)` 대신 `CI / ci-ok`, `CI / go / storage-race`). 포크 저장소 조건은 #114 와 같이 `github.repository == 'LJY981008/agent-orchestrator-fork'` 로 건다. upstream 에서는 조건이 거짓이라 그대로 돈다.
+
+| 워크플로 | 포크에서 남김/건너뜀 | 이유 |
+|---|---|---|
+| `ci.yml`(새) | 남김 | PR CI 의 입구다. `changes`·`config`·`ci-ok` 는 ubuntu 에서 `github.token` 만 쓴다. `ci-ok` 가 LADO 수락 기준의 CI 결과다 |
+| `go.yml` | 남김 + 포크 차이 | Windows `windows-workspace` 에 LADO 검사 명령 단계(`TestRunCommandPassesQuotedArguments`)를 다시 넣었다. #99·#100 의 sqlite-race 6샤드(`.github/scripts/sqlite-race-shard.sh`, `.github/sqlite-race-weights.tsv`)는 upstream `storage-race` 로 대체하고 지웠다. Windows 작업은 upstream 대로 `full` 레인일 때만 돈다 |
+| `cli-e2e.yml` | 남김 + macOS 제외 | upstream 은 `full` 일 때 ubuntu·macOS·Windows 행렬을 쓴다. #114 의 macOS exclude 를 다시 넣었다 |
+| `frontend.yml` | 남김 + macOS 작업 건너뜀 | `mac-update-helper`(macos-26-intel)와 새 `mac-dmg-layout`(macos-latest)의 `if` 에 저장소 조건을 더했다(#114). 나머지 ubuntu 작업은 남김 |
+| `mobile.yml` | 남김 | ubuntu 에서 Expo 앱 타입 검사만 한다. `mobile` 레인일 때만 돈다 |
+| `host-packages.yml`(새) | 남김 + macOS 행 제외 | `backend/**` 를 바꾸는 PR 마다 돈다. macOS 두 행(macos-latest, macos-15-intel)은 포크에서 빼고 Linux 행만 남겼다. exclude 로는 안 되어(include 가 exclude 뒤에 행을 되살린다) include 목록을 저장소 조건으로 고른다 |
+| `linux-arm64-host.yml`(새) | 남김 | `ubuntu-22.04-arm` 은 공개 저장소에서 GitHub 호스트 러너로 쓸 수 있다. 오래 queued 로 남으면 저장소 조건을 단다 |
+| `gitleaks.yml` | 남김 + 허용 목록 | `.github/.gitleaks.toml` 의 LADO 합성 토큰 줄(`ghp_[Ll]ado…`)은 자동 병합으로 남았다 |
+| `public-boundary.yml`(새) | 남김 | `scripts/check-public-boundary.sh` 를 로컬에서 돌려 `public boundary: ok` 를 확인했다. upstream 이 `cloud/` 를 지워 포크에도 없다 |
+| `version-floor-guard.yml` | 남김 | `desktop-version-floor.json` 을 바꿀 때만 돈다. 비밀값이 필요 없다 |
+| `pr-review-leaderboard.yml` | 남김 | 병합 전에도 있었고 포크에서 막힌 적이 없다. `pull_request_target`(opened)에서 `github.token` 으로 코멘트를 단다. 검사 결과로 PR 을 막지 않는다 |
+| `ci-retarget.yml`(새) | 남김 | PR base 를 바꿀 때만 돌고 `github.token` 만 쓴다 |
+| `contributor-project.yml`(새) | 남김(조건 이미 있음) | `owners`·`sync` 는 upstream 이 이미 `github.repository == 'OrchestratorInc/agent-orchestrator'` 와 비밀값으로 막아 두었다. `test` 는 자기 스크립트를 바꾸는 PR 에서만 돈다 |
+| `tau-conformance.yml`·`open-interpreter-conformance.yml`(새) | 남김 | 해당 어댑터 경로를 바꿀 때만 돈다. 공개 릴리스를 해시로 고정해 받는다 |
+| `cloud-contract-compat.yml`(새) | 남김 | `contracts/cloud/openapi.yaml` 을 바꿀 때만 돈다 |
+| `e2e-gate-tests.yml`, `optional-private-submodule.yml`, `pricing-catalog-validate.yml` | 남김 | 병합 전과 같다. 경로 필터로만 돈다 |
+| `harness-release-feeds.yml` | 남김 | 일정 실행은 upstream 이 이미 `!github.event.repository.fork` 로 막는다 |
+| `deploy-docs.yml`, `release-latest-guard.yml` | 건너뜀(조건 이미 있음) | upstream 이 `!github.event.repository.fork` 로 막는다. 포크는 GitHub 상 fork 다 |
+| `build-artifacts.yml`, `harness-proof-build.yml`(새), `mac-update-e2e.yml` | 남김(수동 실행만) | `workflow_dispatch` 로만 돈다. PR 검사에 나타나지 않는다 |
 
 ## 기능 점검표
 

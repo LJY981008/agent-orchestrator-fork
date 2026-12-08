@@ -28,13 +28,13 @@ func (m *Manager) SetLadoChatServers(servers LadoChatServers) {
 // adoption's conflict check blocks too. An error fails the launch rather than
 // start the session without its managed servers. It marks a LADO plan
 // worker's base environment too.
-func (m *Manager) chatMCPServers(ctx context.Context, rec domain.SessionRecord, harness domain.AgentHarness, env map[string]string) ([]ports.ChatMCPServerConfig, error) {
+func (m *Manager) chatMCPServers(ctx context.Context, rec domain.SessionRecord, harness domain.AgentHarness, workspace string, env map[string]string) ([]ports.ChatMCPServerConfig, error) {
 	// Chat spawn and resume both build their base environment before this
 	// call, and the Chat driver reads a plan worker's mark from it for its
 	// session options (lado_setup_home.go).
 	// A knowledge gardener is marked as a read-only session too.
 	markLadoReadOnlyEnv(rec, env)
-	servers := m.aoMCPServers(harness, env)
+	servers := m.sessionMCPServers(ctx, harness, rec.ProjectID, workspace, env)
 	if m.ladoChatMCP == nil || harness != domain.HarnessCodex {
 		return servers, nil
 	}
