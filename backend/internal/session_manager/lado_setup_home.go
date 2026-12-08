@@ -151,3 +151,44 @@ func markLadoReadOnlyEnv(rec domain.SessionRecord, env map[string]string) {
 		deleteProtectedEnv(env, domain.LadoKnowledgeGardenerEnv, envKeysCaseInsensitive)
 	}
 }
+
+// safeNativeTranscriptPath is upstream's transcript check from the agent
+// switch that upstream deleted with agent_switching.go; LADO keeps it for
+// ladoSafeNativeTranscriptPath. It accepts only a regular file under
+// configDir, both resolved through symlinks.
+// TODO(upstream-sync): session — hook ladoSafeNativeTranscriptPath into the
+// new switch paths (provider_switch_tui.go, chat_cold_switch.go,
+// chat_handoff.go, legacy_switch_handoff.go) or drop it with this copy.
+func safeNativeTranscriptPath(ctx context.Context, path, configDir string) string {
+	if ctx.Err() != nil {
+		return ""
+	}
+	path = strings.TrimSpace(path)
+	if path == "" || !filepath.IsAbs(path) || configDir == "" {
+		return ""
+	}
+	clean := filepath.Clean(path)
+	realConfigDir, err := filepath.EvalSymlinks(filepath.Clean(configDir))
+	if err != nil {
+		return ""
+	}
+	if ctx.Err() != nil {
+		return ""
+	}
+	realPath, err := filepath.EvalSymlinks(clean)
+	if err != nil {
+		return ""
+	}
+	if ctx.Err() != nil {
+		return ""
+	}
+	rel, err := filepath.Rel(realConfigDir, realPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	info, err := os.Stat(realPath)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return realPath
+}

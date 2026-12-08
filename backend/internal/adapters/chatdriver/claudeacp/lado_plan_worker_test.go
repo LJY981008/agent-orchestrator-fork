@@ -1,7 +1,9 @@
 package claudeacp
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	acpdriver "github.com/aoagents/agent-orchestrator/backend/internal/adapters/chatdriver/acp"
@@ -24,17 +26,19 @@ func TestClaudeSessionMetaGivesPlanWorkersTheirToolLists(t *testing.T) {
 			t.Fatalf("disallowed = %v, want %s", disallowed, tool)
 		}
 	}
-	if prompt, _ := meta["systemPrompt"].(map[string]any); prompt["append"] != "Plan only." {
+	// upstream appends its task-tracking note after the standing instructions.
+	if prompt, _ := meta["systemPrompt"].(map[string]any); !strings.HasPrefix(fmt.Sprint(prompt["append"]), "Plan only.") {
 		t.Fatalf("system prompt = %v", meta["systemPrompt"])
 	}
 	if meta := claudeSessionMeta(acpdriver.LaunchConfig{Env: map[string]string{domain.LadoPlanWorkerEnv: "1"}}); meta["claudeCode"] == nil {
 		t.Fatal("a plan worker without standing instructions got no tool lists")
 	}
 	other := claudeSessionMeta(acpdriver.LaunchConfig{SystemPrompt: "Work.", Env: map[string]string{}})
-	if _, ok := other["claudeCode"]; ok || other["systemPrompt"] == nil {
+	otherOptions, _ := other["claudeCode"].(map[string]any)["options"].(map[string]any)
+	if _, ok := otherOptions["allowedTools"]; ok || other["systemPrompt"] == nil {
 		t.Fatalf("another session's meta = %v", other)
 	}
-	if claudeSessionMeta(acpdriver.LaunchConfig{}) != nil {
-		t.Fatal("a session without instructions got meta")
+	if raw, _ := meta["claudeCode"].(map[string]any)["emitRawSDKMessages"]; raw == nil {
+		t.Fatal("the plan worker's tool lists replaced upstream's claudeCode settings")
 	}
 }

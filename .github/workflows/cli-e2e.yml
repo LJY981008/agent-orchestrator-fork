@@ -1,13 +1,11 @@
 name: CLI E2E
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - "backend/**"
-      - "test/cli/**"
-      - ".github/workflows/cli-e2e.yml"
+  workflow_call:
+    inputs:
+      native:
+        type: boolean
+        required: true
 
 permissions:
   contents: read
@@ -22,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.native && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest"]') }}
         # LADO fork: this fork does not target macOS, and GitHub macOS runner
         # shortages kept its PRs waiting (#114), so drop the macOS entry in this
         # repository only. Upstream the condition is false, the exclude value is
@@ -31,6 +29,7 @@ jobs:
         exclude:
           - os: ${{ github.repository == 'LJY981008/agent-orchestrator-fork' && 'macos-latest' || '' }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: backend
@@ -39,10 +38,18 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.27.1"
+          go-version: "1.27.4"
           cache: false
 
-      - name: CLI E2E (native)
+      # On Linux, backend-core already runs all internal/cli unit tests with -race,
+      # so only the build-tagged E2E tests need to run here. On macOS and Windows,
+      # keep the unfiltered run so OS-specific unit tests still execute natively.
+      - name: CLI E2E (native, Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: go test -tags e2e -v -run '^TestE2E_' ./internal/cli/...
+
+      - name: CLI E2E + OS unit tests (native)
+        if: matrix.os != 'ubuntu-latest'
         run: go test -tags e2e -v ./internal/cli/...
 
   # Secondary hardening tier: prove that a freshly installed binary works on a
@@ -52,13 +59,14 @@ jobs:
   # after `stop` instead of lingering as a zombie.
   container:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
       - name: Build fresh-install image
         run: |
           docker build -f test/cli/Dockerfile -t ao-cli-smoke \
-            --build-arg GO_IMAGE=mirror.gcr.io/library/golang:1.27.1-bookworm \
+            --build-arg GO_IMAGE=mirror.gcr.io/library/golang:1.27.4-bookworm \
             --build-arg RUNTIME_IMAGE=mirror.gcr.io/library/debian:bookworm-slim .
 
       - name: Fresh-install check (container)
