@@ -4155,8 +4155,10 @@ func TestMergeabilityFromProviderFacts_UnstableOutranksBlockers(t *testing.T) {
 // because a pending commit status is attached to it: during incremental
 // discovery (cursor set), with both guards NotModified and the MR absent from
 // the listing, an open GitLab MR whose stored CI is pending is still re-fetched
-// once its snapshot is older than DefaultPRMaxAge. A GitLab MR with passing CI
-// and a GitHub PR with pending CI are left alone under the same conditions.
+// once its snapshot is older than DefaultPRMaxAge. Upstream now gives every
+// open PR whose repo listing was skipped this backstop, whatever its provider
+// or stored CI, which replaces the fork's GitLab-pending-only rule; the
+// passing and GitHub cases pin that wider rule.
 func TestPoll_GitLabCIPendingForcedRefreshDuringIncrementalDiscovery(t *testing.T) {
 	parser, err := gitlab.NewProvider(gitlab.ProviderOptions{
 		Token:              gitlab.StaticTokenSource("tok"),
@@ -4175,8 +4177,8 @@ func TestPoll_GitLabCIPendingForcedRefreshDuringIncrementalDiscovery(t *testing.
 		wantForce bool
 	}{
 		{name: "gitlab ci pending", repo: gitlabRepo, origin: "https://host/o/r.git", storedCI: domain.CIPending, wantForce: true},
-		{name: "gitlab ci passing", repo: gitlabRepo, origin: "https://host/o/r.git", storedCI: domain.CIPassing},
-		{name: "github ci pending", repo: testRepo, origin: "https://github.com/o/r.git", storedCI: domain.CIPending},
+		{name: "gitlab ci passing", repo: gitlabRepo, origin: "https://host/o/r.git", storedCI: domain.CIPassing, wantForce: true},
+		{name: "github ci pending", repo: testRepo, origin: "https://github.com/o/r.git", storedCI: domain.CIPending, wantForce: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := testStoreWithSession()

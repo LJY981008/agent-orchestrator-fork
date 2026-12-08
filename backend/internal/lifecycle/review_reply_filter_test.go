@@ -34,7 +34,7 @@ func newReviewRunManager(runs ...domain.ReviewRun) (*Manager, *reviewRunStore, *
 }
 
 func completeRun(prURL, githubReviewID string) domain.ReviewRun {
-	return domain.ReviewRun{SessionID: "mer-1", PRURL: prURL, Status: domain.ReviewRunComplete, GithubReviewID: githubReviewID}
+	return domain.ReviewRun{SessionID: "mer-1", PRURL: prURL, Status: domain.ReviewRunCompleted, GithubReviewID: githubReviewID}
 }
 
 func reviewComment(id, reviewID, author, body string) domain.PullRequestComment {
@@ -135,12 +135,18 @@ func TestReviewReplyFilter_AuthorNormalized(t *testing.T) {
 	assertNudged(t, msg.msgs, 1, []string{"review finding"}, []string{"fixed in abc123"})
 }
 
+// The #48 filter keys on the reviewer's account, not the PR author: on a
+// claimed PR the original author's own thread reaches the worker. (A reply by
+// the PR author inside an existing thread is left out by upstream's #8462
+// rule, withoutPRAuthorReplies, so the author note starts its own thread.)
 func TestReviewReplyFilter_ClaimedPROriginalAuthorInjected(t *testing.T) {
 	m, st, msg := newReviewRunManager(completeRun("pr1", "R1"))
 	st.prs["mer-1"] = []domain.PullRequest{{URL: "pr1", Author: "alice"}}
+	authorNote := reviewComment("a1", "A1", "alice", "author note")
+	authorNote.ThreadID = "T-author"
 	st.comments["pr1"] = []domain.PullRequestComment{
 		reviewComment("c1", "R1", "W", "review finding"),
-		reviewComment("a1", "A1", "alice", "author note"),
+		authorNote,
 		reviewComment("c2", "R2", "W", "fixed in abc123"),
 	}
 	applyPR1(t, m)
@@ -207,6 +213,34 @@ func TestReviewReplyFilter_RunningRunCommentInjectedOnceIDRecorded(t *testing.T)
 	msg.msgs = nil
 	applyPR1(t, m)
 	assertNudged(t, msg.msgs, 1, []string{"second pass finding"}, []string{"review finding"})
+}
+
+// Upstream added queued, launching and cancelling: a pass in any active state
+// has not recorded its review id yet and must not switch the filter off, while
+// every final state without an id does.
+func TestReviewReplyFilter_ActiveStatusesDoNotDisableFilter(t *testing.T) {
+	comments := []domain.PullRequestComment{
+		reviewComment("c1", "R1", "W", "review finding"),
+		reviewComment("c9", "R9", "W", "fixed in abc123"),
+	}
+	for _, status := range domain.ActiveReviewRunStatuses {
+		active := domain.ReviewRun{SessionID: "mer-1", PRURL: "pr1", Status: status}
+		m, st, msg := newReviewRunManager(completeRun("pr1", "R1"), active)
+		st.comments["pr1"] = comments
+		applyPR1(t, m)
+		if len(msg.msgs) != 1 || strings.Contains(msg.msgs[0], "fixed in abc123") {
+			t.Fatalf("%s pass: nudges %q, want only the review finding", status, msg.msgs)
+		}
+	}
+	for _, status := range []domain.ReviewRunStatus{domain.ReviewRunFailed, domain.ReviewRunCancelled, domain.ReviewRunSuperseded} {
+		final := domain.ReviewRun{SessionID: "mer-1", PRURL: "pr1", Status: status}
+		m, st, msg := newReviewRunManager(completeRun("pr1", "R1"), final)
+		st.comments["pr1"] = comments
+		applyPR1(t, m)
+		if len(msg.msgs) != 1 || !strings.Contains(msg.msgs[0], "fixed in abc123") {
+			t.Fatalf("%s pass: nudges %q, want the filter off", status, msg.msgs)
+		}
+	}
 }
 
 func TestReviewReplyFilter_RunsReadOnlyWhenCommentsWouldBeInjected(t *testing.T) {

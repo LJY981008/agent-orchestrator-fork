@@ -2754,23 +2754,12 @@ func (m *Manager) createSessionWorkspaceAt(ctx context.Context, project domain.P
 		return ports.WorkspaceInfo{}, nil, err
 	}
 	childRepos := make([]ports.WorkspaceProjectRepoConfig, 0, len(repos))
-	// LADO #22: a registered folder that is not a repository is still copied
-	// in, under the project's workspaceAssets setting. Upstream stopped
-	// copying these (#8701).
-	// TODO(upstream-sync): adapters — check which non-repository folders
-	// upstream's registration still records, now that it skips dependency,
-	// build and dot folders.
-	assets := make([]ports.WorkspaceProjectAssetConfig, 0)
+	// LADO #22's copy of non-repository folders is replaced by upstream #8701:
+	// registration records no plain folders any more, and legacy needs_init
+	// rows are skipped here like upstream does. Local files go in through
+	// .worktreeinclude (copyWorktreeInclude) instead.
 	for _, repo := range repos {
 		if repo.GitStatus == domain.GitStatusNeedsInit {
-			repoPath := filepath.Join(project.Path, filepath.FromSlash(repo.RelativePath))
-			if _, err := os.Stat(filepath.Join(repoPath, ".git")); err == nil {
-				continue
-			}
-			assets = append(assets, ports.WorkspaceProjectAssetConfig{
-				RelativePath: repo.RelativePath,
-				SourcePath:   repoPath,
-			})
 			continue
 		}
 		repoPath := filepath.Join(project.Path, filepath.FromSlash(repo.RelativePath))
@@ -2798,7 +2787,6 @@ func (m *Manager) createSessionWorkspaceAt(ctx context.Context, project domain.P
 		BaseRef:          baseRefs[filepath.Clean(project.Path)],
 		StartRef:         startRef,
 		Repos:            childRepos,
-		Assets:           assets, // LADO #22: upstream stopped copying (#8701)
 
 		ReuseExistingBranch: cfg.ReuseExistingBranch, // LADO #60
 	}

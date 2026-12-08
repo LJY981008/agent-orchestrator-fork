@@ -591,6 +591,9 @@ func safeSentryTag(key, value string) bool {
 
 func safeErrorCode(code string) bool {
 	_, ok := safeErrorCodes[code]
+	if !ok {
+		_, ok = ladoSafeErrorCodes[code] // LADO fork
+	}
 	return ok
 }
 

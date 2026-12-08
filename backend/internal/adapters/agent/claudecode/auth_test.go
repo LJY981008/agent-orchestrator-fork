@@ -244,6 +244,9 @@ func clearClaudeCredentialEnv(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	// LADO fork: a LADO session's own login folder must not leak into the
+	// test; empty means ~/.claude, which is the temporary home above.
+	t.Setenv("CLAUDE_SECURESTORAGE_CONFIG_DIR", "")
 	for _, name := range append(append([]string{}, claudeCredentialEnv...), "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_FOUNDRY_AUTH_TOKEN") {
 		t.Setenv(name, "")
 	}
