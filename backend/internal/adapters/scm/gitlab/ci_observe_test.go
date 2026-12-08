@@ -293,7 +293,8 @@ func TestFetchCI_ExternalPipelineRollsUpToWorse(t *testing.T) {
 		{"pending", "failed", domain.CIFailing},   // CI failure wins
 		{"success", "skipped", domain.CIUnknown},  // unknown beats passing
 		{"pending", "manual", domain.CIPending},   // pending beats unknown
-		{"canceled", "pending", domain.CIFailing}, // failing beats pending
+		{"canceled", "pending", domain.CIPending}, // canceled is not failing (upstream #8000); pending beats unknown
+		{"failed", "pending", domain.CIFailing},   // failing beats pending
 	}
 	for _, tt := range tests {
 		t.Run(tt.external+"+"+tt.ci, func(t *testing.T) {

@@ -1638,6 +1638,13 @@ func (s *Service) DeleteExpired(ctx context.Context, days int) error {
 		if sess.ArchivedAt.After(cutoff) {
 			continue
 		}
+		// LADO fork: sessions LADO started stay (lado_retention.go).
+		if keep, err := s.ladoRetentionKeeps(ctx, sess.ID); err != nil || keep {
+			if err != nil {
+				errs = append(errs, err)
+			}
+			continue
+		}
 		err := s.DeleteKeepingArtifacts(ctx, sess.ID, false)
 		var apiErr *apierr.Error
 		if err == nil || errors.As(err, &apiErr) && (apiErr.Kind == apierr.KindConflict || apiErr.Kind == apierr.KindNotFound) {

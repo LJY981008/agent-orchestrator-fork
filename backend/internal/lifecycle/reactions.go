@@ -64,10 +64,22 @@ type reactionState struct {
 	// window, and the stored rows still say unresolved until the next poll, so
 	// the latest explicit status is what keeps that comment from being relayed.
 	resolvedThreads map[string]map[string]bool
+	// chatBatch records, per review-comment key, the Chat relay that last
+	// carried the comment inside a #89 batch: the comment's signature then
+	// and the batch's client message id. A queued Chat relay is an attempt,
+	// not delivery, so the next pass reads that relay's turn to settle it.
+	chatBatch map[string]chatBatchCarrier
+}
+
+// chatBatchCarrier is the Chat relay that last carried one review comment in
+// a #89 batch.
+type chatBatchCarrier struct {
+	Sig             string `json:"sig"`
+	ClientMessageID string `json:"client_message_id"`
 }
 
 func newReactionState() reactionState {
-	return reactionState{seen: map[string]string{}, attempts: map[string]int{}, loaded: map[string]bool{}, pendingRearm: map[string]bool{}, sending: map[string]*sync.Mutex{}, resolvedThreads: map[string]map[string]bool{}}
+	return reactionState{seen: map[string]string{}, attempts: map[string]int{}, loaded: map[string]bool{}, pendingRearm: map[string]bool{}, sending: map[string]*sync.Mutex{}, resolvedThreads: map[string]map[string]bool{}, chatBatch: map[string]chatBatchCarrier{}}
 }
 
 // lockKey takes key's send lock and returns its unlock.
@@ -89,6 +101,9 @@ func (r *reactionState) lockKey(key string) func() {
 type reactionPayload struct {
 	Seen     map[string]string `json:"seen,omitempty"`
 	Attempts map[string]int    `json:"attempts,omitempty"`
+	// ChatBatch is LADO's #89 addition: the Chat relay that carried each
+	// review comment of a batch, so a restart can still settle it.
+	ChatBatch map[string]chatBatchCarrier `json:"chat_batch,omitempty"`
 }
 
 // pendingNudge is one actionable PR nudge queued by ApplyPRObservation. Queuing
@@ -297,7 +312,7 @@ func (m *Manager) applyPRObservation(ctx context.Context, id domain.SessionID, o
 			if lister, ok := m.store.(ReviewRunLister); ok && anyAutoInjectReview(unresolved) {
 				runs, err := lister.ListReviewRunsBySession(ctx, id)
 				if err != nil {
-					reviewRunErr = fmt.Errorf("list review runs for %s: %w", id, err)
+					reviewRunErr = errors.Errorf("list review runs for %s: %w", id, err)
 					skipReviewComments = true
 				} else {
 					replies = loadReviewReplyFilter(runs, o.URL, comments)
@@ -324,9 +339,8 @@ func (m *Manager) applyPRObservation(ctx context.Context, id domain.SessionID, o
 				if sig == "" {
 					sig = string(o.Review)
 				}
-				// TODO(upstream-sync): adapters — upstream now re-checks each review
-				// comment's thread (pendingNudge.threadID) right before sending; the
-				// #89 batch does not carry the thread IDs into that re-check yet.
+				// dropResolvedThreads re-checks each comment's thread right
+				// before the batch goes out and drops the resolved ones.
 				batch = append(batch, reviewCommentNudge{key: key, sig: sig, comment: comment})
 			}
 			if len(batch) > 0 {
@@ -461,19 +475,9 @@ func (m *Manager) dropResolvedThreads(ctx context.Context, scm *ports.SCMObserva
 	if reader == nil || scm == nil || m.guard == nil {
 		return nudges, nil
 	}
-	due := false
-	for _, n := range nudges {
-		if n.threadID == "" {
-			continue
-		}
-		ok, _, err := m.nudgeDue(ctx, prURL, n.key, n.sig, n.maxAttempts)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			due = true
-			break
-		}
+	due, err := m.threadNudgeDue(ctx, prURL, nudges)
+	if err != nil {
+		return nil, err
 	}
 	if !due {
 		return nudges, nil
@@ -502,11 +506,55 @@ func (m *Manager) dropResolvedThreads(ctx context.Context, scm *ports.SCMObserva
 	}
 	kept := make([]pendingNudge, 0, len(nudges))
 	for _, n := range nudges {
+		if n.commentBatch != nil {
+			// The #89 batch carries one thread per comment: drop the resolved
+			// comments and the batch itself once none is left.
+			batch := *n.commentBatch
+			batch.comments = make([]reviewCommentNudge, 0, len(n.commentBatch.comments))
+			for _, c := range n.commentBatch.comments {
+				if threadID := c.comment.ThreadID; threadID == "" || !resolved[threadID] {
+					batch.comments = append(batch.comments, c)
+				}
+			}
+			if len(batch.comments) > 0 {
+				n.commentBatch = &batch
+				kept = append(kept, n)
+			}
+			continue
+		}
 		if n.threadID == "" || !resolved[n.threadID] {
 			kept = append(kept, n)
 		}
 	}
 	return kept, nil
+}
+
+// threadNudgeDue reports whether any nudge that relays a review thread, alone
+// or inside a #89 comment batch, is still due, so the provider re-read is
+// skipped when nothing would be sent.
+func (m *Manager) threadNudgeDue(ctx context.Context, prURL string, nudges []pendingNudge) (bool, error) {
+	for _, n := range nudges {
+		if n.commentBatch != nil {
+			for _, c := range n.commentBatch.comments {
+				if c.comment.ThreadID == "" {
+					continue
+				}
+				ok, _, err := m.nudgeDue(ctx, prURL, c.key, c.sig, n.commentBatch.maxAttempts)
+				if err != nil || ok {
+					return ok, err
+				}
+			}
+			continue
+		}
+		if n.threadID == "" {
+			continue
+		}
+		ok, _, err := m.nudgeDue(ctx, prURL, n.key, n.sig, n.maxAttempts)
+		if err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
 }
 
 func (m *Manager) terminateCompletedSession(ctx context.Context, id domain.SessionID) error {
@@ -1399,6 +1447,15 @@ func (m *Manager) sendReviewCommentBatch(ctx context.Context, id domain.SessionI
 	if m.guard == nil {
 		return sendOnceAccounted, nil
 	}
+	if chat, ok := m.store.(reviewNoticeChatStore); ok {
+		rec, found, err := m.store.GetSession(ctx, id)
+		if err != nil {
+			return sendOnceSuppressed, err
+		}
+		if found && domain.NormalizeSessionMode(rec.Mode) == domain.SessionModeChat {
+			return m.sendChatReviewCommentBatch(ctx, chat, id, prURL, b)
+		}
+	}
 	m.react.mu.Lock()
 	defer m.react.mu.Unlock()
 
@@ -1516,6 +1573,11 @@ func (m *Manager) loadPRSignaturesLocked(ctx context.Context, prURL string) erro
 			m.react.attempts[k] = v
 		}
 	}
+	for k, v := range p.ChatBatch {
+		if _, ok := m.react.chatBatch[k]; !ok {
+			m.react.chatBatch[k] = v
+		}
+	}
 	return nil
 }
 
@@ -1533,6 +1595,14 @@ func (m *Manager) persistPRSignaturesLocked(ctx context.Context, prURL string) e
 	for k, v := range m.react.attempts {
 		if reactionKeyTargetsPR(k, prURL) {
 			payload.Attempts[k] = v
+		}
+	}
+	for k, v := range m.react.chatBatch {
+		if reactionKeyTargetsPR(k, prURL) {
+			if payload.ChatBatch == nil {
+				payload.ChatBatch = map[string]chatBatchCarrier{}
+			}
+			payload.ChatBatch[k] = v
 		}
 	}
 	raw, err := json.Marshal(payload)

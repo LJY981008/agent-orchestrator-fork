@@ -123,7 +123,14 @@ func TestServerFaultCodesAreSafeForSentry(t *testing.T) {
 // The list accepts only AO's fixed code shape, so nothing built from a request,
 // a path, a session or a project name can be registered by mistake.
 func TestSafeErrorCodesAreFixedIdentifiers(t *testing.T) {
+	codes := map[string]struct{}{}
 	for code := range safeErrorCodes {
+		codes[code] = struct{}{}
+	}
+	for code := range ladoSafeErrorCodes { // LADO fork
+		codes[code] = struct{}{}
+	}
+	for code := range codes {
 		if len(code) < 3 || len(code) > 64 {
 			t.Errorf("code %q has an unexpected length", code)
 		}

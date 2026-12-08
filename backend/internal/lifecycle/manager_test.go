@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -2524,8 +2525,9 @@ func TestPRObservation_PRAuthorRepliesAreNotInjected(t *testing.T) {
 			t.Fatalf("missing %q from nudges:\n%s", want, all)
 		}
 	}
-	if len(msg.msgs) != 5 {
-		t.Fatalf("want 5 per-comment nudges, got %d:\n%s", len(msg.msgs), all)
+	// The five comments go in one message (#89).
+	if len(msg.msgs) != 1 || strings.Count(all, "Thread ID:") != 5 {
+		t.Fatalf("want one nudge carrying 5 comments, got %d:\n%s", len(msg.msgs), all)
 	}
 }
 
