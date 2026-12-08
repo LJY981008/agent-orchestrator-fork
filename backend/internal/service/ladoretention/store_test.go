@@ -33,6 +33,11 @@ func newRealFixture(t *testing.T) *realFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = raw.Close() })
+	// AO's migration 20261028124744441 makes every database shrink itself;
+	// compaction is for a database made before it, so start from one.
+	if _, err := raw.Exec(`PRAGMA auto_vacuum = NONE; VACUUM`); err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.Background()
 	now := time.Now().UTC()
 	if err := store.UpsertProject(ctx, domain.ProjectRecord{ID: "p", Path: filepath.Join(dir, "p"), RegisteredAt: now}); err != nil {

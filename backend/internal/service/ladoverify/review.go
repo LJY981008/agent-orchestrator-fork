@@ -114,7 +114,9 @@ func EvaluateReview(in ReviewInput) (domain.LadoVerifyItem, ReviewAction, error)
 			if decided == nil || newerVerdict(run, *decided) {
 				decided = &in.Runs[i]
 			}
-		case run.Status == domain.ReviewRunRunning:
+		case run.Status.IsActive():
+			// AO's review runs are a state machine now: queued, launching,
+			// running and cancelling all hold the PR head's review lock.
 			running = append(running, run)
 		}
 	}
@@ -174,6 +176,10 @@ func newerVerdict(run, than domain.ReviewRun) bool {
 func stalledRound(rounds []domain.LadoExecutionReview, running []domain.ReviewRun, now time.Time) string {
 	var oldest *domain.ReviewRun
 	for i, run := range running {
+		if run.Status == domain.ReviewRunCancelling {
+			// A stop was asked for already; asking again does nothing.
+			continue
+		}
 		ours := false
 		for _, round := range rounds {
 			if round.ReviewRunID == run.ID && round.CancelledAt.IsZero() {

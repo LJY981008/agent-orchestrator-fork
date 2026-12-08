@@ -56,7 +56,7 @@ const (
 )
 
 // registerSetup mounts the local setup routes.
-func (c *LadoController) registerSetup(r chi.Router) {
+func (c *LadoController) registerSetup(r chi.Router) { //nolint:dupl // route tables share one shape by design; each line is a distinct route
 	r.Get("/lado/setup/inventory", c.getSetupInventory)
 	r.Post("/lado/setup/scan", c.scanSetup)
 	r.Get("/lado/setup/items", c.listSetupItems)

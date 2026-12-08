@@ -29,6 +29,16 @@ func newWiredLadoChatRetention(t *testing.T) (config.Config, *sqlite.Store, *lad
 	t.Helper()
 	cfg := config.Config{DataDir: t.TempDir(), RunFilePath: filepath.Join(t.TempDir(), "running.json")}
 	store := sqlitetest.MustOpenAt(t, cfg.DataDir)
+	// AO's migration 20261028124744441 makes every database shrink itself;
+	// compaction is for a database made before it, so start from one.
+	raw, err := sql.Open("sqlite", "file:"+filepath.Join(cfg.DataDir, "ao.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	if _, err := raw.Exec(`PRAGMA auto_vacuum = NONE; VACUUM`); err != nil {
+		t.Fatal(err)
+	}
 	return cfg, store, wireLadoChatRetention(cfg, store, slog.New(slog.DiscardHandler))
 }
 
