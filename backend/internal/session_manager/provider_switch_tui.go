@@ -43,6 +43,11 @@ func (m *Manager) SwitchTUIProvider(ctx context.Context, id domain.SessionID, re
 	if sameAgent && !tuiSettingsChange(rec.Metadata, request) {
 		return &domain.ProviderSwitchError{Kind: domain.ProviderSwitchRefusalAlreadyActive, Detail: "target provider is already active", Cause: domain.ErrProviderAlreadyActive}
 	}
+	// LADO fork: a LADO execution keeps its approved agent and model, and its
+	// approval stays under its ceiling (lado_gate.go).
+	if err := m.authorizeLadoProviderSwitch(ctx, rec, request); err != nil {
+		return err
+	}
 	if sameAgent && rec.Metadata.AgentSessionID == "" {
 		return &domain.ProviderSwitchError{Kind: domain.ProviderSwitchRefusalUnsupported, Detail: fmt.Sprintf("%s has no conversation to resume on new settings yet; try again once it has replied", target)}
 	}
@@ -199,7 +204,8 @@ func (m *Manager) SwitchTUIProvider(ctx context.Context, id domain.SessionID, re
 		started, err = m.relaunchSessionWithPolicy(ctx, "restart TUI provider on new settings", targetRecord, project, ws, nil,
 			false, true, domain.SessionInterfaceTransitionHistoryStrict)
 	} else {
-		started, err = m.relaunchSessionWithPolicyAndGeneration(ctx, "switch TUI provider", targetRecord, project, ws, nil,
+		// LADO fork: LADO builds the target's section for the target (lado_gate.go).
+		started, err = m.relaunchSessionWithPolicyAndGeneration(withLadoPromptHarness(ctx, target), "switch TUI provider", targetRecord, project, ws, nil,
 			true, false, "", domain.SessionInterfaceTransitionHistoryStrict, &request.HandoffNote)
 	}
 	if err != nil {

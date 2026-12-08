@@ -115,6 +115,11 @@ func (m *Manager) retryStartupChatChecks(ctx context.Context, ids []domain.Sessi
 		if len(ids) == 0 {
 			return
 		}
+		// LADO fork (#109): the Chat banner says when the next attempt comes.
+		at := time.Now().Add(delay).UTC().Round(0)
+		for _, id := range ids {
+			m.setStatusRetry(id, "", &at)
+		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
@@ -173,6 +178,9 @@ func (m *Manager) retryStartupChatCheck(ctx context.Context, id domain.SessionID
 	retry := retryableStartupChatCheck(err) && !final && ctx.Err() == nil
 	if !retry {
 		m.finishStatusRecovery(ctx, rec, err, statusRecoveryReason(ctx, err))
+	} else {
+		// LADO fork (#109): the reason stays readable while the retry waits.
+		m.setStatusRetry(id, statusRecoveryReason(ctx, err), nil)
 	}
 	m.logger.Warn("reconcile: chat reattach retry failed", "sessionID", id, "retrying", retry, "error", err)
 	return retry

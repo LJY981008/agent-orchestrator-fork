@@ -189,6 +189,16 @@ func (s *Service) applyPicksToActiveTarget(ctx context.Context, id domain.Sessio
 	if request.PermissionMode != "" {
 		picked.ApprovalMode = ports.NormalizePermissionMode(request.PermissionMode)
 	}
+	// LADO fork: a LADO execution keeps its approved model, and its approval
+	// stays at its ceiling, as SetTurnSettings keeps it (lado_gate.go).
+	if !strings.EqualFold(picked.Model, current.Model) {
+		if err := s.authorizeLadoExecutionChange(ctx, id); err != nil {
+			return false, err
+		}
+	}
+	if picked, err = s.clampLadoTurnSettings(ctx, id, picked); err != nil {
+		return false, err
+	}
 	unchanged := picked.Model == current.Model && picked.ReasoningEffort == current.ReasoningEffort &&
 		ports.NormalizePermissionMode(picked.ApprovalMode) == ports.NormalizePermissionMode(current.ApprovalMode)
 	if !unchanged {
@@ -292,7 +302,15 @@ func (s *Service) switchProviderAgent(ctx context.Context, id domain.SessionID, 
 		return err
 	} else if !found {
 		return errors.Errorf("switch %s: %w", id, ports.ErrSessionNotFound)
-	} else if domain.NormalizeSessionMode(stored.Mode) == domain.SessionModeTUI && s.terminalSwitcher != nil {
+	}
+	// LADO fork: a LADO execution keeps its approved agent (lado_gate.go). A
+	// terminal switch asks in the session manager, which also sees its model.
+	if domain.NormalizeSessionMode(stored.Mode) != domain.SessionModeTUI && stored.Harness != request.TargetHarness {
+		if err := s.authorizeLadoExecutionChange(ctx, id); err != nil {
+			return err
+		}
+	}
+	if domain.NormalizeSessionMode(stored.Mode) == domain.SessionModeTUI && s.terminalSwitcher != nil {
 		// One builder writes the note for both UIs.
 		started := time.Now()
 		sameAgent := stored.Harness == request.TargetHarness
@@ -412,6 +430,13 @@ func (s *Service) switchProviderAgent(ctx context.Context, id domain.SessionID, 
 	// The saved settings can name the owner from before an earlier switch; the
 	// target start and source restore check it against the session as it is now.
 	startCfg.ExpectedControllerOwner = record.ControllerOwner()
+	// LADO fork: LADO's launch values for the target's own agent, read while the
+	// source still runs (lado_gate.go).
+	ladoTargetCfg := cloneStartConfig(startCfg)
+	ladoTargetCfg.Harness = request.TargetHarness
+	if ladoTargetCfg, err = s.ladoChatSwitchTarget(ctx, id, ladoTargetCfg); err != nil {
+		return &domain.ProviderSwitchError{Kind: domain.ProviderSwitchRefusalUnavailable, Detail: err.Error(), Cause: err}
+	}
 	activeBranch, err := s.store.ConversationBranch(ctx, conversation.ID, conversation.ActiveBranchID)
 	if err != nil {
 		return err
@@ -490,7 +515,7 @@ func (s *Service) switchProviderAgent(ctx context.Context, id domain.SessionID, 
 	}
 	noteReady := time.Since(stopStarted)
 
-	targetCfg := cloneStartConfig(startCfg)
+	targetCfg := cloneStartConfig(ladoTargetCfg)
 	targetCfg.Harness = request.TargetHarness
 	targetCfg.ProviderConversationID = ""
 	// The source may have been rejoined after a daemon restart. The target is a

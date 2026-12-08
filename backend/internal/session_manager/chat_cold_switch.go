@@ -48,6 +48,10 @@ func (m *Manager) LaunchColdChatSwitch(
 	if domain.NormalizeSessionMode(rec.Mode) != domain.SessionModeChat {
 		return &domain.ProviderSwitchError{Kind: domain.ProviderSwitchRefusalUnsupported, Detail: "only a Chat session can switch without its agent"}
 	}
+	// LADO fork: a LADO execution keeps its approved agent (lado_gate.go).
+	if err := m.authorizeLadoProviderSwitch(ctx, rec, domain.ProviderSwitchRequest{TargetHarness: target}); err != nil {
+		return err
+	}
 	if rec.Metadata.WorkspacePath == "" {
 		return errors.Errorf("switch %s: %w", id, ErrIncompleteHandle)
 	}
@@ -73,7 +77,9 @@ func (m *Manager) LaunchColdChatSwitch(
 	if err != nil {
 		return errors.Errorf("switch %s: %w", id, err)
 	}
-	systemPrompt, err := m.launchSystemPrompt(ctx, rec, launch, true)
+	// LADO fork: LADO builds the target's section for the target, although the
+	// row still names the source.
+	systemPrompt, err := m.launchSystemPrompt(withLadoPromptHarness(ctx, target), rec, launch, true)
 	if err != nil {
 		return errors.Errorf("switch %s: system prompt: %w", id, err)
 	}
@@ -81,6 +87,8 @@ func (m *Manager) LaunchColdChatSwitch(
 	if err != nil {
 		return errors.Errorf("switch %s: workspace roots: %w", id, err)
 	}
+	// LADO fork: a LADO run's session reads its pinned plan file without asking.
+	additionalDirectories = m.ladoChatDirectories(ctx, rec, additionalDirectories)
 	env, err := m.sourceRuntimeEnv(rec, launch, target)
 	if err != nil {
 		return errors.Errorf("switch %s: agent env: %w", id, err)
@@ -93,6 +101,13 @@ func (m *Manager) LaunchColdChatSwitch(
 	if hasAgent {
 		m.augmentAgentRuntimeEnv(agent, env)
 	}
+	// LADO fork: the servers LADO manages for a Codex target, and a read-only
+	// session's mark on its base environment (lado_setup_codex.go).
+	markLadoReadOnlyEnv(rec, env)
+	mcpServers, err := m.withLadoChatServers(ctx, rec, target, m.aoMCPServers(ctx, target, env))
+	if err != nil {
+		return errors.Errorf("switch %s: %w", id, err)
+	}
 	return start(ctx, ChatStart{
 		SessionID:               rec.ID,
 		ProjectID:               rec.ProjectID,
@@ -104,7 +119,7 @@ func (m *Manager) LaunchColdChatSwitch(
 		Permissions:             sourcePermissions,
 		SystemPrompt:            systemPrompt,
 		AdditionalDirectories:   additionalDirectories,
-		MCPServers:              m.aoMCPServers(ctx, target, env),
+		MCPServers:              mcpServers,
 		ExpectedControllerOwner: rec.ControllerOwner(),
 		PrepareControllerEnv: func(launchCtx context.Context, expected domain.SessionControllerOwner) (map[string]string, error) {
 			_, launchEnv, prepareErr := m.prepareChatControllerEnv(launchCtx, targetRec, launch.env, expected)
@@ -114,6 +129,11 @@ func (m *Manager) LaunchColdChatSwitch(
 			launch.tag(launchEnv)
 			if hasAgent {
 				m.augmentAgentRuntimeEnv(agent, launchEnv)
+				// LADO fork: the target runs on its LADO config home and launch
+				// values (lado_setup_home.go).
+				if err := m.applyLadoSetupHome(launchCtx, agent, id, launchEnv); err != nil {
+					return nil, err
+				}
 			}
 			return launchEnv, nil
 		},

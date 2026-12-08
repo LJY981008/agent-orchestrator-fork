@@ -550,9 +550,6 @@ type Manager struct {
 	// lado_launch_env.go.
 	ladoLaunchValues LadoLaunchValues
 	ladoReadDirs     LadoReadDirectories
-	// LADO fork: waits before each startup reconnect retry, see
-	// startup_reconnect_retry.go.
-	startupReconnectDelays []time.Duration
 	// lookPath is exec.LookPath in production; tests substitute a stub so
 	// they don't need real binaries on PATH. Returns ports.ErrAgentBinaryNotFound
 	// when the binary is missing so the sentinel propagates through toAPIError.
@@ -1142,7 +1139,6 @@ func New(d Deps) *Manager {
 	}
 	m.statusRecoveries = make(map[domain.SessionID]statusRecovery)
 	m.statusVerificationLimit = statusVerificationLimit
-	m.startupReconnectDelays = startupReconnectDelays
 	m.startupChatRetryDelays = defaultStartupChatRetryDelays
 	if m.reconcileWorkers < 1 {
 		m.reconcileWorkers = 1
@@ -5488,7 +5484,7 @@ func (m *Manager) ReconcileBackground(ctx context.Context) (resultErr error) {
 	if err != nil {
 		return errors.Errorf("reconcile: list sessions: %w", err)
 	}
-	reconnects := m.reconcileLivePass(ctx, recs)
+	m.reconcileLivePass(ctx, recs)
 	for _, rec := range recs {
 		if !rec.IsTerminated {
 			continue
@@ -5502,12 +5498,10 @@ func (m *Manager) ReconcileBackground(ctx context.Context) (resultErr error) {
 		m.logger.Error("reconcile: transition-message delivery deferred for retry", "error", err)
 	}
 	m.wakeTransitionMessageDispatcher()
-	m.startStartupReconnectRetries(ctx, reconnects)
 	return nil
 }
 
-// reconcileLivePass returns the Chat sessions whose reconnect is worth retrying.
-func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRecord) (reconnects []startupReconnectRetry) {
+func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRecord) {
 	candidates := make([]domain.SessionRecord, 0, len(recs))
 	ids := make([]domain.SessionID, 0, len(recs))
 	for _, rec := range recs {
@@ -5523,7 +5517,7 @@ func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRe
 		ids = append(ids, rec.ID)
 	}
 	if len(candidates) == 0 {
-		return nil
+		return
 	}
 	// Reserve every candidate before starting the bounded worker pool. Otherwise
 	// sessions queued behind slow probes remain open to input and the periodic
@@ -5534,7 +5528,7 @@ func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRe
 			m.finishStatusRecovery(ctx, rec, err, statusRecoveryReason(ctx, err))
 		}
 		m.logger.Warn("reconcile: could not fence live sessions", "error", err)
-		return nil
+		return
 	}
 	acquiredSet := make(map[domain.SessionID]struct{}, len(acquired))
 	for _, id := range acquired {
@@ -5550,7 +5544,7 @@ func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRe
 		live = append(live, rec)
 	}
 	if len(live) == 0 {
-		return nil
+		return
 	}
 	workers := m.reconcileWorkers
 	if workers > len(live) {
@@ -5576,7 +5570,6 @@ func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRe
 		return live[i], true
 	}
 	var wg sync.WaitGroup
-	var reconnectsMu sync.Mutex
 	var retryMu sync.Mutex
 	var retryChats []domain.SessionID
 	wg.Add(workers)
@@ -5604,17 +5597,11 @@ func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRe
 					m.logger.Error("reconcile: live pass failed, skipping", "sessionID", rec.ID, "reason", reason, "retrying", retry, "error", err)
 					if !retry {
 						captureBackgroundFault(ctx, err, "reconcile", "reconcile_live")
-						// TODO(upstream-sync): session — LADO #109's startup reconnect
-						// retry overlaps upstream's retryStartupChatChecks (#9188,
-						// #9524); keep one of them.
-						if again, ok := m.scheduleStartupReconnect(ctx, rec, reason, err); ok {
-							reconnectsMu.Lock()
-							reconnects = append(reconnects, again)
-							reconnectsMu.Unlock()
-						}
 					}
 				}
 				if retry {
+					// LADO fork (#109): the reason stays readable while the retry waits.
+					m.setStatusRetry(rec.ID, reason, nil)
 					retryMu.Lock()
 					retryChats = append(retryChats, rec.ID)
 					retryMu.Unlock()
@@ -5626,7 +5613,6 @@ func (m *Manager) reconcileLivePass(ctx context.Context, recs []domain.SessionRe
 	if len(retryChats) > 0 && ctx.Err() == nil {
 		go m.retryStartupChatChecks(ctx, retryChats)
 	}
-	return reconnects
 }
 
 type openChats interface {
@@ -6280,7 +6266,7 @@ func (m *Manager) SendWithOptions(ctx context.Context, id domain.SessionID, mess
 	// LADO fork: the worker gate decides before anything reaches the target,
 	// attachments included (docs/LJY-PRD/TDD.md §6.3).
 	if err := m.authorizeLadoSend(ctx, id, message, options); err != nil {
-		return fmt.Errorf("send %s: %w", id, err)
+		return errors.Errorf("send %s: %w", id, err)
 	}
 	if attachment != nil {
 		// Reuses StageAttachments rather than a bespoke writer: it already owns the

@@ -8,6 +8,7 @@ package chat
 
 import (
 	"context"
+	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
@@ -94,6 +95,46 @@ func ladoConfigMode(harness domain.AgentHarness, configID string, value ports.Ch
 				return choice.PermissionMode
 			}
 		}
+	}
+	return ""
+}
+
+// authorizeLadoExecutionChange asks the gate before a Chat provider switch
+// moves a session to another agent or model. A terminal session's switch asks
+// in the session manager (provider_switch_tui.go).
+func (s *Service) authorizeLadoExecutionChange(ctx context.Context, id domain.SessionID) error {
+	if s.workGate == nil {
+		return nil
+	}
+	return s.workGate.AuthorizeExecutionChange(ctx, id)
+}
+
+// ladoChatSwitchTarget gives a live Chat provider switch's target LADO's
+// launch values for its own agent: upstream starts the target on a copy of
+// the source's launch, and LADO's parts of it depend on the agent
+// (session_manager lado_switch.go). The session manager that switches
+// terminal providers answers; without it the copy stays as it is.
+func (s *Service) ladoChatSwitchTarget(ctx context.Context, id domain.SessionID, cfg StartConfig) (StartConfig, error) {
+	target, ok := s.terminalSwitcher.(interface {
+		LadoChatSwitchTarget(context.Context, domain.SessionID, StartConfig) (StartConfig, error)
+	})
+	if !ok {
+		return cfg, nil
+	}
+	return target.LadoChatSwitchTarget(ctx, id, cfg)
+}
+
+// ladoRelaySenderName is the label a relayed message is stored with: the
+// sender's name `ao send` passes (upstream), else the label LADO's relay sets
+// for a message AO delivers on its own behalf (#49). LADO's label never
+// labels a message from a session, so a session cannot pass itself off as
+// LADO; resolveSteerSender labels a known session from its own row.
+func ladoRelaySenderName(options ports.MessageDeliveryOptions) string {
+	if name := strings.TrimSpace(options.SenderName); name != "" {
+		return name
+	}
+	if options.SenderSessionID == "" {
+		return strings.TrimSpace(options.SenderDisplayName)
 	}
 	return ""
 }

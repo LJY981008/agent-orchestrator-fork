@@ -144,12 +144,15 @@ func TestFreshIfMissingRestartAnswersOnClearedBranch(t *testing.T) {
 			}
 
 			// The driver resumed (not started) the cleared conversation, with
-			// leave to start fresh and with the standing instructions.
+			// leave to start fresh and with the standing instructions. The
+			// /clear branch has not answered yet, so upstream (branchUnanswered,
+			// #130 sync) resumes it as having no prior turns: the fresh provider
+			// gets the standing context with its first turn.
 			if started.SessionID != "" {
 				t.Fatalf("driver Start was called (%+v); a restart must resume", started)
 			}
-			if resumed.ProviderConversationID != clearedBranchProvider || !resumed.FreshIfMissing || !resumed.HasPriorTurns {
-				t.Fatalf("resume config = provider %q fresh=%v prior=%v, want %q fresh prior",
+			if resumed.ProviderConversationID != clearedBranchProvider || !resumed.FreshIfMissing || resumed.HasPriorTurns {
+				t.Fatalf("resume config = provider %q fresh=%v prior=%v, want %q fresh without prior turns",
 					resumed.ProviderConversationID, resumed.FreshIfMissing, resumed.HasPriorTurns, clearedBranchProvider)
 			}
 			if resumed.SystemPrompt != clearedBranchSystemPrompt {

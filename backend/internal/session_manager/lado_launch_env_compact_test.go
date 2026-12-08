@@ -77,7 +77,7 @@ func TestChatSpawnGetsTheCompactWindowAndThePlanFolder(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			launcher := &recordingLauncher{}
-			m, st, _ := newChatManager(launcher)
+			m, st, _ := newChatManager(t, launcher)
 			project := st.projects[string(chatTestProject)]
 			project.Config.Env = map[string]string{domain.LadoClaudeCompactWindowEnv: "900000"}
 			st.projects[string(chatTestProject)] = project
@@ -193,7 +193,7 @@ func TestApplyLadoSetupHomePutsTheCompactWindowOnEveryAgentStart(t *testing.T) {
 	st.sessions["orch"] = domain.SessionRecord{ID: "orch", ProjectID: "lado", Kind: domain.KindOrchestrator, Harness: domain.HarnessClaudeCode}
 	st.sessions["plain"] = domain.SessionRecord{ID: "plain", ProjectID: "other", Harness: domain.HarnessClaudeCode}
 	st.sessions["codex"] = domain.SessionRecord{ID: "codex", ProjectID: "lado", Harness: domain.HarnessCodex}
-	m := New(Deps{Store: st, Agents: switchTestAgents{domain.HarnessClaudeCode: claude, domain.HarnessCodex: fakeAgent{}}})
+	m := New(Deps{Store: st, Agents: testAgentRegistry{domain.HarnessClaudeCode: claude, domain.HarnessCodex: fakeAgent{}}})
 	m.SetLadoLaunchValues(compactValues(t, map[domain.ProjectID]bool{"lado": true}, nil))
 
 	env := map[string]string{"PATH": "/bin", domain.LadoClaudeCompactWindowEnv: "900000"}

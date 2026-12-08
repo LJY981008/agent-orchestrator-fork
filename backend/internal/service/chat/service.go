@@ -3444,8 +3444,7 @@ func (s *Service) relayChatTurn(
 	msg := s.resolveSteerSender(ctx, ports.ChatUserMessage{
 		Text: text, ClientMessageID: clientMessageID,
 		SenderSessionID: options.SenderSessionID, InteractionAt: options.InteractionAt,
-		// LADO fork (#49): LADO's relay labels the message with SenderDisplayName.
-		SenderDisplayName: firstNonEmpty(strings.TrimSpace(options.SenderName), strings.TrimSpace(options.SenderDisplayName)),
+		SenderDisplayName: ladoRelaySenderName(options), // LADO fork (#49)
 		Origin:            domain.MessageOriginAutomation, AuthoredByUser: options.AuthoredByUser,
 	})
 	// A relay never wakes a sleeping session inline: it queues and wakes in the
