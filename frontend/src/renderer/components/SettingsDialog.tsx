@@ -1,7 +1,7 @@
 import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
 import { settingsSurface, type UiSurface } from "../lib/ui-surfaces";
 import type { AppIcon } from "./icons";
-import { Bot, Box, FolderGit2, KeyRound, Loader2, MonitorCog, ScrollText, Share2, TriangleAlert, Wrench } from "@/components/app-icons";
+import { Bot, Box, FolderGit2, KeyRound, Loader2, MonitorCog, NotebookPen, ScrollText, Share2, ShieldCheck, TriangleAlert, Wrench } from "@/components/app-icons";
 import * as Dialog from "@radix-ui/react-dialog";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -24,6 +24,9 @@ import { CloudProjectScriptsSettings, ProjectScriptsSettings } from "./ProjectSc
 import { ProjectInstructionsSettings } from "./ProjectInstructionsSettings";
 import { CloudProjectInstructionsSettings, CloudProjectRepositoriesSettings } from "./CloudProjectLayoutSettings";
 import { CloudProjectSharingSettings } from "./CloudProjectSharingSettings";
+import { LadoProjectRulesSection } from "./lado/LadoProjectRulesSection";
+import { LadoProjectSection } from "./lado/LadoProjectSection";
+import { ProjectMemoSection } from "./settings/ProjectMemoSection";
 import { cloudProjectSettingsQueryKey } from "./CloudProjectSettingsForm";
 import { useCloudCp } from "../hooks/useCloudCp";
 import { isCloudWorkspaceProject } from "../lib/cloud-project-repos";
@@ -140,6 +143,10 @@ function useSettingsLayer(settingsModal: SettingsModal | null, defaultHarnessVie
 
 	const cloudOrgId = explicitCloudOrgId ?? cloudProject?.orgId;
 	const isCloudProjectSettings = displaySettings?.scope === "project" && cloudOrgId !== undefined;
+	// LADO fork: a local project has a LADO page, where its LADO mode is turned
+	// on and off, and a local LADO project a Rules page (docs/LJY-PRD/HARNESS.md §12).
+	const ladoProjectId = localProjectScope && knownLocal && !cloudProject ? projectId : undefined;
+	const ladoProject = useLadoMode(ladoProjectId);
 	// The Cloud project itself, by the query its settings pages load it with,
 	// so they share one read: whichever org it is in, wherever it sits in the
 	// org's list.
@@ -199,6 +206,12 @@ function useSettingsLayer(settingsModal: SettingsModal | null, defaultHarnessVie
 	// own organization shares it, and only once WorkOS enables sharing for it.
 	const canShareProject = isCloudProjectSettings && cloudOrgId === offering.org?.id && offering.features?.includes(SHARE_FEATURE) === true;
 	if (canShareProject) projectSections.push({ id: "sharing", label: t("settings.project.sharing"), icon: Share2 });
+	if (!remoteHostId && !isCloudProjectSettings) {
+		// LADO fork: the orchestrator's project memo (#50), in or out of LADO mode.
+		projectSections.push({ id: "memo", label: t("settings.project.memo"), icon: NotebookPen });
+		if (ladoProjectId) projectSections.push({ id: "lado", label: t("lado.project.title"), icon: ShieldCheck });
+		if (ladoProject) projectSections.push({ id: "rules", label: t("lado.rules.title"), icon: ScrollText });
+	}
 	// A page this project does not offer (an in-app link to Sharing on a project
 	// that cannot share) shows General, not another page's form under its name.
 	// The list is final only once the Cloud lookup and, for a Cloud project, its

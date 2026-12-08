@@ -405,6 +405,8 @@ export interface CommandDetail {
 	query?: string;
 	cwd?: string;
 	output?: string;
+	/** LADO chat retention emptied the stored output; only the summary is left. */
+	outputPruned?: boolean;
 	/**
 	 * Provider output aggregation was observed to drop leading bytes even on tiny
 	 * commands, so this display data is not an authoritative record of what ran.

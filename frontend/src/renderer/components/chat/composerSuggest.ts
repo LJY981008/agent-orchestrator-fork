@@ -129,9 +129,17 @@ function looseScore(value: string, query: string, base: number): number | null {
 	return null;
 }
 
+/**
+ * LADO fork (#40): what a row inserts: a `/skill` chip, a worktree path chip,
+ * or an `@browser` mention chip. The row decides, not the trigger: an `@` menu
+ * holds both files and mentions, and a mention value can equal a file path.
+ * A row without a kind inserts a chip of its trigger's kind.
+ */
+export type SuggestionKind = "skill" | "file" | "mention";
+
 /** One row in the suggestion menu. */
 export interface Suggestion {
-	kind: SuggestionKind;
+	kind?: SuggestionKind;
 	/** The value a selection inserts; unique within its kind. */
 	value: string;
 	/** The label shown. A `/` row shows the name without its slash or `skill:` prefix. */
@@ -144,6 +152,8 @@ export interface Suggestion {
 	section?: string;
 	/** A person or team: picking it makes a mention chip instead of inserting `value`. */
 	mention?: ComposerMention;
+	/** LADO fork: the text the chip sends, when it is not the kind's default. */
+	wire?: string;
 }
 
 /**

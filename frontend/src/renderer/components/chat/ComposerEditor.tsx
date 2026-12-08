@@ -59,7 +59,7 @@ import {
 	type JSX,
 	type KeyboardEvent,
 } from "react";
-import { Box, Image as ImageIcon } from "@/components/app-icons";
+import { Box, Globe, Image as ImageIcon } from "@/components/app-icons";
 import { useTranslation } from "react-i18next";
 import { continuesMentionName, mentionSplitter, mentionText, uniqueMentions, type ComposerMention } from "../../lib/cloud-mentions";
 import { cn } from "../../lib/utils";
@@ -78,7 +78,7 @@ import {
 	precedesComposerUrlInvalidly,
 	splitComposerLinks,
 } from "./composerLinks";
-import { findActiveTrigger, skillCommandName, type TriggerKind } from "./composerSuggest";
+import { findActiveTrigger, skillCommandName, type Suggestion, type TriggerKind } from "./composerSuggest";
 import { listBackspace, listEnter, listIndent, type LinePrefixEdit } from "./composerLists";
 import { splitInlineImagePaths } from "./messageAttachments";
 import type { ComposerSentToken } from "./sentComposerTokens";
@@ -110,18 +110,15 @@ export type ComposerEditorSnapshot = {
 export type ComposerPromptSuggestion = { id: string; text: string; onDismiss?: () => void };
 
 /**
- * A chip to insert for the active trigger. A bare string is a value of the
- * trigger's own kind (`/` → skill, `@` → file); a row says its kind itself, and
- * may carry the exact text its chip sends.
+ * LADO fork (#40): a chip a row names itself (an `@browser` mention), with the
+ * exact text it sends. A bare string is a value of the trigger's own kind
+ * (`/` → skill, `@` → file); a ComposerMention is a person or team.
  */
-export type ComposerToken = string | Pick<Suggestion, "kind" | "value" | "wire">;
+export type ComposerRowToken = Required<Pick<Suggestion, "kind">> & Pick<Suggestion, "value" | "wire">;
 
-/**
- * What a completion key does: insert a chip, or `{ drop: true }` to remove the
- * typed trigger (for a row that cannot be used right now) without inserting
- * anything.
- */
-export type ComposerCompletion = ComposerToken | { drop: true };
+function isRowToken(value: string | ComposerMention | ComposerRowToken): value is ComposerRowToken {
+	return typeof value === "object" && (value.kind === "skill" || value.kind === "file" || value.kind === "mention");
+}
 
 export type ComposerEditorHandle = {
 	focus(): void;
@@ -136,7 +133,7 @@ export type ComposerEditorHandle = {
 	/** Where a collapsed caret sits relative to the whole text; undefined for a range. */
 	caretBoundary(): { atStart: boolean; atEnd: boolean } | undefined;
 	/** Replaces the trigger with a chip: a file or skill by its value, or a person or team. */
-	insertToken(trigger: ComposerTrigger, value: string | ComposerMention): void;
+	insertToken(trigger: ComposerTrigger, value: string | ComposerMention | ComposerRowToken): void;
 	appendText(text: string): void;
 	/** Removes the typed `/query` or `@query`, for a completion that runs instead of inserting. */
 	removeTrigger(trigger: ComposerTrigger): void;
@@ -257,7 +254,8 @@ function ComposerLinkChip({ href }: { href: string }) {
 	);
 }
 
-type TokenKind = "skill" | "file" | "image" | "person" | "team" | "link";
+// LADO fork (#40): "mention" is an `@browser` chip; people and teams are "person" and "team".
+type TokenKind = "skill" | "file" | "image" | "person" | "team" | "link" | "mention";
 
 const completionHandledEvents = new WeakSet<Event>();
 const PROGRAMMATIC_TEXT_UPDATE_TAG = "ao:composer-programmatic-text";
@@ -409,7 +407,7 @@ class ComposerTokenNode extends DecoratorNode<JSX.Element> {
 				/>
 			);
 		}
-		const Icon = this.__kind === "skill" ? Box : composerFileIcon(this.__value);
+		const Icon = this.__kind === "skill" ? Box : this.__kind === "mention" ? Globe : composerFileIcon(this.__value);
 		return (
 			<span
 				data-composer-token={this.__kind}
@@ -417,7 +415,7 @@ class ComposerTokenNode extends DecoratorNode<JSX.Element> {
 				contentEditable={false}
 				className={cn(
 					"mx-0.5 inline-flex items-center gap-1 rounded-md border border-border-strong bg-interactive-hover px-1.5 py-0.5 align-middle text-[0.9em] leading-none select-none",
-					this.__kind === "skill"
+					this.__kind === "skill" || this.__kind === "mention"
 						? "text-logo-accent-text"
 						: "text-foreground",
 				)}
@@ -429,8 +427,10 @@ class ComposerTokenNode extends DecoratorNode<JSX.Element> {
 	}
 }
 
-function $createComposerTokenNode(kind: TokenKind, value: string): ComposerTokenNode {
+function $createComposerTokenNode(kind: TokenKind, value: string, sends?: string): ComposerTokenNode {
 	if (kind === "image" || kind === "link") return new ComposerTokenNode(kind, value, value, value);
+	// LADO fork (#40): a mention shows `@value` and sends the sentence its row carries.
+	if (kind === "mention") return new ComposerTokenNode(kind, value, `@${value}`, sends ?? `@${value}`);
 	const wire = kind === "skill" ? `/${value}` : /\s/.test(value) ? `"${value}"` : value;
 	const slash = value.lastIndexOf("/");
 	// A `skill:` command reads as `/name` like every other agent's; the wire still
@@ -540,28 +540,20 @@ function $removeComposerTrigger(trigger: ComposerTrigger): boolean {
 	return true;
 }
 
-function $insertComposerToken(trigger: ComposerTrigger, value: string | ComposerMention): boolean {
+function $insertComposerToken(trigger: ComposerTrigger, value: string | ComposerMention | ComposerRowToken): boolean {
 	const node = $getNodeByKey<LexicalNode>(trigger.nodeKey);
-	if (!$isTextNode(node)) return undefined;
-	const expected = `${trigger.kind === "skill" ? "/" : "@"}${trigger.query}`;
-	return node.getTextContent().slice(trigger.start, trigger.end) === expected ? node : undefined;
-}
-
-function $removeComposerTrigger(trigger: ComposerTrigger): boolean {
-	const node = $triggerNode(trigger);
-	if (!node) return false;
-	node.spliceText(trigger.start, trigger.end - trigger.start, "", true);
-	return true;
-}
-
-function $insertComposerToken(trigger: ComposerTrigger, chosen: ComposerToken): boolean {
-	const node = $triggerNode(trigger);
-	if (!node) return false;
+	if (!$isTextNode(node)) return false;
 	const text = node.getTextContent();
+	const expected = `${trigger.kind === "skill" ? "/" : "@"}${trigger.query}`;
+	if (text.slice(trigger.start, trigger.end) !== expected) return false;
 
 	const before = text.slice(0, trigger.start);
 	const after = text.slice(trigger.end);
-	const token = typeof value === "string" ? $createComposerTokenNode(trigger.kind, value) : $createMentionNode(value);
+	const token = typeof value === "string"
+		? $createComposerTokenNode(trigger.kind, value)
+		: isRowToken(value)
+			? $createComposerTokenNode(value.kind, value.value, value.wire)
+			: $createMentionNode(value);
 	const tail = $createTextNode(/^\s/.test(after) ? after : ` ${after}`);
 	if (before) {
 		const head = $createTextNode(before);
@@ -973,7 +965,7 @@ const EditorBridge = forwardRef<
 		/** The mentions a restored draft held, made chips again where their text is. */
 		savedMentions: () => readonly ComposerMention[];
 		onChange: (snapshot: ComposerEditorSnapshot) => void;
-		onComplete: (snapshot: ComposerEditorSnapshot, key: "Enter" | "Tab") => string | ComposerMention | typeof CONSUME_TRIGGER | undefined;
+		onComplete: (snapshot: ComposerEditorSnapshot, key: "Enter" | "Tab") => string | ComposerMention | ComposerRowToken | typeof CONSUME_TRIGGER | undefined;
 		onEnter: (snapshot: ComposerEditorSnapshot, event: globalThis.KeyboardEvent) => boolean;
 	}
 >(function EditorBridge({ disabled, enterSends, promptSuggestion, onDismissSuggestion, onEmptyChange, attachedImages, savedMentions, onChange, onComplete, onEnter }, ref) {
@@ -1285,11 +1277,6 @@ const EditorBridge = forwardRef<
 					$insertComposerToken(trigger, token);
 				}, { discrete: true });
 			},
-			removeTrigger: (trigger) => {
-				editor.update(() => {
-					$removeComposerTrigger(trigger);
-				}, { discrete: true });
-			},
 			appendText: (text) => {
 				editor.update(() => {
 					$getRoot().selectEnd();
@@ -1598,7 +1585,7 @@ export const ComposerEditor = forwardRef<
 		/** A short box (one line at rest), for a reply rather than a message to the agent. */
 		compact?: boolean;
 		onChange: (snapshot: ComposerEditorSnapshot) => void;
-		onComplete: (snapshot: ComposerEditorSnapshot, key: "Enter" | "Tab") => string | ComposerMention | typeof CONSUME_TRIGGER | undefined;
+		onComplete: (snapshot: ComposerEditorSnapshot, key: "Enter" | "Tab") => string | ComposerMention | ComposerRowToken | typeof CONSUME_TRIGGER | undefined;
 		onEnter: (snapshot: ComposerEditorSnapshot, event: globalThis.KeyboardEvent) => boolean;
 		onCompositionChange: (isComposing: boolean) => void;
 		onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;

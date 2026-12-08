@@ -102,6 +102,10 @@ vi.mock("./TaskComposer", () => ({
 		renderAgentControl: () => null,
 		renderModelControl: () => null,
 		renderEffortControl: () => null,
+		// LADO fork: not a LADO project, and known to be one or not from the start.
+		ladoMode: false,
+		ladoModeKnown: true,
+		createLadoIssue: async () => [],
 	}),
 }));
 vi.mock("../hooks/useCloudOffering", () => ({ useCloudOffering: () => h.offering }));

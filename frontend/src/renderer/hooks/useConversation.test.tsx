@@ -1,5 +1,5 @@
 import { render, renderHook, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -35,6 +35,8 @@ import {
 } from "./useConversation";
 import { workspaceQueryKey } from "./useWorkspaceQuery";
 import { savedConversationQueryKey } from "../lib/local-chat-cache";
+import type { WorkspaceSummary } from "../types/workspace";
+import type { ConversationSnapshot } from "../types/conversation";
 import { ChatWorkspace } from "../components/chat/ChatWorkspace";
 import { KeepRecentAlive } from "../components/KeepRecentAlive";
 import { TooltipProvider } from "../components/ui/tooltip";
@@ -2347,7 +2349,7 @@ describe("local conversation safety-net refresh", () => {
 		await advance(100);
 		expect(getMock).toHaveBeenCalledTimes(2);
 		expect(getMock).toHaveBeenLastCalledWith("/api/v1/sessions/{sessionId}/conversation", {
-			params: { path: { sessionId: "ao-1" }, query: { beforeSequence: undefined, limit: 200 } },
+			params: { path: { sessionId: "ao-1" }, query: { beforeSequence: undefined, limit: 30 } },
 			signal: expect.any(AbortSignal),
 		});
 		expect(hasPendingApproval(result.current.snapshot)).toBe(true);
@@ -2383,7 +2385,9 @@ describe("local conversation safety-net refresh", () => {
 		expect(hasPendingApproval(result.current.snapshot)).toBe(true);
 	});
 
-	it("reads the live page on remount even while the cached query is fresh", async () => {
+	it("reads the live page on the first poll after a remount while the cached query is fresh", async () => {
+		// Opening a cached chat reads only when an event marked it stale (upstream);
+		// the poll still brings a missed approval in without a send.
 		getMock.mockResolvedValueOnce({ data: IDLE_WIRE, error: undefined }).mockResolvedValue({ data: withPendingApproval(IDLE_WIRE), error: undefined });
 		const { Wrapper } = clientWithWrapper(60_000);
 		const first = renderHook(() => useConversation("ao-1"), { wrapper: Wrapper });
@@ -2393,6 +2397,8 @@ describe("local conversation safety-net refresh", () => {
 
 		const { result } = renderHook(() => useConversation("ao-1"), { wrapper: Wrapper });
 		await advance(0);
+		expect(getMock).toHaveBeenCalledTimes(1);
+		await advance(15_000);
 		expect(getMock).toHaveBeenCalledTimes(2);
 		expect(hasPendingApproval(result.current.snapshot)).toBe(true);
 	});

@@ -8,6 +8,7 @@ import { useCloudSession } from "../lib/cloud-session";
 import { useCloudProjectsQuery, useSharedCloudWorkspacesQuery, workspaceQueryKey, workspaceQueryKeyForHost } from "../hooks/useWorkspaceQuery";
 import { CODER_PROVIDER, projectSandboxProvider } from "../lib/cloud-offering";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
+import { newChatDraftScope, readChatSessionDraft, writeChatComposerText } from "../lib/chat-drafts";
 import { useUiStore } from "../stores/ui-store";
 import { CLOUD_STANDALONE_WORKSPACE_ID, STANDALONE_WORKSPACE_ID, type WorkspaceSummary } from "../types/workspace";
 import { NewTaskDialog } from "./NewTaskDialog";
@@ -27,7 +28,7 @@ export function NewTaskNavigator() {
 	const queryClient = useQueryClient();
 	const newTaskRequest = useUiStore((state) => state.newTaskRequest);
 	const lastNonce = useRef(newTaskRequest?.nonce ?? 0);
-	const [dialog, setDialog] = useState<{ open: boolean; projectId?: string; hostId?: string }>({ open: false });
+	const [dialog, setDialog] = useState<{ open: boolean; projectId?: string; hostId?: string; prompt?: string }>({ open: false });
 	const cloudProjectsQuery = useCloudProjectsQuery();
 	const sharedWorkspacesQuery = useSharedCloudWorkspacesQuery();
 	const cloudProjects = cloudProjectsQuery.data;
@@ -53,7 +54,7 @@ export function NewTaskNavigator() {
 
 	useEffect(() => {
 		if (!newTaskRequest || newTaskRequest.nonce === lastNonce.current) return;
-		const { projectId, hostId, report } = newTaskRequest;
+		const { projectId, hostId, report, prompt } = newTaskRequest;
 		const cloudProject = hostId ? undefined : cloudProjects?.find((project) => project.id === projectId);
 		// A request for a project the lists can't place yet waits for them, so it
 		// never opens a new task in an agent (the shortcut on an agent's session
@@ -85,8 +86,18 @@ export function NewTaskNavigator() {
 		const target = cloudProject?.standaloneAgent ? CLOUD_STANDALONE_WORKSPACE_ID : sharedAgent ? STANDALONE_WORKSPACE_ID : projectId;
 		if (cloudProject && !cloudProject.standaloneAgent && projectSandboxProvider(cloudProject.config, cloudOffering) === CODER_PROVIDER) {
 			// An open dialog keeps its form rather than retargeting to another project.
-			setDialog((current) => current.open ? current : { open: true, projectId, hostId });
+			setDialog((current) => current.open ? current : { open: true, projectId, hostId, prompt });
 			return;
+		}
+		// LADO fork: a request with a prompt (a repository file's Edit) starts the
+		// new chat with it, above whatever was already typed there.
+		if (prompt) {
+			const scope = newChatDraftScope(hostId);
+			const draft = readChatSessionDraft(scope).composer.text;
+			if (!draft.includes(prompt)) {
+				writeChatComposerText(scope, draft.trim() ? `${prompt}\n\n${draft}` : prompt);
+				useUiStore.setState((state) => ({ newChatDraftRevision: state.newChatDraftRevision + 1 }));
+			}
 		}
 		void navigate({
 			to: "/new",
@@ -111,6 +122,8 @@ export function NewTaskNavigator() {
 			open={dialog.open}
 			projectId={dialog.projectId}
 			hostId={dialog.hostId}
+			initialPrompt={dialog.prompt}
+			onIssueTasksCreated={(createdIn) => void navigate({ to: "/projects/$projectId", params: { projectId: createdIn } })}
 			onProjectChange={(projectId) => setDialog((current) => ({ ...current, projectId }))}
 			onCreated={(sessionId) => void handleCreated(sessionId)}
 			onOpenChange={(open) => setDialog((current) => ({ ...current, open }))}

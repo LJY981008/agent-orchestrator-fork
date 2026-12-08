@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoRepositories } from "../../hooks/useLado";
 import { ladoErrorText } from "../../lib/lado-errors";
+import { cn } from "../../lib/utils";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 
 const rememberedKey = (projectId: string) => `lado.issueRepository.${projectId}`;
@@ -46,15 +47,21 @@ export function LadoComposerContext({
 	issueRepository,
 	disabled,
 	onImport,
+	placement = "composer",
 }: {
 	issueRepository: LadoIssueRepository;
 	disabled: boolean;
 	onImport: () => void;
+	/** "tray" sits in the new chat page's row under the chat box, beside the project picker. */
+	placement?: "composer" | "tray";
 }) {
 	const { t } = useTranslation();
 	const { query, repositories, selected, choose } = issueRepository;
 	return (
-		<div className="flex min-w-0 items-center gap-2 px-4 pt-3 text-2xs text-muted-foreground">
+		<div
+			className={cn("flex min-w-0 items-center gap-2 text-2xs text-muted-foreground", placement === "tray" ? "flex-1 px-2" : "px-4 pt-3")}
+			data-testid="lado-composer-context"
+		>
 			{query.isError ? (
 				<span className="min-w-0 flex-1 truncate text-destructive" role="alert" title={ladoErrorText(t, query.error)}>
 					{ladoErrorText(t, query.error)}

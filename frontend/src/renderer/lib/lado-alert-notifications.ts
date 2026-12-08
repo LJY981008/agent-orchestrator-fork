@@ -93,7 +93,9 @@ type NotifyDeps = {
 
 const defaultDeps: NotifyDeps = {
 	fetchAlerts: (projectId, taskId) => fetchLadoAlerts(projectId, { taskId }, 50),
-	show: (notification) => aoBridge.notifications.show(notification),
+	show: async (notification) => {
+		await aoBridge.notifications.show(notification);
+	},
 	now: () => Date.now(),
 };
 

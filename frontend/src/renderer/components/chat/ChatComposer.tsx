@@ -87,8 +87,36 @@ import {
 	type ComposerImage,
 	type ComposerEditorSnapshot,
 	type ComposerPromptSuggestion,
+	type ComposerRowToken,
 	type ComposerTrigger,
 } from "./ComposerEditor";
+import { browserOffNotice, rankBrowserMentions, type BrowserMentionState } from "./browserMention";
+import { chatUnavailableCommandNotice } from "./chatCommands";
+
+/** LADO fork (#50): what an orchestrator's `/clear` did with the project memo. */
+export type ClearMemoOutcome = { status: "saved" } | { status: "failed"; reason: string };
+
+/**
+ * Reads the memo outcome from a `/clear` response. Only saved and failed are
+ * worth a line: skipped (a worker, or nothing to hand off) and a daemon that
+ * does not write memos answer as before.
+ */
+export function clearMemoOutcome(result: unknown): ClearMemoOutcome | null {
+	if (typeof result !== "object" || result === null) return null;
+	const memo = (result as { memo?: { status?: unknown; code?: unknown; message?: unknown } | null }).memo;
+	if (!memo) return null;
+	if (memo.status === "saved") return { status: "saved" };
+	if (memo.status !== "failed") return null;
+	const reason = typeof memo.message === "string" && memo.message.trim()
+		? memo.message.trim().replace(/[.。]+$/u, "")
+		: typeof memo.code === "string" ? memo.code : "";
+	return { status: "failed", reason };
+}
+
+/** LADO fork (#40): the chip a row that names its own kind inserts (an `@browser` mention). */
+function rowToken(row: Suggestion | undefined): ComposerRowToken | undefined {
+	return row?.kind === "mention" ? { kind: "mention", value: row.value, wire: row.wire } : undefined;
+}
 import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
 import { messageTokenScope, recordSentComposerTokens, sessionTokenScope } from "./sentComposerTokens";
 import { composerModelPicker, openComposerModelPicker } from "../../lib/composer-shortcuts";
@@ -385,6 +413,7 @@ export const ChatComposer = memo(function ChatComposer({
 	clearing,
 	clearWritesMemo = false,
 	onOpenProjectMemo,
+	browserMention,
 	autoFocusKey,
 	autoFocus = true,
 	draftSessionId,
@@ -1052,10 +1081,17 @@ export const ChatComposer = memo(function ChatComposer({
 				description: "Choose the agent, model and effort",
 				source: "AO",
 			}] : []),
+			// LADO fork (#40): AO's own /clear.
+			...(onClear ? [{
+				name: "clear",
+				displayName: "clear",
+				description: "Start a fresh agent context; the timeline stays",
+				source: "AO",
+			}] : []),
 		];
 		if (own.length === 0) return skills;
 		return [...own, ...skills.filter((skill) => !own.some((command) => command.name === skill.name))];
-	}, [compactUnavailable, offersModelCommand, onCompact, skills]);
+	}, [compactUnavailable, offersModelCommand, onClear, onCompact, skills]);
 
 	// After the key or click that chose /model has finished, so it cannot also
 	// act on the menu that opens.
@@ -1088,19 +1124,23 @@ export const ChatComposer = memo(function ChatComposer({
 				: slashCommands;
 			return rankSkills(commands, currentTrigger.query);
 		}
-		const files = rankFiles(filePaths, currentTrigger.query);
+		// LADO fork (#40): `@browser` rows lead; there are at most five, and a long
+		// file list would bury them.
+		const browserRows = browserMention ? rankBrowserMentions(currentTrigger.query) : [];
+		const files = [...browserRows, ...rankFiles(filePaths, currentTrigger.query)];
 		// A path query (a slash or a dot) is about files: people and teams hide.
 		if (!mentionsOffered || isPathQuery(currentTrigger.query)) return files;
 		return [
+			...browserRows,
 			...mentionSuggestions(mentionCandidates, currentTrigger.query, mentionSelf, {
 				inSession: t("mention.section.inSession"),
 				teams: t("mention.section.teams"),
 				workspace: mentionWorkspaceName ? t("mention.section.workspace", { name: mentionWorkspaceName }) : t("mention.section.workspaceUnnamed"),
 				hereNow: t("mention.hereNow"),
 			}),
-			...files.map((file) => ({ ...file, section: t("mention.section.files") })),
+			...files.slice(browserRows.length).map((file) => ({ ...file, section: t("mention.section.files") })),
 		].slice(0, MAX_SUGGESTIONS);
-	}, [slashCommands, filePaths, offersModelCommand, modelMenuUsable, mentionsOffered, mentionCandidates, mentionSelf, mentionWorkspaceName, t]);
+	}, [slashCommands, filePaths, offersModelCommand, modelMenuUsable, mentionsOffered, mentionCandidates, mentionSelf, mentionWorkspaceName, t, browserMention]);
 
 	const suggestions: Suggestion[] = useMemo(
 		() => suggestionsFor(trigger),
@@ -1939,10 +1979,16 @@ export const ChatComposer = memo(function ChatComposer({
 		if (currentTrigger.kind === "skill") markSlashPick();
 		else markMentionPick();
 		const opensModelMenu = currentTrigger.kind === "skill" && value === MODEL_COMMAND && modelMenuUsable();
+		const row = item ?? suggestionsFor(currentTrigger).find((suggestion) => suggestion.value === value);
+		// LADO fork (#40): no chip for a tool this controller does not have: the
+		// typed `@que` goes, and the composer says how to turn it on.
+		const notice = unusableMention(row);
 		if (opensModelMenu) editor.current?.removeTrigger(currentTrigger);
-		else {
-			const mention = suggestionsFor(currentTrigger).find((suggestion) => suggestion.value === value)?.mention;
-			editor.current?.insertToken(currentTrigger, mention ?? value);
+		else if (notice) {
+			editor.current?.removeTrigger(currentTrigger);
+			setComposerNotice(notice);
+		} else {
+			editor.current?.insertToken(currentTrigger, row?.mention ?? rowToken(row) ?? value);
 		}
 		triggerRef.current = undefined;
 		previousTrigger.current = undefined;
@@ -1952,7 +1998,7 @@ export const ChatComposer = memo(function ChatComposer({
 		dismissedKeyRef.current = null;
 		setDismissedKey(null);
 		if (opensModelMenu) openModelMenu();
-	}, [markMentionPick, markSlashPick, modelMenuUsable, openModelMenu, suggestionsFor]);
+	}, [markMentionPick, markSlashPick, modelMenuUsable, openModelMenu, suggestionsFor, unusableMention]);
 
 	useEffect(() => {
 		if (isComposing || !trigger || trigger.kind !== "skill" || trigger.key === dismissedKey) return;
@@ -1987,7 +2033,7 @@ export const ChatComposer = memo(function ChatComposer({
 	}, [submitting]);
 
 	const completeFromEditor = useCallback(
-		(snapshot: ComposerEditorSnapshot, key: "Enter" | "Tab"): string | ComposerMention | typeof CONSUME_TRIGGER | undefined => {
+		(snapshot: ComposerEditorSnapshot, key: "Enter" | "Tab"): string | ComposerMention | ComposerRowToken | typeof CONSUME_TRIGGER | undefined => {
 			const currentTrigger = snapshot.trigger;
 			if (!currentTrigger) return undefined;
 			if (key === "Enter" && snapshot.text.trim() === "/compact" && onCompact) {
@@ -2014,9 +2060,14 @@ export const ChatComposer = memo(function ChatComposer({
 				openModelMenu();
 				return CONSUME_TRIGGER;
 			}
-			return chosen.mention ?? chosen.value;
+			const notice = unusableMention(chosen);
+			if (notice) {
+				setComposerNotice(notice);
+				return CONSUME_TRIGGER;
+			}
+			return chosen.mention ?? rowToken(chosen) ?? chosen.value;
 		},
-		[markMentionPick, markSlashPick, modelMenuUsable, onCompact, openModelMenu, skills, suggestionsFor],
+		[markMentionPick, markSlashPick, modelMenuUsable, onClear, onCompact, openModelMenu, skills, suggestionsFor, unusableMention],
 	);
 
 	function submit(event?: FormEvent, forceSteer?: boolean, input?: SendInput): Promise<void> {
@@ -2029,6 +2080,7 @@ export const ChatComposer = memo(function ChatComposer({
 			if (savingQueuedEdit) return;
 			const draft = textRef.current.trim();
 			if (draft === "/compact" && onCompact) return;
+			if (draft === "/clear" && onClear) return;
 			if (input && !typingLocked && (draft || fileAttachments.attachments.length > 0 || contextReferences.length > 0)) {
 				uiUsage.messageSent(input, forceSteer && canSteerDraft ? "steer" : queuesDraft ? "queue" : "send", fileAttachments.attachments.length > 0);
 			}
@@ -2152,6 +2204,8 @@ export const ChatComposer = memo(function ChatComposer({
 		setSendError(null);
 		setSteerOutcomeNotice(null);
 		setArtifactReadError(null);
+		setComposerNotice(null);
+		setClearMemo(null);
 
 		if (!recoveringDelivery && !savingQueuedEdit && body === "/compact" && onCompact) {
 			if (fileReferences.length) { setSendError({ message: "chat.draft.fileReferencesCompactUnsupported", code: "FILE_REFERENCES_UNSUPPORTED" }); return; }
@@ -2186,6 +2240,48 @@ export const ChatComposer = memo(function ChatComposer({
 				setSubmitting(false);
 			}
 			return;
+		}
+
+		// LADO fork (#40): AO's /clear starts a fresh agent context; the timeline stays.
+		if (!recoveringDelivery && !savingQueuedEdit && body === "/clear" && onClear) {
+			if (draftScope && !mutationToken) return;
+			let mutationFinished = false;
+			setSubmitting(true);
+			try {
+				if (clearing) {
+					setSendError({ message: "The agent's context is already being cleared.", code: "SEND_REJECTED" });
+					return;
+				}
+				const cleared = await onClear();
+				// The context is cleared either way; a memo that could not be saved
+				// is a caveat to show, not a failed /clear.
+				setClearMemo(clearMemoOutcome(cleared));
+				clearAcceptedDraft(composerRevision.current, mutationToken);
+				mutationFinished = true;
+				submitAccepted.current = true;
+				setDismissedKey(null);
+				setHighlighted(0);
+			} catch (error) {
+				// The daemon says why: a running turn, or a controller that is not ready.
+				setSendError({ message: apiErrorMessage(error, "The agent's context could not be cleared. Try again."), code: "SEND_FAILED" });
+			} finally {
+				if (draftScope && mutationToken && !mutationFinished) {
+					cancelChatComposerMutation(draftScope, mutationToken);
+				}
+				setSubmitting(false);
+			}
+			return;
+		}
+
+		// LADO fork (#40): a terminal-only command would reach the model as plain
+		// text. Say where it works and keep the draft. A queued edit or a delivery
+		// being recovered was already accepted as a message, so it is never held back.
+		if (!recoveringDelivery && !savingQueuedEdit) {
+			const notice = chatUnavailableCommandNotice(body, skills);
+			if (notice) {
+				setComposerNotice(notice);
+				return;
+			}
 		}
 
 		const textPastes = [...pendingTextPastes.current];
@@ -2686,7 +2782,7 @@ export const ChatComposer = memo(function ChatComposer({
 			void submit(undefined, wantsSteer, "keyboard");
 			return true;
 		},
-		[canSteerDraft, canSteerNext, enterSends, fileAttachments, messageByteLimit, onCompact, pick, suggestionsFor],
+		[canSteerDraft, canSteerNext, enterSends, fileAttachments, messageByteLimit, onClear, onCompact, pick, suggestionsFor],
 	);
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -3281,6 +3377,39 @@ export const ChatComposer = memo(function ChatComposer({
 				{steerRefusal ?? steerOutcomeNotice ? (
 					<p role="status" className="px-1.5 text-xs leading-snug text-warning">
 						{translateDraft(steerRefusal ?? steerOutcomeNotice)}
+					</p>
+				) : null}
+				{/* LADO fork (#40, #50): guidance instead of a send or a chip, and what /clear did with the memo. */}
+				{composerNotice ? (
+					<p role="status" className="px-1.5 text-xs leading-snug text-muted-foreground">
+						{composerNotice}
+					</p>
+				) : null}
+				{clearing && clearWritesMemo ? (
+					<p role="status" data-testid="clear-memo-pending" className="px-1.5 text-xs leading-snug text-muted-foreground">
+						Writing the project memo before clearing. This can take a minute or two.
+					</p>
+				) : null}
+				{clearMemo?.status === "failed" ? (
+					<p role="alert" data-testid="clear-memo-failed" className="px-1.5 text-xs leading-snug text-warning">
+						Context cleared, but the project memo was not saved{clearMemo.reason ? `: ${clearMemo.reason}` : ""}. The previous memo is kept.
+					</p>
+				) : null}
+				{clearMemo?.status === "saved" ? (
+					<p role="status" data-testid="clear-memo-saved" className="px-1.5 text-xs leading-snug text-muted-foreground">
+						Context cleared. Project memo saved.
+						{onOpenProjectMemo ? (
+							<>
+								{" "}
+								<button
+									type="button"
+									className="text-foreground underline underline-offset-2 hover:text-primary"
+									onClick={onOpenProjectMemo}
+								>
+									<span className="text-xs">Open memo</span>
+								</button>
+							</>
+						) : null}
 					</p>
 				) : null}
 

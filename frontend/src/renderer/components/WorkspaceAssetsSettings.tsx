@@ -5,13 +5,13 @@
 // at once to the project's config.workspaceAssets; the patterns are edited in
 // a dialog, one per line.
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
-import { X } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useRestoreFocusOnClose } from "../hooks/useRestoreFocusOnClose";
-import { apiClient, apiErrorMessage } from "../lib/api-client";
+import { apiClient } from "../lib/api-client";
+import { apiErrorException } from "../lib/api-error-exception";
 import { cn } from "../lib/utils";
 import { SettingsOptionMenu } from "./settings/SettingsOptionMenu";
 import { SettingsRow } from "./settings/SettingsRow";
@@ -27,6 +27,7 @@ import {
 	settingsDialogFooterClass,
 	settingsDialogHeaderClass,
 } from "./ui/dialog";
+import { CloseButton } from "./ui/close-button";
 
 type Project = components["schemas"]["Project"];
 type WorkspaceAssetsConfig = components["schemas"]["DomainWorkspaceAssetsConfig"];
@@ -59,7 +60,6 @@ const MAX_EXCLUDE = 100;
 /** How many patterns the row lists before the count speaks for the rest. */
 const LISTED = 12;
 
-const compactButtonClass = "h-8 rounded-[10px] px-4 text-sm";
 
 /** What the card saves: exclude null keeps the daemon's defaults (no exclude key). */
 export type WorkspaceAssetsChoice = { exclude: string[] | null; absoluteLinks: AbsoluteLinks };
@@ -108,7 +108,7 @@ export function WorkspaceAssetsSettings({ project }: { project: Project }) {
 			// Save over the latest settings, so a change made elsewhere since this
 			// screen loaded is kept; only workspaceAssets is replaced.
 			const current = await apiClient.GET("/api/v1/projects/{id}", { params: { path: { id: project.id } } });
-			if (current.error) throw new Error(apiErrorMessage(current.error));
+			if (current.error) throw apiErrorException(current.error);
 			if (current.data?.status !== "ok" || !current.data.project) throw new Error(t("settings.project.degraded"));
 			const latest = current.data.project as Project;
 			const rest = { ...latest.config };
@@ -119,7 +119,7 @@ export function WorkspaceAssetsSettings({ project }: { project: Project }) {
 				params: { path: { id: project.id } },
 				body: { displayName: latest.name, config },
 			});
-			if (error) throw new Error(apiErrorMessage(error));
+			if (error) throw apiErrorException(error);
 			return { ...latest, config };
 		},
 		onSuccess: (saved) => {
@@ -249,9 +249,7 @@ function ExcludeDialog({
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
 				<DialogClose asChild>
-					<button type="button" disabled={busy} className="settings-dialog-close-button settings-close-button" aria-label={t("common.close")}>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("settings.project.workspaceAssetsExclude")}</DialogTitle>
@@ -298,18 +296,18 @@ function ExcludeDialog({
 						{stored.exclude === null ? null : (
 							<Button
 								type="button"
-								variant="footer"
-								className={cn(compactButtonClass, "mr-auto")}
+								variant="secondary"
+								className="mr-auto"
 								disabled={busy}
 								onClick={() => update.mutate({ exclude: null, absoluteLinks: stored.absoluteLinks }, { onSuccess: close })}
 							>
 								{t("settings.project.workspaceAssetsExcludeReset")}
 							</Button>
 						)}
-						<Button type="button" variant="footer" className={compactButtonClass} disabled={busy} onClick={close}>
+						<Button type="button" variant="secondary" disabled={busy} onClick={close}>
 							{t("confirm.cancel")}
 						</Button>
-						<Button type="submit" variant="footer-primary" className={compactButtonClass} disabled={busy || !dirty || tooMany}>
+						<Button type="submit" variant="primary" disabled={busy || !dirty || tooMany}>
 							{t("settings.project.workspaceAssetsExcludeSave")}
 						</Button>
 					</div>

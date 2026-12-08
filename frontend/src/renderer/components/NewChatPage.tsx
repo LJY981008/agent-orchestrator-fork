@@ -52,6 +52,9 @@ import { cn } from "../lib/utils";
 import { useSessionLinkNavigation } from "../lib/use-session-link-navigation";
 import { MAX_CLOUD_CP_BINARY_BYTES } from "../../shared/cloud-binary";
 import { TryCloudNudge } from "./nudges/Nudges";
+import { LadoComposerContext, useLadoIssueRepository } from "./lado/LadoComposerContext";
+import { LadoImportIssuesDialog } from "./lado/LadoImportIssuesDialog";
+import { ladoErrorText } from "../lib/lado-errors";
 
 /**
  * New task as a chat that has no session yet. The first send creates the
@@ -82,6 +85,19 @@ export function NewChatPage({ projectId, hostId, report }: { projectId: string; 
 	// Sends read the latest render's launch, not the one they started in.
 	const taskRef = useRef(task);
 	taskRef.current = task;
+	// LADO fork: in a LADO project the brief becomes an issue on the project's
+	// repository instead of a session (docs/LJY-PRD/TDD.md §5.1); the board
+	// then shows the task in its plan lane.
+	const ladoMode = task.ladoMode;
+	const issueRepository = useLadoIssueRepository(projectId, ladoMode);
+	const issueRepositoryRef = useRef(issueRepository);
+	issueRepositoryRef.current = issueRepository;
+	const [importOpen, setImportOpen] = useState(false);
+	const [issueSending, setIssueSending] = useState(false);
+	const openLadoBoard = (createdIn: string) => {
+		if (!mounted.current) return;
+		void navigate({ to: "/projects/$projectId", params: { projectId: createdIn }, replace: true });
+	};
 	const stalePick = Boolean(task.account?.value && hostAccounts.data && !accountRows.some((row) => row.id === task.account?.value && agentAccountUsable(row)));
 	useEffect(() => {
 		if (stalePick) taskRef.current.account?.choose(undefined);
@@ -379,8 +395,35 @@ export function NewChatPage({ projectId, hostId, report }: { projectId: string; 
 		};
 	};
 
+	// LADO fork: a LADO project's brief is an issue. A refusal returns the brief
+	// with its reason; nothing was created then.
+	const sendLadoIssue = async (text: string, attachments: FileAttachmentPayload[] | undefined, target: { projectId: string }) => {
+		const refuse = (message: string) => Object.assign(new Error(message), { code: "TASK_CREATE_FAILED" });
+		if (attachments && attachments.length > 0) throw refuse(t("lado.task.attachmentsUnsupported"));
+		const repository = issueRepositoryRef.current;
+		if (repository.needsChoice) throw refuse(t("lado.error.repositoryRequired"));
+		setIssueSending(true);
+		try {
+			await taskRef.current.createLadoIssue(text, repository.selected);
+		} catch (error) {
+			throw refuse(ladoErrorText(t, error));
+		} finally {
+			if (mounted.current) setIssueSending(false);
+		}
+		openLadoBoard(target.projectId);
+	};
+
 	const send = async (text: string, attachments?: FileAttachmentPayload[], clientMessageId: string = crypto.randomUUID()) => {
 		const target = { ...targetRef.current };
+		// Whether this is a LADO project is known before anything starts. Waited for
+		// only when unknown, so an ordinary send stays synchronous up to its launch.
+		if (!taskRef.current.ladoModeKnown && (!(await until(() => !mounted.current || taskRef.current.ladoModeKnown, 10_000)) || !mounted.current)) {
+			throw Object.assign(new Error(t("newTask.unableToStart")), { code: "TASK_NOT_READY" });
+		}
+		if (taskRef.current.ladoMode) {
+			await sendLadoIssue(text, attachments, target);
+			return;
+		}
 		const saved = readPendingLaunch(hostKey, draftScope, clientMessageId);
 		const opening = openingAttachments(text, attachments);
 		const brief = { clientMessageId, text: opening.text, createdAt: new Date().toISOString() };
@@ -595,12 +638,13 @@ export function NewChatPage({ projectId, hostId, report }: { projectId: string; 
 				emptyComposerPlaceholder={task.isCloudProject ? t("chat.welcome.cloudPlaceholder") : undefined}
 				composerTray={
 					<>
-						<NewChatProjectPicker projectId={projectId} hostId={hostId} disabled={frozen || report} onChange={(project) => void navigate({ to: "/new", search: { project, host: hostId }, replace: true })} />
+						<NewChatProjectPicker projectId={projectId} hostId={hostId} disabled={frozen || report || issueSending} onChange={(project) => void navigate({ to: "/new", search: { project, host: hostId }, replace: true })} />
+						{ladoMode ? <LadoComposerContext issueRepository={issueRepository} disabled={issueSending} onImport={() => setImportOpen(true)} placement="tray" /> : null}
 						{hostId ? null : <MobileConnected />}
 					</>
 				}
 				onSend={send}
-				busy={pending}
+				busy={pending || issueSending}
 				// The Cloud session started for this task is still coming up.
 				// The session's own composer controls from the start: the same bar, held
 				// still once sent, with the agent at the top of the model menu.
@@ -640,8 +684,16 @@ export function NewChatPage({ projectId, hostId, report }: { projectId: string; 
 			{/* Try Cloud for someone who only works locally: one quiet line at the bottom
 			    that never moves the composer, gone once a task is on its way. */}
 			<div className="pointer-events-none absolute inset-x-0 bottom-8">
-				<TryCloudNudge hidden={task.isCloudProject || Boolean(hostId) || frozen || Boolean(echo) || Boolean(report)} />
+				<TryCloudNudge hidden={task.isCloudProject || Boolean(hostId) || frozen || Boolean(echo) || Boolean(report) || ladoMode} />
 			</div>
+			{ladoMode ? (
+				<LadoImportIssuesDialog
+					open={importOpen}
+					projectId={projectId}
+					onOpenChange={setImportOpen}
+					onImported={() => openLadoBoard(projectId)}
+				/>
+			) : null}
 		</div>
 	);
 }

@@ -105,6 +105,16 @@ function fakeQueryClient(openChats: Array<[string, string]> = []) {
 	} as unknown as Parameters<typeof createEventTransport>[0];
 }
 
+// LADO fork: a client whose cache holds the given queries' data, for the
+// LADO routes that read the cache to decide what to refresh.
+function fakeLadoQueryClient(cached: Array<[unknown[], unknown]> = []) {
+	const cache = new Map(cached.map(([queryKey, data]) => [JSON.stringify(queryKey), data]));
+	const client = fakeQueryClient() as unknown as Record<string, unknown>;
+	client.getQueryData = vi.fn((queryKey: unknown[]) => cache.get(JSON.stringify(queryKey)));
+	client.getQueryState = vi.fn().mockReturnValue(undefined);
+	return client as unknown as Parameters<typeof createEventTransport>[0];
+}
+
 const remoteLivePage = (sessionId: string) => ({
 	params: { path: { sessionId }, query: { beforeSequence: undefined, limit: 30, outputLimit: 512 } },
 });
@@ -938,7 +948,7 @@ describe("createEventTransport", () => {
 	] as const)("refreshes LADO tasks and the run for %s", (_name, type, payload, cached, refreshes) => {
 		vi.useFakeTimers();
 		try {
-			const queryClient = fakeQueryClient([...cached]);
+			const queryClient = fakeLadoQueryClient([...cached]);
 			createEventTransport(queryClient).connect();
 			cdcSources()[0].emit(type, JSON.stringify({
 				seq: 51,

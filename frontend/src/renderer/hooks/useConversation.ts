@@ -33,7 +33,10 @@ import { subscribeWorkspaceFileChanges } from "../lib/workspace-file-events";
 import { savedConversationQueryKey } from "../lib/local-chat-cache";
 import { toWireAttachments, type OutgoingAttachment } from "../lib/attachment-uploads";
 import { isMissingWorkspaceError, knownMissingWorkspace, recordWorkspaceResult, workspaceRecoveryEpoch } from "./useSessionWorkspaceFiles";
-import { workspaceQueryKeyForHost } from "./useWorkspaceQuery";
+import { workspaceQueryKeyForHost, workspaceQueryOptions } from "./useWorkspaceQuery";
+import type { WorkspaceSummary } from "../types/workspace";
+import { ladoClaudeChromeSessionQueryKey } from "../lib/lado-chrome";
+import { projectMemoQueryRoot } from "./useProjectMemo";
 import { resumeAgentError, resumeOpenElsewhere } from "./useCanResumeAgent";
 import { useRestoreSession } from "./useRestoreSession";
 import { recordDirectWorkerInteraction } from "../lib/session-management-telemetry";
@@ -1110,6 +1113,48 @@ export function refreshLocalConversationOnce(queryClient: QueryClient, sessionId
 	})();
 }
 
+/** LADO fork (#74): poll interval while the agent is working or waiting on the user. */
+const LOCAL_CONVERSATION_BUSY_POLL_MS = 3_000;
+/** Poll interval otherwise, only while the document is visible. */
+const LOCAL_CONVERSATION_IDLE_POLL_MS = 15_000;
+const BUSY_SESSION_ACTIVITIES = new Set(["active", "blocked", "waiting_input"]);
+/** A hung read is aborted so it cannot hold the safety net off for its session. */
+const LOCAL_CONVERSATION_REFRESH_TIMEOUT_MS = 20_000;
+const localSafetyNetReads = new Set<string>();
+
+/**
+ * LADO fork (#74): safety-net read of a local conversation's live page. Live
+ * changes normally arrive through the event channel; this covers a stalled or
+ * missed event, so a pending approval or question reaches the screen without
+ * the user sending a message first. It skips while the query itself, the open
+ * read or an earlier safety-net read is still fetching.
+ *
+ * The answer is dropped when anything wrote the cached conversation while it
+ * was in flight: an event-driven refetch, an approval or settings mutation is at
+ * least as new. Sequence numbers cannot tell, because in-place updates such as
+ * a resolved approval keep them.
+ */
+function refreshLocalConversationSafetyNet(queryClient: QueryClient, sessionId: string): void {
+	const queryKey = conversationQueryKey(sessionId);
+	// Without cached pages the query fetches on its own.
+	if (!queryClient.getQueryData(queryKey)) return;
+	if (localSafetyNetReads.has(sessionId) || isLocalConversationRefreshing(queryClient, sessionId) || queryClient.isFetching({ queryKey }) > 0) return;
+	localSafetyNetReads.add(sessionId);
+	const writesBefore = queryClient.getQueryState(queryKey)?.dataUpdateCount;
+	const abort = new AbortController();
+	const timeout = window.setTimeout(() => abort.abort(), LOCAL_CONVERSATION_REFRESH_TIMEOUT_MS);
+	void fetchConversationWire(sessionId, undefined, conversationPageQuery(undefined), abort.signal)
+		.then((wire) => {
+			if (queryClient.getQueryState(queryKey)?.dataUpdateCount !== writesBefore) return;
+			applyLiveConversationPage(queryClient, queryKey, toSnapshot(wire));
+		})
+		.catch(() => {})
+		.finally(() => {
+			window.clearTimeout(timeout);
+			localSafetyNetReads.delete(sessionId);
+		});
+}
+
 /** The cached chat's controller state, if the chat is cached (see sessionUpdateRefreshesChat). */
 export function conversationControllerState(queryClient: QueryClient, sessionId: string, hostId?: string): string | undefined {
 	return queryClient.getQueryData<InfiniteData<ConversationSnapshot>>(conversationQueryKey(sessionId, hostId))?.pages[0]?.controller.state;
@@ -1202,10 +1247,8 @@ export function useConversation(sessionId: string | undefined, hostId?: string):
 		query.data?.turns.some((turn) => turn.state === "running" || turn.state === "queued"),
 	);
 	const localBusy = turnInFlight || (sessionActivity !== undefined && BUSY_SESSION_ACTIVITIES.has(sessionActivity));
-	// Read the live page once on mount, even when the cached query is still fresh.
-	useEffect(() => {
-		if (localSessionId) refreshLocalConversationSafetyNet(queryClient, localSessionId);
-	}, [localSessionId, queryClient]);
+	// LADO fork (#74): opening a cached chat reads only when an event marked it
+	// stale (above); the polls below cover a stalled or missed event after that.
 	const lastSessionActivity = useRef(sessionActivity);
 	useEffect(() => {
 		if (lastSessionActivity.current === sessionActivity) return;
@@ -1706,6 +1749,39 @@ export function useConversationCommands(
 			return data;
 		},
 		onSuccess: invalidate,
+	});
+
+	/**
+	 * Start a fresh agent context, AO's own `/clear`. The daemon opens a new
+	 * provider conversation and stamps a boundary on the timeline; nothing is
+	 * deleted, so success is answered by a refetch.
+	 *
+	 * The new controller started with the Claude in Chrome setting of this moment,
+	 * so the session's @browser state is read again too.
+	 *
+	 * LADO fork (#50): for an orchestrator the daemon first has the conversation
+	 * write the project memo, so the call can take minutes (the daemon allows the
+	 * route five). The renderer's API client sets no timeout of its own, so the
+	 * request simply waits. The response's `memo` says whether the memo was
+	 * saved; a failed memo still clears, so it is not an error here.
+	 */
+	const clear = useMutation({
+		mutationFn: async () => {
+			const { data, error } = await clientForSessionHost(hostId).POST(
+				"/api/v1/sessions/{sessionId}/conversation/clear",
+				{
+					params: { path: { sessionId: sessionId as string } },
+				},
+			);
+			if (error) throw apiErrorException(error, "The agent's context could not be cleared. Try again.");
+			return data;
+		},
+		onSuccess: (data) => {
+			invalidate();
+			if (sessionId) void queryClient.invalidateQueries({ queryKey: ladoClaudeChromeSessionQueryKey(sessionId) });
+			// A saved memo is a new revision in Project settings → Orchestrator memo.
+			if (data?.memo?.status === "saved") void queryClient.invalidateQueries({ queryKey: projectMemoQueryRoot });
+		},
 	});
 
 	// The picker stays usable while a pick is being saved, so picks can overlap. Each is

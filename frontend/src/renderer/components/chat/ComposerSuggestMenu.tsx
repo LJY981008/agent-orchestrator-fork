@@ -13,7 +13,7 @@
  */
 
 import { useEffect, useRef } from "react";
-import { CornerDownLeft, Loader2 } from "@/components/app-icons";
+import { CornerDownLeft, Globe, Loader2 } from "@/components/app-icons";
 import { useEdgeFade } from "../../hooks/useEdgeFade";
 import { cn } from "../../lib/utils";
 import { PersonAvatar, TeamTile } from "../teams/TeamVisuals";
@@ -75,7 +75,7 @@ export function ComposerSuggestMenu({
 				role="option"
 				id={`${id}-option-${index}`}
 				aria-selected={active}
-				onClick={() => onPick(item.value)}
+				onClick={() => onPick(item.value, item)}
 				className={cn(
 					"flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-xs text-muted-foreground outline-none !transition-none",
 					active
@@ -88,6 +88,11 @@ export function ComposerSuggestMenu({
 						{item.mention.kind === "person"
 							? <PersonAvatar name={item.mention.name} size="xs" />
 							: <TeamTile name={item.mention.name} size="xs" />}
+					</span>
+				) : item.kind === "mention" ? (
+					// LADO fork (#40): an `@browser` row.
+					<span aria-hidden="true" className="flex h-4 shrink-0 items-center text-muted-foreground">
+						<Globe className="size-3.5" />
 					</span>
 				) : kind === "file" ? <WorkspaceEntryIcon kind="file" name={item.label} /> : null}
 				{/* Name first, then its description or folder on the same line,
@@ -160,14 +165,14 @@ export function ComposerSuggestMenu({
 									{group.section}
 								</li>
 								{group.items.map((item, offset) => (
-									<li key={item.value} data-index={group.start + offset} role="presentation">
+									<li key={`${item.kind ?? kind}:${item.value}`} data-index={group.start + offset} role="presentation">
 										{renderOption(item, group.start + offset)}
 									</li>
 								))}
 							</ul>
 						</li>
 					) : group.items.map((item, offset) => (
-						<li key={item.value} data-index={group.start + offset} role="presentation">
+						<li key={`${item.kind ?? kind}:${item.value}`} data-index={group.start + offset} role="presentation">
 							{renderOption(item, group.start + offset)}
 						</li>
 					)))}
@@ -197,14 +202,6 @@ export function ComposerSuggestMenu({
 			) : null}
 		</div>
 	);
-}
-
-function menuHeading(kind: TriggerKind, items: Suggestion[]): string {
-	if (kind === "skill") return "Skills";
-	const mentions = items.some((item) => item.kind === "mention");
-	const files = items.some((item) => item.kind === "file");
-	if (mentions && files) return "Mentions and files";
-	return mentions ? "Mentions" : "Files in this worktree";
 }
 
 function displayBadge(badge?: string): string | undefined {

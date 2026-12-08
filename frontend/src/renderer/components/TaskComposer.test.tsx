@@ -4928,7 +4928,11 @@ describe("useTaskLaunch on the new chat page", () => {
 
 	it("prepares a listed project's worktree before the project read answers", async () => {
 		h.listedProjects.push("proj-1");
-		h.get.mockImplementation(() => new Promise(() => {}));
+		// LADO fork: no worktree is prepared until the project's LADO mode is known,
+		// so only the LADO settings read answers.
+		h.get.mockImplementation((path: string) => path === "/api/v1/lado/projects/{projectId}/settings"
+			? Promise.resolve({ data: { ladoMode: false } })
+			: new Promise(() => {}));
 		h.post.mockImplementation(async (path: string) => path === "/api/v1/projects/{id}/tasks/prepare"
 			? { data: { taskPreparation: "proj-1-7" } }
 			: { data: {} });

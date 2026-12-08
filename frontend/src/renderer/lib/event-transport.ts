@@ -18,6 +18,9 @@ import { editorHandoffQueryKey, editorHandoffQueryRoot } from "../hooks/useEdito
 import { shellTerminalsQueryKey, shellTerminalsQueryKeyForHost } from "../hooks/useShellTerminals";
 import { baseUrlForHost, connectedHosts, subscribeConnectedHosts } from "./host-clients";
 import { probeRemoteSse } from "./remote-sse-probe";
+import { ladoPlanQueryRoot, ladoProjectIssuesQueryKey, ladoQueryRoot, ladoTasksQueryKey, ladoTaskViewQueryKey } from "./lado";
+import { listenLadoAlertClicks, showLadoAlertNotifications } from "./lado-alert-notifications";
+import { createLadoEventBatch } from "./lado-events";
 import { persistLocalChats } from "./local-chat-cache";
 import { persistRemoteCache } from "./remote-chat-cache";
 import { idOnlySessionUpdate as isIdOnlySessionUpdate, sessionUpdateRefreshesChat } from "../../../../packages/shared/chat/conversation-refresh";
@@ -398,6 +401,7 @@ export function createEventTransport(queryClient: QueryClient): EventTransport {
 						invalidate(["session-reviews"]);
 						invalidate(["session-interface-transition"]);
 						invalidate(["agent-models"]);
+						invalidate(ladoQueryRoot);
 						allEventScopedCachesInvalidationPending = false;
 					}
 					if (allEditorHandoffsInvalidationPending) {
@@ -433,6 +437,19 @@ export function createEventTransport(queryClient: QueryClient): EventTransport {
 						invalidate(["agent-models", scope.agentId]);
 					}
 					pendingModelCatalogScopes.clear();
+					// LADO fork: a LADO task's Plan lane, importable issues and open view.
+					for (const projectId of pendingLadoTaskProjects) {
+						invalidate(ladoTasksQueryKey(projectId));
+						invalidate(ladoProjectIssuesQueryKey(projectId));
+					}
+					pendingLadoTaskProjects.clear();
+					// An open task view follows its task's plans and approvals.
+					for (const taskId of pendingLadoTasks) {
+						invalidate(ladoTaskViewQueryKey(taskId));
+					}
+					if (pendingLadoTasks.size > 0) invalidate(ladoPlanQueryRoot);
+					pendingLadoTasks.clear();
+					ladoEvents.flush(invalidate);
 				});
 			};
 			// A busy stream must not postpone visible updates until traffic
@@ -477,6 +494,7 @@ export function createEventTransport(queryClient: QueryClient): EventTransport {
 				if (disposed) return;
 				let conversationOnly = false;
 				let modelCatalogOnly = false;
+				let ladoOnly = false;
 				let idOnlySessionUpdate = false;
 				if (event === undefined || event.type === "session_created" || event.type === "session_deleted") backgroundMembershipInvalidationPending = true;
 				if (event === undefined) {
@@ -600,7 +618,7 @@ export function createEventTransport(queryClient: QueryClient): EventTransport {
 					}
 				}
 				if (idOnlySessionUpdate) queueIdOnlyWorkspaceRefresh();
-				else if (!conversationOnly && !modelCatalogOnly) workspaceInvalidationPending = true;
+				else if (!conversationOnly && !modelCatalogOnly && !ladoOnly) workspaceInvalidationPending = true;
 				scheduleFlush();
 			};
 

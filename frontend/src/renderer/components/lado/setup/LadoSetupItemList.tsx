@@ -41,6 +41,7 @@ import {
 	ladoSetupShownEntries,
 	ladoSetupStatusText,
 } from "./lado-setup-view";
+import { Button } from "../../ui/button";
 
 type Deleting = { open: boolean; entry: LadoSetupEntry | null; error: unknown };
 // The editor, the history or a drift review of one item. Each opening mounts it again.
@@ -285,13 +286,15 @@ function EntryRow({
 					/>
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild disabled={busy}>
-							<button
+							<Button
 								type="button"
+								variant="quiet"
+								size="icon"
+								className="shrink-0"
 								aria-label={t("lado.setup.list.actions", { name: entry.name })}
-								className="settings-close-button shrink-0 focus-visible:bg-(--color-bg-settings-row-hover) focus-visible:text-settings-title data-[state=open]:bg-(--color-bg-settings-row-hover) data-[state=open]:text-settings-title"
 							>
 								<MoreHorizontal aria-hidden="true" className="size-4" />
-							</button>
+							</Button>
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end" className="min-w-40">
 							<DropdownMenuItem onSelect={onEdit}>

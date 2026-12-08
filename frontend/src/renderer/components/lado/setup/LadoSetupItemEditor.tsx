@@ -8,7 +8,6 @@
 // A folder item's files are changed in the managed folder instead, and the
 // change comes back through drift.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoSetupItem } from "../../../hooks/useLadoSetup";
@@ -43,8 +42,8 @@ import {
 	ladoSetupWideDialogClass,
 } from "./LadoSetupContent";
 import { ladoSetupFolderContent } from "./lado-setup-view";
+import { CloseButton } from "../../ui/close-button";
 
-const compactButtonClass = "h-8 rounded-[10px] px-4 text-sm";
 
 // Where the daemon's refusals of an edit belong: under the content, or the
 // stale notice for a newer version.
@@ -208,9 +207,7 @@ export function LadoSetupItemEditor({
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
 				<DialogClose asChild>
-					<button type="button" disabled={busy} className="settings-dialog-close-button settings-close-button" aria-label={t("common.close")}>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.setup.editor.title", { name })}</DialogTitle>
@@ -307,25 +304,25 @@ export function LadoSetupItemEditor({
 					{editable ? (
 						reviewing ? (
 							<>
-								<Button type="button" variant="footer" className={compactButtonClass} disabled={busy} onClick={() => setReviewing(false)}>
+								<Button type="button" variant="secondary" disabled={busy} onClick={() => setReviewing(false)}>
 									{t("lado.setup.editor.back")}
 								</Button>
-								<Button type="button" variant="footer-primary" className={compactButtonClass} disabled={busy || stale} onClick={save}>
+								<Button type="button" variant="primary" disabled={busy || stale} onClick={save}>
 									{change.isPending ? t("lado.rules.editor.saving") : t("lado.rules.editor.save")}
 								</Button>
 							</>
 						) : (
 							<>
-								<Button type="button" variant="footer" className={compactButtonClass} disabled={busy} onClick={close}>
+								<Button type="button" variant="secondary" disabled={busy} onClick={close}>
 									{t("confirm.cancel")}
 								</Button>
-								<Button type="button" variant="footer-primary" className={compactButtonClass} disabled={busy || !dirty || stale} onClick={review}>
+								<Button type="button" variant="primary" disabled={busy || !dirty || stale} onClick={review}>
 									{preview.isPending ? t("lado.setup.editor.reviewing") : t("lado.setup.editor.review")}
 								</Button>
 							</>
 						)
 					) : (
-						<Button type="button" variant="footer" className={compactButtonClass} onClick={close}>
+						<Button type="button" variant="secondary" onClick={close}>
 							{t("common.close")}
 						</Button>
 					)}

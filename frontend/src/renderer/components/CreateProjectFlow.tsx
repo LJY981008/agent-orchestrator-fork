@@ -16,6 +16,7 @@ import {
 	GitBranch,
 	GitFork,
 	Globe,
+	KeyRound,
 	Laptop,
 	LoaderCircle,
 	Lock,
@@ -29,6 +30,7 @@ import type { ImportFolderScan } from "../../preload";
 import { useCloudCp } from "../hooks/useCloudCp";
 import { useCloudOffering } from "../hooks/useCloudOffering";
 import { SearchablePicker } from "./SearchablePicker";
+import { LadoConnectDialog } from "./lado/LadoConnectDialog";
 import { CloudAdditionalReposEditor } from "./CloudAdditionalReposEditor";
 import {
 	CloudAgentSetupStep,
@@ -2576,6 +2578,7 @@ function CreateProjectFolderDialog({
 								{workspaceRootIsProject && !error ? <p className="text-body leading-6 text-[var(--color-text-import-muted)]">{t("createProject.workspaceRootIsProject")}</p> : null}
 								{workspaceReposNeedSetup && !error ? <p className="text-control leading-5 text-destructive">{t("createProject.workspaceRemoteSetupRequired")}</p> : null}
 								{workspaceReposExcluded && !error ? <p className="text-control leading-5 text-[var(--color-text-import-muted)]">{t("createProject.workspaceReposExcluded", { count: workspaceExcludedRepos.length })}</p> : null}
+								{isWorkspace ? <GitLfsMissingNotes names={displayRepos.filter((repo) => repo.gitLfsMissing).map((repo) => repo.name)} /> : null}
 
 							{workspaceRootIsProject || workspaceHasNoChildGitRepos ? null : isWorkspace ? <WorkspaceImportRepoList excludeUnready={workspaceReposExcluded} repos={displayRepos} /> : displayRepos.length > 0 ? <div className="divide-y divide-border/50 overflow-hidden rounded-sm bg-[var(--color-bg-import-card)]">
 								{displayRepos.map((repo) => <ImportRepoRow key={repo.path} repo={repo} />)}
