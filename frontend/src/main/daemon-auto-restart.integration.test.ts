@@ -109,6 +109,8 @@ function setup(platform: "linux" | "win32" = "linux") {
 		runFilePath: () => "/owned/running.json", parseRunFile, readFile: read, rm: unlink,
 		portHolderPidToReplace, readProcessStartMs, processAlive: () => false,
 		existsSync: () => true, ensureBundledTmuxStaged: stage, keepDaemonAlive,
+		// LADO fork: main.ts reads the Background setting's keep-alive default here.
+		ladoDesktop: { keepDaemonDefault: () => false },
 		waitForFile: async () => true, BUNDLED_DAEMON_WAIT_MS: 10_000, bundledDaemonMissingMessage, daemonExitReason,
 		childStdioDrained, DAEMON_EXIT_DRAIN_MS: 250,
 		spawn, daemonEnv, browserRuntimeToken: "test-only", createListenPortScanner,

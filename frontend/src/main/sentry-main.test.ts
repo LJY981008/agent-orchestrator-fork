@@ -38,6 +38,13 @@ vi.mock("@sentry/electron/main", async () => ({
 // sha256("ins_sampled_5") % 10 == 0: this install is in the 1-in-10 error sample.
 const installId = vi.hoisted(() => ({ value: "ins_sampled_5" }));
 vi.mock("../shared/telemetry", () => ({ loadOrCreateTelemetryInstallId: vi.fn(async () => installId.value) }));
+// LADO fork: the real default keys are empty (lado-fork-defaults.test.ts), so
+// these tests give the client stand-in keys to exercise its configuration.
+vi.mock("../shared/sentry-config", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../shared/sentry-config")>()),
+	DEFAULT_ELECTRON_SENTRY_DSN: "https://default@sentry.example/1",
+	NIGHTLY_ELECTRON_SENTRY_DSN: "https://nightly@sentry.example/2",
+}));
 
 let dataDir = "";
 beforeEach(() => {

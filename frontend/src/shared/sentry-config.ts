@@ -4,20 +4,20 @@
 // through the existing main-owned policy boundary. Mobile has its own project and DSN
 // in packages/mobile because the Expo bundle cannot reach frontend/src.
 // These client DSNs are write-only ingest endpoints, not secrets.
-export const DEFAULT_DAEMON_SENTRY_DSN =
-	"https://ce2598577c6ee3d087bb5a163a39129b@o4511955966361600.ingest.us.sentry.io/4512334276329472";
+//
+// LADO fork: no DSN ships with the fork, so crash reports never reach the
+// upstream projects (docs/LJY-PRD/TDD.md §11). A blank DSN leaves Sentry a
+// no-op; AO_SENTRY_DSN (daemon) and AO_ELECTRON_SENTRY_DSN (Electron) still opt
+// in with your own projects.
+export const DEFAULT_DAEMON_SENTRY_DSN = "";
 
-export const DEFAULT_ELECTRON_SENTRY_DSN =
-	"https://6d68b5ece8d8d1fd9985ff87186966d1@o4511955966361600.ingest.us.sentry.io/4512334283931648";
+export const DEFAULT_ELECTRON_SENTRY_DSN = "";
 
 // Nightly builds send every non-fatal error (no 1-in-10 install sample) through
-// these keys instead. Each has a low daily rate limit in Sentry, so events over
-// it are dropped at ingestion without spending the org quota.
-export const NIGHTLY_DAEMON_SENTRY_DSN =
-	"https://b6002173da1c022079ef394cd454cbc3@o4511955966361600.ingest.us.sentry.io/4512334276329472";
+// these keys instead. The fork ships none either.
+export const NIGHTLY_DAEMON_SENTRY_DSN = "";
 
-export const NIGHTLY_ELECTRON_SENTRY_DSN =
-	"https://574e4eb0292a05a96d588c31f0f7102e@o4511955966361600.ingest.us.sentry.io/4512334283931648";
+export const NIGHTLY_ELECTRON_SENTRY_DSN = "";
 
 // Only a published stable (0.14.10), release candidate (0.15.8-rc.1) or nightly
 // (0.14.11-nightly.202611100625) build reports errors. A release candidate

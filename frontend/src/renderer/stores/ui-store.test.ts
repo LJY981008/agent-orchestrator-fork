@@ -724,6 +724,14 @@ describe("project UI state across hosts", () => {
 		state.requestNewTask("project", "host-b");
 		expect(useUiStore.getState().newTaskRequest).toMatchObject({ projectId: "project", hostId: "host-b" });
 	});
+
+	it("carries a LADO prefill prompt with the new task request", () => {
+		const state = useUiStore.getState();
+		state.requestNewTask("proj-7", undefined, { prompt: "Update CLAUDE.md" });
+		expect(useUiStore.getState().newTaskRequest).toMatchObject({ projectId: "proj-7", prompt: "Update CLAUDE.md" });
+		state.requestNewTask("proj-7");
+		expect(useUiStore.getState().newTaskRequest).not.toHaveProperty("prompt");
+	});
 });
 
 describe("file display modes", () => {

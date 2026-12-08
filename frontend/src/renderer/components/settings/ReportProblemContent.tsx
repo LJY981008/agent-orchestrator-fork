@@ -11,7 +11,8 @@ export function ReportProblemContent({ active }: { active: boolean }) {
 	const { daemonStatus } = useShell();
 	const [opening, setOpening] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [githubUrl, setGithubUrl] = useState("https://github.com/OrchestratorInc/agent-orchestrator/issues/new");
+	// LADO fork: issues go to the fork's tracker.
+	const [githubUrl, setGithubUrl] = useState("https://github.com/LJY981008/agent-orchestrator-fork/issues/new");
 	useEffect(() => {
 		if (!active) return;
 		void captureRendererEvent("ao.support.opened");
@@ -38,8 +39,9 @@ export function ReportProblemContent({ active }: { active: boolean }) {
 			<div className="flex flex-wrap gap-4 text-sm">
 				{([
 					["report.github", githubUrl, "github"],
-					["report.discord", "https://discord.gg/WjKNa7EbB8", "discord"],
-					["report.email", "mailto:prasad@untrivial.ai?cc=prateek@orchestrator.inc", "email"],
+					// LADO fork: no Discord destination, and email goes to the fork's owner with no CC
+					// (owner's choice, docs/LJY-PRD/TDD.md §11).
+					["report.email", "mailto:tera199810@gmail.com", "email"],
 				] as const).map(([label, href, destination]) => (
 					<a key={label} href={href} className="text-muted-foreground underline-offset-2 hover:underline"
 						onClick={(event) => {

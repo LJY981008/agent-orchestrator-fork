@@ -15,7 +15,7 @@ import { useLadoAccountLimits, useReleaseLadoAccountLimit } from "../../hooks/us
 import type { LadoAccountLimit, LadoTask, LadoTaskPart } from "../../lib/lado";
 import { ladoErrorText } from "../../lib/lado-errors";
 import { cn } from "../../lib/utils";
-import { formatResetTime } from "../settings/CodexAccountDetails";
+import { formatResetTime } from "../settings/lado-format";
 import { Button } from "../ui/button";
 import {
 	Dialog,

@@ -5,7 +5,7 @@
 import type { TFunction } from "i18next";
 import { LADO_MAX_ATTEMPTS, type LadoExecutionTrackedPR, type LadoPlanWorker, type LadoTask, type LadoTaskExecution } from "../../lib/lado";
 import { ladoPlanFailureText, ladoPlanWaitingText, ladoPlanWorkerPhaseText, ladoReasonText } from "../../lib/lado-errors";
-import { formatResetTime } from "../settings/CodexAccountDetails";
+import { formatResetTime } from "../settings/lado-format";
 
 export type LadoTaskStatusTone = "muted" | "attention" | "ready" | "working" | "validating" | "merged";
 
