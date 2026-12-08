@@ -209,8 +209,6 @@ var shippedMigrations = map[int64]string{
 	210: "0210_agent_accounts.sql",
 	211: "0211_account_transitions.sql",
 	212: "0212_session_runtime_released.sql",
-	// TODO(upstream-sync): storage — the fork's 0216_conversation_turn_lookup_indexes.sql
-	// still ships; plan step 6 replaces it with a fork timestamped migration.
 	213: "0213_session_stale_binary.sql",
 	214: "0214_app_settings_version_refresh.sql",
 	215: "0215_session_harness_releases.sql",
@@ -332,6 +330,8 @@ var shippedMigrations = map[int64]string{
 	20261205125655954: "20261205125655954_automation_run_manual.sql",
 	20261205130000000: "20261205130000000_usage_browser_tool_switch.sql",
 	20261206130229175: "20261206130229175_sessions_cdc_preserved_updated_at.sql",
+	// LADO fork (issue #130): replaces the fork's 0216, a number upstream burns.
+	20261208081618535: "20261208081618535_drop_fork_turn_sequence_indexes.sql",
 }
 
 // burnedVersion reports version numbers that must never be (re)used: they

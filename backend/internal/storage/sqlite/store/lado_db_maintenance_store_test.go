@@ -87,6 +87,10 @@ func (f *retentionFixture) turnOrder(t *testing.T) []string {
 func TestCompactLadoDBThenIncrementalVacuum(t *testing.T) {
 	f := newRetentionFixture(t)
 	ctx := context.Background()
+	// Upstream's 20261028124744441 makes every database incremental as it
+	// migrates; this one goes back to NONE to cover a compaction from there.
+	f.exec(t, `PRAGMA auto_vacuum = NONE`)
+	f.exec(t, `VACUUM`)
 	// Turns whose rowids have gaps and do not follow their ids.
 	for _, id := range []string{"z", "a", "m", "b", "y"} {
 		f.turn(t, id, "completed", id, f.now.AddDate(0, 0, -1))

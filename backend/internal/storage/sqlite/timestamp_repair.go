@@ -527,9 +527,14 @@ func resolveTimestampCollision(ctx context.Context, tx *sql.Conn, columns []time
 
 type timestampColumn struct{ table, column string }
 
+// LADO fork (issue #130): LADO tables (lado_*) are left out. LADO writes its
+// times in UTC only, lado_audit_events refuses every UPDATE and hashes its
+// times, and LADO's change triggers would count as foreign writes under
+// timestamps.PreserveRepresentation, so a repair pass over them can only fail.
 func timestampColumns(ctx context.Context, db *sql.DB) ([]timestampColumn, error) {
 	rows, err := db.QueryContext(ctx, `SELECT m.name,p.name FROM sqlite_master AS m,pragma_table_info(m.name) AS p
 WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND m.sql NOT LIKE 'CREATE VIRTUAL%'
+AND m.name NOT LIKE 'lado\_%' ESCAPE '\'
 AND upper(p.type) IN ('TIMESTAMP','DATETIME','DATE') ORDER BY m.name,p.cid`)
 	if err != nil {
 		return nil, err

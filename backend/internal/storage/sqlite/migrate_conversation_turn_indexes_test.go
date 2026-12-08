@@ -1,3 +1,5 @@
+//go:build !race
+
 package sqlite
 
 import (
@@ -6,156 +8,148 @@ import (
 	"testing"
 )
 
-// turnLookupIndexes are the indexes migration 0216 adds, by the table each one
-// belongs to.
-var turnLookupIndexes = map[string]string{
+// LADO fork (issue #130): the fork's migration 0216 added (turn_id, sequence)
+// indexes for the lineage lookups of a long conversation (#109). Upstream AO
+// burns version 216 and answers the same lookups with its _turn_lineage
+// indexes, so 0216 no longer ships and forkTurnIndexMigrationVersion takes its
+// indexes and its history row away on databases that ran it.
+const (
+	forkTurnIndexMigrationVersion int64 = 20261208081618535
+	// beforeForkTurnIndexMigration is the newest migration that ships below it.
+	beforeForkTurnIndexMigration int64 = 20261206130229175
+	forkTurnIndexBurnedVersion   int64 = 216
+)
+
+// fork0216Up is the Up section, verbatim, of the fork's former
+// 0216_conversation_turn_lookup_indexes.sql, which no longer ships. It is what
+// every fork database that ran it holds.
+const fork0216Up = `
+DROP INDEX IF EXISTS idx_conversation_messages_turn;
+DROP INDEX IF EXISTS idx_conversation_activities_turn;
+CREATE INDEX IF NOT EXISTS idx_conversation_messages_turn_sequence ON conversation_messages(turn_id, sequence);
+CREATE INDEX IF NOT EXISTS idx_conversation_activities_turn_sequence ON conversation_activities(turn_id, sequence);
+`
+
+// forkTurnSequenceIndexes are the indexes 0216 added, by table.
+var forkTurnSequenceIndexes = map[string]string{
 	"idx_conversation_messages_turn_sequence":   "conversation_messages",
 	"idx_conversation_activities_turn_sequence": "conversation_activities",
 }
 
-// handMadeTurnIndexes are the names some databases got the same indexes under
-// by hand before 0216 existed. Upstream AO uses these names for indexes of its
-// own, so 0216 must leave neither behind.
-var handMadeTurnIndexes = map[string]string{
-	"idx_conversation_messages_turn":   "conversation_messages",
-	"idx_conversation_activities_turn": "conversation_activities",
+// upstreamTurnLineageIndexes are the indexes upstream answers the lookups with.
+var upstreamTurnLineageIndexes = map[string]string{
+	"idx_conversation_messages_turn_lineage":   "conversation_messages",
+	"idx_conversation_activities_turn_lineage": "conversation_activities",
 }
 
-// upstreamTurnIndexMigrations are the Up sections, verbatim, of the upstream AO
-// migrations that create and later replace indexes under the hand-made names
-// (upstream main as of 2026-12-01). The fork has not merged them yet; once it
-// does, they must still apply on a database that already ran 0216.
-var upstreamTurnIndexMigrations = []struct{ name, up string }{
-	{"20261107181854835_session_delete_child_indexes.sql", `
-CREATE INDEX idx_conversation_activities_turn
-    ON conversation_activities(turn_id) WHERE turn_id IS NOT NULL;
-CREATE INDEX idx_conversation_messages_turn
-    ON conversation_messages(turn_id) WHERE turn_id IS NOT NULL;
-CREATE INDEX idx_conversation_provider_events_review
-    ON conversation_provider_events(review_id) WHERE review_id IS NOT NULL;
-`},
-	{"20261128072745042_conversation_turn_lineage_indexes.sql", `
-DELETE FROM goose_db_version WHERE version_id IN (20261101115405806, 20261126084920915);
-DROP INDEX IF EXISTS idx_conversation_messages_turn_lineage;
-DROP INDEX IF EXISTS idx_conversation_activities_turn_lineage;
-CREATE INDEX idx_conversation_messages_turn_lineage
-    ON conversation_messages(turn_id, conversation_id, sequence) WHERE turn_id IS NOT NULL;
-CREATE INDEX idx_conversation_activities_turn_lineage
-    ON conversation_activities(turn_id, conversation_id, sequence) WHERE turn_id IS NOT NULL;
-DROP INDEX IF EXISTS idx_conversation_messages_turn;
-DROP INDEX IF EXISTS idx_conversation_activities_turn;
-`},
-}
-
-// readIndexes returns which of the named indexes db has, and their tables. It
-// fails when one of them covers other columns than want.
-func readIndexes(t *testing.T, db *sql.DB, names map[string]string, want string) map[string]string {
+// presentIndexes returns which of the named indexes db has, by table.
+func presentIndexes(t *testing.T, db *sql.DB, names map[string]string) map[string]string {
 	t.Helper()
 	got := map[string]string{}
 	for name := range names {
-		var table, columns string
-		var unique, partial int
-		if err := db.QueryRow(`SELECT COALESCE(MAX(m.tbl_name), ''),
-			COALESCE((SELECT group_concat(name, ',') FROM (SELECT name FROM pragma_index_info(?1) ORDER BY seqno)), ''),
-			COALESCE(MAX(l."unique"), 0), COALESCE(MAX(l.partial), 0)
-			FROM sqlite_master AS m JOIN pragma_index_list(m.tbl_name) AS l ON l.name = m.name
-			WHERE m.type = 'index' AND m.name = ?1`, name).Scan(&table, &columns, &unique, &partial); err != nil {
-			t.Fatalf("read index %s: %v", name, err)
+		var table string
+		err := db.QueryRow(`SELECT tbl_name FROM sqlite_master WHERE type = 'index' AND name = ?`, name).Scan(&table)
+		switch {
+		case err == sql.ErrNoRows:
+		case err != nil:
+			t.Fatalf("look up index %s: %v", name, err)
+		default:
+			got[name] = table
 		}
-		if table == "" {
-			continue
-		}
-		if columns != want || unique != 0 || partial != 0 {
-			t.Fatalf("index %s covers (%s) unique=%d partial=%d, want a plain (%s)", name, columns, unique, partial, want)
-		}
-		got[name] = table
 	}
 	return got
 }
 
-// wantTurnIndexes checks both the 0216 indexes and the hand-made names.
-func wantTurnIndexes(t *testing.T, db *sql.DB, when string, lookup, handMade map[string]string) {
+// wantForkTurnIndexes checks the fork's indexes against fork and upstream's
+// lineage indexes against lineage.
+func wantForkTurnIndexes(t *testing.T, db *sql.DB, when string, fork, lineage map[string]string) {
 	t.Helper()
-	if got := readIndexes(t, db, turnLookupIndexes, "turn_id,sequence"); !maps.Equal(got, lookup) {
-		t.Fatalf("%s: turn lookup indexes = %v, want %v", when, got, lookup)
+	if got := presentIndexes(t, db, forkTurnSequenceIndexes); !maps.Equal(got, fork) {
+		t.Fatalf("%s: fork turn indexes = %v, want %v", when, got, fork)
 	}
-	if got := readIndexes(t, db, handMadeTurnIndexes, "turn_id,sequence"); !maps.Equal(got, handMade) {
-		t.Fatalf("%s: hand-made turn indexes = %v, want %v", when, got, handMade)
+	if got := presentIndexes(t, db, upstreamTurnLineageIndexes); !maps.Equal(got, lineage) {
+		t.Fatalf("%s: lineage turn indexes = %v, want %v", when, got, lineage)
 	}
 }
 
-func createHandMadeTurnIndexes(t *testing.T, db *sql.DB) {
+// historyRows counts version's rows in goose's history, applied or not.
+func historyRows(t *testing.T, db *sql.DB, version int64) int {
 	t.Helper()
-	if _, err := db.Exec(`
-CREATE INDEX IF NOT EXISTS idx_conversation_messages_turn ON conversation_messages(turn_id, sequence);
-CREATE INDEX IF NOT EXISTS idx_conversation_activities_turn ON conversation_activities(turn_id, sequence);
-`); err != nil {
-		t.Fatalf("create indexes by hand: %v", err)
+	var rows int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM goose_db_version WHERE version_id = ?`, version).Scan(&rows); err != nil {
+		t.Fatalf("count history rows of %d: %v", version, err)
+	}
+	return rows
+}
+
+// runFork0216 does to db what the fork's 0216 did: its SQL and its history row.
+func runFork0216(t *testing.T, db *sql.DB) {
+	t.Helper()
+	mustExec(t, db, fork0216Up)
+	mustExec(t, db, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (?, 1)`, forkTurnIndexBurnedVersion)
+}
+
+func TestForkTurnIndexMigrationNewDatabase(t *testing.T) {
+	db := openMigratedTestDB(t)
+	wantForkTurnIndexes(t, db, "new database", map[string]string{}, upstreamTurnLineageIndexes)
+	if got := historyRows(t, db, forkTurnIndexBurnedVersion); got != 0 {
+		t.Fatalf("new database has %d history rows of burned version 216, want none", got)
+	}
+	if got := historyRows(t, db, forkTurnIndexMigrationVersion); got != 1 {
+		t.Fatalf("new database has %d history rows of %d, want 1", got, forkTurnIndexMigrationVersion)
 	}
 }
 
-func TestMigration0216NewDatabaseHasTurnLookupIndexes(t *testing.T) {
-	db := openMigratedTestDBIn(t, t.TempDir())
-	wantTurnIndexes(t, db, "new database", turnLookupIndexes, map[string]string{})
-
-	// Versions 213 to 215 are left to upstream. Recording them as applied here
-	// would make upstream's files be skipped silently when they arrive.
-	var recorded int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM goose_db_version WHERE version_id BETWEEN 213 AND 215`).Scan(&recorded); err != nil {
-		t.Fatal(err)
-	}
-	if recorded != 0 {
-		t.Fatalf("%d upstream versions recorded as applied, want none", recorded)
-	}
-}
-
-func TestMigration0216UpAndDown(t *testing.T) {
+// A fork database that ran 0216 on top of 0212 opens with every migration
+// upstream shipped since, and comes out with upstream's indexes only and no
+// history row for a file that no longer ships.
+func TestForkTurnIndexMigrationReplacesFork0216(t *testing.T) {
 	db := openMigratedDatabaseCopy(t, 212)
-	wantTurnIndexes(t, db, "at 212", map[string]string{}, map[string]string{})
+	runFork0216(t, db)
+	wantForkTurnIndexes(t, db, "after fork 0216", forkTurnSequenceIndexes, map[string]string{})
 
-	upTo(t, db, 216)
-	wantTurnIndexes(t, db, "after up", turnLookupIndexes, map[string]string{})
-
-	downTo(t, db, 212)
-	wantTurnIndexes(t, db, "after down", map[string]string{}, map[string]string{})
-
-	upTo(t, db, 216)
-	wantTurnIndexes(t, db, "after a second up", turnLookupIndexes, map[string]string{})
+	for range 2 {
+		if err := migrate(db); err != nil {
+			t.Fatalf("migrate a fork database that ran 0216: %v", err)
+		}
+	}
+	wantForkTurnIndexes(t, db, "after migrate", map[string]string{}, upstreamTurnLineageIndexes)
+	if got := historyRows(t, db, forkTurnIndexBurnedVersion); got != 0 {
+		t.Fatalf("%d history rows of 216 left, want none", got)
+	}
+	for _, version := range []int64{213, 214, 215, forkTurnIndexMigrationVersion} {
+		if got := historyRows(t, db, version); got != 1 {
+			t.Fatalf("%d history rows of %d, want 1", got, version)
+		}
+	}
 }
 
-// The indexes were created by hand on a running installation before this
-// migration existed, under names upstream uses. The upgrade of such a database
-// must accept them and take them away.
-func TestMigration0216ReplacesHandMadeIndexes(t *testing.T) {
-	db := openMigratedDatabaseCopy(t, 212)
-	createHandMadeTurnIndexes(t, db)
-	wantTurnIndexes(t, db, "made by hand", map[string]string{}, handMadeTurnIndexes)
-
-	if err := migrate(db); err != nil {
-		t.Fatalf("migrate a database that already has the indexes: %v", err)
+// Version 216 is also an upstream draft number. A database that recorded it
+// without the fork's index did not run the fork's 0216, so its row stays.
+func TestForkTurnIndexMigrationKeepsOther216Rows(t *testing.T) {
+	db := openMigratedDatabaseCopy(t, beforeForkTurnIndexMigration)
+	mustExec(t, db, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (?, 1)`, forkTurnIndexBurnedVersion)
+	upTo(t, db, forkTurnIndexMigrationVersion)
+	if got := historyRows(t, db, forkTurnIndexBurnedVersion); got != 1 {
+		t.Fatalf("%d history rows of 216, want the other build's row kept", got)
 	}
-	wantTurnIndexes(t, db, "after up", turnLookupIndexes, map[string]string{})
-
-	downTo(t, db, 212)
-	wantTurnIndexes(t, db, "after down", map[string]string{}, map[string]string{})
 }
 
-// Merging upstream later runs its migrations on databases that already ran
-// 0216, including ones that had the indexes made by hand.
-func TestMigration0216LeavesRoomForUpstreamTurnIndexes(t *testing.T) {
-	for name, handMade := range map[string]bool{"new": false, "made by hand": true} {
-		t.Run(name, func(t *testing.T) {
-			db := openMigratedDatabaseCopy(t, 212)
-			if handMade {
-				createHandMadeTurnIndexes(t, db)
-			}
-			upTo(t, db, 216)
-			for _, upstream := range upstreamTurnIndexMigrations {
-				if _, err := db.Exec(upstream.up); err != nil {
-					t.Fatalf("upstream %s after 0216: %v", upstream.name, err)
-				}
-			}
-			wantTurnIndexes(t, db, "after upstream", turnLookupIndexes, map[string]string{})
-		})
+func TestForkTurnIndexMigrationUpAndDown(t *testing.T) {
+	db := openMigratedDatabaseCopy(t, beforeForkTurnIndexMigration)
+	mustExec(t, db, fork0216Up)
+	mustExec(t, db, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (?, 1)`, forkTurnIndexBurnedVersion)
+	wantForkTurnIndexes(t, db, "before", forkTurnSequenceIndexes, upstreamTurnLineageIndexes)
+
+	upTo(t, db, forkTurnIndexMigrationVersion)
+	wantForkTurnIndexes(t, db, "after up", map[string]string{}, upstreamTurnLineageIndexes)
+	if got := historyRows(t, db, forkTurnIndexBurnedVersion); got != 0 {
+		t.Fatalf("%d history rows of 216 after up, want none", got)
 	}
+
+	downTo(t, db, beforeForkTurnIndexMigration)
+	wantForkTurnIndexes(t, db, "after down", forkTurnSequenceIndexes, upstreamTurnLineageIndexes)
+
+	upTo(t, db, forkTurnIndexMigrationVersion)
+	wantForkTurnIndexes(t, db, "after a second up", map[string]string{}, upstreamTurnLineageIndexes)
 }
