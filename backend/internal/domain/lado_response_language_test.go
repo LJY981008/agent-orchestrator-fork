@@ -11,7 +11,7 @@ import (
 
 func TestLadoResponseLanguageValidAndName(t *testing.T) {
 	langs := domain.LadoResponseLanguages()
-	want := []string{"en", "zh-CN", "ja", "ko", "es", "fr", "de", "pt-BR"}
+	want := []string{"en", "zh-CN", "ja", "ko", "es", "fr", "de", "pt-BR", "ru", "tr"}
 	if len(langs) != len(want) {
 		t.Fatalf("languages = %v, want %v", langs, want)
 	}
@@ -87,6 +87,8 @@ var ladoNoticeNonKorean = []domain.LadoResponseLanguage{
 	domain.LadoResponseLanguageFrench,
 	domain.LadoResponseLanguageGerman,
 	domain.LadoResponseLanguagePortuguese,
+	domain.LadoResponseLanguageRussian,
+	domain.LadoResponseLanguageTurkish,
 }
 
 // checkLadoNoticeEnglish fails unless line is one notice that keeps the
