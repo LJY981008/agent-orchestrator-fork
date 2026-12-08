@@ -1,11 +1,23 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render as renderDom, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DaemonStatus } from "../../../shared/daemon-status";
 import { appI18n } from "../../i18n";
 import { aoBridge } from "../../lib/bridge";
 import { useUiStore } from "../../stores/ui-store";
+import { TooltipProvider } from "../ui/tooltip";
 import { GeneralSettingsSection } from "./GeneralSettingsSection";
+
+// General's upstream rows (default editor and others) read through React Query.
+function render(ui: ReactElement) {
+	return renderDom(
+		<QueryClientProvider client={new QueryClient()}>
+			<TooltipProvider>{ui}</TooltipProvider>
+		</QueryClientProvider>,
+	);
+}
 
 vi.mock("../../lib/bridge", () => ({
 	aoBridge: { daemon: { restart: vi.fn() } },
@@ -16,7 +28,18 @@ vi.mock("../../hooks/useSettings", () => ({
 	useSettings: () => ({ settings: undefined, isLoading: false, error: null }),
 	useUpdateSessionInterface: () => ({ update: vi.fn(), saving: false, error: null }),
 	useUpdateCloudOffering: () => ({ update: vi.fn(), saving: false, error: null }),
+	useUpdateVersionRefresh: () => ({ update: vi.fn(), saving: false, error: null }),
+	useUpdateSessionRetention: () => ({ update: vi.fn(), saving: false, error: null }),
+	useUpdateSkillSharing: () => ({ update: vi.fn(), saving: false, error: null }),
+	useUpdateCommitAttribution: () => ({ update: vi.fn(), saving: false, error: null }),
+	useUpdateCanvas: () => ({ update: vi.fn(), saving: false, error: null }),
 }));
+vi.mock("../../hooks/useEditorHandoff", () => ({
+	useEditorPreference: () => ({ data: { editors: [] }, isPending: false, isError: false }),
+	useSetPreferredEditor: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+}));
+vi.mock("./DataRetentionSection", () => ({ DataRetentionSection: () => null }));
+vi.mock("../lado/LadoResponseLanguageRow", () => ({ LadoResponseLanguageRow: () => null }));
 vi.mock("../lado/LadoBackgroundSection", () => ({ LadoBackgroundSection: () => null }));
 vi.mock("../lado/LadoClaudeChromeSection", () => ({ LadoClaudeChromeSection: () => null }));
 vi.mock("./DefaultCloudSandboxRow", () => ({ DefaultCloudSandboxSection: () => null }));

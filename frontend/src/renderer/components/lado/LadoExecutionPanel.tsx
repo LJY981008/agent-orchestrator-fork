@@ -21,7 +21,7 @@ import { ladoRuleName } from "../../lib/lado-rules";
 import { useNavigateToSession } from "../../lib/navigate-to-session";
 import { cn } from "../../lib/utils";
 import type { WorkspaceSession } from "../../types/workspace";
-import { formatResetTime } from "../settings/CodexAccountDetails";
+import { formatResetTime } from "../settings/lado-format";
 import { ladoModelEffortText, ladoStageLabel } from "./lado-stage-agents";
 import { ladoCeilingModeLabel } from "./LadoRuleRows";
 import { ladoSessionProjectId } from "./LadoSessionLine";

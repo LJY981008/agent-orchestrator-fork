@@ -95,6 +95,8 @@ import {
 	writeUiSettings,
 	type UiSettings,
 } from "./main/ui-settings";
+// LADO fork: the desktop starts in Korean (docs/LJY-PRD/TDD.md §11).
+import { coerceLadoDesktopUiSettings, LADO_DESKTOP_UI_SETTINGS } from "./main/lado-ui-locale";
 import { findArtifactIssues, publishIssueArtifact } from "./main/github-issue-artifact";
 import type { GitHubIssueArtifact } from "./shared/github-issue-artifact";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
@@ -286,7 +288,6 @@ import {
 	connectBrowserRuntime,
 	type BrowserRuntimeLinkHandle,
 } from "./main/browser-runtime-link";
-import { resolveBrowserRuntimeToken } from "./main/browser-runtime-token";
 import { checkRender, measureRender } from "./main/render-check";
 import {
 	connectBrowserStream,
@@ -299,6 +300,9 @@ import type {
 	BrowserRemoteTabAction,
 } from "./main/browser-live-types";
 import { keepDaemonAlive, shouldLinkOnAttach } from "./main/daemon-owner";
+import { createLadoDesktop, registerLadoDesktopIpc } from "./main/lado-desktop";
+// LADO fork: plan approvals confirmed and signed here (ADR 0002).
+import { registerLadoPresenceIpc } from "./main/lado-presence";
 import { planDaemonScope, raiseOomScoreAdj, type DaemonScopePlan } from "./main/linux-daemon-scope";
 import { createLifecycleLog, linuxProcessContext, markRunStarted, observeUnhandledRejections, type LifecycleRecord } from "./main/lifecycle-log";
 import { planDaemonAutoRestart, daemonExitWasUngraceful } from "./main/daemon-auto-restart";
@@ -1273,7 +1277,7 @@ async function disposeAllBrowserViewHosts(): Promise<void> {
 }
 
 // Cached UI locale from startup so createWindowInternal avoids a duplicate disk read.
-let cachedUiLocale = DEFAULT_UI_SETTINGS.locale;
+let cachedUiLocale = LADO_DESKTOP_UI_SETTINGS.locale;
 
 async function createWindowInternal(): Promise<void> {
 	await disposeAllBrowserViewHosts();
@@ -1992,11 +1996,12 @@ const configuredLoginShell = process.platform === "darwin" ? (os.userInfo().shel
 // your own projects.
 function telemetryOverrides(): Record<string, string> {
 	const key = process.env.AO_TELEMETRY_POSTHOG_KEY ?? (import.meta.env.VITE_AO_POSTHOG_KEY?.trim() || DEFAULT_POSTHOG_PROJECT_KEY);
-	const { isCi, isContainer } = detectCiEnvironment(process.env, existsSync);
+	const { isCi } = detectCiEnvironment(process.env, existsSync);
 	return {
 		AO_TELEMETRY_CI: isCi ? "1" : "0",
 		AO_TELEMETRY_EVENTS: process.env.AO_TELEMETRY_EVENTS ?? "on",
-		AO_TELEMETRY_REMOTE: process.env.AO_TELEMETRY_REMOTE ?? (isDev || !key.trim() || isCi || isContainer ? "off" : "posthog"),
+		// LADO fork: off unless AO_TELEMETRY_REMOTE opts in (see the comment above).
+		AO_TELEMETRY_REMOTE: process.env.AO_TELEMETRY_REMOTE ?? "off",
 		AO_TELEMETRY_POSTHOG_KEY: key,
 		AO_TELEMETRY_POSTHOG_HOST: process.env.AO_TELEMETRY_POSTHOG_HOST ?? DEFAULT_POSTHOG_HOST,
 		// Daemon-side Sentry (5xx + panics with Go stacks). Stamped on the daemon
@@ -2094,21 +2099,16 @@ if (process.platform !== "win32") {
 // AO_APP_RUN_ID in the environment wins, which lets a test or a wrapper pin it.
 const appRunId = process.env.AO_APP_RUN_ID ?? `apprun-${randomUUID()}`;
 // The browser runtime token identifies this app to the daemon's runtime broker.
-// It is derived from an owner-only key in the data dir so it survives an app
-// restart: a daemon kept alive by AO_KEEP_DAEMON (or adopted under a pinned
-// AO_APP_RUN_ID) outlives the launch that spawned it, and a per-launch token left
-// that daemon permanently unable to authenticate this app. Falls back to a
-// per-launch token when the key cannot be persisted, which restores the old
-// behavior — the daemon is replaced instead of adopted — rather than failing to
-// start.
-const browserRuntimeToken = (() => {
-	try {
-		return resolveBrowserRuntimeToken(desktopDataDir);
-	} catch (error) {
-		console.warn(`AO: browser runtime key unavailable (${String(error)}); using a per-launch token`);
-		return randomBytes(32).toString("base64url");
-	}
-})();
+// Upstream derives it from an owner-only key in the data dir so it survives an
+// app restart (frontend/src/main/browser-runtime-token.ts).
+//
+// LADO fork: the token stays per launch and never touches disk. The daemon
+// derives the human-presence key that signs plan and integration approvals from
+// it (docs/LJY-PRD/adr/0002-human-presence-approval-channel.md); a key file any
+// worker running as the same user could read would let that worker forge an
+// approval. A daemon kept from an earlier launch then refuses this app's browser
+// runtime, and handleBrowserRuntimeRejection replaces it, as before the merge.
+const browserRuntimeToken = randomBytes(32).toString("base64url");
 let stagedBundledTmuxBinary: string | null = null;
 
 // How long a launch waits for a bundled daemon executable that is not on disk
@@ -3008,7 +3008,7 @@ async function startDaemonInner(startEpoch: number, autoRestartIntent: DaemonAut
 	// defeating the keep-alive. Redirect stdio to ~/.ao/daemon.log and unref the
 	// child so the parent does not wait on it. Port discovery then relies on the
 	// running.json handshake (the log pipe scan is skipped).
-	const keep = autoRestartIntent?.keepAlive ?? keepAliveOverride ?? replacementKeepAlive ?? keepDaemonAlive(process.env);
+	const keep = autoRestartIntent?.keepAlive ?? keepAliveOverride ?? replacementKeepAlive ?? keepDaemonAlive(process.env, ladoDesktop.keepDaemonDefault());
 	// We are about to own the daemon and hand it this launch's runtime token, so
 	// any forced replacement has been honored and must not leak into a later
 	// startup in this process.
@@ -3449,7 +3449,7 @@ function shouldPreserveAgentsOnQuit(): boolean {
 
 async function shutdownDaemonForDesktopQuit(): Promise<void> {
 	const accepted = await requestDesktopShutdown({
-		keepAlive: keepDaemonAlive(process.env),
+		keepAlive: keepDaemonAlive(process.env, ladoDesktop.keepDaemonDefault()),
 		appRunId,
 		status: daemonStatus,
 		preserveAgents: shouldPreserveAgentsOnQuit,
@@ -5555,7 +5555,7 @@ app.whenReady().then(async () => {
 	const settingsDir = keybindingRunFile ? path.dirname(keybindingRunFile) : null;
 	const [loadedKeybindings, initialUiSettings] = await Promise.all([
 		settingsDir ? readKeybindingOverrides(settingsDir) : Promise.resolve<KeybindingOverrides>({}),
-		settingsDir ? readUiSettings(settingsDir) : Promise.resolve({ ...DEFAULT_UI_SETTINGS }),
+		settingsDir ? readUiSettings(settingsDir) : Promise.resolve({ ...LADO_DESKTOP_UI_SETTINGS }),
 	]);
 	keybindingOverrides = loadedKeybindings;
 	cachedUiLocale = initialUiSettings.locale;
@@ -5853,7 +5853,7 @@ app.on("before-quit", (event) => {
 // supervisor link so it persists across app quit, so this orphan-cleanup kill
 // must be skipped — otherwise it would defeat the whole point on quit.
 process.on("exit", () => {
-	if (daemonProcess && !supervisorLink?.connected && !keepDaemonAlive(process.env) && !desktopAgentShutdownAccepted) {
+	if (daemonProcess && !supervisorLink?.connected && !keepDaemonAlive(process.env, ladoDesktop.keepDaemonDefault()) && !desktopAgentShutdownAccepted) {
 		killDaemon(daemonProcess);
 	}
 });

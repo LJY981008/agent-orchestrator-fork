@@ -1,9 +1,10 @@
 import { BrowserApprovalsSection } from "./BrowserApprovalsSection";
 import { BrowserIcon, type AppIcon } from "../icons";
-import { Activity, Bell, Bot, CircleHelp, Cpu, CreditCard, Keyboard, KeyRound, MousePointerClick, Plug, RefreshCw, Server, Settings2, Smartphone, Users } from "@/components/app-icons";
+import { Activity, Bell, Bot, CircleHelp, Cpu, CreditCard, Folders, Gauge, History, Keyboard, KeyRound, MousePointerClick, Plug, RefreshCw, ScrollText, Server, Settings2, Smartphone, Users } from "@/components/app-icons";
 import { lazy, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import type { GlobalSettingsSection, HarnessDiagnosticsRequest } from "../../stores/ui-store";
+import { LadoChatRetentionSection } from "../lado/LadoChatRetentionSection";
 import { ApiKeysSection } from "./ApiKeysSection";
 import { BillingSection } from "./BillingSection";
 import { BrowserChromeSection } from "./BrowserChromeSection";
@@ -164,7 +165,7 @@ const globalSettingsCatalog: SettingsCatalogItem[] = [
 	{
 		// LADO fork: the developer's Claude Code and Codex setup, adopted and restored (docs/LJY-PRD/HARNESS.md §9).
 		id: "localSetup",
-		icon: FolderCog,
+		icon: Folders,
 		label: (t) => t("lado.setup.section.title"),
 		render: (_t, titleHidden) => <LocalSetupSection titleHidden={titleHidden} />,
 	},

@@ -3,6 +3,41 @@ import type { TriageResult } from "./main/triage-launch";
 import type { VaultListResult } from "./main/browser-vault-ipc";
 import type { VaultAuditEntry, VaultItemInput, VaultItemSummary } from "./main/browser-vault-store";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import { LADO_DESKTOP_GET_CHANNEL, LADO_DESKTOP_SET_CHANNEL, type LadoDesktopSettings, type LadoDesktopSettingsPatch } from "./shared/lado-desktop";
+import {
+	LADO_PRESENCE_ADOPT_SETUP_CHANNEL,
+	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
+	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
+	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
+	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
+	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
+	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
+	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
+	LADO_PRESENCE_CHANGE_SETUP_CHANNEL,
+	LADO_PRESENCE_RESTORE_SETUP_CHANNEL,
+	LADO_PRESENCE_SET_LADO_MODE_CHANNEL,
+	type LadoCeilingMode,
+	type LadoPresenceAdoptSetupResult,
+	type LadoPresenceApplyDbChangesRequest,
+	type LadoPresenceApplyDbChangesResult,
+	type LadoPresenceApproveRequest,
+	type LadoPresenceApproveResult,
+	type LadoPresenceCheckCommand,
+	type LadoPresenceChecksResult,
+	type LadoPresenceClaudeChromeRequest,
+	type LadoPresenceClaudeChromeResult,
+	type LadoPresenceDbChangesRequest,
+	type LadoPresenceDbChangesResult,
+	type LadoPresenceIntegrationResult,
+	type LadoPresenceModeRequest,
+	type LadoPresenceModeResult,
+	type LadoPresenceRestoreSetupResult,
+	type LadoPresenceRuleChangeRequest,
+	type LadoPresenceRuleChangeResult,
+	type LadoPresenceSetupChangeRequest,
+	type LadoPresenceSetupChangeResult,
+	type LadoPresenceSetupEntry,
+} from "./shared/lado-presence";
 import { installRendererErrorHandlers } from "./shared/renderer-error-handlers";
 import { APP_MENU_ACTION_CHANNEL, SET_APP_MENU_AVAILABILITY_CHANNEL, type AppMenuActionId, type AppMenuAvailability, APP_SHORTCUT_CHANNEL, APP_SHORTCUT_PRESSED_CHANNEL, type AppShortcutId, CLOSE_SHELL_TERMINAL_SHORTCUT_CHANNEL, KEYBOARD_SHORTCUTS_HELP_CHANNEL, NEXT_SESSION_SHORTCUT_CHANNEL, NEXT_TAB_SHORTCUT_CHANNEL, NEW_SESSION_SHORTCUT_CHANNEL, NEW_SHELL_TERMINAL_SHORTCUT_CHANNEL, OPEN_SETTINGS_SHORTCUT_CHANNEL, PREVIOUS_SESSION_SHORTCUT_CHANNEL, PREVIOUS_TAB_SHORTCUT_CHANNEL, QUIT_CONFIRM_REQUEST_CHANNEL, QUIT_CONFIRM_RESULT_CHANNEL, SET_CLOSE_SHELL_TERMINAL_SHORTCUT_ENABLED_CHANNEL, SET_TERMINAL_FOCUSED_CHANNEL, TERMINAL_FONT_SIZE_SHORTCUT_CHANNEL, SET_ARTIFACT_ZOOM_ENGAGED_CHANNEL, ARTIFACT_ZOOM_SHORTCUT_CHANNEL, SET_ARTIFACT_ESCAPE_ARMED_CHANNEL, ARTIFACT_ESCAPE_CHANNEL, type ArtifactZoomAction, type AppShortcutEvent, type KeybindingOverrides, type QuitConfirmRequest } from "./shared/shortcuts";
 import { SCROLL_PHASE_CHANNEL, type ScrollPhase } from "./shared/scroll-phase";

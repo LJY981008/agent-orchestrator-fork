@@ -12,6 +12,7 @@ import { useTelemetryPolicyStore } from "../../stores/telemetry-policy-store";
 import { useAnalyticsOptOutStore } from "../../stores/analytics-opt-out-store";
 import { CliLinkSettings } from "./CliLinkSettingsRow";
 import { CliShadowSettingsRow } from "./CliShadowSettingsRow";
+import { DaemonRestartRow } from "./DaemonRestartRow";
 import { openChromeAgentsSettings } from "./BrowserChromeSection";
 import { Button } from "../ui/button";
 import { ArrowRight } from "@/components/app-icons";
@@ -38,6 +39,9 @@ import type { SessionMode } from "../../types/workspace";
 import type { TerminalShellKind } from "../../../shared/ui-locale";
 import { isMacPlatform, isWindowsPlatform } from "../../lib/platform";
 import type { TerminalClickMode } from "../../lib/terminal-mouse";
+import { LadoBackgroundSection } from "../lado/LadoBackgroundSection";
+import { LadoClaudeChromeSection } from "../lado/LadoClaudeChromeSection";
+import { LadoResponseLanguageRow } from "../lado/LadoResponseLanguageRow";
 
 /**
  * Default interface for new sessions. Daemon-owned so `ao spawn` and mobile
@@ -472,6 +476,8 @@ export function GeneralSettingsSection({
 						}}
 					/>
 				</SettingsRow>
+				{/* LADO fork (#116): the developer's response language, under the app language. */}
+				<LadoResponseLanguageRow />
 				<SettingsRow label={t("settings.renderMath")} description={t("settings.renderMathHint")}>
 					<Switch aria-label={t("settings.renderMath")} checked={renderMath} onCheckedChange={setRenderMath} />
 				</SettingsRow>
@@ -565,6 +571,7 @@ export function GeneralSettingsSection({
 						onCheckedChange={setDeveloperMode}
 					/>
 				</SettingsRow>
+				<DaemonRestartRow />
 				{developerMode && <DiagnosticsRow />}
 				<CliLinkSettings />
 				<CliShadowSettingsRow />

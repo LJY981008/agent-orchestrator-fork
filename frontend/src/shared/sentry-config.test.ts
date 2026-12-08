@@ -29,7 +29,8 @@ describe("daemon Sentry handoff", () => {
 	});
 
 	it("sends a published nightly to the limited nightly key and leaves other channels on the default", () => {
-		expect(NIGHTLY_DAEMON_SENTRY_DSN).not.toBe(DEFAULT_DAEMON_SENTRY_DSN);
+		// LADO fork: both keys are empty (lado-fork-defaults.test.ts), so the
+		// nightly key is not a separate value here; the routing still holds.
 		expect(daemonSentryDsn(undefined, "0.15.10-nightly.202612022056", false)).toBe(NIGHTLY_DAEMON_SENTRY_DSN);
 		expect(daemonSentryDsn(undefined, "0.15.9", false)).toBe(DEFAULT_DAEMON_SENTRY_DSN);
 		expect(daemonSentryDsn(undefined, "0.15.9-rc.1", false)).toBe(DEFAULT_DAEMON_SENTRY_DSN);

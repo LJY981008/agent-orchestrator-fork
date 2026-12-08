@@ -40,6 +40,11 @@ export type GlobalSettingsSection =
 	| "teams"
 	| "notifications"
 	| "apiKeys"
+	// LADO fork: rules, local setup, runs and chat history (components/settings/settingsCatalog.tsx).
+	| "rules"
+	| "localSetup"
+	| "runs"
+	| "chatHistory"
 	| "billing"
 	| "remoteHosts"
 	| "coder"
@@ -53,7 +58,10 @@ export type GlobalSettingsSection =
 	| "help";
 
 /** Project settings pages. */
-export type ProjectSettingsSection = ProjectFormSection | "environment" | "scripts" | "repositories" | "instructions" | "sharing";
+// LADO fork: "lado" is a local project's LADO mode and cap (components/lado/LadoProjectSection.tsx),
+// "rules" a local LADO project's rules (components/lado/LadoProjectRulesSection.tsx),
+// "memo" a local project's orchestrator memo (components/settings/ProjectMemoSection.tsx).
+export type ProjectSettingsSection = ProjectFormSection | "environment" | "scripts" | "repositories" | "instructions" | "sharing" | "lado" | "rules" | "memo";
 
 /** Which failure a "Show diagnostics" shortcut is about: the job it produced,
  * if any, and the error the user saw. */
@@ -349,6 +357,8 @@ export type UiState = {
 	windowTranslucency: boolean;
 	/** Copy the terminal selection to the clipboard on mouse-up, like native terminals. Default on. */
 	terminalCopyOnSelect: boolean;
+	/** LADO fork: fold the chat messages before the last /clear. Default off. */
+	foldClearedChat: boolean;
 	/**
 	 * Where plain terminal clicks go when the running program has asked for the
 	 * mouse (DECSET 1000/1002/1003). "app" reports them to the program, like a
@@ -396,7 +406,8 @@ export type UiState = {
 	// every request so a repeat press (even for the same project) still re-fires;
 	// the always-mounted NewTaskNavigator consumes it by opening the new chat
 	// page. Selection still lives in the URL — this is a one-shot action.
-	newTaskRequest: { projectId: string; hostId?: string; report?: boolean; nonce: number } | null;
+	// LADO fork: prompt prefills the new task, as a repository file's Edit does.
+	newTaskRequest: { projectId: string; hostId?: string; report?: boolean; prompt?: string; nonce: number } | null;
 	// Bumped after writing the new chat draft from outside the page, so an open
 	// composer reloads it.
 	newChatDraftRevision: number;
@@ -450,6 +461,7 @@ export type UiState = {
 	setProjectInstructions: (enabled: boolean) => void;
 	setWindowTranslucency: (enabled: boolean) => void;
 	setTerminalCopyOnSelect: (enabled: boolean) => void;
+	setFoldClearedChat: (enabled: boolean) => void;
 	setTerminalClickMode: (mode: TerminalClickMode) => void;
 	markTerminalSelectHintShown: () => void;
 	setChatSendKeyMode: (mode: ChatSendKeyMode) => void;
@@ -546,7 +558,7 @@ export type UiState = {
 	showGlobalToast: (title: string, body?: string, style?: GlobalToast["tone"] | GlobalToast["placement"] | GlobalToastOptions) => void;
 	dismissGlobalToast: (nonce: number) => void;
 	clearGlobalToast: () => void;
-	requestNewTask: (projectId: string, hostId?: string, options?: { report?: boolean }) => void;
+	requestNewTask: (projectId: string, hostId?: string, options?: { report?: boolean; prompt?: string }) => void;
 	openArchive: (request: Omit<ArchiveModalRequest, "nonce">) => void;
 	closeArchive: () => void;
 	requestWorkspaceFileOpen: (sessionId: string, path: string, hostId?: string, source?: "artifact", line?: number) => void;
@@ -580,6 +592,7 @@ const prViewStorageKey = "ao.prView";
 const modularSidebarStorageKey = "ao.modularSidebar";
 const projectInstructionsStorageKey = "ao.projectInstructions";
 const terminalCopyOnSelectStorageKey = "ao.terminalCopyOnSelect";
+const foldClearedChatStorageKey = "ao.foldClearedChat";
 const terminalClickModeStorageKey = "ao.terminalClickMode";
 const terminalSelectHintShownStorageKey = "ao.terminalSelectHintShown";
 const chatSendKeyModeStorageKey = "ao.chatSendKeyMode";
@@ -627,6 +640,10 @@ function initialTerminalClickMode(): TerminalClickMode {
 
 function initialTerminalCopyOnSelect() {
 	return getLocalStorage()?.getItem(terminalCopyOnSelectStorageKey) !== "false";
+}
+
+function initialFoldClearedChat() {
+	return getLocalStorage()?.getItem(foldClearedChatStorageKey) === "true";
 }
 
 function initialProjectAvatars() {
@@ -788,6 +805,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 	projectInstructions: getLocalStorage()?.getItem(projectInstructionsStorageKey) === "true",
 	windowTranslucency: readStoredWindowTranslucency(),
 	terminalCopyOnSelect: initialTerminalCopyOnSelect(),
+	foldClearedChat: initialFoldClearedChat(),
 	terminalClickMode: initialTerminalClickMode(),
 	terminalSelectHintShown: getLocalStorage()?.getItem(terminalSelectHintShownStorageKey) === "true",
 	chatSendKeyMode: initialChatSendKeyMode(),
@@ -978,6 +996,10 @@ export const useUiStore = create<UiState>((set, get) => ({
 	setTerminalCopyOnSelect: (terminalCopyOnSelect) => {
 		getLocalStorage()?.setItem(terminalCopyOnSelectStorageKey, String(terminalCopyOnSelect));
 		set({ terminalCopyOnSelect });
+	},
+	setFoldClearedChat: (foldClearedChat) => {
+		getLocalStorage()?.setItem(foldClearedChatStorageKey, String(foldClearedChat));
+		set({ foldClearedChat });
 	},
 	setTerminalClickMode: (terminalClickMode) => {
 		getLocalStorage()?.setItem(terminalClickModeStorageKey, terminalClickMode);
@@ -1561,7 +1583,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 			);
 			return;
 		}
-		set((state) => ({ newTaskRequest: { projectId, hostId, report: options?.report, nonce: (state.newTaskRequest?.nonce ?? 0) + 1 } }));
+		set((state) => ({ newTaskRequest: { projectId, hostId, report: options?.report, ...(options?.prompt ? { prompt: options.prompt } : {}), nonce: (state.newTaskRequest?.nonce ?? 0) + 1 } }));
 	},
 	openArchive: (request) =>
 		set(() => {
