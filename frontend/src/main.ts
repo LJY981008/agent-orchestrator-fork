@@ -4671,7 +4671,9 @@ registerLadoDesktopIpc(ipcMain, ladoDesktop);
 registerLadoPresenceIpc({
 	ipcMain,
 	dialog,
-	fetch: (url, init) => net.fetch(url, init),
+	// Electron net.fetch adds browser metadata without Origin, which the daemon
+	// rejects since upstream's exact-origin guard (#130); Node's fetch sends none.
+	fetch: (url, init) => fetch(url, init),
 	token: () => browserRuntimeToken,
 	daemonBaseUrl: () => daemonStatus.state === "ready" && daemonStatus.port ? `http://127.0.0.1:${daemonStatus.port}` : null,
 	parentWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
