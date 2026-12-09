@@ -10,10 +10,10 @@ package sessionmanager
 
 import (
 	"context"
-	"fmt"
 	"reflect"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -57,7 +57,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 			// Launch values alone never fail a launch.
 			return nil
 		}
-		return fmt.Errorf("LADO setup home: %w", err)
+		return errors.Errorf("LADO setup home: %w", err)
 	}
 	m.applyLadoLaunchEnv(ctx, rec, domain.HarnessClaudeCode, env)
 	m.applyLadoWorkerEnv(ctx, rec, env) // issue #44: base branch push guard
