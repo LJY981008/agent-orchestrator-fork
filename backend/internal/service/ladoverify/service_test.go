@@ -936,6 +936,9 @@ type verifyStore struct {
 	// reported holds the reads and refusals of reported PRs (#71,
 	// reported_test.go).
 	reported verifyReported
+	// migrations holds the tasks' migration reservations and the project's
+	// overlap ignore globs (#128, migration_renumber_test.go).
+	migrations verifyMigrations
 	// sourceBranches are the PRs' source branches, by URL, and
 	// onApprovalsRead runs after each read of a head's integration
 	// approvals, outside the lock (gitlab_status_test.go).
@@ -1516,6 +1519,35 @@ type verifyGit struct {
 	refs       map[string]string
 	fetches    map[string]int
 	fetchFails map[string]error
+	// added are the paths each commit added since the merge base, and
+	// files the files of each commit (#128); without them a commit adds
+	// and holds none.
+	added map[string][]string
+	files map[string][]string
+	// between are the paths that differ between two commits, by "from to",
+	// which take the place of changed for that pair (#128).
+	between map[string][]string
+}
+
+// setBetween makes the paths that differ from from to to paths.
+func (g *verifyGit) setBetween(from, to string, paths []string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.between == nil {
+		g.between = map[string][]string{}
+	}
+	g.between[from+" "+to] = paths
+}
+
+// setAdded makes the commit to add the paths since the merge base and hold
+// files (#128).
+func (g *verifyGit) setAdded(to string, added, files []string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.added == nil {
+		g.added, g.files = map[string][]string{}, map[string][]string{}
+	}
+	g.added[to], g.files[to] = added, files
 }
 
 // setRef makes ref name sha in every repository.
@@ -1682,16 +1714,43 @@ func (g *verifyGit) Commits(_ context.Context, dir, _, to string) ([]Commit, err
 	return []Commit{verifyKoreanCommit}, nil
 }
 
-func (g *verifyGit) ChangedPaths(_ context.Context, dir, _, to string) ([]string, error) {
+func (g *verifyGit) ChangedPaths(_ context.Context, dir, from, to string) ([]string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err := g.read(dir, "diff-tree"); err != nil {
 		return nil, err
 	}
+	if changed, ok := g.between[from+" "+to]; ok {
+		return changed, nil
+	}
 	if changed, ok := g.changed[to]; ok {
 		return changed, nil
 	}
 	return []string{"src/login.go"}, nil
+}
+
+func (g *verifyGit) AddedPaths(_ context.Context, dir, _, to string) ([]string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.read(dir, "diff-tree added"); err != nil {
+		return nil, err
+	}
+	return slices.Clone(g.added[to]), nil
+}
+
+func (g *verifyGit) ListFiles(_ context.Context, dir, rev, prefix string) ([]string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.read(dir, "ls-tree"); err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, file := range g.files[rev] {
+		if strings.HasPrefix(file, strings.TrimSuffix(prefix, "/")+"/") {
+			files = append(files, file)
+		}
+	}
+	return files, nil
 }
 
 func (g *verifyGit) Reflog(_ context.Context, dir, _ string) ([]ReflogEntry, error) {

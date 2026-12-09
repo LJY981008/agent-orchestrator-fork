@@ -68,6 +68,13 @@ type Git interface {
 	// relative to the repository root, each once: both sides of a rename
 	// or a copy.
 	ChangedPaths(ctx context.Context, dir, from, to string) ([]string, error)
+	// AddedPaths returns the paths to has that from does not, relative to
+	// the repository root: renames count as an addition of the new path
+	// (LADO #128).
+	AddedPaths(ctx context.Context, dir, from, to string) ([]string, error)
+	// ListFiles returns the files of the commit rev under the folder
+	// prefix, relative to the repository root (LADO #128).
+	ListFiles(ctx context.Context, dir, rev, prefix string) ([]string, error)
 	// Reflog returns the reflog of ref, newest first; it is empty when git
 	// keeps none for the ref.
 	Reflog(ctx context.Context, dir, ref string) ([]ReflogEntry, error)
@@ -171,6 +178,45 @@ func (ExecGit) ChangedPaths(ctx context.Context, dir, from, to string) ([]string
 		return nil, fmt.Errorf("list the paths changed from %s to %s in %s: %w", from, to, dir, err)
 	}
 	return paths, nil
+}
+
+// AddedPaths runs git diff-tree -r --name-only --diff-filter=A --no-renames
+// -z, so a renamed file's new path counts as added (LADO #128).
+func (ExecGit) AddedPaths(ctx context.Context, dir, from, to string) ([]string, error) {
+	if !commitID.MatchString(from) || !commitID.MatchString(to) {
+		return nil, fmt.Errorf("list the paths added from %q to %q: not commit ids", from, to)
+	}
+	out, err := runGit(ctx, dir, gitTimeout, "diff-tree", "-r", "--no-commit-id", "--name-only", "--no-renames",
+		"--diff-filter=A", "-z", "--end-of-options", from, to, "--")
+	if err != nil {
+		return nil, fmt.Errorf("list the paths added from %s to %s in %s: %w", from, to, dir, err)
+	}
+	return splitPaths(out), nil
+}
+
+// ListFiles runs git ls-tree -r --full-tree --name-only -z on the commit,
+// limited to the folder prefix (LADO #128).
+func (ExecGit) ListFiles(ctx context.Context, dir, rev, prefix string) ([]string, error) {
+	if !commitID.MatchString(rev) || prefix == "" {
+		return nil, fmt.Errorf("list the files of %q under %q: not a commit id and a folder", rev, prefix)
+	}
+	out, err := runGit(ctx, dir, gitTimeout, "ls-tree", "-r", "--full-tree", "--name-only", "-z",
+		"--end-of-options", rev, "--", strings.TrimSuffix(prefix, "/"))
+	if err != nil {
+		return nil, fmt.Errorf("list the files of %s under %s in %s: %w", rev, prefix, dir, err)
+	}
+	return splitPaths(out), nil
+}
+
+// splitPaths splits NUL-terminated paths, leaving out empty ones.
+func splitPaths(out []byte) []string {
+	var paths []string
+	for _, path := range strings.Split(string(out), "\x00") {
+		if path != "" {
+			paths = append(paths, path)
+		}
+	}
+	return paths
 }
 
 // parseNameStatus reads --name-status -z output: a status, then its path,

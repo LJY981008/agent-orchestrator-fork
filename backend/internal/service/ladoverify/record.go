@@ -84,8 +84,11 @@ type headInputs struct {
 	// AO recorded none.
 	worktree string
 	// ignore are the project's globs whose files never count as an overlap
-	// with the base.
+	// with the base: its ignore globs and its generated files (#128).
 	ignore []string
+	// generated are the project's generated files and the commands that
+	// write them (#128), which a base_overlap fix request names.
+	generated []domain.LadoGeneratedFiles
 	// headMissing says that the repository lacks the head and LADO could
 	// not fetch it (ensureHead).
 	headMissing bool
@@ -149,6 +152,9 @@ type evaluation struct {
 	// protectionError is the message of a failed read of the base branch's
 	// rules, which the record keeps outside its hash.
 	protectionError string
+	// reservations are the task's open migration reservations, read for a
+	// base_overlap fix request with a number clash (#128).
+	reservations []domain.LadoMigrationReservation
 }
 
 // verifyHead computes and stores the record of the execution's PR head. The
@@ -189,6 +195,10 @@ func (s *Service) verifyHeadIn(ctx context.Context, exec domain.LadoExecution, o
 		// A stopping daemon leaves the stored record as it was.
 		return domain.LadoVerification{}, in, ctx.Err()
 	}
+	// #128: a migration number clash takes a new number before the record
+	// is stored, whether the worker lives or not, so a fix request and a
+	// resolve worker both get it.
+	s.renumberMigrations(ctx, in, ev.items)
 	now := s.now()
 	record := domain.LadoVerification{
 		ExecutionSessionID: exec.SessionID,
@@ -304,7 +314,9 @@ func (s *Service) headInputs(ctx context.Context, exec domain.LadoExecution, for
 	if err != nil {
 		return in, fmt.Errorf("read the project's LADO settings: %w", err)
 	}
-	in.ignore = settings.OverlapIgnoreOrDefault()
+	// #128: the project's generated files never overlap either, even when
+	// it set its own ignore globs.
+	in.ignore, in.generated = settings.OverlapGlobs(), settings.GeneratedFiles()
 	in.baseBranch = cmp.Or(exec.BaseBranch, in.target)
 	in.baseRemote = cmp.Or(exec.BaseRemote, "origin")
 	if in.crossRepo {

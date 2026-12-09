@@ -54,6 +54,15 @@ func (s *Service) requestFixes(ctx context.Context, in headInputs, ev evaluation
 				"session", in.exec.SessionID, "pr", in.exec.PR.URL, "head", in.head)
 			continue
 		}
+		if item.Kind == domain.LadoVerifyBaseBranch {
+			// #128: a number clash waits until the task's new number is
+			// reserved, so the request names it.
+			reservations, ready := s.clashReservations(ctx, in, item)
+			if !ready {
+				continue
+			}
+			ev.reservations = reservations
+		}
 		message, err := s.fixMessage(in, ev, item)
 		if err != nil {
 			s.deps.Log.Warn("LADO could not write a fix request", "session", in.exec.SessionID, "head", in.head, "item", item.Kind, "err", err)
@@ -121,7 +130,7 @@ func (s *Service) fixMessage(in headInputs, ev evaluation, item domain.LadoVerif
 			return "", err
 		}
 		what = fmt.Sprintf("the base branch %s took a merge that changed the same paths as your branch", in.target)
-		body = overlapFailure(details)
+		body = overlapFailure(details, ev.reservations, overlapGenerated(in, details))
 	default:
 		return "", fmt.Errorf("no fix request for the %s item", item.Kind)
 	}
@@ -130,14 +139,20 @@ func (s *Service) fixMessage(in headInputs, ev evaluation, item domain.LadoVerif
 }
 
 // overlapFailure lists the files the base and the head both changed and
-// says how to take the base in.
-func overlapFailure(details domain.LadoBaseBranchDetails) string {
+// says how to take the base in. With a migration number clash it names the
+// task's new reservation on each track (#128), and with generated files it
+// says to regenerate them, not merge them by hand.
+func overlapFailure(details domain.LadoBaseBranchDetails, reservations []domain.LadoMigrationReservation, generated []domain.LadoGeneratedFiles) string {
 	list := strings.Join(details.Overlap, "\n")
 	if more := details.OverlapCount - len(details.Overlap); more > 0 {
 		list += fmt.Sprintf("\nand %d more", more)
 	}
-	return "Merge the base into your branch (or rebase onto it and push with --force-with-lease), " +
-		"run the project's check commands again and push.\n\n" + list
+	text := "Merge the base into your branch (or rebase onto it and push with --force-with-lease), " +
+		"run the project's check commands again and push."
+	if notes := clashNotes(details.MigrationClashes, reservations) + generatedNote(generated); notes != "" {
+		text += "\n" + strings.TrimRight(notes, "\n")
+	}
+	return text + "\n\n" + list
 }
 
 // commandsFailure names each check command whose newest run on the head did

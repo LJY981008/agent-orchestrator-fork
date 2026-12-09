@@ -154,7 +154,10 @@ func notDefaultBase(in BaseInput) bool {
 // it. A repository without that branch or the head has nothing to compare,
 // and a head the branch holds nothing to take in. A path that overlaps
 // counts only when the tip and the head differ there (#75); the tip and the
-// head are compared only when some path overlaps.
+// head are compared only when some path overlaps or the head adds a
+// migration file. A migration file the base added does not overlap unless
+// the head changed it, and a migration number clash (#128) adds the head's
+// files on the track and sets details.MigrationClashes.
 func baseAdvance(ctx context.Context, git Git, in BaseInput, details *domain.LadoBaseBranchDetails) error {
 	if in.Remote == "" || in.HeadSHA == "" {
 		return nil
@@ -183,9 +186,20 @@ func baseAdvance(ctx context.Context, git Git, in BaseInput, details *domain.Lad
 		return err
 	}
 	headPaths := PrefixPaths(in.Prefix, onHead)
+	// #128: a migration file the base added, on any track, does not
+	// overlap unless the head changed that file too: a clash of numbers is
+	// told apart below (migrationClashes).
+	baseAdded, err := addedMigrations(ctx, git, in.Dir, base, tip, onBase)
+	if err != nil {
+		return err
+	}
+	baseAddedPaths := PrefixPaths(in.Prefix, baseAdded)
 	var overlap []string
 	for _, p := range PrefixPaths(in.Prefix, onBase) {
 		if anyGlob(in.Ignore, p) || slices.Contains(overlap, p) {
+			continue
+		}
+		if slices.Contains(baseAddedPaths, p) && !slices.Contains(headPaths, p) {
 			continue
 		}
 		if slices.Contains(headPaths, p) || anyGlob(in.Affected, p) {
@@ -195,14 +209,45 @@ func baseAdvance(ctx context.Context, git Git, in BaseInput, details *domain.Lad
 	// #75: a path whose content the head and the tip share does not
 	// change when the head merges, as after the PR's own squash or rebase
 	// merge, or another PR's same change: the head was verified with it.
+	// The tip and the head are compared once, and only when needed.
+	var differ []string
+	differRead := false
+	tipHeadDiffer := func() ([]string, error) {
+		if differRead {
+			return differ, nil
+		}
+		paths, err := git.ChangedPaths(ctx, in.Dir, tip, head)
+		if err != nil {
+			return nil, err
+		}
+		differ, differRead = paths, true
+		return differ, nil
+	}
 	if len(overlap) > 0 {
-		differ, err := git.ChangedPaths(ctx, in.Dir, tip, head)
+		paths, err := tipHeadDiffer()
 		if err != nil {
 			return err
 		}
-		differPaths := PrefixPaths(in.Prefix, differ)
+		differPaths := PrefixPaths(in.Prefix, paths)
 		overlap = slices.DeleteFunc(overlap, func(p string) bool { return !slices.Contains(differPaths, p) })
 	}
+	// #128: after the #75 filter, a number the base took on a sequential
+	// track at or above the head's new one fails as base_overlap too, with
+	// the head's files on the track.
+	clashes, err := migrationClashes(ctx, git, migrationInput{
+		in: in, base: base, tip: tip, head: head, onHead: onHead, baseAdded: baseAdded, differ: tipHeadDiffer,
+	})
+	if err != nil {
+		return err
+	}
+	for _, clash := range clashes {
+		for _, p := range clash.HeadFiles {
+			if !slices.Contains(overlap, p) {
+				overlap = append(overlap, p)
+			}
+		}
+	}
+	details.MigrationClashes = clashes
 	slices.Sort(overlap)
 	details.OverlapCount = len(overlap)
 	details.Overlap = overlap[:min(len(overlap), outsidePlanMax)]
