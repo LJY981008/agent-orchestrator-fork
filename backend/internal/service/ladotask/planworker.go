@@ -555,7 +555,7 @@ func (s *Service) startCritic(ctx context.Context, task domain.LadoTask, req dom
 			ClientRequestHash: domain.LadoPlanWorkerHash(id),
 			Kind:              domain.KindWorker,
 			Harness:           harness,
-			Prompt:            criticPrompt(req, draft),
+			Prompt:            s.criticMessage(ctx, task, req, draft),
 			AgentConfig:       agent,
 			RequestedMode:     domain.SessionModeChat,
 			DisplayName:       planWorkerName("검수", task),
@@ -739,16 +739,17 @@ func (s *Service) requestDir(id domain.LadoPlanRequestID) (string, error) {
 	return filepath.Join(s.deps.DataDir, "lado", "plan-requests", string(id)), nil
 }
 
-// writeRequestFile writes one of a request's files and returns its path.
+// writeRequestFile writes one of a request's files, name relative to the
+// request's folder, and returns its path.
 func (s *Service) writeRequestFile(id domain.LadoPlanRequestID, name string, content []byte) (string, error) {
 	dir, err := s.requestDir(id)
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	target := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		return "", err
 	}
-	target := filepath.Join(dir, name)
 	if err := writeFileAtomic(target, content); err != nil {
 		return "", err
 	}
