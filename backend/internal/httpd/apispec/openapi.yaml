@@ -9558,6 +9558,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIError'
           description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Service Unavailable
       summary: Approve one exact plan revision; needs a human-presence proof from
         the AO desktop app
       tags:
@@ -29015,6 +29021,12 @@ components:
       type: object
     ApproveLadoPlanRequest:
       properties:
+        acceptIssueSnapshotSha256:
+          description: 'The task view''s issueSnapshotSha256 the developer reviewed:
+            approve while ignoring the issue''s changes since the plan. LADO reads
+            the issue again and refuses with LADO_ISSUE_CHANGED_AGAIN when it changed
+            since.'
+          type: string
         policySha256:
           description: The sha256 of the rule snapshot the developer reviewed for
             this approval. The service requires it and refuses the approval when the
@@ -38545,6 +38557,61 @@ components:
       - medianInvestigationCalls
       - medianInvestigateMs
       type: object
+    LadoIssueChangesResponse:
+      properties:
+        bodyChanged:
+          type: boolean
+        commentsAdded:
+          items:
+            $ref: '#/components/schemas/LadoIssueCommentChangeResponse'
+          type: array
+        commentsEdited:
+          items:
+            $ref: '#/components/schemas/LadoIssueCommentChangeResponse'
+          type: array
+        commentsRemoved:
+          description: Comments the plan saw that the issue no longer has, as the
+            plan saw them.
+          items:
+            $ref: '#/components/schemas/LadoIssueCommentChangeResponse'
+          type: array
+        plannedBody:
+          description: The body as the plan saw it, when it changed.
+          type: string
+        plannedTitle:
+          description: The title as the plan saw it, when it changed.
+          type: string
+        titleChanged:
+          type: boolean
+      required:
+      - titleChanged
+      - bodyChanged
+      - commentsAdded
+      - commentsEdited
+      - commentsRemoved
+      type: object
+    LadoIssueCommentChangeResponse:
+      properties:
+        author:
+          type: string
+        body:
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        id:
+          type: string
+        plannedBody:
+          description: An edited comment's body as the plan saw it.
+          type: string
+        url:
+          type: string
+      required:
+      - id
+      - author
+      - createdAt
+      - body
+      type: object
     LadoIssueCommentResponse:
       properties:
         author:
@@ -39505,6 +39572,12 @@ components:
       type: object
     LadoPlanApprovalResponse:
       properties:
+        acceptedIssueSnapshotSha256:
+          description: 'The issue snapshot the developer accepted with this approval,
+            or carried over from the same revision''s previous approval: the issue
+            changed after the plan and the change did not affect it. Omitted when
+            the approval accepted no change.'
+          type: string
         approvedAt:
           format: date-time
           type: string
@@ -43133,9 +43206,17 @@ components:
           description: Missing when the tracker could not be read.
         issueChangedSincePlan:
           description: The issue or a comment a plan may use changed since the latest
-            revision was planned.
+            revision was planned, or since the snapshot its valid approval accepted.
           type: boolean
+        issueChanges:
+          $ref: '#/components/schemas/LadoIssueChangesResponse'
+          description: What changed since the snapshot the plan must match; only while
+            issueChangedSincePlan, and omitted when LADO could not read that snapshot.
         issueReadError:
+          type: string
+        issueSnapshotSha256:
+          description: The snapshot sha256 of the issue as read now; omitted when
+            the tracker could not be read or the task has no revision.
           type: string
         task:
           $ref: '#/components/schemas/LadoTaskResponse'

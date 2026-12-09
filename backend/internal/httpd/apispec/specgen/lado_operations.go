@@ -74,6 +74,8 @@ var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, n
 	"ControllersLadoIssueTextResponse":             "LadoIssueTextResponse",
 	"ControllersLadoIssueCommentResponse":          "LadoIssueCommentResponse",
 	"ControllersLadoTaskViewResponse":              "LadoTaskViewResponse",
+	"ControllersLadoIssueChangesResponse":          "LadoIssueChangesResponse",
+	"ControllersLadoIssueCommentChangeResponse":    "LadoIssueCommentChangeResponse",
 	"ControllersLadoRuleIDParam":                   "LadoRuleIDParam",
 	"ControllersListLadoRulesQuery":                "ListLadoRulesQuery",
 	"ControllersLadoEffectiveQuery":                "LadoEffectiveQuery",
@@ -446,7 +448,7 @@ func ladoOperations() []operation {
 			summary:    "Approve one exact plan revision; needs a human-presence proof from the AO desktop app",
 			pathParams: []any{controllers.LadoPlanIDParam{}, controllers.LadoPresenceHeaderParam{}},
 			reqBody:    controllers.ApproveLadoPlanRequest{},
-			resps:      ladoResps(http.StatusOK, controllers.LadoPlanApprovalResponse{}, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict),
+			resps:      ladoResps(http.StatusOK, controllers.LadoPlanApprovalResponse{}, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable),
 		},
 		{
 			method: http.MethodPost, path: "/api/v1/lado/plan-requests/{requestId}/submit", id: "submitLadoPlan", tag: "lado",

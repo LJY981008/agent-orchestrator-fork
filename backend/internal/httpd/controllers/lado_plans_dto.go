@@ -96,6 +96,9 @@ type LadoPlanApprovalResponse struct {
 	TaskID     string    `json:"taskId"`
 	SHA256     string    `json:"sha256"`
 	ApprovedAt time.Time `json:"approvedAt"`
+	// AcceptedIssueSnapshotSHA256 is set when the approval accepted changes
+	// to the issue made after the plan (#134).
+	AcceptedIssueSnapshotSHA256 string `json:"acceptedIssueSnapshotSha256,omitempty" description:"The issue snapshot the developer accepted with this approval, or carried over from the same revision's previous approval: the issue changed after the plan and the change did not affect it. Omitted when the approval accepted no change."`
 }
 
 // LadoPlanHistoryResponse is a task's plan requests, revisions and
@@ -175,6 +178,9 @@ type CreateLadoPlanRequestRequest struct {
 type ApproveLadoPlanRequest struct {
 	SHA256       string `json:"sha256" description:"The revision's sha256 the developer reviewed."`
 	PolicySHA256 string `json:"policySha256,omitempty" description:"The sha256 of the rule snapshot the developer reviewed for this approval. The service requires it and refuses the approval when the rules changed since."`
+	// AcceptIssueSnapshotSHA256 ignores the issue's changes since the plan
+	// (#134); the presence proof signs it with the rest of the body.
+	AcceptIssueSnapshotSHA256 string `json:"acceptIssueSnapshotSha256,omitempty" description:"The task view's issueSnapshotSha256 the developer reviewed: approve while ignoring the issue's changes since the plan. LADO reads the issue again and refuses with LADO_ISSUE_CHANGED_AGAIN when it changed since."`
 }
 
 // LadoIssueTextResponse is a task's issue as read for the task view.
@@ -206,6 +212,34 @@ type LadoTaskViewResponse struct {
 	IssueReadError string                     `json:"issueReadError,omitempty"`
 	// IssueChangedSincePlan says the issue or a pinned comment changed since
 	// the latest revision's snapshot.
-	IssueChangedSincePlan bool                    `json:"issueChangedSincePlan" description:"The issue or a comment a plan may use changed since the latest revision was planned."`
-	History               LadoPlanHistoryResponse `json:"history"`
+	IssueChangedSincePlan bool `json:"issueChangedSincePlan" description:"The issue or a comment a plan may use changed since the latest revision was planned, or since the snapshot its valid approval accepted."`
+	// IssueSnapshotSHA256 is the issue's snapshot sha256 as read now; an
+	// approval that ignores the changes sends it back.
+	IssueSnapshotSHA256 string `json:"issueSnapshotSha256,omitempty" description:"The snapshot sha256 of the issue as read now; omitted when the tracker could not be read or the task has no revision."`
+	// IssueChanges is what changed, while IssueChangedSincePlan.
+	IssueChanges *LadoIssueChangesResponse `json:"issueChanges,omitempty" description:"What changed since the snapshot the plan must match; only while issueChangedSincePlan, and omitted when LADO could not read that snapshot."`
+	History      LadoPlanHistoryResponse   `json:"history"`
+}
+
+// LadoIssueChangesResponse is what changed on a task's issue since the
+// snapshot its plan must match (#134).
+type LadoIssueChangesResponse struct {
+	TitleChanged    bool                             `json:"titleChanged"`
+	BodyChanged     bool                             `json:"bodyChanged"`
+	PlannedTitle    string                           `json:"plannedTitle,omitempty" description:"The title as the plan saw it, when it changed."`
+	PlannedBody     string                           `json:"plannedBody,omitempty" description:"The body as the plan saw it, when it changed."`
+	CommentsAdded   []LadoIssueCommentChangeResponse `json:"commentsAdded"`
+	CommentsEdited  []LadoIssueCommentChangeResponse `json:"commentsEdited"`
+	CommentsRemoved []LadoIssueCommentChangeResponse `json:"commentsRemoved" description:"Comments the plan saw that the issue no longer has, as the plan saw them."`
+}
+
+// LadoIssueCommentChangeResponse is one comment that was added, edited or
+// removed.
+type LadoIssueCommentChangeResponse struct {
+	ID          string    `json:"id"`
+	Author      string    `json:"author"`
+	CreatedAt   time.Time `json:"createdAt"`
+	Body        string    `json:"body"`
+	URL         string    `json:"url,omitempty"`
+	PlannedBody string    `json:"plannedBody,omitempty" description:"An edited comment's body as the plan saw it."`
 }

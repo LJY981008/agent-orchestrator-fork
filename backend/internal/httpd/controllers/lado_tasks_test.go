@@ -58,6 +58,8 @@ type fakeLadoTaskService struct {
 	gotSHA       string
 	gotPolicySHA string
 	gotProof     domain.LadoPresenceProof
+	// gotAcceptIssueSHA is the issue snapshot an approval accepted (#134).
+	gotAcceptIssueSHA string
 	// Plan worker routes.
 	critique    domain.LadoPlanCritique
 	gotSubmit   ladotask.SubmitPlanInput
@@ -113,9 +115,10 @@ func (f *fakeLadoTaskService) Plan(_ context.Context, id domain.LadoPlanRevision
 	return f.planView, f.err
 }
 
-func (f *fakeLadoTaskService) ApprovePlan(_ context.Context, id domain.LadoPlanRevisionID, sha256, policySHA256 string, proof domain.LadoPresenceProof) (domain.LadoPlanApproval, error) {
+func (f *fakeLadoTaskService) ApprovePlanAcceptingIssue(_ context.Context, id domain.LadoPlanRevisionID, sha256, policySHA256, acceptIssueSHA256 string, proof domain.LadoPresenceProof) (domain.LadoPlanApproval, error) {
 	f.calls++
 	f.gotRevision, f.gotSHA, f.gotPolicySHA, f.gotProof = id, sha256, policySHA256, proof
+	f.gotAcceptIssueSHA = acceptIssueSHA256
 	return f.approval, f.err
 }
 

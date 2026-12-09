@@ -116,7 +116,7 @@ func (c *LadoController) approvePlan(w http.ResponseWriter, r *http.Request) {
 	if !decodeLadoBytes(w, r, body, &req) {
 		return
 	}
-	approval, err := c.Tasks.ApprovePlan(r.Context(), revision, req.SHA256, req.PolicySHA256, proof)
+	approval, err := c.Tasks.ApprovePlanAcceptingIssue(r.Context(), revision, req.SHA256, req.PolicySHA256, req.AcceptIssueSnapshotSHA256, proof)
 	if err != nil {
 		envelope.WriteError(w, r, err)
 		return
@@ -182,6 +182,8 @@ func (c *LadoController) getTaskView(ctx context.Context, id domain.LadoTaskID) 
 		Comments:              make([]LadoIssueCommentResponse, 0, len(view.Comments)),
 		IssueReadError:        view.IssueReadError,
 		IssueChangedSincePlan: view.IssueChanged,
+		IssueSnapshotSHA256:   view.CurrentIssueSHA256,
+		IssueChanges:          ladoIssueChangesResponse(view.IssueChanges),
 		History:               ladoPlanHistoryResponse(view.History),
 	}
 	c.addSessionAgents(ctx, &resp.Task)
@@ -284,7 +286,34 @@ func ladoPlanApprovalResponse(approval domain.LadoPlanApproval) LadoPlanApproval
 		TaskID:     string(approval.TaskID),
 		SHA256:     approval.SHA256,
 		ApprovedAt: approval.ApprovedAt,
+
+		AcceptedIssueSnapshotSHA256: approval.AcceptedIssueSHA256,
 	}
+}
+
+func ladoIssueChangesResponse(changes *ladotask.IssueChanges) *LadoIssueChangesResponse {
+	if changes == nil {
+		return nil
+	}
+	return &LadoIssueChangesResponse{
+		TitleChanged:    changes.TitleChanged,
+		BodyChanged:     changes.BodyChanged,
+		PlannedTitle:    changes.PlannedTitle,
+		PlannedBody:     changes.PlannedBody,
+		CommentsAdded:   ladoIssueCommentChanges(changes.CommentsAdded),
+		CommentsEdited:  ladoIssueCommentChanges(changes.CommentsEdited),
+		CommentsRemoved: ladoIssueCommentChanges(changes.CommentsRemoved),
+	}
+}
+
+func ladoIssueCommentChanges(changes []ladotask.IssueCommentChange) []LadoIssueCommentChangeResponse {
+	out := make([]LadoIssueCommentChangeResponse, 0, len(changes))
+	for _, change := range changes {
+		out = append(out, LadoIssueCommentChangeResponse{
+			ID: change.ID, Author: change.Author, CreatedAt: change.CreatedAt, Body: change.Body, URL: change.URL, PlannedBody: change.PlannedBody,
+		})
+	}
+	return out
 }
 
 func ladoPlanHistoryResponse(history ladotask.PlanHistory) LadoPlanHistoryResponse {
