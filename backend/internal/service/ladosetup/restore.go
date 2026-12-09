@@ -18,8 +18,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -31,6 +29,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopresence"
 )
@@ -192,7 +191,7 @@ func (s *Service) Restore(ctx context.Context, id domain.LadoSetupAdoptionID, pr
 func (s *Service) restoreTarget(ctx context.Context, id domain.LadoSetupAdoptionID) (restoreTarget, error) {
 	adoption, ok, err := s.deps.Store.LadoSetupAdoption(ctx, id)
 	if err != nil {
-		return restoreTarget{}, fmt.Errorf("read the adoption: %w", err)
+		return restoreTarget{}, errors.Errorf("read the adoption: %w", err)
 	}
 	if !ok {
 		return restoreTarget{}, apierr.NotFound(CodeNotFound, "LADO has no such adoption.")
@@ -206,7 +205,7 @@ func (s *Service) restoreTarget(ctx context.Context, id domain.LadoSetupAdoption
 	}
 	items, err := s.deps.Store.ListLadoSetupItemsForAdoption(ctx, id)
 	if err != nil {
-		return restoreTarget{}, fmt.Errorf("list the adoption's items: %w", err)
+		return restoreTarget{}, errors.Errorf("list the adoption's items: %w", err)
 	}
 	type name struct {
 		tool domain.LadoSetupTool
@@ -237,14 +236,14 @@ func (s *Service) restoreTarget(ctx context.Context, id domain.LadoSetupAdoption
 		if !re.skip {
 			_, versions, _, err := s.deps.Store.LadoSetupItem(ctx, it.ID)
 			if err != nil {
-				return restoreTarget{}, fmt.Errorf("read the adoption's item %s: %w", it.ID, err)
+				return restoreTarget{}, errors.Errorf("read the adoption's item %s: %w", it.ID, err)
 			}
 			re.changed = len(versions) > 1
 		}
 		t.entries = append(t.entries, re)
 	}
 	if len(recorded) > 0 {
-		return restoreTarget{}, s.backupUnreadable(id, fmt.Errorf("the backup has no original of %d of the adoption's items", len(recorded)))
+		return restoreTarget{}, s.backupUnreadable(id, errors.Errorf("the backup has no original of %d of the adoption's items", len(recorded)))
 	}
 	return t, nil
 }
@@ -297,7 +296,7 @@ func (s *Service) readBackupManifest(adoption domain.LadoSetupAdoption) (string,
 		return "", backupManifest{}, err
 	}
 	if m.Format != backupFormat || m.AdoptionID != adoption.ID {
-		return "", backupManifest{}, fmt.Errorf("the backup manifest is %q of %s", m.Format, m.AdoptionID)
+		return "", backupManifest{}, errors.Errorf("the backup manifest is %q of %s", m.Format, m.AdoptionID)
 	}
 	return dir, m, nil
 }
@@ -410,7 +409,7 @@ func (s *Service) putBackFile(ctx context.Context, dir string, be backupEntry, o
 	}
 	if at < 0 {
 		if free < 0 {
-			fail(fmt.Errorf("%d copies are beside it already", maxBeside))
+			fail(errors.Errorf("%d copies are beside it already", maxBeside))
 			return
 		}
 		at = free
@@ -790,7 +789,7 @@ func withOriginalKey(be backupEntry, orig, cur []byte) ([]byte, error) {
 		}
 		value, ok, err := jsonMemberValue(servers, be.Name)
 		if err != nil || !ok {
-			return nil, cmp.Or(err, fmt.Errorf("the backup has no MCP server %s", be.Name))
+			return nil, cmp.Or(err, errors.Errorf("the backup has no MCP server %s", be.Name))
 		}
 		now, has, err := jsonMemberValue(cur, claudeMCPKey)
 		if err != nil {
@@ -805,13 +804,13 @@ func withOriginalKey(be backupEntry, orig, cur []byte) ([]byte, error) {
 		}
 		merged, err := jsonInsert(now, be.Name, value, memberKeys(servers))
 		if err != nil {
-			return nil, fmt.Errorf("the value of %s: %w", claudeMCPKey, err)
+			return nil, errors.Errorf("the value of %s: %w", claudeMCPKey, err)
 		}
 		return jsonWith(cur, claudeMCPKey, merged)
 	}
 	value, ok, err := jsonMemberValue(orig, be.Name)
 	if err != nil || !ok {
-		return nil, cmp.Or(err, fmt.Errorf("the backup has no setting %s", be.Name))
+		return nil, cmp.Or(err, errors.Errorf("the backup has no setting %s", be.Name))
 	}
 	if isEnvSetting(be) {
 		if adopted, ok := adoptedEnv(orig); ok {

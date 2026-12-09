@@ -14,14 +14,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopresence"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoverify"
@@ -68,7 +67,7 @@ func (s *Service) places(ctx context.Context, project domain.ProjectRecord) ([]r
 	}
 	children, err := s.deps.Store.ListWorkspaceRepos(ctx, project.ID)
 	if err != nil {
-		return nil, fmt.Errorf("read the workspace repositories of project %s: %w", project.ID, err)
+		return nil, errors.Errorf("read the workspace repositories of project %s: %w", project.ID, err)
 	}
 	places := make([]repoPlace, 0, len(children))
 	for _, child := range children {
@@ -95,9 +94,9 @@ func (s *Service) RepoDir(ctx context.Context, projectID domain.ProjectID, repo 
 	project, ok, err := s.deps.Store.GetProject(ctx, string(projectID))
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("read project %s: %w", projectID, err)
+		return "", errors.Errorf("read project %s: %w", projectID, err)
 	case !ok:
-		return "", fmt.Errorf("project %s not found", projectID)
+		return "", errors.Errorf("project %s not found", projectID)
 	}
 	places, err := s.places(ctx, project)
 	if err != nil {
@@ -108,7 +107,7 @@ func (s *Service) RepoDir(ctx context.Context, projectID domain.ProjectID, repo 
 			return place.dir, nil
 		}
 	}
-	return "", fmt.Errorf("project %s has no repository %q", projectID, repo)
+	return "", errors.Errorf("project %s has no repository %q", projectID, repo)
 }
 
 // DBChangeSettings returns a project's settings: one entry per repository
@@ -183,7 +182,7 @@ func (s *Service) view(ctx context.Context, project domain.ProjectRecord) (domai
 func (s *Service) Enabled(ctx context.Context, projectID domain.ProjectID, repo string) (domain.LadoDBChangeSettings, bool, error) {
 	settings, ok, err := s.deps.Store.LadoDBChangeSetting(ctx, projectID, repo)
 	if err != nil {
-		return domain.LadoDBChangeSettings{}, false, fmt.Errorf("read the database change settings of %s %q: %w", projectID, repo, err)
+		return domain.LadoDBChangeSettings{}, false, errors.Errorf("read the database change settings of %s %q: %w", projectID, repo, err)
 	}
 	if !ok || !settings.Enabled || len(settings.Paths) == 0 {
 		return domain.LadoDBChangeSettings{}, false, nil
@@ -369,7 +368,7 @@ func (s *Service) baseline(ctx context.Context, place repoPlace, settings domain
 	applied := map[string]domain.LadoDBChangeApplication{}
 	if len(paths) > 0 {
 		if applied, err = s.deps.Store.LadoDBChangeAppliedPaths(ctx, settings.ProjectID, settings.Repo, paths); err != nil {
-			return "", nil, fmt.Errorf("read the applied files: %w", err)
+			return "", nil, errors.Errorf("read the applied files: %w", err)
 		}
 	}
 	var rows []domain.LadoDBChangeApplication

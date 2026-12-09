@@ -1,8 +1,9 @@
 package domain
 
 import (
-	"errors"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoPresenceProof is a human-presence proof as LADO records it once used

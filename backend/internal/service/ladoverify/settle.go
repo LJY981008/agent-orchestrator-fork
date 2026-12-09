@@ -11,9 +11,9 @@ package ladoverify
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // settle records that the execution's merged or closed PR needs no more
@@ -27,7 +27,7 @@ func (s *Service) settle(ctx context.Context, exec domain.LadoExecution) error {
 	// merged outside LADO with its pre-merge SQL not applied; until it can,
 	// the PR stays unsettled and the next pass tells it again.
 	if err := s.dbChangesSettled(ctx, exec); err != nil {
-		return fmt.Errorf("tell the database changes of the merged pull request: %w", err)
+		return errors.Errorf("tell the database changes of the merged pull request: %w", err)
 	}
 	now := s.now()
 	state := domain.PRStateClosed
@@ -50,7 +50,7 @@ func (s *Service) settle(ctx context.Context, exec domain.LadoExecution) error {
 		}
 	}
 	if err := s.deps.Store.SettleLadoExecutionPR(ctx, exec.SessionID, exec.PR.URL, state, now, audit); err != nil {
-		return fmt.Errorf("settle the execution: %w", err)
+		return errors.Errorf("settle the execution: %w", err)
 	}
 	s.storeEntryMetrics(ctx, exec)
 	if exec.PR.Merged {

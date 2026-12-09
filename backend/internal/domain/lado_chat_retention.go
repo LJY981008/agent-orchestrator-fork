@@ -7,10 +7,10 @@ package domain
 // counts; docs/LJY-PRD/adr/0014-chat-retention.md says why they are safe.
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // The retention periods in days: the defaults and the range of both.
@@ -83,7 +83,7 @@ func (r LadoChatRetention) Validate() error {
 		days int
 	}{{"eventDays", r.EventDays}, {"outputDays", r.OutputDays}} {
 		if period.days < LadoRetentionMinDays || period.days > LadoRetentionMaxDays {
-			return fmt.Errorf("%w: %s must be %d to %d, got %d", ErrLadoChatRetentionInvalid,
+			return errors.Errorf("%w: %s must be %d to %d, got %d", ErrLadoChatRetentionInvalid,
 				period.name, LadoRetentionMinDays, LadoRetentionMaxDays, period.days)
 		}
 	}
@@ -334,10 +334,10 @@ type LadoDBCompaction struct {
 func CheckLadoCompact(size LadoDBSize, freeDisk uint64) error {
 	live := size.LiveBytes()
 	if live > LadoCompactMaxLiveBytes {
-		return fmt.Errorf("%w: %d bytes are left, the limit is %d", ErrLadoCompactTooLarge, live, int64(LadoCompactMaxLiveBytes))
+		return errors.Errorf("%w: %d bytes are left, the limit is %d", ErrLadoCompactTooLarge, live, int64(LadoCompactMaxLiveBytes))
 	}
 	if need := uint64(max(live, 0))*LadoCompactFreeDiskFactor + LadoCompactFreeDiskExtra; freeDisk < need {
-		return fmt.Errorf("%w: %d bytes are free, %d are needed", ErrLadoCompactDiskLow, freeDisk, need)
+		return errors.Errorf("%w: %d bytes are free, %d are needed", ErrLadoCompactDiskLow, freeDisk, need)
 	}
 	return nil
 }

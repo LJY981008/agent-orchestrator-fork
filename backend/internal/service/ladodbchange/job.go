@@ -22,7 +22,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,6 +29,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopresence"
 )
@@ -141,7 +141,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	runs, err := s.deps.Store.ListLadoDBChangeRunsByState(ctx,
 		[]domain.LadoDBChangeRunState{domain.LadoDBChangeRunQueued, domain.LadoDBChangeRunApplied, domain.LadoDBChangeRunMerging}, runBatch)
 	if err != nil {
-		return fmt.Errorf("list the database change runs: %w", err)
+		return errors.Errorf("list the database change runs: %w", err)
 	}
 	var problems []error
 	for _, run := range runs {
@@ -152,7 +152,7 @@ func (s *Service) Tick(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			problems = append(problems, fmt.Errorf("run %s: %w", run.ID, err))
+			problems = append(problems, errors.Errorf("run %s: %w", run.ID, err))
 		}
 	}
 	return errors.Join(problems...)
@@ -171,11 +171,11 @@ func (s *Service) recoverLeftovers(ctx context.Context) error {
 	now := s.now()
 	n, err := s.deps.Store.InterruptLadoDBChangeApplications(ctx, now)
 	if err != nil {
-		return fmt.Errorf("mark the interrupted SQL applications: %w", err)
+		return errors.Errorf("mark the interrupted SQL applications: %w", err)
 	}
 	runs, err := s.deps.Store.ListLadoDBChangeRunsByState(ctx, []domain.LadoDBChangeRunState{domain.LadoDBChangeRunApplying}, 1000)
 	if err != nil {
-		return fmt.Errorf("list the interrupted database change runs: %w", err)
+		return errors.Errorf("list the interrupted database change runs: %w", err)
 	}
 	for _, run := range runs {
 		if _, err := s.transitionAttempts(ctx, run, []domain.LadoDBChangeRunState{domain.LadoDBChangeRunApplying}, domain.LadoDBChangeRunFailed,
@@ -231,7 +231,7 @@ func (s *Service) startRun(ctx context.Context, run domain.LadoDBChangeRun) erro
 	pr, found, err := s.deps.Store.GetPR(ctx, run.PRURL)
 	switch {
 	case err != nil:
-		return fmt.Errorf("read pull request %s: %w", run.PRURL, err)
+		return errors.Errorf("read pull request %s: %w", run.PRURL, err)
 	case !found:
 		_, err := s.transitionAttempts(ctx, run, queued, domain.LadoDBChangeRunAwaitingHuman, "AO no longer knows the pull request")
 		return err
@@ -248,7 +248,7 @@ func (s *Service) startRun(ctx context.Context, run domain.LadoDBChangeRun) erro
 		exec, ok, err := s.deps.Store.LadoExecution(ctx, run.ExecutionSessionID)
 		switch {
 		case err != nil:
-			return fmt.Errorf("read execution %s: %w", run.ExecutionSessionID, err)
+			return errors.Errorf("read execution %s: %w", run.ExecutionSessionID, err)
 		case !ok:
 			_, err := s.transitionAttempts(ctx, run, queued, domain.LadoDBChangeRunAwaitingHuman, "the execution is gone")
 			return err
@@ -351,7 +351,7 @@ func (s *Service) preflight(ctx context.Context, run domain.LadoDBChangeRun, pr 
 	}
 	live, err := s.deps.LiveHeads.LivePR(ctx, pr)
 	if err != nil {
-		return false, nil, fmt.Errorf("read the pull request from its host: %w", err)
+		return false, nil, errors.Errorf("read the pull request from its host: %w", err)
 	}
 	switch {
 	case live.Merged:
@@ -366,11 +366,11 @@ func (s *Service) preflight(ctx context.Context, run domain.LadoDBChangeRun, pr 
 		if errors.As(err, &api) && api.Kind != apierr.KindInternal && api.Kind != apierr.KindUnavailable {
 			return false, []string{api.Code}, nil
 		}
-		return false, nil, fmt.Errorf("check AO's merge gate: %w", err)
+		return false, nil, errors.Errorf("check AO's merge gate: %w", err)
 	}
 	readiness, err := s.deps.MergeChecker.LadoMergeReadiness(ctx, run.PRURL, pr.Number, run.HeadSHA)
 	if err != nil {
-		return false, nil, fmt.Errorf("read the pull request's merge readiness: %w", err)
+		return false, nil, errors.Errorf("read the pull request's merge readiness: %w", err)
 	}
 	if readiness.Merged {
 		return true, nil, nil
@@ -383,7 +383,7 @@ func (s *Service) preflight(ctx context.Context, run domain.LadoDBChangeRun, pr 
 func (s *Service) afterApplied(ctx context.Context, run domain.LadoDBChangeRun) error {
 	approvals, err := s.deps.Store.ListLadoIntegrationApprovals(ctx, run.ExecutionSessionID, run.PRURL, run.HeadSHA)
 	if err != nil {
-		return fmt.Errorf("read the approvals of %s: %w", run.PRURL, err)
+		return errors.Errorf("read the approvals of %s: %w", run.PRURL, err)
 	}
 	ids := []string{run.ApprovalID}
 	for _, approval := range approvals {
@@ -394,7 +394,7 @@ func (s *Service) afterApplied(ctx context.Context, run domain.LadoDBChangeRun) 
 			continue
 		}
 		if err := s.deps.Store.ReleaseLadoIntegrationStatus(ctx, id); err != nil {
-			return fmt.Errorf("release the hold of approval %s: %w", id, err)
+			return errors.Errorf("release the hold of approval %s: %w", id, err)
 		}
 	}
 	if s.deps.Statuses != nil {
@@ -424,7 +424,7 @@ func (s *Service) merge(ctx context.Context, run domain.LadoDBChangeRun) error {
 	pr, found, err := s.deps.Store.GetPR(ctx, run.PRURL)
 	switch {
 	case err != nil:
-		return fmt.Errorf("read pull request %s: %w", run.PRURL, err)
+		return errors.Errorf("read pull request %s: %w", run.PRURL, err)
 	case !found:
 		return s.mergeFailed(ctx, run, "AO no longer knows the pull request")
 	case pr.Merged:
@@ -472,7 +472,7 @@ func (s *Service) mergeFailed(ctx context.Context, run domain.LadoDBChangeRun, r
 func (s *Service) transitionAttempts(ctx context.Context, run domain.LadoDBChangeRun, from []domain.LadoDBChangeRunState, to domain.LadoDBChangeRunState, reason string) (bool, error) {
 	moved, err := s.deps.Store.TransitionLadoDBChangeRun(ctx, run.ID, from, to, run.Attempts, RedactLine(reason, nil), s.now(), nil, nil)
 	if err != nil {
-		return false, fmt.Errorf("move run %s to %s: %w", run.ID, to, err)
+		return false, errors.Errorf("move run %s to %s: %w", run.ID, to, err)
 	}
 	return moved, nil
 }
@@ -520,7 +520,7 @@ func (s *Service) issueOf(ctx context.Context, id domain.LadoTaskID) int {
 func (s *Service) headDetails(ctx context.Context, session domain.SessionID, prURL, head string) (domain.LadoDBChangesDetails, bool, error) {
 	record, found, err := s.deps.Store.GetLadoVerification(ctx, session, head)
 	if err != nil {
-		return domain.LadoDBChangesDetails{}, false, fmt.Errorf("read the record of %s: %w", head, err)
+		return domain.LadoDBChangesDetails{}, false, errors.Errorf("read the record of %s: %w", head, err)
 	}
 	if found {
 		details, has, err := record.DBChanges()
@@ -570,7 +570,7 @@ func (s *Service) queueApproved(ctx context.Context, exec domain.LadoExecution, 
 	case err != nil:
 		return false, err
 	case !ok:
-		return false, fmt.Errorf("task %s not found", exec.TaskID)
+		return false, errors.Errorf("task %s not found", exec.TaskID)
 	}
 	pending, err := s.PendingPreMerge(ctx, task.ProjectID, details)
 	if err != nil || len(pending) == 0 {

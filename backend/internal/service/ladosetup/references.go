@@ -9,7 +9,6 @@ package ladosetup
 
 import (
 	"context"
-	"errors"
 	"io"
 	"path"
 	"path/filepath"
@@ -22,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // referencesGitTimeout bounds the git call a session's instructions wait

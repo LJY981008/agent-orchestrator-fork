@@ -18,13 +18,12 @@ package ladowatch
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // Store reads LADO's running executions and their tasks, and keeps what LADO
@@ -188,7 +187,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	}
 	execs, err := s.deps.Store.LiveLadoExecutions(ctx)
 	if err != nil {
-		return errors.Join(append(problems, fmt.Errorf("list the running LADO workers: %w", err))...)
+		return errors.Join(append(problems, errors.Errorf("list the running LADO workers: %w", err))...)
 	}
 	pass := &tickPass{settings: map[domain.ProjectID]domain.LadoWatchSettings{}, tasks: map[domain.LadoTaskID]domain.LadoTask{}}
 	for _, exec := range execs {
@@ -225,7 +224,7 @@ func (s *Service) LaunchAccountLimit(ctx context.Context, harness domain.AgentHa
 	}
 	id, found, err := s.deps.Store.GetAgentAccountDefault(ctx, p)
 	if err != nil {
-		return domain.LadoAccountLimit{}, false, fmt.Errorf("read the default %s account: %w", p, err)
+		return domain.LadoAccountLimit{}, false, errors.Errorf("read the default %s account: %w", p, err)
 	}
 	if !found {
 		id = ""
@@ -284,7 +283,7 @@ func (w worker) answering() bool {
 func (s *Service) watch(ctx context.Context, pass *tickPass, exec domain.LadoExecution, now time.Time) error {
 	rec, found, err := s.deps.Sessions.Session(ctx, exec.SessionID)
 	if err != nil {
-		return fmt.Errorf("read the session: %w", err)
+		return errors.Errorf("read the session: %w", err)
 	}
 	if !found || rec.IsTerminated || rec.Activity.State == domain.ActivityExited {
 		return nil
@@ -299,7 +298,7 @@ func (s *Service) watch(ctx context.Context, pass *tickPass, exec domain.LadoExe
 	w.turn, w.hasTurn = s.latestTurn(ctx, exec.SessionID)
 	state, _, reported, err := s.deps.Store.LatestSessionReport(ctx, exec.SessionID)
 	if err != nil {
-		return fmt.Errorf("read the last report: %w", err)
+		return errors.Errorf("read the last report: %w", err)
 	}
 	if reported {
 		w.report = state
@@ -322,10 +321,10 @@ func (s *Service) watch(ctx context.Context, pass *tickPass, exec domain.LadoExe
 	}
 	w.watch = watch
 	if err := s.watchLimit(ctx, &w, now); err != nil {
-		return fmt.Errorf("watch the usage limit: %w", err)
+		return errors.Errorf("watch the usage limit: %w", err)
 	}
 	if err := s.watchStall(ctx, &w, now); err != nil {
-		return fmt.Errorf("watch the stall: %w", err)
+		return errors.Errorf("watch the stall: %w", err)
 	}
 	return nil
 }
@@ -336,10 +335,10 @@ func (s *Service) task(ctx context.Context, pass *tickPass, id domain.LadoTaskID
 	}
 	task, ok, err := s.deps.Store.LadoTask(ctx, id)
 	if err != nil {
-		return domain.LadoTask{}, fmt.Errorf("read task %s: %w", id, err)
+		return domain.LadoTask{}, errors.Errorf("read task %s: %w", id, err)
 	}
 	if !ok {
-		return domain.LadoTask{}, fmt.Errorf("task %s not found", id)
+		return domain.LadoTask{}, errors.Errorf("task %s not found", id)
 	}
 	pass.tasks[id] = task
 	return task, nil
@@ -351,7 +350,7 @@ func (s *Service) settings(ctx context.Context, pass *tickPass, project domain.P
 	}
 	settings, err := s.deps.Store.LadoEffectiveWatchSettings(ctx, project)
 	if err != nil {
-		return domain.LadoWatchSettings{}, fmt.Errorf("read the watch settings of %s: %w", project, err)
+		return domain.LadoWatchSettings{}, errors.Errorf("read the watch settings of %s: %w", project, err)
 	}
 	pass.settings[project] = settings
 	return settings, nil
@@ -395,7 +394,7 @@ func (s *Service) accountKey(ctx context.Context, w worker) (string, bool) {
 // send delivers one of LADO's two wake messages, and audits it.
 func (s *Service) send(ctx context.Context, w worker, kind, text string, now time.Time, payload map[string]any) error {
 	if err := s.deps.Messenger.Send(ctx, w.session.ID, text); err != nil {
-		return fmt.Errorf("send the %s message: %w", kind, err)
+		return errors.Errorf("send the %s message: %w", kind, err)
 	}
 	if payload == nil {
 		payload = map[string]any{}

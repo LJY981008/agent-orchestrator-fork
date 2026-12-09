@@ -10,7 +10,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"slices"
 	"sync"
@@ -18,6 +17,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/claudecode"
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/codex"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/skillassets"
 )
 
@@ -54,15 +54,15 @@ type AOMCPServer struct {
 var currentAOSystem = sync.OnceValues(func() (AOSystem, error) {
 	skill, err := skillassets.Files()
 	if err != nil {
-		return AOSystem{}, fmt.Errorf("read the using-ao skill: %w", err)
+		return AOSystem{}, errors.Errorf("read the using-ao skill: %w", err)
 	}
 	tree, err := treeOfFS(skill)
 	if err != nil {
-		return AOSystem{}, fmt.Errorf("read the using-ao skill: %w", err)
+		return AOSystem{}, errors.Errorf("read the using-ao skill: %w", err)
 	}
 	skillSum, err := tree.SHA256()
 	if err != nil {
-		return AOSystem{}, fmt.Errorf("hash the using-ao skill: %w", err)
+		return AOSystem{}, errors.Errorf("hash the using-ao skill: %w", err)
 	}
 	return AOSystem{
 		ClaudeHookEvents:        claudecode.ManagedHookEvents(),
@@ -103,7 +103,7 @@ func (a AOSystem) CanonicalJSON() ([]byte, error) {
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(a); err != nil {
-		return nil, fmt.Errorf("encode the AO system layer: %w", err)
+		return nil, errors.Errorf("encode the AO system layer: %w", err)
 	}
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }

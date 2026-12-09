@@ -3,7 +3,6 @@ package ladologwatch
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // The Docker Engine API client is read-only by construction (ADR 0012). An
@@ -190,7 +190,7 @@ func NewDockerSource(cfg DockerConfig) (*DockerSource, error) {
 func dockerEndpointHost(endpoint string) (string, error) {
 	host, port, err := domain.ParseLadoLogEndpoint(strings.TrimSpace(endpoint))
 	if err != nil {
-		return "", fmt.Errorf("docker endpoint: %w", err)
+		return "", errors.Errorf("docker endpoint: %w", err)
 	}
 	return net.JoinHostPort(host, strconv.Itoa(port)), nil
 }
@@ -231,7 +231,7 @@ func dockerAllowed(req *http.Request, want url.URL) error {
 		return errors.New("docker request refused: empty request")
 	}
 	if req.Method != http.MethodGet {
-		return fmt.Errorf("docker request refused: method %q is not GET", req.Method)
+		return errors.Errorf("docker request refused: method %q is not GET", req.Method)
 	}
 	if (req.Body != nil && req.Body != http.NoBody) || req.ContentLength > 0 {
 		return errors.New("docker request refused: a GET has no body")
@@ -251,7 +251,7 @@ func dockerAllowed(req *http.Request, want url.URL) error {
 	}
 	keys, ok := dockerPathKind(u.Path)
 	if !ok {
-		return fmt.Errorf("docker request refused: path %q is not on the read-only list", u.Path)
+		return errors.Errorf("docker request refused: path %q is not on the read-only list", u.Path)
 	}
 	query, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
@@ -259,10 +259,10 @@ func dockerAllowed(req *http.Request, want url.URL) error {
 	}
 	for key, values := range query {
 		if !keys[key] {
-			return fmt.Errorf("docker request refused: query key %q", key)
+			return errors.Errorf("docker request refused: query key %q", key)
 		}
 		if len(values) != 1 || !dockerQueryValueOK(key, values[0]) {
-			return fmt.Errorf("docker request refused: query value for %q", key)
+			return errors.Errorf("docker request refused: query value for %q", key)
 		}
 	}
 	return nil
@@ -336,7 +336,7 @@ func (s *DockerSource) dockerGet(ctx context.Context, path string, query url.Val
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), http.NoBody)
 	if err != nil {
-		return nil, fmt.Errorf("docker request: %w", err)
+		return nil, errors.Errorf("docker request: %w", err)
 	}
 	if err := dockerAllowed(req, s.base); err != nil {
 		return nil, err
@@ -374,13 +374,13 @@ func (s *DockerSource) dockerGetJSON(ctx context.Context, path string, query url
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, dockerMaxJSON+1))
 	if err != nil {
-		return fmt.Errorf("read docker answer: %w", err)
+		return errors.Errorf("read docker answer: %w", err)
 	}
 	if len(data) > dockerMaxJSON {
 		return errors.New("docker answer is too large")
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("decode docker answer: %w", err)
+		return errors.Errorf("decode docker answer: %w", err)
 	}
 	return nil
 }
@@ -400,7 +400,7 @@ type dockerContainer struct {
 // *dockerStatusError with status 404 (dockerNotFound).
 func (s *DockerSource) dockerInspect(ctx context.Context, id string) (dockerContainer, error) {
 	if !dockerIDPattern.MatchString(id) {
-		return dockerContainer{}, fmt.Errorf("docker container id %q is not hex", id)
+		return dockerContainer{}, errors.Errorf("docker container id %q is not hex", id)
 	}
 	var raw struct {
 		ID     string `json:"Id"`

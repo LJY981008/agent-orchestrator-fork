@@ -9,13 +9,12 @@ package ladosetup
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
@@ -118,7 +117,7 @@ func (s *Service) codexItems(ctx context.Context, sessionID domain.SessionID, cl
 	for _, iv := range items {
 		data, err := s.deps.Blobs.Get(iv.Version.SHA256, maxBlobBytes)
 		if err != nil {
-			return nil, s.codexFailed(sessionID, homeStageContent, fmt.Errorf("read %s from its blob: %w", iv.Item.Name, err))
+			return nil, s.codexFailed(sessionID, homeStageContent, errors.Errorf("read %s from its blob: %w", iv.Item.Name, err))
 		}
 		out = append(out, codexItem{LadoSetupItemWithVersion: iv, content: data})
 	}
@@ -167,11 +166,11 @@ func chatServer(name string, content []byte) (ports.ChatMCPServerConfig, error) 
 			server.Headers, ok = stringMapOf(value)
 		}
 		if !ok {
-			return ports.ChatMCPServerConfig{}, fmt.Errorf("the MCP server %s has a %s Codex cannot read", name, key)
+			return ports.ChatMCPServerConfig{}, errors.Errorf("the MCP server %s has a %s Codex cannot read", name, key)
 		}
 	}
 	if server.URL == "" && server.Command == "" {
-		return ports.ChatMCPServerConfig{}, fmt.Errorf("the MCP server %s has neither a url nor a command", name)
+		return ports.ChatMCPServerConfig{}, errors.Errorf("the MCP server %s has neither a url nor a command", name)
 	}
 	rest := maps.Clone(table)
 	for _, key := range typed {

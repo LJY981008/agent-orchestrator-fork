@@ -18,10 +18,10 @@ package ladoverify
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 )
 
@@ -63,7 +63,7 @@ func (s *Service) revokeOverlapped(ctx context.Context, exec domain.LadoExecutio
 	}
 	approvals, err := s.deps.Store.ListLadoIntegrationApprovals(ctx, record.ExecutionSessionID, record.PRURL, record.HeadSHA)
 	if err != nil {
-		return nil, fmt.Errorf("read the integration approvals of head %s: %w", record.HeadSHA, err)
+		return nil, errors.Errorf("read the integration approvals of head %s: %w", record.HeadSHA, err)
 	}
 	if holding(approvals) && host.mergedOnHost(ctx, record.PRURL) {
 		s.deps.Log.Info("LADO kept an integration approval: the base moved, but the host merged the pull request",
@@ -86,7 +86,7 @@ func (s *Service) revokeOverlapped(ctx context.Context, exec domain.LadoExecutio
 		}
 		approvals, err := s.deps.Store.ListLadoIntegrationApprovals(ctx, record.ExecutionSessionID, sibling.PR.URL, sibling.PR.HeadSHA)
 		if err != nil {
-			return revoked, fmt.Errorf("read the integration approvals of head %s: %w", sibling.PR.HeadSHA, err)
+			return revoked, errors.Errorf("read the integration approvals of head %s: %w", sibling.PR.HeadSHA, err)
 		}
 		if holding(approvals) && host.mergedOnHost(ctx, sibling.PR.URL) {
 			s.deps.Log.Info("LADO kept an integration approval of a sibling pull request: the host merged it",
@@ -138,7 +138,7 @@ func (s *Service) revokeApprovals(ctx context.Context, exec domain.LadoExecution
 			Payload:     payload,
 		})
 		if err != nil {
-			return revoked, fmt.Errorf("revoke integration approval %s: %w", approval.ID, err)
+			return revoked, errors.Errorf("revoke integration approval %s: %w", approval.ID, err)
 		}
 		if !ok {
 			// Revoked in the meantime; that revocation stands.

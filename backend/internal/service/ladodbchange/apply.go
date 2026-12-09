@@ -12,7 +12,6 @@ package ladodbchange
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -22,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoverify"
 )
 
@@ -55,7 +55,7 @@ func (s *Service) applyFile(ctx context.Context, target applyTarget, file domain
 
 	secrets, err := s.Secrets(target.run.ProjectID, target.run.Repo)
 	if err != nil {
-		return applyResult{}, fmt.Errorf("read the secrets: %w", err)
+		return applyResult{}, errors.Errorf("read the secrets: %w", err)
 	}
 	if missing := missingNames(target.settings.SecretNames, secrets); len(missing) > 0 {
 		// Nothing ran, so there is no application to record.
@@ -73,7 +73,7 @@ func (s *Service) applyFile(ctx context.Context, target applyTarget, file domain
 		HeadSHA: target.run.HeadSHA, Actor: target.actor, StartedAt: s.now(),
 	}
 	if err := s.deps.Store.StartLadoDBChangeApplication(ctx, app); err != nil {
-		return applyResult{}, fmt.Errorf("record the start of %s: %w", file.Path, err)
+		return applyResult{}, errors.Errorf("record the start of %s: %w", file.Path, err)
 	}
 	result, exitCode, output := s.runFile(ctx, target, file, app.ID, env, secrets)
 
@@ -101,7 +101,7 @@ func (s *Service) applyFile(ctx context.Context, target applyTarget, file domain
 	}
 	// The command ran: record its end even when the daemon stops meanwhile.
 	if err := s.deps.Store.FinishLadoDBChangeApplication(context.WithoutCancel(ctx), app.ID, result.Result, exitCode, outputSHA, result.Message, now, audit); err != nil {
-		return applyResult{}, fmt.Errorf("record the end of %s: %w", file.Path, err)
+		return applyResult{}, errors.Errorf("record the end of %s: %w", file.Path, err)
 	}
 	return applyResult{applied: result.Result == domain.LadoDBChangeResultApplied, message: result.Message}, nil
 }
@@ -208,9 +208,9 @@ func (s *Service) commandEnv(ctx context.Context, projectID domain.ProjectID, se
 	project, ok, err := s.deps.Store.GetProject(ctx, string(projectID))
 	switch {
 	case err != nil:
-		return nil, fmt.Errorf("read project %s: %w", projectID, err)
+		return nil, errors.Errorf("read project %s: %w", projectID, err)
 	case !ok:
-		return nil, fmt.Errorf("project %s not found", projectID)
+		return nil, errors.Errorf("project %s not found", projectID)
 	}
 	env := ladoverify.CommandEnv(base, project.Config.Env)
 	names := make([]string, 0, len(secrets))
@@ -273,7 +273,7 @@ func safeName(name string) string {
 func quoteShellPath(p string, windows bool) (string, error) {
 	if windows {
 		if strings.ContainsAny(p, `"%`) {
-			return "", fmt.Errorf("the path %q cannot be quoted for cmd", p)
+			return "", errors.Errorf("the path %q cannot be quoted for cmd", p)
 		}
 		return `"` + p + `"`, nil
 	}

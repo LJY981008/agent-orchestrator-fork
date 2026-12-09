@@ -9,13 +9,13 @@ package ladoverify
 // subject that is short or only code goes to the developer to confirm.
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // The validator's results for a commit or the PR title.
@@ -96,7 +96,7 @@ func EvaluateCommits(cfg *domain.LadoCommitLocaleConfig, commits []Commit, prTit
 		return domain.NewLadoVerifyItem(domain.LadoVerifyCommitMessages, domain.LadoVerifyInfo, domain.LadoCodeNotRequired, nil)
 	}
 	if cfg.Language != "" && cfg.Language != "ko" {
-		return domain.LadoVerifyItem{}, fmt.Errorf("evaluate the commit messages: LADO judges Korean only, not %q", cfg.Language)
+		return domain.LadoVerifyItem{}, errors.Errorf("evaluate the commit messages: LADO judges Korean only, not %q", cfg.Language)
 	}
 	details := domain.LadoCommitMessagesDetails{PRTitle: domain.LadoVerifyText{Text: prTitle, Result: JudgeSubject(*cfg, prTitle)}}
 	results := []string{details.PRTitle.Result}

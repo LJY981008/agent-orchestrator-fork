@@ -8,13 +8,12 @@ package ladoqueue
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // abandonedAttempt is the error of an entry whose last attempt stopped before
@@ -30,12 +29,12 @@ const abandonedAttempt = "the dispatch stopped before the worker started"
 func (s *Service) recover(ctx context.Context, now time.Time, settings *domain.LadoDispatchSettings) error {
 	leased, err := s.deps.Store.LeasedLadoQueueEntries(ctx)
 	if err != nil {
-		return fmt.Errorf("list the leased queue entries: %w", err)
+		return errors.Errorf("list the leased queue entries: %w", err)
 	}
 	var problems []error
 	for _, entry := range leased {
 		if err := s.recoverEntry(ctx, entry, now, settings); err != nil {
-			problems = append(problems, fmt.Errorf("recover queue entry %s: %w", entry.ID, err))
+			problems = append(problems, errors.Errorf("recover queue entry %s: %w", entry.ID, err))
 		}
 	}
 	if err := s.recoverPartSpawns(ctx, now, settings); err != nil {
@@ -75,7 +74,7 @@ func (s *Service) recoverEntry(ctx context.Context, entry domain.LadoQueueEntry,
 	switch {
 	case found && session.ClientRequestCommitted:
 		if settings == nil {
-			return fmt.Errorf("link session %s: the dispatch settings could not be read", session.ID)
+			return errors.Errorf("link session %s: the dispatch settings could not be read", session.ID)
 		}
 		return s.relink(ctx, entry, session, *settings)
 	case entry.LeaseExpiresAt.After(now):
@@ -146,7 +145,7 @@ func (s *Service) stopUnfinished(ctx context.Context, entry domain.LadoQueueEntr
 	}
 	s.deps.Log.Warn("LADO could not stop a worker that never finished starting and keeps its queue entry's claim", "entry", entry.ID, "session", id,
 		"problem", stopped)
-	return fmt.Errorf("stop session %s: %s", id, stopped)
+	return errors.Errorf("stop session %s: %s", id, stopped)
 }
 
 // abandon gives up an expired attempt that started no worker: the entry is

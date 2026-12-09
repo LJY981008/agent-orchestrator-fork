@@ -6,11 +6,11 @@ package ladoqueue
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
 )
@@ -95,7 +95,7 @@ func missing(err error, what string) error {
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("the execution's %s is missing", what)
+	return errors.Errorf("the execution's %s is missing", what)
 }
 
 // Settings returns the dispatch settings, or the defaults while none are

@@ -3,10 +3,11 @@ package ladologwatch
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // dockerReplicaSuffix is a replica suffix on a container name: "-1", "_2".
@@ -103,10 +104,10 @@ func dockerFilters(t DockerTarget) (string, error) {
 	case dockerTargetLabel:
 		filters["label"] = []string{t.Value}
 	default:
-		return "", fmt.Errorf("docker target kind %q is not known", t.Kind)
+		return "", errors.Errorf("docker target kind %q is not known", t.Kind)
 	}
 	if t.Value == "" {
-		return "", fmt.Errorf("docker target %q has no value", t.ID)
+		return "", errors.Errorf("docker target %q has no value", t.ID)
 	}
 	data, err := json.Marshal(filters)
 	if err != nil {

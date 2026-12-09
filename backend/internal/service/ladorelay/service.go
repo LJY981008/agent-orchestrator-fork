@@ -16,7 +16,6 @@ package ladorelay
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -25,6 +24,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 )
 
@@ -141,7 +141,7 @@ func (s *Service) Relay(ctx context.Context, req Request) (domain.LadoRelay, err
 // List lists a task's relays, newest first.
 func (s *Service) List(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoRelay, error) {
 	if _, ok, err := s.deps.Store.LadoTask(ctx, taskID); err != nil {
-		return nil, fmt.Errorf("read LADO task %s: %w", taskID, err)
+		return nil, errors.Errorf("read LADO task %s: %w", taskID, err)
 	} else if !ok {
 		return nil, apierr.NotFound(domain.LadoRelayTaskNotFound, fmt.Sprintf("No LADO task %s.", taskID))
 	}
@@ -229,7 +229,7 @@ func invalid(field, message string) error {
 func (s *Service) orchestratorProject(ctx context.Context, id domain.SessionID) (domain.ProjectID, error) {
 	rec, ok, err := s.deps.Store.GetSession(ctx, id)
 	if err != nil {
-		return "", fmt.Errorf("read session %s: %w", id, err)
+		return "", errors.Errorf("read session %s: %w", id, err)
 	}
 	if !ok || rec.Kind != domain.KindOrchestrator || rec.ProjectID == "" ||
 		rec.IsTerminated || rec.Activity.State == domain.ActivityExited {
@@ -245,7 +245,7 @@ func (s *Service) orchestratorProject(ctx context.Context, id domain.SessionID) 
 	}
 	settings, err := s.deps.Store.LadoProjectSettings(ctx, rec.ProjectID)
 	if err != nil {
-		return "", fmt.Errorf("read LADO settings of project %s: %w", rec.ProjectID, err)
+		return "", errors.Errorf("read LADO settings of project %s: %w", rec.ProjectID, err)
 	}
 	if !settings.LadoMode {
 		return "", apierr.Conflict(domain.LadoRelayNotLadoProject,
@@ -258,7 +258,7 @@ func (s *Service) orchestratorProject(ctx context.Context, id domain.SessionID) 
 // deliver records r as sending, delivers it and records the outcome.
 func (s *Service) deliver(ctx context.Context, r domain.LadoRelay) (domain.LadoRelay, error) {
 	if err := s.deps.Store.InsertLadoRelay(ctx, r); err != nil {
-		return domain.LadoRelay{}, fmt.Errorf("record the relay: %w", err)
+		return domain.LadoRelay{}, errors.Errorf("record the relay: %w", err)
 	}
 	// The outcome is recorded even when the caller gives up meanwhile.
 	record := context.WithoutCancel(ctx)
