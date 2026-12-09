@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -14,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoSetupTool is the agent tool a setup item belongs to. Its values are the
@@ -192,25 +192,25 @@ var ErrLadoSetupBindingInvalid = errors.New("invalid setup binding")
 // removes the binding.
 func (b LadoSetupBinding) Validate() error {
 	if b.ItemID == "" {
-		return fmt.Errorf("%w: no item", ErrLadoSetupBindingInvalid)
+		return errors.Errorf("%w: no item", ErrLadoSetupBindingInvalid)
 	}
 	switch b.Scope {
 	case LadoScopeGlobal:
 		if b.ScopeID != "" {
-			return fmt.Errorf("%w: the Global binding has no scope id, got %q", ErrLadoSetupBindingInvalid, b.ScopeID)
+			return errors.Errorf("%w: the Global binding has no scope id, got %q", ErrLadoSetupBindingInvalid, b.ScopeID)
 		}
 		if b.State != LadoBindingOn && b.State != LadoBindingOff {
-			return fmt.Errorf("%w: the Global binding is on or off, got %q", ErrLadoSetupBindingInvalid, b.State)
+			return errors.Errorf("%w: the Global binding is on or off, got %q", ErrLadoSetupBindingInvalid, b.State)
 		}
 	case LadoScopeProject, LadoScopeTask:
 		if b.ScopeID == "" {
-			return fmt.Errorf("%w: a %s binding names its %s", ErrLadoSetupBindingInvalid, b.Scope, b.Scope)
+			return errors.Errorf("%w: a %s binding names its %s", ErrLadoSetupBindingInvalid, b.Scope, b.Scope)
 		}
 		if b.State != LadoBindingForceOn && b.State != LadoBindingForceOff {
-			return fmt.Errorf("%w: a %s binding is force_on or force_off, got %q", ErrLadoSetupBindingInvalid, b.Scope, b.State)
+			return errors.Errorf("%w: a %s binding is force_on or force_off, got %q", ErrLadoSetupBindingInvalid, b.Scope, b.State)
 		}
 	default:
-		return fmt.Errorf("%w: unknown scope %q", ErrLadoSetupBindingInvalid, b.Scope)
+		return errors.Errorf("%w: unknown scope %q", ErrLadoSetupBindingInvalid, b.Scope)
 	}
 	return nil
 }
@@ -280,14 +280,14 @@ func (t LadoSetupTree) Normalize() (LadoSetupTree, error) {
 			return LadoSetupTree{}, err
 		}
 		if files[e.Path] {
-			return LadoSetupTree{}, fmt.Errorf("%w: %q is listed twice", ErrLadoSetupTreeInvalid, e.Path)
+			return LadoSetupTree{}, errors.Errorf("%w: %q is listed twice", ErrLadoSetupTreeInvalid, e.Path)
 		}
 		files[e.Path] = true
 	}
 	for _, e := range entries {
 		for dir := path.Dir(e.Path); dir != "."; dir = path.Dir(dir) {
 			if files[dir] {
-				return LadoSetupTree{}, fmt.Errorf("%w: %q is a file and the folder of %q", ErrLadoSetupTreeInvalid, dir, e.Path)
+				return LadoSetupTree{}, errors.Errorf("%w: %q is a file and the folder of %q", ErrLadoSetupTreeInvalid, dir, e.Path)
 			}
 		}
 	}
@@ -297,13 +297,13 @@ func (t LadoSetupTree) Normalize() (LadoSetupTree, error) {
 func (e LadoSetupTreeEntry) validate() error {
 	switch {
 	case !ladoSetupValidPath(e.Path):
-		return fmt.Errorf("%w: %q is not a clean relative path with slashes", ErrLadoSetupTreeInvalid, e.Path)
+		return errors.Errorf("%w: %q is not a clean relative path with slashes", ErrLadoSetupTreeInvalid, e.Path)
 	case e.Mode != LadoSetupModeFile && e.Mode != LadoSetupModeExec:
-		return fmt.Errorf("%w: %q has mode %q, want file or exec", ErrLadoSetupTreeInvalid, e.Path, e.Mode)
+		return errors.Errorf("%w: %q has mode %q, want file or exec", ErrLadoSetupTreeInvalid, e.Path, e.Mode)
 	case e.Size < 0:
-		return fmt.Errorf("%w: %q has size %d", ErrLadoSetupTreeInvalid, e.Path, e.Size)
+		return errors.Errorf("%w: %q has size %d", ErrLadoSetupTreeInvalid, e.Path, e.Size)
 	case !ladoSetupValidSum(e.SHA256):
-		return fmt.Errorf("%w: %q has sha256 %q, want 64 lowercase hex digits", ErrLadoSetupTreeInvalid, e.Path, e.SHA256)
+		return errors.Errorf("%w: %q has sha256 %q, want 64 lowercase hex digits", ErrLadoSetupTreeInvalid, e.Path, e.SHA256)
 	}
 	return nil
 }

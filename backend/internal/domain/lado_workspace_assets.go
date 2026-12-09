@@ -1,12 +1,12 @@
 package domain
 
 import (
-	"errors"
-	"fmt"
 	"path"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LADO #22: settings for the non-repository folders (assets) a workspace
@@ -130,14 +130,14 @@ func validateWorkspaceAssets(c *WorkspaceAssetsConfig) error {
 	switch c.AbsoluteLinks {
 	case "", WorkspaceAssetLinksSkip, WorkspaceAssetLinksKeep:
 	default:
-		return fmt.Errorf("workspaceAssets.absoluteLinks: unknown value %q (want skip or keep)", c.AbsoluteLinks)
+		return errors.Errorf("workspaceAssets.absoluteLinks: unknown value %q (want skip or keep)", c.AbsoluteLinks)
 	}
 	if len(c.Exclude) > WorkspaceAssetExcludeMaxItems {
-		return fmt.Errorf("workspaceAssets.exclude: at most %d patterns", WorkspaceAssetExcludeMaxItems)
+		return errors.Errorf("workspaceAssets.exclude: at most %d patterns", WorkspaceAssetExcludeMaxItems)
 	}
 	for i, pattern := range c.Exclude {
 		if err := validateWorkspaceAssetPattern(pattern); err != nil {
-			return fmt.Errorf("workspaceAssets.exclude[%d] %q: %w", i, pattern, err)
+			return errors.Errorf("workspaceAssets.exclude[%d] %q: %w", i, pattern, err)
 		}
 	}
 	return nil
@@ -151,7 +151,7 @@ func validateWorkspaceAssetPattern(pattern string) error {
 		return errors.New("must not have leading or trailing whitespace")
 	}
 	if utf8.RuneCountInString(pattern) > WorkspaceAssetExcludeMaxLen {
-		return fmt.Errorf("must be at most %d characters", WorkspaceAssetExcludeMaxLen)
+		return errors.Errorf("must be at most %d characters", WorkspaceAssetExcludeMaxLen)
 	}
 	if strings.ContainsRune(pattern, '\x00') {
 		return errors.New("must not contain NUL")

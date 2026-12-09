@@ -1,8 +1,9 @@
 package ports
 
 import (
-	"errors"
 	"strings"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LADO #22: a short, user-facing reason for a failed session workspace setup.
