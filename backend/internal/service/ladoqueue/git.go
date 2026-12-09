@@ -24,6 +24,11 @@ type Git interface {
 	// CountCommits returns how many commits to has that from does not, both
 	// commit ids.
 	CountCommits(ctx context.Context, dir, from, to string) (int, error)
+	// ListFiles returns the files the commit rev holds under prefix, a
+	// folder relative to the repository root with slashes ("" for every
+	// file), as paths relative to the root (git ls-tree -r --name-only).
+	// The dispatcher reads a plan's migration tracks with it (#128).
+	ListFiles(ctx context.Context, dir, rev, prefix string) ([]string, error)
 }
 
 // commitID matches a full SHA-1 or SHA-256 commit id.
@@ -56,6 +61,27 @@ func (execGit) CountCommits(ctx context.Context, dir, from, to string) (int, err
 		return 0, fmt.Errorf("count the commits from %s to %s in %s: %w", from, to, dir, err)
 	}
 	return n, nil
+}
+
+func (execGit) ListFiles(ctx context.Context, dir, rev, prefix string) ([]string, error) {
+	if !commitID.MatchString(rev) {
+		return nil, fmt.Errorf("list the files of %q: not a commit id", rev)
+	}
+	args := []string{"ls-tree", "-r", "-z", "--name-only", "--full-tree", "--end-of-options", rev}
+	if prefix = strings.Trim(prefix, "/"); prefix != "" {
+		args = append(args, "--", prefix)
+	}
+	out, err := runGit(ctx, dir, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list the files of %s under %q in %s: %w", rev, prefix, dir, err)
+	}
+	var files []string
+	for _, name := range strings.Split(out, "\x00") {
+		if name != "" {
+			files = append(files, name)
+		}
+	}
+	return files, nil
 }
 
 // runGit runs git in dir and returns its output without the trailing line

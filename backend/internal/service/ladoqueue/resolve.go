@@ -818,5 +818,8 @@ func resolvePrompt(task domain.LadoTask, in ladotask.RunInput, checks []domain.L
 	b.WriteString("- When the push went through, run `ao report --done --note \"<one paragraph: the conflicts and how you resolved them, the checks you ran>\"`. LADO then reads the pull request's branch to confirm it.\n")
 	b.WriteString("- If resolving needs a decision the plan does not make, run `ao report --needs-input --note \"<the decision>\"` and wait.\n\n")
 	b.WriteString(planSection(in))
+	// A migration number verification found taken is renumbered before
+	// this worker starts: the paragraph names the new one (#128).
+	b.WriteString(sharedFilesParagraph(in, roleResolve))
 	return b.String()
 }

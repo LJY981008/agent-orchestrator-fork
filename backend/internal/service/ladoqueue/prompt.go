@@ -14,7 +14,8 @@ import (
 // step 6 plan): a short lead that names the issue and asks to keep to the
 // plan, then the approved plan file, front matter and body, unchanged, and
 // last what LADO verifies on the pull request and the evidence file it asks
-// for (decision k of the step 8 plan). AO appends the pinned issue, which
+// for (decision k of the step 8 plan), then the migration numbers LADO
+// reserved and the generated files (lado_shared_files.go). AO appends the pinned issue, which
 // the spawn passes as its issue context, and the worker's system prompt
 // carries the snapshot's rule text. base is the branch the dispatch resolved
 // as the task's base, which a GitLab merge request targets (#20). workspace
@@ -49,6 +50,7 @@ func workerPrompt(task domain.LadoTask, in ladotask.RunInput, base string, works
 	b.WriteString("\n## Verification and evidence\n\n")
 	b.WriteString(verificationParagraph(in.Snapshot, checks))
 	b.WriteString("\n\n" + evidenceForm)
+	b.WriteString(sharedFilesParagraph(in, roleSingle))
 	return b.String()
 }
 
