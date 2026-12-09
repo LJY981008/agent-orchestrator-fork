@@ -865,6 +865,19 @@ type LadoLogWatchSetting struct {
 	UpdatedAt              time.Time
 }
 
+type LadoMigrationReservation struct {
+	ID             string
+	ProjectID      string
+	TaskID         string
+	Repo           string
+	Track          string
+	Number         int64
+	Width          int64
+	ReservedAt     time.Time
+	ReleasedAt     sql.NullTime
+	ReleasedReason string
+}
+
 type LadoNoticeState struct {
 	ID    int64
 	Since time.Time
