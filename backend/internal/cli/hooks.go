@@ -967,6 +967,11 @@ func (c *commandContext) runHook(ctx context.Context, agent, event string) error
 			return err
 		}
 	}
+	if domain.AgentHarness(agent) == domain.HarnessClaudeCode && ladoOrchestratorSession() { // LADO fork (#134): no write to a planned task's issue
+		if done, err := c.answerLadoIssueGuard(ctx, agent, event, sessionID, payload); err != nil || done {
+			return err
+		}
+	}
 	c.emitArtifactNudge(agent, event, sessionID, payload)
 	c.emitComputerUsePermissionNotice(agent, event, sessionID, payload)
 	if isCursorPermissionHook(agent, event) {
