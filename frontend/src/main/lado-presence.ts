@@ -308,7 +308,7 @@ const SETUP_KIND_KEYS: Record<SetupKind, PresenceMessageKey> = {
 export type LadoPresenceDeps = {
 	ipcMain: Pick<IpcMain, "handle">;
 	dialog: Pick<Dialog, "showMessageBox">;
-	/** net.fetch in the app. */
+	/** Node fetch in the app: the daemon refuses Electron net.fetch, which sends browser metadata without an Origin. */
 	fetch: (url: string, init: RequestInit) => Promise<Response>;
 	/** The per-launch desktop token the daemon received over stdin. */
 	token: () => string;

@@ -87,6 +87,10 @@ func (f *retentionFixture) turnOrder(t *testing.T) []string {
 func TestCompactLadoDBThenIncrementalVacuum(t *testing.T) {
 	f := newRetentionFixture(t)
 	ctx := context.Background()
+	// Upstream's 20261028124744441 makes every database incremental as it
+	// migrates; this one goes back to NONE to cover a compaction from there.
+	f.exec(t, `PRAGMA auto_vacuum = NONE`)
+	f.exec(t, `VACUUM`)
 	// Turns whose rowids have gaps and do not follow their ids.
 	for _, id := range []string{"z", "a", "m", "b", "y"} {
 		f.turn(t, id, "completed", id, f.now.AddDate(0, 0, -1))
@@ -246,5 +250,26 @@ func TestCompactLadoDBStopsAndTimesOut(t *testing.T) {
 	}
 	if got := f.dbSize(t).AutoVacuum; got != domain.LadoAutoVacuumIncremental {
 		t.Fatalf("auto_vacuum = %d", got)
+	}
+}
+
+// TestCompactLadoDBRestoresAGoneTemporaryFolderToTheDefault: the temporary
+// folder setting is the process's, so another compaction in the same process
+// can leave a folder of its own as the one to put back and then remove it. The
+// compaction does not fail on that: it puts SQLite's default back.
+func TestCompactLadoDBRestoresAGoneTemporaryFolderToTheDefault(t *testing.T) {
+	f := newRetentionFixture(t)
+	f.fill(t, 10)
+	gone := t.TempDir()
+	f.exec(t, `PRAGMA temp_store_directory = '`+gone+`'`)
+	t.Cleanup(func() { _, _ = f.raw.Exec(`PRAGMA temp_store_directory = ''`) })
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.CompactLadoDB(context.Background(), t.TempDir()); err != nil {
+		t.Fatalf("compact = %v", err)
+	}
+	if dir := f.tempDir(t); dir != "" {
+		t.Fatalf("temp_store_directory = %q, want the default", dir)
 	}
 }

@@ -6,7 +6,6 @@
 // location is never moved by itself: it is offered for adoption.
 import { agentLabel } from "@aoagents/product-ui";
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useRestoreFocusOnClose } from "../../../hooks/useRestoreFocusOnClose";
@@ -25,8 +24,8 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, settingsDialogBodyClas
 import { LadoRuleImpactDialog } from "../LadoRuleImpactDialog";
 import { LadoSetupChangeReview, ladoSetupWideDialogClass } from "./LadoSetupContent";
 import { ladoSetupAdoptable, ladoSetupEntryKey, ladoSetupShortPath } from "./lado-setup-view";
+import { CloseButton } from "../../ui/close-button";
 
-const compactButtonClass = "h-8 rounded-[10px] px-4 text-sm";
 
 function driftKey(drift: LadoSetupDrift): string {
 	return `${drift.kind}:${drift.path}`;
@@ -184,9 +183,7 @@ export function LadoSetupDriftDialog({
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
 				<DialogClose asChild>
-					<button type="button" disabled={busy} className="settings-dialog-close-button settings-close-button" aria-label={t("common.close")}>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.setup.drift.dialogTitle", { name })}</DialogTitle>
@@ -223,8 +220,8 @@ export function LadoSetupDriftDialog({
 					{/* Reverting throws the hand edits away, so it is worded by what it writes. */}
 					<Button
 						type="button"
-						variant="footer"
-						className={cn(compactButtonClass, "text-destructive")}
+						variant="secondary"
+						className="text-destructive"
 						disabled={busy || !drift}
 						onClick={() => resolve("revert")}
 					>
@@ -236,8 +233,7 @@ export function LadoSetupDriftDialog({
 					</Button>
 					<Button
 						type="button"
-						variant="footer-primary"
-						className={compactButtonClass}
+						variant="primary"
 						disabled={busy || !preview.data}
 						onClick={() => resolve("keep")}
 					>

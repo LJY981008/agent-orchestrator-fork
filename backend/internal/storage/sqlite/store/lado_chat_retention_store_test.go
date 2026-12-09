@@ -499,8 +499,10 @@ func TestLadoRetentionQueryPlans(t *testing.T) {
 		"events": {store.LadoRetentionEventsSQL,
 			"USING INDEX idx_conversation_provider_events_replay (conversation_id=? AND"},
 		"activities": {store.LadoRetentionActivitiesSQL, "(conversation_id=? AND sequence>?)"},
+		// Upstream's idx_conversation_turns_active_state (state, conversation_id)
+		// answers it as well as the conversation index.
 		"open turns": {`SELECT requested_at FROM conversation_turns
-			WHERE conversation_id = 'c' AND state IN ('queued', 'running') AND rolled_back_at IS NULL`, "(conversation_id=?"},
+			WHERE conversation_id = 'c' AND state IN ('queued', 'running') AND rolled_back_at IS NULL`, "conversation_id=?"},
 		"sent turns": {`SELECT requested_at FROM conversation_turns
 			WHERE conversation_id = 'c' AND state NOT IN ('queued', 'cancelled') AND provider_turn_id <> ''`, "(conversation_id=?"},
 		"delete": {`DELETE FROM conversation_provider_events WHERE conversation_id = 'c' AND id IN (1, 2, 3)`, ""},

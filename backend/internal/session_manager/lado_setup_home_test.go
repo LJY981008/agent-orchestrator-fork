@@ -68,7 +68,7 @@ func TestPrepareWorkspaceBuildsTheLadoHomeFirst(t *testing.T) {
 	claude := claudeagent.New()
 	st := newFakeStore()
 	st.sessions["s-1"] = domain.SessionRecord{ID: "s-1", ProjectID: "mer", ClientRequestID: "lado:lado-queue-1/1"}
-	m := New(Deps{Store: st, Agents: switchTestAgents{domain.HarnessClaudeCode: claude, domain.HarnessCodex: fakeAgent{}}})
+	m := New(Deps{Store: st, Agents: testAgentRegistry{domain.HarnessClaudeCode: claude, domain.HarnessCodex: fakeAgent{}}})
 	workspace := t.TempDir()
 	account := t.TempDir()
 	home := t.TempDir()
@@ -81,7 +81,7 @@ func TestPrepareWorkspaceBuildsTheLadoHomeFirst(t *testing.T) {
 	// A nil hook keeps upstream behavior: the trust goes where the launch
 	// environment points.
 	env := map[string]string{"CLAUDE_CONFIG_DIR": account}
-	if err := m.prepareWorkspace(ctx, claude, "s-1", workspace, "", "", ports.AgentConfig{}, env); err != nil {
+	if err := m.prepareWorkspace(ctx, claude, "s-1", workspace, "", "", ports.AgentConfig{}, env, workspaceRestoreContext{}); err != nil {
 		t.Fatalf("prepareWorkspace without a hook: %v", err)
 	}
 	if env["CLAUDE_CONFIG_DIR"] != account || len(env) != 1 || !trusted(t, account, workspace) {
@@ -90,7 +90,7 @@ func TestPrepareWorkspaceBuildsTheLadoHomeFirst(t *testing.T) {
 
 	m.SetLadoSetupHome(lado)
 	env = map[string]string{"CLAUDE_CONFIG_DIR": account}
-	if err := m.prepareWorkspace(ctx, claude, "s-1", workspace, "", "", ports.AgentConfig{}, env); err != nil {
+	if err := m.prepareWorkspace(ctx, claude, "s-1", workspace, "", "", ports.AgentConfig{}, env, workspaceRestoreContext{}); err != nil {
 		t.Fatalf("prepareWorkspace: %v", err)
 	}
 	if len(lado.calls) != 1 || lado.calls[0].SessionID != "s-1" || lado.calls[0].ProjectID != "mer" || lado.calls[0].ClientRequestID != "lado:lado-queue-1/1" || lado.calls[0].Env["CLAUDE_CONFIG_DIR"] != account {
@@ -104,14 +104,14 @@ func TestPrepareWorkspaceBuildsTheLadoHomeFirst(t *testing.T) {
 	}
 
 	// Other agents never reach the hook.
-	if err := m.prepareWorkspace(ctx, fakeAgent{}, "s-1", workspace, "", "", ports.AgentConfig{}, map[string]string{}); err != nil || len(lado.calls) != 1 {
+	if err := m.prepareWorkspace(ctx, fakeAgent{}, "s-1", workspace, "", "", ports.AgentConfig{}, map[string]string{}, workspaceRestoreContext{}); err != nil || len(lado.calls) != 1 {
 		t.Fatalf("prepareWorkspace for Codex = %v with %d hook calls, want no call", err, len(lado.calls))
 	}
 
 	// A hook error fails the launch before anything is installed.
 	other := t.TempDir()
 	lado.before, lado.err = nil, errors.New("LADO_SETUP_HOME_FAILED")
-	if err := m.prepareWorkspace(ctx, claude, "s-1", other, "", "", ports.AgentConfig{}, map[string]string{"CLAUDE_CONFIG_DIR": account}); !errors.Is(err, lado.err) {
+	if err := m.prepareWorkspace(ctx, claude, "s-1", other, "", "", ports.AgentConfig{}, map[string]string{"CLAUDE_CONFIG_DIR": account}, workspaceRestoreContext{}); !errors.Is(err, lado.err) {
 		t.Fatalf("prepareWorkspace with a failing hook = %v, want its error", err)
 	}
 	if entries, err := os.ReadDir(other); err != nil || len(entries) != 0 {
@@ -175,61 +175,6 @@ func TestChatResumeBuildsTheLadoHome(t *testing.T) {
 	}
 }
 
-func TestSafeNativeTranscriptPathFollowsProjectsLink(t *testing.T) {
-	ctx := context.Background()
-	base := t.TempDir()
-	transcript := filepath.Join(base, "projects", "-ws", "abc.jsonl")
-	credentials := filepath.Join(base, ".credentials.json")
-	for _, path := range []string{transcript, credentials} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	resolved, err := filepath.EvalSymlinks(transcript)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A LADO config home and an account folder both link projects to the
-	// folder that keeps the transcripts.
-	home, account := t.TempDir(), t.TempDir()
-	for _, dir := range []string{home, account} {
-		if err := os.Symlink(filepath.Join(base, "projects"), filepath.Join(dir, "projects")); err != nil {
-			t.Skipf("cannot make a symbolic link here: %v", err)
-		}
-	}
-	if err := os.Symlink(credentials, filepath.Join(home, "linked.jsonl")); err != nil {
-		t.Fatal(err)
-	}
-	outside := filepath.Join(t.TempDir(), "x.jsonl")
-	if err := os.WriteFile(outside, []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	lado := &Manager{}
-	lado.SetLadoSetupHome(&fakeLadoHome{home: home})
-	for _, c := range []struct {
-		name, path, configDir, want string
-		m                           *Manager
-	}{
-		{"through the home's link", filepath.Join(home, "projects", "-ws", "abc.jsonl"), home, resolved, lado},
-		{"the resolved transcript", transcript, home, resolved, lado},
-		{"inside the folder itself", transcript, base, resolved, lado},
-		{"elsewhere in the linked folder's parent", credentials, home, "", lado},
-		{"a link in the home to elsewhere", filepath.Join(home, "linked.jsonl"), home, "", lado},
-		{"outside", outside, home, "", lado},
-		// Upstream: a folder that is no LADO home, or no LADO at all.
-		{"through an account's link", filepath.Join(account, "projects", "-ws", "abc.jsonl"), account, "", lado},
-		{"without LADO", filepath.Join(home, "projects", "-ws", "abc.jsonl"), home, "", &Manager{}},
-		{"inside the folder without LADO", transcript, base, resolved, &Manager{}},
-	} {
-		if got := c.m.ladoSafeNativeTranscriptPath(ctx, c.path, c.configDir); got != c.want {
-			t.Errorf("%s: ladoSafeNativeTranscriptPath = %q, want %q", c.name, got, c.want)
-		}
-	}
-}
-
 // A LADO plan worker's Claude Code launch is marked, so AO's hook command
 // decides its tool calls and the Chat driver passes its tool lists; another
 // session's is not.
@@ -239,7 +184,7 @@ func TestApplyLadoSetupHomeMarksPlanWorkers(t *testing.T) {
 	st := newFakeStore()
 	st.sessions["plan-1"] = domain.SessionRecord{ID: "plan-1", ProjectID: "mer", ClientRequestID: domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleCritic, 1)}
 	st.sessions["s-1"] = domain.SessionRecord{ID: "s-1", ProjectID: "mer", ClientRequestID: "lado:lado-queue-1/1"}
-	m := New(Deps{Store: st, Agents: switchTestAgents{domain.HarnessClaudeCode: claude, domain.HarnessCodex: fakeAgent{}}})
+	m := New(Deps{Store: st, Agents: testAgentRegistry{domain.HarnessClaudeCode: claude, domain.HarnessCodex: fakeAgent{}}})
 	m.SetLadoSetupHome(&fakeLadoHome{home: t.TempDir()})
 	for id, want := range map[domain.SessionID]string{"plan-1": "1", "s-1": ""} {
 		env := map[string]string{"PATH": "/bin"}
@@ -264,7 +209,7 @@ func TestLadoReadOnlySessionsAreMarked(t *testing.T) {
 	st.sessions["plan-1"] = domain.SessionRecord{ID: "plan-1", ProjectID: "mer", ClientRequestID: domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleDesigner, 1)}
 	st.sessions["s-1"] = domain.SessionRecord{ID: "s-1", ProjectID: "mer", ClientRequestID: "lado:lado-queue-1/1"}
 	st.sessions["fake-1"] = domain.SessionRecord{ID: "fake-1", ProjectID: "mer", ClientRequestID: "lado:garden/mer/run-1"}
-	m := New(Deps{Store: st, Agents: switchTestAgents{domain.HarnessClaudeCode: claude, domain.HarnessCodex: fakeAgent{}}})
+	m := New(Deps{Store: st, Agents: testAgentRegistry{domain.HarnessClaudeCode: claude, domain.HarnessCodex: fakeAgent{}}})
 	m.SetLadoSetupHome(&fakeLadoHome{home: t.TempDir()})
 	want := map[domain.SessionID][2]string{"garden-1": {"1", "1"}, "plan-1": {"1", ""}, "s-1": {"", ""}, "fake-1": {"", ""}}
 	for id, marks := range want {
@@ -277,7 +222,7 @@ func TestLadoReadOnlySessionsAreMarked(t *testing.T) {
 			t.Fatalf("%s: %v", id, err)
 		}
 		chatEnv := maps.Clone(inherited)
-		if _, err := m.chatMCPServers(ctx, st.sessions[id], domain.HarnessCodex, chatEnv); err != nil {
+		if _, err := m.chatMCPServers(ctx, st.sessions[id], domain.HarnessCodex, "", chatEnv); err != nil {
 			t.Fatalf("%s: chat servers: %v", id, err)
 		}
 		for name, env := range map[string]map[string]string{"claude": claudeEnv, "chat": chatEnv} {

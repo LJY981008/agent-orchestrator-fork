@@ -4,7 +4,13 @@
 // sends telemetry, and whether it keeps the daemon after the app quits.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_POSTHOG_PROJECT_KEY } from "../shared/posthog-config";
-import { DEFAULT_SENTRY_DSN } from "../shared/sentry-config";
+import {
+	DEFAULT_DAEMON_SENTRY_DSN,
+	DEFAULT_ELECTRON_SENTRY_DSN,
+	NIGHTLY_DAEMON_SENTRY_DSN,
+	NIGHTLY_ELECTRON_SENTRY_DSN,
+	daemonSentryDsn,
+} from "../shared/sentry-config";
 import { keepDaemonAlive } from "./daemon-owner";
 import { MAC_V2_REPOSITORY } from "./mac-differential-v2-protocol";
 
@@ -31,7 +37,21 @@ describe("keepDaemonAlive with the packaged LADO default", () => {
 describe("telemetry defaults", () => {
 	it("ships no PostHog project key and no Sentry DSN", () => {
 		expect(DEFAULT_POSTHOG_PROJECT_KEY).toBe("");
-		expect(DEFAULT_SENTRY_DSN).toBe("");
+		expect(DEFAULT_DAEMON_SENTRY_DSN).toBe("");
+		expect(DEFAULT_ELECTRON_SENTRY_DSN).toBe("");
+		expect(NIGHTLY_DAEMON_SENTRY_DSN).toBe("");
+		expect(NIGHTLY_ELECTRON_SENTRY_DSN).toBe("");
+	});
+
+	it("gives even a published build's daemon no Sentry DSN unless one is set", () => {
+		vi.stubEnv("AO_PUBLISHED_BUILD", "1");
+		try {
+			expect(daemonSentryDsn(undefined, "0.14.10", false)).toBe("");
+			expect(daemonSentryDsn(undefined, "0.14.11-nightly.202611100625", false)).toBe("");
+			expect(daemonSentryDsn("https://own@example.invalid/1", "0.14.10", false)).toBe("https://own@example.invalid/1");
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 });
 

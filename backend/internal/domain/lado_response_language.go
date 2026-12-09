@@ -17,6 +17,8 @@ const (
 	LadoResponseLanguageFrench     LadoResponseLanguage = "fr"
 	LadoResponseLanguageGerman     LadoResponseLanguage = "de"
 	LadoResponseLanguagePortuguese LadoResponseLanguage = "pt-BR"
+	LadoResponseLanguageRussian    LadoResponseLanguage = "ru"
+	LadoResponseLanguageTurkish    LadoResponseLanguage = "tr"
 )
 
 // LadoResponseLanguageDefault is the language when neither the setting nor
@@ -33,6 +35,8 @@ var ladoResponseLanguageNames = map[LadoResponseLanguage]string{
 	LadoResponseLanguageFrench:     "French (Français)",
 	LadoResponseLanguageGerman:     "German (Deutsch)",
 	LadoResponseLanguagePortuguese: "Brazilian Portuguese (Português do Brasil)",
+	LadoResponseLanguageRussian:    "Russian (Русский)",
+	LadoResponseLanguageTurkish:    "Turkish (Türkçe)",
 }
 
 // LadoResponseLanguages lists every response language in the app's locale
@@ -47,6 +51,8 @@ func LadoResponseLanguages() []LadoResponseLanguage {
 		LadoResponseLanguageFrench,
 		LadoResponseLanguageGerman,
 		LadoResponseLanguagePortuguese,
+		LadoResponseLanguageRussian,
+		LadoResponseLanguageTurkish,
 	}
 }
 

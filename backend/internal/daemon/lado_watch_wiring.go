@@ -81,7 +81,7 @@ type ladoWatchHooks struct {
 // session to run on the computer's login, and only records and alerts.
 func wireLadoWatch(cfg config.Config, store *sqlite.Store, hooks ladoWatchHooks, accounts ladowatch.Accounts, sender ladoMessageSender, log *slog.Logger) ladoWatchServices {
 	launch := ladolaunch.New(ladolaunch.Options{DataDir: cfg.DataDir, Store: store, Projects: store, Log: log})
-	usage := ladousage.New(ladousage.Deps{Store: store, Usage: usagesvc.NewSummaryReader(store), Log: log})
+	usage := ladousage.New(ladousage.Deps{Store: store, Usage: newLadoSessionUsageReader(store, usagesvc.NewSummaryReader(store)), Log: log})
 	deps := ladowatch.Deps{
 		Store:          store,
 		Sessions:       ladoWatchSessionRecords{store: store},

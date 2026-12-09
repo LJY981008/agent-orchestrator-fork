@@ -177,7 +177,10 @@ func seedLadoConflictWorker(t *testing.T, store *sqlite.Store, role string, harn
 	worker, err := store.CreateSession(ctx, domain.SessionRecord{
 		ProjectID: "mer", Kind: domain.KindWorker, Harness: harness, Mode: domain.SessionModeChat,
 		ClientRequestID: requestID, ClientRequestHash: strings.Repeat("e", 64),
-		CreatedAt: at, UpdatedAt: at,
+		// A spawn turns "Automatically fix CI failures" on unless the project
+		// says otherwise; AO's merge-conflict nudge follows that switch.
+		AutoInjectCI: true,
+		CreatedAt:    at, UpdatedAt: at,
 	})
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)

@@ -4,7 +4,6 @@
 // the developer edits can be restored: the editor opens with its text, and
 // saving adds it as the newest version.
 import type { TFunction } from "i18next";
-import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoRule } from "../../hooks/useLado";
@@ -25,6 +24,7 @@ import {
 } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { ladoCategoryLabel, ladoCeilingModeLabel } from "./LadoRuleRows";
+import { CloseButton } from "../ui/close-button";
 
 // Who made a version (backend/internal/service/ladopolicy/service.go).
 const actorKeys: Partial<Record<string, MessageKey>> = {
@@ -81,9 +81,7 @@ export function LadoRuleHistoryDialog({
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
 				<DialogClose asChild>
-					<button type="button" className="settings-dialog-close-button settings-close-button" aria-label={t("common.close")}>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating aria-label={t("common.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 					<DialogTitle className="settings-dialog-title text-base">

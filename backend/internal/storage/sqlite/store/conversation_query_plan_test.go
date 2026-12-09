@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	messagesTurnIndex   = "idx_conversation_messages_turn_sequence"
-	activitiesTurnIndex = "idx_conversation_activities_turn_sequence"
+	messagesTurnIndex   = "idx_conversation_messages_turn_lineage"
+	activitiesTurnIndex = "idx_conversation_activities_turn_lineage"
 )
 
 // turnQueryPlan says what the plan of one query that looks at messages or
@@ -55,6 +55,12 @@ var turnQueryPlans = map[string]turnQueryPlan{
 	"SelectLatestConversationTurn":           lineageSearch,
 	"SelectConversationTurnsPage":            lineageSearch,
 	"ListVisibleRunningTurnsForConversation": lineageSearch,
+	"ListFailedLatestTurns":                  lineageSearch,
+	"SelectLatestSettledConversationTurn":    lineageSearch,
+	"SelectLatestAutoResumeConversationTurn": lineageSearch,
+	"SelectConversationQueueHoldTurn": {searches: map[string]string{
+		"lineage_message": messagesTurnIndex,
+	}},
 
 	"AttachLegacyCompactionsToRollbackAnchor": {searches: map[string]string{
 		"conversation_messages":   messagesTurnIndex,
@@ -68,6 +74,30 @@ var turnQueryPlans = map[string]turnQueryPlan{
 	}},
 	"SettleRunningConversationActivitiesForTurn": {searches: map[string]string{
 		"conversation_activities": activitiesTurnIndex,
+	}},
+	"SettleStrandedConversationActivities": {searches: map[string]string{
+		"conversation_activities": activitiesTurnIndex,
+	}},
+	"SelectConversationSteerRetryInputs": {searches: map[string]string{
+		"conversation_activities": activitiesTurnIndex,
+	}},
+	"SelectAssistantMessageTextsForTurn": {searches: map[string]string{
+		"conversation_messages": messagesTurnIndex,
+	}},
+	"SelectConversationEarliestTurnPrompt": {searches: map[string]string{
+		"conversation_messages": messagesTurnIndex,
+	}},
+	"SelectQueuedConversationBatch": {searches: map[string]string{
+		"conversation_messages": messagesTurnIndex,
+	}},
+	"SelectConversationProviderInputContent": {searches: map[string]string{
+		"conversation_messages": messagesTurnIndex,
+	}},
+	"HoldConversationQueueForTurn": {searches: map[string]string{
+		"conversation_messages": messagesTurnIndex,
+	}},
+	"SelectSupersededArmedEventTurn": {searches: map[string]string{
+		"m": messagesTurnIndex,
 	}},
 
 	// Leaving out what a rollback discarded.
@@ -97,11 +127,21 @@ var turnQueryPlans = map[string]turnQueryPlan{
 	"SelectCompletedEditReplacement":                     noScan,
 	"LatestVisibleUserTurnSettled":                       noScan,
 	"FailUnsubmittedReviewBatchForChatTurn":              noScan,
+	"SelectReviewNoticeChatDelivery":                     noScan,
+	"SelectConversationPromptOrigins":                    noScan,
+	"AppendConversationMessageDelta":                     noScan,
+	"ListConversationBatchedTurnsInRange":                noScan,
+	"SelectSpanningPlanCopiesOnActivePath":               noScan,
+	"FailDetachedSubagentActivities":                     noScan,
 
 	// Moving one conversation into another.
 	"MoveConversationTurns":      noScan,
 	"MoveConversationMessages":   noScan,
 	"MoveConversationActivities": noScan,
+
+	// Moving a turn that was never dispatched to another branch.
+	"MoveUndispatchedTurnMessagesToBranch":   noScan,
+	"MoveUndispatchedTurnActivitiesToBranch": noScan,
 
 	"InsertConversationMessage":  {exempt: "inserts one row and looks nothing up"},
 	"InsertConversationActivity": {exempt: "inserts one row and looks nothing up"},
@@ -110,10 +150,13 @@ var turnQueryPlans = map[string]turnQueryPlan{
 var turnQueryFiles = []string{"conversations.sql", "review.sql"}
 
 var (
-	queryNameLine  = regexp.MustCompile(`(?m)^-- name: (\w+) :\w+[ \t\r]*$`)
-	sqlComment     = regexp.MustCompile(`(?m)--.*$`)
-	sqlcEmbed      = regexp.MustCompile(`sqlc\.embed\((\w+)\)`)
-	sqlcArgument   = regexp.MustCompile(`sqlc\.n?arg\((\w+)\)`)
+	queryNameLine = regexp.MustCompile(`(?m)^-- name: (\w+) :\w+[ \t\r]*$`)
+	sqlComment    = regexp.MustCompile(`(?m)--.*$`)
+	sqlcEmbed     = regexp.MustCompile(`sqlc\.embed\((\w+)\)`)
+	sqlcArgument  = regexp.MustCompile(`sqlc\.n?arg\((\w+)\)`)
+	// sqlcSlice stands for a list of values; one bound value plans the same
+	// search.
+	sqlcSlice      = regexp.MustCompile(`sqlc\.slice\('?(\w+)'?\)`)
 	namedParameter = regexp.MustCompile(`@(\w+)`)
 	turnColumn     = regexp.MustCompile(`\bturn_id\b`)
 	// timelineTable also captures the word after the table, which is the alias
@@ -157,6 +200,7 @@ func explainQuery(t *testing.T, db *sql.DB, name, query string) []string {
 	t.Helper()
 	query = sqlcEmbed.ReplaceAllString(query, "$1.*")
 	query = sqlcArgument.ReplaceAllString(query, "@$1")
+	query = sqlcSlice.ReplaceAllString(query, "@$1")
 	if strings.Contains(query, "sqlc.") {
 		t.Fatalf("%s uses a sqlc function this test does not translate:\n%s", name, query)
 	}
@@ -282,6 +326,11 @@ func TestConversationTurnQueryPlans(t *testing.T) {
 
 // TestConversationTurnQueryPlansNeedTheIndexes proves the check above notices a
 // missing index: without it, every query that must search that index fails.
+// It also proves the index is the only one that answers a lineage lookup by
+// turn: without it the planner range-searches the conversation's history once
+// per turn, which is what made long conversations miss the reconnect limit.
+// So no other index led by turn_id, such as the fork's former
+// idx_conversation_*_turn_sequence, may be left beside it.
 func TestConversationTurnQueryPlansNeedTheIndexes(t *testing.T) {
 	queries := readTurnQueries(t)
 	for _, index := range []string{messagesTurnIndex, activitiesTurnIndex} {
@@ -295,13 +344,17 @@ func TestConversationTurnQueryPlansNeedTheIndexes(t *testing.T) {
 					if needed != index {
 						continue
 					}
-					problems := turnPlanProblems(queries[name], explainQuery(t, db, name, queries[name]), want)
+					plan := explainQuery(t, db, name, queries[name])
+					problems := turnPlanProblems(queries[name], plan, want)
 					if !slices.Contains(problems, fmt.Sprintf("does not search %s with %s", table, index)) {
 						t.Errorf("%s without %s: problems = %q, want the missing search of %s", name, index, problems, table)
 					}
 					if _, lineage := lineageSearch.searches[table]; lineage &&
-						!slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, "SCAN "+table) }) {
-						t.Errorf("%s without %s: problems = %q, want a scan of %s", name, index, problems, table)
+						slices.ContainsFunc(plan, func(detail string) bool {
+							return strings.HasPrefix(detail, "SEARCH "+table+" ") && strings.Contains(detail, "(turn_id=")
+						}) {
+						t.Errorf("%s without %s still searches %s by turn_id, so another turn index is left:\n  %s",
+							name, index, table, strings.Join(plan, "\n  "))
 					}
 				}
 			}

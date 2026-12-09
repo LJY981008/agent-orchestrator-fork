@@ -35,6 +35,18 @@ func batchComments(from, to int) []domain.PullRequestComment {
 	return out
 }
 
+// fixedLifecycleInputLease admits or refuses every pane write. Upstream moved
+// the input lease from lifecycle onto the session guard, so the batch tests
+// bind it there.
+type fixedLifecycleInputLease bool
+
+func (l fixedLifecycleInputLease) AcquireSessionInput(domain.SessionID) (func(), bool) {
+	if !l {
+		return nil, false
+	}
+	return func() {}, true
+}
+
 func newBatchManager(t *testing.T) (*Manager, *fakeStore, *fakeMessenger) {
 	t.Helper()
 	m, st, msg := newManager()
@@ -311,7 +323,7 @@ func TestReviewCommentBatch_SharedEmptyKeyOnce(t *testing.T) {
 // (i): a suppressed send records nothing, so the whole batch goes later.
 func TestReviewCommentBatch_SuppressedRecordsNothing(t *testing.T) {
 	m, st, msg := newBatchManager(t)
-	m.SetSessionInputLease(fixedLifecycleInputLease(false))
+	m.guard.SetInputLease(fixedLifecycleInputLease(false))
 	st.comments["pr1"] = batchComments(1, 4)
 	observeBatch(t, m, batchObservation())
 
@@ -327,7 +339,7 @@ func TestReviewCommentBatch_SuppressedRecordsNothing(t *testing.T) {
 		}
 	}
 
-	m.SetSessionInputLease(fixedLifecycleInputLease(true))
+	m.guard.SetInputLease(fixedLifecycleInputLease(true))
 	observeBatch(t, m, batchObservation())
 	if len(msg.msgs) != 1 {
 		t.Fatalf("sent %d messages after the lease opened, want 1", len(msg.msgs))
@@ -361,5 +373,118 @@ func TestReviewCommentBatch_AlongsideCIAndChangesRequested(t *testing.T) {
 	observeBatch(t, m, o)
 	if len(msg.msgs) != 3 {
 		t.Fatalf("unchanged pass sent %d more messages: %q", len(msg.msgs)-3, msg.msgs[3:])
+	}
+}
+
+// (k): the send-time thread re-read reaches into the batch. A comment whose
+// thread was resolved since the poll is left out of the one message and keeps
+// no attempt; once every thread in the batch is resolved nothing is sent and
+// the provider is not asked again for comments that are no longer due.
+func TestReviewCommentBatch_DropsThreadsResolvedSinceThePoll(t *testing.T) {
+	m, st, msg := newBatchManager(t)
+	threads := &fakeReviewThreads{review: ports.SCMReviewObservation{Partial: true, Threads: []ports.SCMReviewThreadObservation{{ID: "T1", Resolved: true}}}}
+	m.SetReviewThreadReader(threads)
+	st.comments["pr1"] = []domain.PullRequestComment{
+		{ID: "1", ThreadID: "T1", Author: "alice", File: "a.go", Line: 1, Body: "resolved since", AutoInjectReview: true},
+		{ID: "2", ThreadID: "T2", Author: "alice", File: "b.go", Line: 2, Body: "still open", AutoInjectReview: true},
+		{ID: "3", ThreadID: "T3", Author: "alice", File: "c.go", Line: 3, Body: "also open", AutoInjectReview: true},
+	}
+	obs := ports.SCMObservation{Fetched: true, PR: ports.SCMPRObservation{URL: "pr1"}}
+	if err := m.ApplySCMObservation(ctx, "mer-1", obs); err != nil {
+		t.Fatal(err)
+	}
+	if len(msg.msgs) != 1 {
+		t.Fatalf("sent %d messages, want one batch: %q", len(msg.msgs), msg.msgs)
+	}
+	assertContainsAll(t, msg.msgs[0], "still open", "also open")
+	assertContainsNone(t, msg.msgs[0], "resolved since")
+	resolvedKey := commentNudgeKey("pr1", prCommentObservation(st.comments["pr1"][0]))
+	if m.react.attempts[resolvedKey] != 0 {
+		t.Fatalf("resolved comment recorded %d attempts, want 0", m.react.attempts[resolvedKey])
+	}
+
+	// New comments land on T2 and T3, which the provider now reports
+	// resolved while the stored rows still say unresolved: no batch goes out.
+	threads.review = ports.SCMReviewObservation{Threads: []ports.SCMReviewThreadObservation{
+		{ID: "T1", Resolved: true}, {ID: "T2", Resolved: true}, {ID: "T3", Resolved: true},
+	}}
+	st.comments["pr1"] = []domain.PullRequestComment{
+		{ID: "4", ThreadID: "T2", Author: "alice", File: "b.go", Line: 2, Body: "late reply on T2", AutoInjectReview: true},
+		{ID: "5", ThreadID: "T3", Author: "alice", File: "c.go", Line: 3, Body: "late reply on T3", AutoInjectReview: true},
+	}
+	msg.msgs = nil
+	if err := m.ApplySCMObservation(ctx, "mer-1", obs); err != nil {
+		t.Fatal(err)
+	}
+	if len(msg.msgs) != 0 {
+		t.Fatalf("relayed %q, want nothing once every thread is resolved", msg.msgs)
+	}
+	if threads.calls != 2 {
+		t.Fatalf("re-read threads %d times, want once per pass with a due comment", threads.calls)
+	}
+}
+
+// (l): in a Chat session the batch follows upstream's queued Chat delivery.
+// A queued relay is an attempt: it is not pasted again while it waits, also
+// across a restart; a relay that failed before starting goes again under a new
+// client message id; a delivered relay settles every comment it carried.
+func TestReviewCommentBatch_ChatRelayIsSettledByItsTurn(t *testing.T) {
+	m, st, relay, _ := newChatNoticeManager(t, domain.TurnStateQueued)
+	st.runs = nil
+	st.comments[donePR] = changesRequestedComments()
+	observation := ports.PRObservation{Fetched: true, URL: donePR}
+	apply := func(m *Manager) {
+		t.Helper()
+		if err := m.ApplyPRObservation(ctx, "w-1", observation); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	apply(m)
+	if len(relay.ids) != 1 || !strings.HasPrefix(relay.ids[0], "review-feedback:") {
+		t.Fatalf("first pass relays = %v, want one batch", relay.ids)
+	}
+	apply(m)
+	apply(New(st, relay))
+	if len(relay.ids) != 1 {
+		t.Fatalf("queued batch relayed again: %v", relay.ids)
+	}
+
+	// The queued turn fails before it starts: the same comments go again.
+	st.turns[relay.ids[0]] = domain.TurnStateFailed
+	m = New(st, relay)
+	apply(m)
+	if len(relay.ids) != 2 || relay.ids[1] == relay.ids[0] {
+		t.Fatalf("relays after the failed turn = %v, want a second batch with a new id", relay.ids)
+	}
+	payload := reactionPayload{}
+	if err := json.Unmarshal([]byte(st.signatures[donePR]), &payload); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range changesRequestedComments() {
+		key := commentNudgeKey(donePR, prCommentObservation(c))
+		if payload.ChatBatch[key].ClientMessageID != relay.ids[1] || payload.Attempts[key] != 2 {
+			t.Fatalf("persisted carrier of %s = %+v attempts %d, want %s and 2", key, payload.ChatBatch[key], payload.Attempts[key], relay.ids[1])
+		}
+		if payload.Seen[key] != "" {
+			t.Fatalf("queued comment %s marked seen", key)
+		}
+	}
+
+	// The second relay runs: after a restart both comments are settled.
+	st.turns[relay.ids[1]] = domain.TurnStateCompleted
+	m = New(st, relay)
+	apply(m)
+	apply(New(st, relay))
+	if len(relay.ids) != 2 {
+		t.Fatalf("delivered batch relayed again: %v", relay.ids)
+	}
+	if err := json.Unmarshal([]byte(st.signatures[donePR]), &payload); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range changesRequestedComments() {
+		if key := commentNudgeKey(donePR, prCommentObservation(c)); payload.Seen[key] == "" {
+			t.Fatalf("delivered comment %s not marked seen: %+v", key, payload)
+		}
 	}
 }

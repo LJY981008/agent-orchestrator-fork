@@ -1,7 +1,6 @@
 // LADO fork: pick open issues of the project's repositories to work on as
 // tasks (docs/LJY-PRD/TDD.md §5.1). In a workspace the issues come grouped by
 // repository. Importing writes nothing to the tracker.
-import { X } from "lucide-react";
 import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportLadoTasks, useLadoProjectIssues, useLadoRepositories } from "../../hooks/useLado";
@@ -21,6 +20,7 @@ import {
 	settingsDialogFooterClass,
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
+import { CloseButton } from "../ui/close-button";
 
 export function LadoImportIssuesDialog({
 	open,
@@ -71,19 +71,11 @@ export function LadoImportIssuesDialog({
 	const failures = issues.data?.failures ?? [];
 	// Repository headings help only where an issue number alone is ambiguous.
 	const grouped = (repositories.data?.length ?? 0) > 1;
-	const compactButtonClass = "h-8 rounded-[10px] px-4 text-sm";
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogContent showCloseButton={false} className={cn(settingsDialogContentClass, "w-[min(520px,calc(100vw-24px))]")}>
 				<DialogClose asChild>
-					<button
-						type="button"
-						disabled={importTasks.isPending}
-						className="settings-dialog-close-button settings-close-button"
-						aria-label={t("lado.import.close")}
-					>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating disabled={importTasks.isPending} aria-label={t("lado.import.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.import.title")}</DialogTitle>
@@ -136,14 +128,13 @@ export function LadoImportIssuesDialog({
 				</div>
 				<div className={cn(settingsDialogFooterClass, "gap-2 border-t-0 p-4 pt-1")}>
 					<DialogClose asChild>
-						<Button type="button" variant="footer" className={compactButtonClass} disabled={importTasks.isPending}>
+						<Button type="button" variant="secondary" disabled={importTasks.isPending}>
 							{t("lado.import.cancel")}
 						</Button>
 					</DialogClose>
 					<Button
 						type="button"
-						variant="footer-primary"
-						className={compactButtonClass}
+						variant="primary"
 						disabled={selected.size === 0 || importTasks.isPending}
 						onClick={submit}
 					>

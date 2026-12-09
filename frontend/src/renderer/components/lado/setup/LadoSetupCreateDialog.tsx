@@ -5,7 +5,6 @@
 // app's confirmation. Hook scripts only come from an adoption.
 import { useMutation } from "@tanstack/react-query";
 import { agentLabel } from "@aoagents/product-ui";
-import { X } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useRestoreFocusOnClose } from "../../../hooks/useRestoreFocusOnClose";
@@ -26,8 +25,8 @@ import { Dialog, DialogClose, DialogContent, DialogTitle, settingsDialogBodyClas
 import { LadoRuleImpactDialog } from "../LadoRuleImpactDialog";
 import { LadoSetupChangeReview, LadoSetupContentField, ladoSetupContentValue, ladoSetupWideDialogClass } from "./LadoSetupContent";
 import { ladoSetupCreatableKinds, ladoSetupTools } from "./lado-setup-view";
+import { CloseButton } from "../../ui/close-button";
 
-const compactButtonClass = "h-8 rounded-[10px] px-4 text-sm";
 
 type Kind = LadoSetupCreateInput["kind"];
 
@@ -171,9 +170,7 @@ export function LadoSetupCreateDialog({ open, onOpenChange }: { open: boolean; o
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
 				<DialogClose asChild>
-					<button type="button" disabled={busy} className="settings-dialog-close-button settings-close-button" aria-label={t("common.close")}>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.setup.create.title")}</DialogTitle>
@@ -262,19 +259,19 @@ export function LadoSetupCreateDialog({ open, onOpenChange }: { open: boolean; o
 					) : null}
 					{reviewing ? (
 						<>
-							<Button type="button" variant="footer" className={compactButtonClass} disabled={busy} onClick={() => setReviewing(false)}>
+							<Button type="button" variant="secondary" disabled={busy} onClick={() => setReviewing(false)}>
 								{t("lado.setup.editor.back")}
 							</Button>
-							<Button type="button" variant="footer-primary" className={compactButtonClass} disabled={busy} onClick={create}>
+							<Button type="button" variant="primary" disabled={busy} onClick={create}>
 								{change.isPending ? t("lado.rules.editor.saving") : t("lado.rules.editor.create")}
 							</Button>
 						</>
 					) : (
 						<>
-							<Button type="button" variant="footer" className={compactButtonClass} disabled={busy} onClick={close}>
+							<Button type="button" variant="secondary" disabled={busy} onClick={close}>
 								{t("confirm.cancel")}
 							</Button>
-							<Button type="button" variant="footer-primary" className={compactButtonClass} disabled={busy || !trimmed} onClick={review}>
+							<Button type="button" variant="primary" disabled={busy || !trimmed} onClick={review}>
 								{preview.isPending ? t("lado.setup.editor.reviewing") : t("lado.setup.editor.review")}
 							</Button>
 						</>

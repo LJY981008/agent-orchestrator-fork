@@ -870,7 +870,7 @@ export function LadoIntegrationAction({
 	pr,
 	headSha,
 	task = false,
-	variant = "primary",
+	placement = "inline",
 	className,
 }: {
 	projectId: string;
@@ -880,7 +880,8 @@ export function LadoIntegrationAction({
 	headSha?: string;
 	/** The approval names every open pull request of the task together (#64). */
 	task?: boolean;
-	variant?: "primary" | "footer-primary";
+	/** "footer" lays the action out for a dialog footer. */
+	placement?: "inline" | "footer";
 	className?: string;
 }) {
 	const { t } = useTranslation();
@@ -904,12 +905,12 @@ export function LadoIntegrationAction({
 				: merged
 					? t("lado.verify.mergeSent")
 					: t("lado.verify.merge");
-	const footer = variant === "footer-primary";
+	const footer = placement === "footer";
 	return (
 		<div className={cn("flex min-w-0 flex-col gap-1", footer ? "items-end" : "items-start")}>
 			<Button
 				type="button"
-				variant={variant}
+				variant="primary"
 				size={footer ? "default" : "sm"}
 				className={className}
 				disabled={busy || (action === "merge" && !headSha)}

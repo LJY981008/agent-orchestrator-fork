@@ -3,7 +3,6 @@
 // the same files, and the globs whose overlap never holds work back, between
 // tasks and between a task's parts. Both change without a presence proof and
 // save at once; the globs are edited in a dialog, one per line.
-import { X } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useUpdateLadoProjectOverlap } from "../../hooks/useLado";
@@ -25,8 +24,8 @@ import {
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
 import { Switch } from "../ui/switch";
+import { CloseButton } from "../ui/close-button";
 
-const compactButtonClass = "h-8 rounded-[10px] px-4 text-sm";
 
 /** The most globs the daemon takes. */
 const MAX_IGNORE = 50;
@@ -153,9 +152,7 @@ function OverlapIgnoreDialog({
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
 				<DialogClose asChild>
-					<button type="button" disabled={busy} className="settings-dialog-close-button settings-close-button" aria-label={t("common.close")}>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.project.overlapIgnore")}</DialogTitle>
@@ -202,18 +199,18 @@ function OverlapIgnoreDialog({
 						{settings.overlapIgnoreIsDefault ? null : (
 							<Button
 								type="button"
-								variant="footer"
-								className={cn(compactButtonClass, "mr-auto")}
+								variant="secondary"
+								className="mr-auto"
 								disabled={busy}
 								onClick={() => update.mutate({ overlapIgnoreDefaults: true }, { onSuccess: close })}
 							>
 								{t("lado.project.overlapIgnoreReset")}
 							</Button>
 						)}
-						<Button type="button" variant="footer" className={compactButtonClass} disabled={busy} onClick={close}>
+						<Button type="button" variant="secondary" disabled={busy} onClick={close}>
 							{t("confirm.cancel")}
 						</Button>
-						<Button type="submit" variant="footer-primary" className={compactButtonClass} disabled={busy || !dirty || tooMany}>
+						<Button type="submit" variant="primary" disabled={busy || !dirty || tooMany}>
 							{t("lado.project.overlapIgnoreSave")}
 						</Button>
 					</div>

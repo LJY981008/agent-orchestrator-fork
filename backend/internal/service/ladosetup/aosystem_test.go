@@ -211,7 +211,9 @@ func chatMCPServerInSource(t *testing.T, path string) (string, []string) {
 				case "Args":
 					list, ok := kv.Value.(*ast.CompositeLit)
 					if !ok {
-						t.Fatalf("%s: Args is not a literal", path)
+						// AO picks the arguments with mcpServerCommand; the
+						// layer records its `ao mcp` form.
+						list = mcpServerCommandArgs(t, path, file)
 					}
 					for _, a := range list.Elts {
 						args = append(args, str(a))
@@ -229,4 +231,28 @@ func chatMCPServerInSource(t *testing.T, path string) (string, []string) {
 		t.Fatalf("%s: found %d tool server literals in aoMCPServers, want 1", path, found)
 	}
 	return name, args
+}
+
+// mcpServerCommandArgs returns the []string literal of the last return of
+// mcpServerCommand in file: the arguments of `ao mcp`, used when no ao-mcp
+// helper sits next to the binary.
+func mcpServerCommandArgs(t *testing.T, path string, file *ast.File) *ast.CompositeLit {
+	t.Helper()
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "mcpServerCommand" || fn.Body == nil || len(fn.Body.List) == 0 {
+			continue
+		}
+		ret, ok := fn.Body.List[len(fn.Body.List)-1].(*ast.ReturnStmt)
+		if !ok || len(ret.Results) != 2 {
+			t.Fatalf("%s: mcpServerCommand does not end with a return of two values", path)
+		}
+		list, ok := ret.Results[1].(*ast.CompositeLit)
+		if !ok {
+			t.Fatalf("%s: mcpServerCommand's last return has no argument literal", path)
+		}
+		return list
+	}
+	t.Fatalf("%s: Args is not a literal and there is no mcpServerCommand", path)
+	return nil
 }

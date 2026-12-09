@@ -18,7 +18,6 @@
 // release it, for a developer who switched accounts (issue #92).
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { X } from "lucide-react";
 import { Fragment, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApproveLadoPlan, useLadoPlan, useLadoTaskParts, useLadoTasks, useLadoTaskView, useRequestLadoPlan } from "../../hooks/useLado";
@@ -71,8 +70,8 @@ import { LadoTaskRules } from "./LadoTaskRules";
 import { LadoTaskTimings } from "./LadoTaskTimings";
 import { LadoTaskUsage } from "./LadoTaskUsage";
 import { LadoIntegrationAction, LadoRepostStatus } from "./LadoVerificationSection";
+import { CloseButton } from "../ui/close-button";
 
-const compactButtonClass = "h-8 rounded-[10px] px-4 text-sm";
 
 /** The states of a task whose worker runs, or whose PR LADO verifies, integrates or saw merged. */
 const runStates = new Set<LadoTask["state"]>(["running", "validating", "integration_pending", "integrating", "completed"]);
@@ -113,9 +112,7 @@ export function LadoTaskDialog({
 				data-testid="lado-task-dialog"
 			>
 				<DialogClose asChild>
-					<button type="button" className="settings-dialog-close-button settings-close-button" aria-label={t("lado.view.close")}>
-						<X className="size-4" aria-hidden="true" />
-					</button>
+					<CloseButton floating aria-label={t("lado.view.close")} />
 				</DialogClose>
 				<div className={cn(settingsDialogHeaderClass, "gap-1 p-5 pr-12")}>
 					{data ? (
@@ -392,18 +389,17 @@ function TaskViewBody({
 				) : null}
 				{!open ? null : changing ? (
 					<>
-						<Button type="button" variant="footer" className={compactButtonClass} disabled={requestPlan.isPending} onClick={() => setChanging(false)}>
+						<Button type="button" variant="secondary" disabled={requestPlan.isPending} onClick={() => setChanging(false)}>
 							{t("lado.view.cancelChanges")}
 						</Button>
-						<Button type="button" variant="footer-primary" className={compactButtonClass} disabled={!note.trim() || requestPlan.isPending} onClick={sendChanges}>
+						<Button type="button" variant="primary" disabled={!note.trim() || requestPlan.isPending} onClick={sendChanges}>
 							{requestPlan.isPending ? t("lado.view.requestingPlan") : t("lado.view.sendChanges")}
 						</Button>
 					</>
 				) : !latest ? (
 					<Button
 						type="button"
-						variant="footer-primary"
-						className={compactButtonClass}
+						variant="primary"
 						disabled={pending || requestPlan.isPending}
 						onClick={() => requestPlan.mutate({})}
 					>
@@ -413,8 +409,7 @@ function TaskViewBody({
 					<>
 						<Button
 							type="button"
-							variant="footer"
-							className={compactButtonClass}
+							variant="secondary"
 							disabled={pending || requestPlan.isPending}
 							onClick={() => {
 								setChanging(true);
@@ -430,8 +425,7 @@ function TaskViewBody({
 						) : (
 							<Button
 								type="button"
-								variant="footer-primary"
-								className={compactButtonClass}
+								variant="primary"
 								disabled={!canApprove}
 								onClick={() => shown && void approvePlan(shown)}
 							>
@@ -591,8 +585,7 @@ function RunStatus({ task, onClose }: { task: LadoTask; onClose: () => void }) {
 							pr={pr}
 							headSha={pr.headSha}
 							task={many && action === "approve"}
-							variant="footer-primary"
-							className={compactButtonClass}
+							placement="footer"
 						/>
 					</span>
 				) : null}

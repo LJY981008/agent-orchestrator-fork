@@ -21,11 +21,17 @@ func withLadoPlanWorkerTools(cfg acpdriver.LaunchConfig, meta map[string]any) ma
 	if meta == nil {
 		meta = map[string]any{}
 	}
-	meta["claudeCode"] = map[string]any{
-		"options": map[string]any{
-			"allowedTools":    append([]string(nil), domain.LadoPlanWorkerAllowedTools...),
-			"disallowedTools": append([]string(nil), domain.LadoPlanWorkerDisallowedTools...),
-		},
+	claudeCode, _ := meta["claudeCode"].(map[string]any)
+	if claudeCode == nil {
+		claudeCode = map[string]any{}
+		meta["claudeCode"] = claudeCode
 	}
+	options, _ := claudeCode["options"].(map[string]any)
+	if options == nil {
+		options = map[string]any{}
+		claudeCode["options"] = options
+	}
+	options["allowedTools"] = append([]string(nil), domain.LadoPlanWorkerAllowedTools...)
+	options["disallowedTools"] = append([]string(nil), domain.LadoPlanWorkerDisallowedTools...)
 	return meta
 }
