@@ -6,14 +6,13 @@ package daemon
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os/signal"
 	"syscall"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/controllers"
 	"github.com/aoagents/agent-orchestrator/backend/internal/runfile"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoqueue"
@@ -65,10 +64,10 @@ func compactLadoDBAtStartup(ctx context.Context, cfg config.Config, retention *l
 	}
 	live, err := runfile.CheckStale(cfg.RunFilePath)
 	if err != nil {
-		return fmt.Errorf("inspect run-file: %w", err)
+		return errors.Errorf("inspect run-file: %w", err)
 	}
 	if live != nil && runFileOwnerServing(&http.Client{Timeout: staleProbeTimeout}, config.LoopbackHost, live) {
-		return fmt.Errorf("another daemon started while the database file was made smaller (pid %d, port %d); refusing to start", live.PID, live.Port)
+		return errors.Errorf("another daemon started while the database file was made smaller (pid %d, port %d); refusing to start", live.PID, live.Port)
 	}
 	return nil
 }

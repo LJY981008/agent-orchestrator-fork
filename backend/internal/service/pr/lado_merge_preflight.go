@@ -7,11 +7,10 @@ package pr
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -25,25 +24,25 @@ import (
 // the PR has.
 func (s *ActionService) LadoMergeReadiness(ctx context.Context, prURL string, number int, head string) (domain.LadoMergeReadiness, error) {
 	if strings.TrimSpace(prURL) == "" || number < 0 {
-		return domain.LadoMergeReadiness{}, fmt.Errorf("%w: invalid pull request identity", ErrInvalidPR)
+		return domain.LadoMergeReadiness{}, errors.Errorf("%w: invalid pull request identity", ErrInvalidPR)
 	}
 	if s.store == nil || s.reader == nil {
 		return domain.LadoMergeReadiness{}, errors.New("pr: merge readiness is not configured")
 	}
 	head = strings.ToLower(strings.TrimSpace(head))
 	if head != "" && !gitSHAPattern.MatchString(head) {
-		return domain.LadoMergeReadiness{}, fmt.Errorf("%w: invalid head", ErrInvalidPR)
+		return domain.LadoMergeReadiness{}, errors.Errorf("%w: invalid head", ErrInvalidPR)
 	}
 	tracked, ok, err := s.store.GetPR(ctx, prURL)
 	if err != nil {
-		return domain.LadoMergeReadiness{}, fmt.Errorf("load pull request: %w", err)
+		return domain.LadoMergeReadiness{}, errors.Errorf("load pull request: %w", err)
 	}
 	if !ok || (number != 0 && tracked.Number != number) || tracked.Number <= 0 {
 		return domain.LadoMergeReadiness{}, ErrPRNotFound
 	}
 	repo, ok := scmRepoForPR(tracked)
 	if !ok {
-		return domain.LadoMergeReadiness{}, fmt.Errorf("%w: pull request repository is unknown", ErrPRPreconditions)
+		return domain.LadoMergeReadiness{}, errors.Errorf("%w: pull request repository is unknown", ErrPRPreconditions)
 	}
 	ref := ports.SCMPRRef{Repo: repo, Number: tracked.Number, URL: tracked.URL}
 	fresh, review, err := s.fetchMergeReadiness(ctx, ref)

@@ -8,12 +8,11 @@ package daemon
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 
 	scmmulti "github.com/aoagents/agent-orchestrator/backend/internal/adapters/scm/multi"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoverify"
@@ -177,18 +176,18 @@ type ladoApprovedPlans struct {
 func (p ladoApprovedPlans) ApprovedPlan(ctx context.Context, id domain.LadoPlanRevisionID) (domain.LadoPlan, error) {
 	rev, ok, err := p.store.LadoPlanRevision(ctx, id)
 	if err != nil {
-		return domain.LadoPlan{}, fmt.Errorf("read plan revision %s: %w", id, err)
+		return domain.LadoPlan{}, errors.Errorf("read plan revision %s: %w", id, err)
 	}
 	if !ok {
-		return domain.LadoPlan{}, fmt.Errorf("plan revision %s not found", id)
+		return domain.LadoPlan{}, errors.Errorf("plan revision %s not found", id)
 	}
 	content, err := p.blobs.Get(rev.SHA256, domain.LadoPlanMaxBytes)
 	if err != nil {
-		return domain.LadoPlan{}, fmt.Errorf("read the pinned plan of revision %s: %w", id, err)
+		return domain.LadoPlan{}, errors.Errorf("read the pinned plan of revision %s: %w", id, err)
 	}
 	plan, _ := domain.ParseLadoPlan(content, domain.LadoPlanExpectations{})
 	if len(plan.AffectedPaths) == 0 {
-		return domain.LadoPlan{}, fmt.Errorf("the pinned plan of revision %s has no affected paths", id)
+		return domain.LadoPlan{}, errors.Errorf("the pinned plan of revision %s has no affected paths", id)
 	}
 	return plan, nil
 }
@@ -249,14 +248,14 @@ type ladoLiveHeads struct {
 func (h ladoLiveHeads) LivePR(ctx context.Context, pr domain.PullRequest) (ladoverify.LivePR, error) {
 	ref, ok := prsvc.LadoSCMRef(pr)
 	if !ok {
-		return ladoverify.LivePR{}, fmt.Errorf("read pull request %s: its repository or number is unknown", pr.URL)
+		return ladoverify.LivePR{}, errors.Errorf("read pull request %s: its repository or number is unknown", pr.URL)
 	}
 	observations, err := h.reader.FetchPullRequests(ctx, []ports.SCMPRRef{ref})
 	if err != nil {
-		return ladoverify.LivePR{}, fmt.Errorf("read pull request %s: %w", pr.URL, err)
+		return ladoverify.LivePR{}, errors.Errorf("read pull request %s: %w", pr.URL, err)
 	}
 	if len(observations) != 1 || !observations[0].Fetched || observations[0].PR.Number != pr.Number || observations[0].PR.HeadSHA == "" {
-		return ladoverify.LivePR{}, fmt.Errorf("read pull request %s: the host did not return its head", pr.URL)
+		return ladoverify.LivePR{}, errors.Errorf("read pull request %s: the host did not return its head", pr.URL)
 	}
 	live := observations[0].PR
 	return ladoverify.LivePR{
