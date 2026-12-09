@@ -170,6 +170,14 @@ type Failure = LadoPresenceFailure;
 // The dialogs' words, and the setup kinds as the renderer names them.
 type PresenceMessageKey = Extract<TrayMessageKey, `lado.presence.${string}` | `lado.setup.kind.${string}` | `lado.protection.part.${string}`>;
 type Translate = (key: PresenceMessageKey, vars?: Record<string, string | number>) => string;
+type IssueChangesSubject = {
+	sha256: string;
+	titleChanged: boolean;
+	bodyChanged: boolean;
+	commentsAdded: number;
+	commentsEdited: number;
+	commentsRemoved: number;
+};
 type DaemonAnswer = { ok: true; body: unknown } | { ok: false; failure: Failure };
 type PlanSubject = {
 	taskId: string;
@@ -386,8 +394,10 @@ async function approvePlan(
 	if (!deps.isTrustedSender(sender)) {
 		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can ask for an approval.");
 	}
-	// The revision id is all the renderer gives; anything else it sends is ignored.
+	// The revision id and whether to accept the issue's changes are all the
+	// renderer gives; anything else it sends, such as a hash, is ignored.
 	const revisionId = record(input)?.revisionId;
+	const acceptIssueChanges = record(input)?.acceptIssueChanges === true;
 	if (typeof revisionId !== "string" || !REVISION_ID.test(revisionId)) {
 		return failure("LADO_PLAN_REVISION_ID_INVALID", "Invalid plan revision id.");
 	}
@@ -411,6 +421,21 @@ async function approvePlan(
 	if (!effective.ok) return effective.failure;
 	const rules = rulesSubject(effective.body, plan.taskId);
 	if (!rules) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this task's rules could not be read.");
+	// Accepting the issue's changes (#134) binds the issue as the daemon reads
+	// it now, never a hash from the renderer. When nothing changed there is
+	// nothing to accept, and the approval is an ordinary one.
+	let issue: IssueChangesSubject | null = null;
+	if (acceptIssueChanges) {
+		const viewPath = `/api/v1/lado/tasks/${encodeURIComponent(plan.taskId)}`;
+		const view = await callDaemon(deps, viewPath, { method: "GET", headers: { accept: "application/json" } });
+		if (!view.ok) return view.failure;
+		const read = issueChangesSubject(view.body, plan.taskId);
+		if (read === "unreadable") return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this task could not be read.");
+		if (read === "no-snapshot") {
+			return failure("LADO_ISSUE_READ_FAILED", "The issue could not be read, so its changes cannot be accepted. Try again later.");
+		}
+		issue = read;
+	}
 	const t = await translator(deps);
 	const detail = [
 		t("lado.presence.approveDetail", {
@@ -419,17 +444,25 @@ async function approvePlan(
 			revision: plan.revision,
 			sha: plan.sha256.slice(0, 12),
 		}),
+		...(issue ? [t("lado.presence.ignoreIssueChanges", { changes: issueChangeLines(t, issue), sha: issue.sha256.slice(0, 12) })] : []),
 		[
 			t("lado.presence.approveRules", { on: rules.on, ceiling: t(MODE_KEYS[rules.ceiling]), sha: rules.sha256.slice(0, 12) }),
 			...(rules.blocking > 0 ? [t("lado.presence.approveRulesBlocking", { blocking: rules.blocking })] : []),
 		].join("\n"),
 	].join("\n\n");
-	if (!(await confirm(deps, t, t("lado.presence.approveTitle"), detail, t("lado.presence.approve")))) {
+	const approveLabel = issue ? t("lado.presence.approveIgnoring") : t("lado.presence.approve");
+	if (!(await confirm(deps, t, t("lado.presence.approveTitle"), detail, approveLabel))) {
 		return { status: "cancelled" };
 	}
 
 	const approvePath = `${planPath}/approve`;
-	const body = JSON.stringify({ sha256: plan.sha256, policySha256: rules.sha256 });
+	// The daemon checks the proof against exactly these bytes, so the accepted
+	// issue hash is signed with the plan and rule hashes.
+	const body = JSON.stringify({
+		sha256: plan.sha256,
+		policySha256: rules.sha256,
+		...(issue ? { acceptIssueSnapshotSha256: issue.sha256 } : {}),
+	});
 	const sent = await callDaemon(deps, approvePath, signed(deps, "POST", approvePath, body));
 	if (!sent.ok) return sent.failure;
 	const approval = record(sent.body);
@@ -1284,6 +1317,47 @@ function planSubject(body: unknown, revisionId: string): PlanSubject | null {
 		return null;
 	}
 	return { taskId: task.id, title: oneLine(title), issue: oneLine(ref), revision: revisionNumber, sha256, valid, latest };
+}
+
+// Whether the task's issue changed since its plan, from LadoTaskViewResponse
+// (#134): the current snapshot's hash and what changed, or no-snapshot when
+// it changed but the daemon could not read the tracker.
+function issueChangesSubject(body: unknown, taskId: string): IssueChangesSubject | null | "no-snapshot" | "unreadable" {
+	const view = record(body);
+	const changed = view?.issueChangedSincePlan;
+	if (record(view?.task)?.id !== taskId || typeof changed !== "boolean") return "unreadable";
+	if (!changed) return null;
+	const sha256 = view?.issueSnapshotSha256;
+	if (typeof sha256 !== "string" || sha256 === "") return "no-snapshot";
+	if (!SHA256_HEX.test(sha256)) return "unreadable";
+	const changes = record(view?.issueChanges);
+	return {
+		sha256,
+		titleChanged: changes?.titleChanged === true,
+		bodyChanged: changes?.bodyChanged === true,
+		commentsAdded: recordList(changes?.commentsAdded).length,
+		commentsEdited: recordList(changes?.commentsEdited).length,
+		commentsRemoved: recordList(changes?.commentsRemoved).length,
+	};
+}
+
+// What changed in the issue, one line each, as the confirmation names it.
+function issueChangeLines(t: Translate, issue: IssueChangesSubject): string {
+	const lines = [
+		...(issue.titleChanged ? [t("lado.presence.issueChanges.title")] : []),
+		...(issue.bodyChanged ? [t("lado.presence.issueChanges.body")] : []),
+		...(issue.commentsAdded + issue.commentsEdited + issue.commentsRemoved > 0
+			? [
+					t("lado.presence.issueChanges.comments", {
+						added: issue.commentsAdded,
+						edited: issue.commentsEdited,
+						removed: issue.commentsRemoved,
+					}),
+				]
+			: []),
+	];
+	// The daemon says the issue changed but not how: the hash still names it.
+	return lines.length > 0 ? lines.join("\n") : "—";
 }
 
 // The rule snapshot's hash and what the dialog says about it.

@@ -33,6 +33,14 @@ const KEYS = [
 	"lado.presence.cancel",
 	"lado.presence.approveRules",
 	"lado.presence.approveRulesBlocking",
+	// LADO fork: approving a plan while accepting the issue's changes (#134).
+	// One key with number placeholders, not plural keys: main's translate()
+	// does not pick plural forms.
+	"lado.presence.ignoreIssueChanges",
+	"lado.presence.approveIgnoring",
+	"lado.presence.issueChanges.title",
+	"lado.presence.issueChanges.body",
+	"lado.presence.issueChanges.comments",
 	"lado.presence.ruleChangeTitle",
 	"lado.presence.ceilingChangeDetail",
 	"lado.presence.change",

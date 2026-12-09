@@ -1313,9 +1313,11 @@ const api = {
 		// id, the rule id and mode, or the project id and mode, cross
 		// (docs/LJY-PRD/adr/0002-human-presence-approval-channel.md).
 		presence: {
-			approvePlan: (revisionId: string) =>
+			approvePlan: (revisionId: string, options?: { acceptIssueChanges?: boolean }) =>
 				ipcRenderer.invoke(LADO_PRESENCE_APPROVE_PLAN_CHANNEL, {
 					revisionId,
+					// Only true crosses: main reads the issue's hash itself (#134).
+					...(options?.acceptIssueChanges === true ? { acceptIssueChanges: true } : {}),
 				} satisfies LadoPresenceApproveRequest) as Promise<LadoPresenceApproveResult | null>,
 			changeRule: (ruleId: string, change: LadoCeilingMode | { globs: string[] }) =>
 				ipcRenderer.invoke(LADO_PRESENCE_CHANGE_RULE_CHANNEL, {

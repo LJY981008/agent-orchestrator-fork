@@ -536,9 +536,38 @@ function dbExecution(prs: DbPR[] = [dbPR()]): components["schemas"]["LadoDBChang
 	return { sessionId: "demo-7", taskId: "lado-task-1", prs };
 }
 
+// LADO fork: the task view main reads to accept the issue's changes (#134).
+// issueSnapshotSha256 and issueChanges are the fields the daemon adds then;
+// the view is built loosely so this test does not lean on the generated types.
+const ISSUE_SHA = "9".repeat(64);
+
+function issueComment(id: string) {
+	return { id, author: "dev", createdAt: "2026-12-09T00:00:00Z", body: "note", url: `https://github.com/acme/demo/issues/12#issuecomment-${id}` };
+}
+
+function taskView(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+	return {
+		task: planResponse().task,
+		comments: [],
+		issueChangedSincePlan: true,
+		issueSnapshotSha256: ISSUE_SHA,
+		issueChanges: {
+			titleChanged: false,
+			bodyChanged: true,
+			plannedBody: "old body",
+			commentsAdded: [issueComment("1"), issueComment("2")],
+			commentsEdited: [{ ...issueComment("3"), plannedBody: "before" }],
+			commentsRemoved: [],
+		},
+		history: { revisions: [], approvals: [], requests: [] },
+		...overrides,
+	};
+}
+
 type Route = () => Response | Promise<Response>;
 type Routes = {
 	plan?: Route;
+	task?: Route;
 	effective?: Route;
 	approve?: Route;
 	rule?: Route;
@@ -612,6 +641,9 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 				return routes.integrationPreview ? routes.integrationPreview() : json(200, integrationPreview());
 			}
 			return routes.integration ? routes.integration() : json(200, integrationApproved);
+		}
+		if (init.method === "GET" && pathname.startsWith("/api/v1/lado/tasks/")) {
+			return routes.task ? routes.task() : json(200, taskView());
 		}
 		if (init.method === "GET" && pathname.startsWith("/api/v1/lado/plans/")) {
 			return routes.plan ? routes.plan() : json(200, planResponse());
@@ -968,6 +1000,105 @@ describe("registerLadoPresenceIpc", () => {
 			"github:acme/demo#12, revision 3",
 			"sha256 aaaaaaaaaaaa",
 		]);
+	});
+});
+
+describe("approving while accepting the issue's changes (#134)", () => {
+	const request = { revisionId: "lado-plan-1", acceptIssueChanges: true };
+
+	it("names what changed, then signs the issue hash main read from the daemon", async () => {
+		const { approve, calls, dialog } = setup();
+		// The renderer cannot pick the accepted hash or any other hash.
+		const result = await approve({
+			...request,
+			acceptIssueSnapshotSha256: "f".repeat(64),
+			issueSnapshotSha256: "f".repeat(64),
+			sha256: "e".repeat(64),
+		});
+
+		expect(result).toEqual({ status: "approved", approval });
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["GET", `${BASE}/api/v1/lado/plans/lado-plan-1`],
+			["GET", `${BASE}/api/v1/lado/effective?taskId=lado-task-1`],
+			["GET", `${BASE}/api/v1/lado/tasks/lado-task-1`],
+			["POST", `${BASE}/api/v1/lado/plans/lado-plan-1/approve`],
+		]);
+		expectSigned(
+			calls[3]!,
+			"POST",
+			`{"sha256":"${SHA}","policySha256":"${POLICY_SHA}","acceptIssueSnapshotSha256":"${ISSUE_SHA}"}`,
+		);
+		expect(dialogOptions(dialog)).toMatchObject({
+			message: "Approve this plan?",
+			buttons: ["Cancel", "Ignore changes and approve"],
+			detail:
+				"Fix the flaky login test\ngithub:acme/demo#12, revision 3\nsha256 aaaaaaaaaaaa\n\n" +
+				"LADO starts work only from the plan you approve.\n\n" +
+				"The issue changed after this plan was made:\nBody changed\nComments: 2 added, 1 edited, 0 removed\n" +
+				"issue sha256 999999999999\n\n" +
+				"Approving records that these changes do not affect the plan. If the issue changes again, the approval is blocked again.\n\n" +
+				"Rules: 2 on, permission ceiling Auto\nrules sha256 cccccccccccc",
+		});
+	});
+
+	it("approves as usual when the issue did not change", async () => {
+		const { approve, calls, dialog } = setup({}, { task: () => json(200, taskView({ issueChangedSincePlan: false, issueChanges: undefined })) });
+		await expect(approve(request)).resolves.toEqual({ status: "approved", approval });
+		expect(dialogOptions(dialog).buttons).toEqual(["Cancel", "Approve"]);
+		expect(dialogOptions(dialog).detail).not.toContain("The issue changed");
+		expect(calls).toHaveLength(4);
+		expectSigned(calls[3]!, "POST", `{"sha256":"${SHA}","policySha256":"${POLICY_SHA}"}`);
+	});
+
+	it("refuses when the issue changed but the daemon could not read it", async () => {
+		const { approve, calls, dialog } = setup({}, {
+			task: () => json(200, taskView({ issueSnapshotSha256: undefined, issueChanges: undefined, issueReadError: "rate limited" })),
+		});
+		await expect(approve(request)).resolves.toMatchObject({ status: "error", code: "LADO_ISSUE_READ_FAILED" });
+		expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(calls.map(({ init }) => init.method)).toEqual(["GET", "GET", "GET"]);
+	});
+
+	it("does not ask when the task view cannot be read", async () => {
+		const unreadable: [string, Route, string | undefined][] = [
+			["another task", () => json(200, taskView({ task: { ...planResponse().task, id: "lado-task-2" } })), UNREADABLE],
+			["no change flag", () => json(200, taskView({ issueChangedSincePlan: undefined })), UNREADABLE],
+			["a short issue hash", () => json(200, taskView({ issueSnapshotSha256: "9".repeat(63) })), UNREADABLE],
+			[
+				"an error envelope",
+				() => json(404, { error: "not_found", code: "LADO_TASK_NOT_FOUND", message: "Unknown task" }),
+				"LADO_TASK_NOT_FOUND",
+			],
+		];
+		for (const [name, task, code] of unreadable) {
+			const { approve, calls, dialog } = setup({}, { task });
+			const result = await approve(request);
+			expect(result.status === "error" ? result.code : "", name).toBe(code);
+			expect(dialog.showMessageBox, name).not.toHaveBeenCalled();
+			expect(calls.map(({ init }) => init.method), name).toEqual(["GET", "GET", "GET"]);
+		}
+	});
+
+	it("names a change the daemon does not describe by the hash alone", async () => {
+		const { approve, dialog } = setup({}, { task: () => json(200, taskView({ issueChanges: undefined })) });
+		await approve(request);
+		expect(dialogOptions(dialog).detail).toContain("The issue changed after this plan was made:\n—\nissue sha256 999999999999");
+	});
+
+	it("words the confirmation in Russian without plural keys", async () => {
+		const { approve, dialog } = setup({ locale: () => "ru" });
+		await approve(request);
+		const ru = trayCatalogs.ru;
+		const changes = [
+			ru["lado.presence.issueChanges.body"],
+			ru["lado.presence.issueChanges.comments"].replace("{{added}}", "2").replace("{{edited}}", "1").replace("{{removed}}", "0"),
+		].join("\n");
+		expect(dialogOptions(dialog).buttons).toEqual([ru["lado.presence.cancel"], ru["lado.presence.approveIgnoring"]]);
+		expect(dialogOptions(dialog).detail?.split("\n\n").slice(2, 4).join("\n\n")).toBe(
+			ru["lado.presence.ignoreIssueChanges"].replace("{{changes}}", changes).replace("{{sha}}", "999999999999"),
+		);
+		expect(dialogOptions(dialog).detail).toContain("Комментарии: добавлено 2, изменено 1, удалено 0");
+		expect(dialogOptions(dialog).detail).not.toMatch(/\{\{|\}\}/);
 	});
 });
 

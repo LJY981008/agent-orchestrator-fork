@@ -497,7 +497,7 @@ test("warns when the issue changed since the plan, and shows an approved plan as
 	renderDialog();
 	const dialog = await screen.findByTestId("lado-task-dialog");
 
-	expect(await within(dialog).findByText("The issue or its comments changed since this plan was made.")).toBeInTheDocument();
+	expect(await within(dialog).findByText("The issue or its comments changed since this plan was made. Request changes for a new plan, or ignore the changes and approve if they do not affect it.")).toBeInTheDocument();
 	await within(dialog).findByTestId("lado-plan");
 	expect(within(dialog).queryByRole("button", { name: "Approve plan" })).not.toBeInTheDocument();
 	expect(within(dialog).getByText("Approved")).toBeInTheDocument();

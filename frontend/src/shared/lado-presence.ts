@@ -22,7 +22,12 @@ export const LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL = "lado:presence:changeC
 export const LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL = "lado:presence:changeDbChanges";
 export const LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL = "lado:presence:applyDbChanges";
 
-export type LadoPresenceApproveRequest = { revisionId: string };
+/**
+ * acceptIssueChanges asks main to approve while accepting the issue's changes
+ * since the plan (#134). The renderer sends only the flag: main reads the
+ * issue's current snapshot hash from the daemon itself and signs that one.
+ */
+export type LadoPresenceApproveRequest = { revisionId: string; acceptIssueChanges?: boolean };
 
 export type LadoPresenceApproval = components["schemas"]["LadoPlanApprovalResponse"];
 
