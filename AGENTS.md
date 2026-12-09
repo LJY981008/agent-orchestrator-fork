@@ -169,6 +169,8 @@ cd backend && go test ./internal/httpd/...    # spec drift + route/spec parity t
 
 Commit `openapi.yaml` and `frontend/src/api/schema.ts` together with the Go changes. CI will regenerate both files and fail if the committed versions are out of date. The CLI hand-mirrored DTOs remain a deliberate manual boundary and are not generated.
 
+LADO fork: in a LADO parts run, part workers do not commit generated files (`openapi.yaml`, `schema.ts`, sqlc `gen/`, `tray-catalog.generated.ts`); the integration worker regenerates them once on the latest base, so the final PR still commits them with the change (`docs/LJY-PRD/TDD.md` §1.3).
+
 ## PR hygiene
 
 - When creating or updating a PR, follow `.agents/skills/pr-description/SKILL.md` so the published description starts with verified category change counts and shows before-and-after evidence, with screenshots or recordings for UI changes.
