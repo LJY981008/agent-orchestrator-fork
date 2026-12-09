@@ -103,9 +103,10 @@ func (s *Service) CompactWindow(ctx context.Context, project domain.ProjectID) (
 // LaunchValues returns the environment values LADO puts on a launch of
 // harness for the session rec, nil for none: the compact window for Claude
 // Code, and for Codex the value the Chat driver moves into the thread config.
-// env is the launch environment so far, which it reads but does not change. A
-// Claude Code start with auto-compact turned off records AuditCompactBlocked
-// once per session.
+// A Claude Code orchestrator also gets domain.LadoOrchestratorEnv, which
+// turns on the hook's issue write guard (#134). env is the launch environment
+// so far, which it reads but does not change. A Claude Code start with
+// auto-compact turned off records AuditCompactBlocked once per session.
 func (s *Service) LaunchValues(ctx context.Context, rec domain.SessionRecord, harness domain.AgentHarness, env map[string]string) (map[string]string, error) {
 	window, ok, err := s.CompactWindow(ctx, rec.ProjectID)
 	if err != nil || !ok {
@@ -115,11 +116,26 @@ func (s *Service) LaunchValues(ctx context.Context, rec domain.SessionRecord, ha
 	switch harness {
 	case domain.HarnessClaudeCode:
 		s.auditBlocked(ctx, rec, env)
-		return map[string]string{domain.LadoClaudeCompactWindowEnv: value}, nil
+		values := map[string]string{domain.LadoClaudeCompactWindowEnv: value}
+		if isLadoOrchestrator(rec) {
+			values[domain.LadoOrchestratorEnv] = "1"
+		}
+		return values, nil
 	case domain.HarnessCodex:
 		return map[string]string{domain.LadoCodexCompactLimitEnv: value}, nil
 	}
 	return nil, nil
+}
+
+// isLadoOrchestrator reports whether rec is the project's orchestrator, not
+// a worker LADO started: an execution worker or a plan worker is never one,
+// whatever kind its record holds.
+func isLadoOrchestrator(rec domain.SessionRecord) bool {
+	if rec.Kind != domain.KindOrchestrator {
+		return false
+	}
+	return !domain.IsLadoRunClientRequestID(rec.ClientRequestID) &&
+		!domain.IsLadoPlanWorkerClientRequestID(rec.ClientRequestID)
 }
 
 // ReviewerValues returns the environment values LADO puts on an AO reviewer

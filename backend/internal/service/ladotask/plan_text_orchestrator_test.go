@@ -120,3 +120,30 @@ func TestOrchestratorSectionReleasesAccountLimitsThroughTheCLI(t *testing.T) {
 		}
 	}
 }
+
+// LADO fork (#134): a LADO project's orchestrator writes nothing to the issue
+// of a task with a plan, because LADO pins the issue with the plan and a
+// changed issue blocks the revision's approval. It asks for a new plan with a
+// note and records decisions elsewhere; issues without a plan stay its to
+// edit, and LADO's hook refuses the writes it must not make.
+func TestOrchestratorSectionKeepsOffIssuesWithAPlan(t *testing.T) {
+	for _, want := range []string{
+		// The tracker item points at the rule.
+		"create, edit, close and reopen issues and comment on them, except the issues of LADO tasks with a plan (below)",
+		// The rule.
+		"Comment on, or change the title or body of, the issue of a LADO task that has a plan revision or a plan request in progress.",
+		// The reason.
+		"LADO pins the issue with the plan, so once the issue changes LADO marks it issue_edited and blocks that revision's approval, and the plan has to be written again.",
+		// The alternatives.
+		"To change the plan, request a new plan with a note: `POST /api/v1/lado/tasks/{taskId}/plan-requests` with `{\"note\": \"<what to change>\"}`.",
+		"To record a decision, write it in the project memo or a LADO knowledge note, not on the issue.",
+		// Issues without a plan stay editable.
+		"An issue with no plan yet, such as a draft task's issue that no plan was requested for, and an issue that is no LADO task's, you may edit and comment on as before.",
+		// The hook guard.
+		"LADO's hook refuses such a command before it runs",
+	} {
+		if !strings.Contains(orchestratorSection, want) {
+			t.Fatalf("LADO orchestrator section lacks %q:\n%s", want, orchestratorSection)
+		}
+	}
+}
