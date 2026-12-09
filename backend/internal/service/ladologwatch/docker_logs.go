@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // The log stream of GET /containers/{id}/logs comes in one of two shapes
@@ -75,7 +76,7 @@ func (e *logsStreamError) Error() string {
 // gone is a *dockerStatusError with status 404 (dockerNotFound).
 func (s *DockerSource) Follow(ctx context.Context, inst Instance, from FollowFrom, onLine func(stream string, ts time.Time, text string)) error {
 	if !dockerIDPattern.MatchString(inst.ID) {
-		return fmt.Errorf("docker container id %q is not hex", inst.ID)
+		return errors.Errorf("docker container id %q is not hex", inst.ID)
 	}
 	resp, err := s.dockerGet(ctx, "/containers/"+inst.ID+"/logs", logsQuery(from))
 	if err != nil {

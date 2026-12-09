@@ -2,12 +2,11 @@ package ladoretention
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"slices"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // JobKind is what a running job does.
@@ -141,7 +140,7 @@ func (s *Service) walkPass(ctx context.Context, j *job, id string, p pass) error
 			return err
 		}
 		if !batch.Done && batch.Through <= after {
-			return fmt.Errorf("the clean of conversation %s does not go on from %d", id, after)
+			return errors.Errorf("the clean of conversation %s does not go on from %d", id, after)
 		}
 		if err := s.takeBatch(ctx, j, p, batch); err != nil {
 			return err
@@ -325,7 +324,7 @@ func (s *Service) begin(ctx context.Context, j *job) error {
 	run.Outcome = domain.LadoRetentionInterrupted
 	run.FinishedAt = run.StartedAt
 	if err := s.saveRun(ctx, run, actorAPI, manualAction(j, AuditCleanStarted)); err != nil {
-		return fmt.Errorf("store the clean's start: %w", err)
+		return errors.Errorf("store the clean's start: %w", err)
 	}
 	j.began = true
 	return nil

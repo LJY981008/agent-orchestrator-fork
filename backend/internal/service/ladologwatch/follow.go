@@ -2,12 +2,12 @@ package ladologwatch
 
 import (
 	"context"
-	"errors"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // A Follower watches one source (ADR 0012). It finds the source's instances
