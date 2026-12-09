@@ -1397,3 +1397,157 @@ func TestPlanViewWithoutPartsListsNoFiles(t *testing.T) {
 		t.Fatalf("part files %v, listed %v, want neither", view.PartFiles, lists)
 	}
 }
+
+// changedIssue has a teammate comment on the planned task's issue, as an
+// orchestrator once did (#134), and returns the issue's snapshot sha256 as
+// the task view shows it.
+func (pf *planFixture) changedIssue(t *testing.T, id, body string) string {
+	t.Helper()
+	pf.comment(id, "teammate", true, body)
+	view, err := pf.svc.View(context.Background(), pf.task.ID)
+	if err != nil || !view.IssueChanged || view.CurrentIssueSHA256 == "" {
+		t.Fatalf("view after a comment = %+v, %v; want the issue changed with its sha", view, err)
+	}
+	return view.CurrentIssueSHA256
+}
+
+// An approval that ignores the issue's changes stores the snapshot it
+// accepted, pins it, audits it, and the task then reads as unchanged.
+func TestApprovePlanAcceptingIssueStoresTheAcceptedSnapshot(t *testing.T) {
+	pf := newPlanFixture(t)
+	ctx := context.Background()
+	rev := pf.planned(t)
+	accepted := pf.changedIssue(t, "40", "Decision: keep the route name")
+
+	for _, bad := range []string{"abc", strings.Repeat("A", 64), strings.Repeat("g", 64)} {
+		if _, err := pf.svc.ApprovePlanAcceptingIssue(ctx, rev.ID, rev.SHA256, policyA, bad, pf.proof(rev.ID)); apiCode(err) != "LADO_ISSUE_SNAPSHOT_SHA_INVALID" || apiKind(err) != apierr.KindInvalid {
+			t.Fatalf("accepting %q = %v, want LADO_ISSUE_SNAPSHOT_SHA_INVALID", bad, err)
+		}
+	}
+	approval, err := pf.svc.ApprovePlanAcceptingIssue(ctx, rev.ID, rev.SHA256, policyA, accepted, pf.proof(rev.ID))
+	if err != nil {
+		t.Fatalf("ApprovePlanAcceptingIssue: %v", err)
+	}
+	if approval.AcceptedIssueSHA256 != accepted {
+		t.Fatalf("approval accepted %q, want %q", approval.AcceptedIssueSHA256, accepted)
+	}
+	if _, err := pf.blobs.Get(accepted, maxSnapshotBytes); err != nil {
+		t.Fatalf("the accepted snapshot is not pinned: %v", err)
+	}
+	task := pf.latest(t)
+	if task.Plan.Approval.AcceptedIssueSHA256 != accepted || task.Plan.ExpectedIssueSHA256() != accepted || task.State() != domain.LadoTaskQueued {
+		t.Fatalf("task plan = %+v, state %q; want the accepted snapshot, queued", task.Plan.Approval, task.State())
+	}
+	events := pf.approvalEvents(t)
+	if len(events) != 1 || events[0]["issueChangesIgnored"] != true || events[0]["acceptedIssueSnapshot"] != accepted ||
+		events[0]["issueSnapshot"] != rev.IssueSnapshotSHA256 || events[0]["issueChangesCarried"] != nil {
+		t.Fatalf("approval events = %v, want the ignored changes", events)
+	}
+	if broken, err := pf.store.VerifyLadoAuditChain(ctx); err != nil || broken != 0 {
+		t.Fatalf("audit chain = (%d, %v)", broken, err)
+	}
+	view, err := pf.svc.View(ctx, pf.task.ID)
+	if err != nil || view.IssueChanged || view.IssueChanges != nil || view.CurrentIssueSHA256 != accepted {
+		t.Fatalf("view after the approval = %+v, %v; want the issue as accepted", view, err)
+	}
+	if len(view.History.Approvals) != 1 || view.History.Approvals[0].AcceptedIssueSHA256 != accepted {
+		t.Fatalf("history approvals = %+v, want the accepted snapshot", view.History.Approvals)
+	}
+}
+
+// The issue changing again after the developer reviewed its changes refuses
+// the approval; nothing is approved.
+func TestApprovePlanAcceptingIssueRefusesAnIssueThatChangedAgain(t *testing.T) {
+	pf := newPlanFixture(t)
+	ctx := context.Background()
+	rev := pf.planned(t)
+	reviewed := pf.changedIssue(t, "40", "Decision: keep the route name")
+	pf.comment("41", "teammate", true, "Actually, rename it")
+
+	_, err := pf.svc.ApprovePlanAcceptingIssue(ctx, rev.ID, rev.SHA256, policyA, reviewed, pf.proof(rev.ID))
+	if apiCode(err) != "LADO_ISSUE_CHANGED_AGAIN" || apiKind(err) != apierr.KindConflict {
+		t.Fatalf("approving after another change = %v, want LADO_ISSUE_CHANGED_AGAIN", err)
+	}
+	if now, _ := apiDetails(err)["issueSnapshotSha256"].(string); now == "" || now == reviewed {
+		t.Fatalf("error details = %v, want the issue's sha now", apiDetails(err))
+	}
+	if n := pf.count(t, "lado_plan_approvals"); n != 0 || len(pf.approvalEvents(t)) != 0 {
+		t.Fatalf("%d approvals stored after a refusal", n)
+	}
+
+	pf.tracker.mu.Lock()
+	pf.tracker.getErr = errors.New("tracker down")
+	pf.tracker.mu.Unlock()
+	if _, err := pf.svc.ApprovePlanAcceptingIssue(ctx, rev.ID, rev.SHA256, policyA, reviewed, pf.proof(rev.ID)); apiCode(err) != "LADO_ISSUE_READ_FAILED" {
+		t.Fatalf("approving with the tracker down = %v, want LADO_ISSUE_READ_FAILED", err)
+	}
+}
+
+// An issue that still reads as the revision pinned it needs nothing
+// accepted: the approval is an ordinary one.
+func TestApprovePlanAcceptingIssueWithoutAChangeIsAnOrdinaryApproval(t *testing.T) {
+	pf := newPlanFixture(t)
+	ctx := context.Background()
+	rev := pf.planned(t)
+
+	approval, err := pf.svc.ApprovePlanAcceptingIssue(ctx, rev.ID, rev.SHA256, policyA, strings.Repeat("e", 64), pf.proof(rev.ID))
+	if err != nil {
+		t.Fatalf("ApprovePlanAcceptingIssue: %v", err)
+	}
+	if approval.AcceptedIssueSHA256 != "" || pf.latest(t).Plan.ExpectedIssueSHA256() != rev.IssueSnapshotSHA256 {
+		t.Fatalf("approval = %+v, want nothing accepted", approval)
+	}
+	if events := pf.approvalEvents(t); len(events) != 1 || events[0]["issueChangesIgnored"] != nil || events[0]["acceptedIssueSnapshot"] != nil {
+		t.Fatalf("approval events = %v, want the payload of an ordinary approval", events)
+	}
+}
+
+// Approving the same revision again without accepting, here after the rules
+// changed, carries the accepted snapshot over (plan review C1); a newer
+// revision's approval carries nothing.
+func TestApprovePlanAgainCarriesTheAcceptedSnapshot(t *testing.T) {
+	pf := newPlanFixture(t)
+	ctx := context.Background()
+	rev := pf.planned(t)
+	accepted := pf.changedIssue(t, "40", "Decision: keep the route name")
+	if _, err := pf.svc.ApprovePlanAcceptingIssue(ctx, rev.ID, rev.SHA256, policyA, accepted, pf.proof(rev.ID)); err != nil {
+		t.Fatalf("ApprovePlanAcceptingIssue: %v", err)
+	}
+	pf.policy.set(policyB, false)
+	pf.now = pf.now.Add(time.Minute)
+	if task, err := pf.svc.Get(ctx, pf.task.ID); err != nil || task.State() != domain.LadoTaskReviewRequired {
+		t.Fatalf("after a rule change: state %q, %v; want review_required", task.State(), err)
+	}
+
+	again, err := pf.svc.ApprovePlan(ctx, rev.ID, rev.SHA256, policyB, pf.proof(rev.ID))
+	if err != nil {
+		t.Fatalf("approving again: %v", err)
+	}
+	task := pf.latest(t)
+	if again.AcceptedIssueSHA256 != accepted || task.Plan.ExpectedIssueSHA256() != accepted || task.State() != domain.LadoTaskQueued {
+		t.Fatalf("approval again = %+v, state %q; want the accepted snapshot carried, queued", again, task.State())
+	}
+	events := pf.approvalEvents(t)
+	if len(events) != 2 || events[1]["issueChangesCarried"] != true || events[1]["acceptedIssueSnapshot"] != accepted || events[1]["issueChangesIgnored"] != nil {
+		t.Fatalf("approval events = %v, want the carried snapshot on the second", events)
+	}
+	if view, err := pf.svc.View(ctx, pf.task.ID); err != nil || view.IssueChanged {
+		t.Fatalf("view = %+v, %v; want the issue as accepted", view, err)
+	}
+
+	// A newer revision is planned from a new snapshot and accepts nothing.
+	pf.policy.set(policyA, false)
+	pf.now = pf.now.Add(time.Minute)
+	pf.legacyRequest(t, "Rename the route", rev.ID, true)
+	pf.now = pf.now.Add(time.Minute)
+	pf.writePlan(strings.Replace(pf.planFile("issue"), "risk: low", "risk: medium", 1), domain.ArtifactVersionSourceAgent)
+	pf.svc.WatchPlans(ctx)
+	next := pf.latest(t).Plan.Latest
+	if next.ID == rev.ID || next.IssueSnapshotSHA256 != accepted {
+		t.Fatalf("newer revision = %+v, want one planned from the accepted issue", next)
+	}
+	approval, err := pf.svc.ApprovePlan(ctx, next.ID, next.SHA256, policyA, pf.proof(next.ID))
+	if err != nil || approval.AcceptedIssueSHA256 != "" {
+		t.Fatalf("approving the newer revision = %+v, %v; want nothing accepted", approval, err)
+	}
+}

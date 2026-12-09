@@ -213,8 +213,25 @@ func (s *Service) deliver(ctx context.Context, task domain.LadoTask, req domain.
 // approval, the rule snapshot, the queue entry, the proof and the audit event
 // commit together, and the approval supersedes the task's older open entries.
 // A snapshot with a blocking problem is approved too, and the task shows as
-// Blocked. Which tasks may be approved again is approvable's.
+// Blocked. Which tasks may be approved again is approvable's. It accepts no
+// issue change of its own (ApprovePlanAcceptingIssue).
 func (s *Service) ApprovePlan(ctx context.Context, revisionID domain.LadoPlanRevisionID, sha256, policySHA256 string, proof domain.LadoPresenceProof) (domain.LadoPlanApproval, error) {
+	return s.ApprovePlanAcceptingIssue(ctx, revisionID, sha256, policySHA256, "", proof)
+}
+
+// ApprovePlanAcceptingIssue approves a revision as ApprovePlan does, and may
+// also accept what changed on its issue since the plan was made (issue #134).
+// acceptIssueSHA256 is the snapshot sha256 of the issue the developer
+// reviewed and judged not to affect the plan; LADO reads the issue again and
+// refuses with LADO_ISSUE_CHANGED_AGAIN when it no longer reads so, and an
+// issue that reads as the revision pinned it needs nothing accepted. Without
+// it, approving the revision the newest approval covers again carries that
+// approval's accepted snapshot over; the dispatcher still refuses an issue
+// that changed after it.
+func (s *Service) ApprovePlanAcceptingIssue(ctx context.Context, revisionID domain.LadoPlanRevisionID, sha256, policySHA256, acceptIssueSHA256 string, proof domain.LadoPresenceProof) (domain.LadoPlanApproval, error) {
+	if acceptIssueSHA256 != "" && !isSHA256Hex(acceptIssueSHA256) {
+		return domain.LadoPlanApproval{}, apierr.Invalid("LADO_ISSUE_SNAPSHOT_SHA_INVALID", "acceptIssueSnapshotSha256 must be a lowercase hex sha256.", nil)
+	}
 	rev, err := s.revision(ctx, revisionID)
 	if err != nil {
 		return domain.LadoPlanApproval{}, err
@@ -243,6 +260,10 @@ func (s *Service) ApprovePlan(ctx context.Context, revisionID domain.LadoPlanRev
 	if err != nil {
 		return domain.LadoPlanApproval{}, err
 	}
+	accepted, err := s.issueAcceptance(ctx, task, rev, acceptIssueSHA256)
+	if err != nil {
+		return domain.LadoPlanApproval{}, err
+	}
 	now := s.deps.Clock().UTC()
 	actor := "human"
 	if proof.Dev {
@@ -255,6 +276,9 @@ func (s *Service) ApprovePlan(ctx context.Context, revisionID domain.LadoPlanRev
 		SHA256:     rev.SHA256,
 		ProofNonce: proof.Nonce,
 		ApprovedAt: now,
+		// AcceptedIssueSHA256 is the issue the developer accepted, or
+		// carried over from the same revision's newest approval.
+		AcceptedIssueSHA256: accepted.sha256,
 	}
 	entry := domain.LadoQueueEntry{
 		ID:         domain.LadoQueueEntryID("lado-queue-" + s.deps.NewID()),
@@ -262,7 +286,7 @@ func (s *Service) ApprovePlan(ctx context.Context, revisionID domain.LadoPlanRev
 		ProjectID:  task.ProjectID,
 		EnqueuedAt: now,
 	}
-	payload, _ := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"task":           task.ID,
 		"issue":          task.IssueRef,
 		"revision":       rev.Number,
@@ -273,7 +297,9 @@ func (s *Service) ApprovePlan(ctx context.Context, revisionID domain.LadoPlanRev
 		"queueEntry":     entry.ID,
 		"proof":          proof.Nonce,
 		"dev":            proof.Dev,
-	})
+	}
+	accepted.audit(fields)
+	payload, _ := json.Marshal(fields)
 	snapshot.ApprovalID = approval.ID
 	approval, _, err = s.deps.Store.ApproveLadoPlan(ctx, approval, proof, domain.LadoAuditEvent{
 		At:          now,
@@ -296,6 +322,76 @@ func (s *Service) ApprovePlan(ctx context.Context, revisionID domain.LadoPlanRev
 		return domain.LadoPlanApproval{}, apierr.Internal("LADO_PLAN_APPROVE_FAILED", "Failed to save the approval")
 	}
 	return approval, nil
+}
+
+// issueAcceptance is the issue snapshot an approval accepts beyond the one
+// its revision pinned (issue #134).
+type issueAcceptance struct {
+	sha256 string
+	// ignored says the developer accepted it with this approval; carried
+	// that it came over from the same revision's newest approval.
+	ignored bool
+	carried bool
+}
+
+// audit adds the acceptance to a plan.approved audit payload. An approval
+// that accepts nothing keeps the payload it always had.
+func (a issueAcceptance) audit(fields map[string]any) {
+	switch {
+	case a.ignored:
+		fields["acceptedIssueSnapshot"] = a.sha256
+		fields["issueChangesIgnored"] = true
+	case a.carried:
+		fields["acceptedIssueSnapshot"] = a.sha256
+		fields["issueChangesCarried"] = true
+	}
+}
+
+// issueAcceptance decides which changed issue snapshot an approval of rev
+// accepts. Without accept, approving the revision of the task's newest
+// approval again carries the snapshot that approval accepted. With it, LADO
+// reads the issue again: one that reads as the revision pinned it needs
+// nothing accepted, one that no longer reads as accept is refused, and the
+// accepted snapshot is pinned as a blob, as every snapshot a plan relies on.
+func (s *Service) issueAcceptance(ctx context.Context, task domain.LadoTask, rev domain.LadoPlanRevision, accept string) (issueAcceptance, error) {
+	if accept == "" {
+		if prev := task.Plan.Approval; prev.RevisionID == rev.ID && prev.SHA256 == rev.SHA256 && prev.AcceptedIssueSHA256 != "" {
+			return issueAcceptance{sha256: prev.AcceptedIssueSHA256, carried: true}, nil
+		}
+		return issueAcceptance{}, nil
+	}
+	issue, comments, err := s.readIssueWithComments(ctx, task)
+	if err != nil {
+		return issueAcceptance{}, err
+	}
+	current, _ := domain.NewLadoIssueSnapshot(task.IssueRef, issue.Title, issue.Body, comments)
+	sum := current.SHA256()
+	switch {
+	case sum == rev.IssueSnapshotSHA256:
+		return issueAcceptance{}, nil
+	case sum != accept:
+		return issueAcceptance{}, apierr.Conflict("LADO_ISSUE_CHANGED_AGAIN",
+			"The issue changed again after you reviewed its changes. Open the task again and review what changed.",
+			map[string]any{"issueSnapshotSha256": sum})
+	}
+	if _, err := s.deps.Blobs.Put(current.CanonicalJSON()); err != nil {
+		s.deps.Log.Error("LADO could not pin an accepted issue snapshot", "task", task.ID, "err", err)
+		return issueAcceptance{}, apierr.Internal("LADO_SNAPSHOT_SAVE_FAILED", "Failed to save the issue snapshot")
+	}
+	return issueAcceptance{sha256: sum, ignored: true}, nil
+}
+
+// isSHA256Hex reports whether s is a sha256 in lowercase hex.
+func isSHA256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // approvable refuses an approval that would start a second worker for the
@@ -454,8 +550,17 @@ type TaskView struct {
 	Comments       []domain.LadoIssueComment
 	IssueReadError string
 	// IssueChanged says the issue or a comment a plan may use changed since
-	// the snapshot the latest revision was made from.
+	// the snapshot the plan must still match: the one the valid approval
+	// accepted, otherwise the one the latest revision was made from
+	// (domain.LadoTaskPlan.ExpectedIssueSHA256).
 	IssueChanged bool
+	// CurrentIssueSHA256 is the snapshot sha256 of the issue as read now. It
+	// is empty when the tracker could not be read or the task has no
+	// revision.
+	CurrentIssueSHA256 string
+	// IssueChanges is what changed, while IssueChanged; nil when LADO could
+	// not read the snapshot it compares with.
+	IssueChanges *IssueChanges
 	History      PlanHistory
 }
 
@@ -472,9 +577,13 @@ func (s *Service) View(ctx context.Context, id domain.LadoTaskID) (TaskView, err
 			view.IssueReadError = errorMessage(err)
 		} else {
 			view.Issue, view.Comments = issue, comments
-			if latest := task.Plan.Latest; latest.ID != "" {
+			if task.Plan.Latest.ID != "" {
 				snapshot, _ := domain.NewLadoIssueSnapshot(task.IssueRef, issue.Title, issue.Body, comments)
-				view.IssueChanged = snapshot.SHA256() != latest.IssueSnapshotSHA256
+				view.CurrentIssueSHA256 = snapshot.SHA256()
+				expected := task.Plan.ExpectedIssueSHA256()
+				if view.IssueChanged = view.CurrentIssueSHA256 != expected; view.IssueChanged {
+					view.IssueChanges = s.issueChanges(task, expected, snapshot, comments)
+				}
 			}
 		}
 		if task, err = s.task(ctx, id); err == nil {
