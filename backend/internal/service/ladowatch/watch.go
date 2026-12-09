@@ -5,10 +5,10 @@ package ladowatch
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // sameMoment is how close two readings of one turn's end may be: the store
@@ -162,7 +162,7 @@ func (s *Service) watchStall(ctx context.Context, w *worker, now time.Time) erro
 		// The PR facts are read only for a worker that otherwise stalls.
 		exec, ok, err := s.deps.Store.LadoExecution(ctx, w.exec.SessionID)
 		if err != nil {
-			return fmt.Errorf("read the execution: %w", err)
+			return errors.Errorf("read the execution: %w", err)
 		}
 		if ok && exec.PR.URL != "" {
 			// CI and reviews of an open PR have their own messages.

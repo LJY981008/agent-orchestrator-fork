@@ -17,7 +17,6 @@ package ladonotify
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -26,6 +25,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 const (
@@ -259,7 +259,7 @@ func (s *Service) send(ctx context.Context, now time.Time) error {
 		}
 		id, activity, ok, err := s.deps.Orchestrators.Orchestrator(ctx, project)
 		if err != nil {
-			problems = append(problems, fmt.Errorf("find the orchestrator of %s: %w", project, err))
+			problems = append(problems, errors.Errorf("find the orchestrator of %s: %w", project, err))
 			continue
 		}
 		if !ok || (activity != domain.ActivityIdle && activity != domain.ActivityWaitingInput) {

@@ -20,14 +20,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"os"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // maxReadPerPass bounds how much of one file one pass reads; the rest is read
@@ -43,7 +42,7 @@ var maxReadPerPass int64 = 64 << 20
 func (s *Service) CountCompactions(ctx context.Context) error {
 	tasks, err := s.deps.Store.ListLadoTasksToObserve(ctx)
 	if err != nil {
-		return fmt.Errorf("count LADO compactions: %w", err)
+		return errors.Errorf("count LADO compactions: %w", err)
 	}
 	for _, task := range tasks {
 		if err := ctx.Err(); err != nil {
@@ -116,7 +115,7 @@ func (s *Service) countSessionCompactions(ctx context.Context, task domain.LadoT
 			continue // not written yet, or removed
 		}
 		if err != nil {
-			return fmt.Errorf("read %s: %w", source.Path, err)
+			return errors.Errorf("read %s: %w", source.Path, err)
 		}
 		next.ReadOffsets[source.Path] = res.offset
 		next.Compactions += res.count
