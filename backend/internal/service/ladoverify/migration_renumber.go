@@ -43,7 +43,7 @@ func (s *Service) renumberMigrations(ctx context.Context, in headInputs, items [
 			continue
 		}
 		for _, clash := range clashes {
-			req := domain.LadoMigrationRequest{Repo: in.prefix, Track: clash.Track, Floor: clash.TipMax, Width: clashWidth(clash)}
+			req := domain.LadoMigrationRequest{Repo: reservationRepo(in.prefix), Track: clash.Track, Floor: clash.TipMax, Width: clashWidth(clash)}
 			r, err := s.deps.Store.RenumberLadoMigration(ctx, in.exec.TaskID, req, s.now())
 			if err != nil {
 				s.deps.Log.Warn("LADO could not reserve a new migration number; it tries again", "session", in.exec.SessionID,
@@ -84,7 +84,7 @@ func (s *Service) clashReservations(ctx context.Context, in headInputs, item dom
 	}
 	var kept []domain.LadoMigrationReservation
 	for _, clash := range clashes {
-		r, ok := reservationOn(all, in.prefix, clash.Track)
+		r, ok := reservationOn(all, reservationRepo(in.prefix), clash.Track)
 		if !ok || r.Number <= clash.TipMax {
 			s.deps.Log.Info("LADO waits for a new migration number before it tells the worker", "session", in.exec.SessionID,
 				"track", clash.Track, "tipMax", clash.TipMax)
@@ -93,6 +93,14 @@ func (s *Service) clashReservations(ctx context.Context, in headInputs, item dom
 		kept = append(kept, r)
 	}
 	return kept, true
+}
+
+// reservationRepo is the repository a reservation names for the PR's
+// repository folder: the folder without leading or trailing slashes, as the
+// dispatcher reserves it (ladoqueue.reserveMigrations), "" for a project of
+// one repository.
+func reservationRepo(prefix string) string {
+	return strings.Trim(prefix, "/")
 }
 
 // reservationOn returns the open reservation of the repository's track.
