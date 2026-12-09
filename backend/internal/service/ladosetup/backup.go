@@ -16,7 +16,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -26,6 +25,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
@@ -261,7 +262,7 @@ func (s *Service) backupOne(ctx context.Context, dir string, pe planEntry, copie
 		be.Type, be.SHA256, be.Size = backupTypeFile, facts.sha256, facts.size
 		return be, nil
 	}
-	return be, fmt.Errorf("%s is not a regular file or a folder", abs)
+	return be, errors.Errorf("%s is not a regular file or a folder", abs)
 }
 
 // removedKey is what adoption takes out of a key file for an entry.
@@ -351,14 +352,14 @@ func copyTree(ctx context.Context, src, dst string) ([]backupFile, domain.LadoSe
 		}
 		switch {
 		case d.Type()&fs.ModeSymlink != 0:
-			return fmt.Errorf("%s %w", path, errLink)
+			return errors.Errorf("%s %w", path, errLink)
 		case d.IsDir():
 			f := backupFile{Path: filepath.ToSlash(rel), Dir: true, Mode: modeText(info.Mode()), MTime: info.ModTime()}
 			files = append(files, f)
 			dirs = append(dirs, f)
 			return os.Mkdir(target, privateDir)
 		case !d.Type().IsRegular():
-			return fmt.Errorf("%s is not a regular file", path)
+			return errors.Errorf("%s is not a regular file", path)
 		}
 		facts, err := copyFile(path, target)
 		if err != nil {
@@ -393,7 +394,7 @@ func modeText(mode fs.FileMode) string { return fmt.Sprintf("%04o", mode.Perm())
 func parseMode(text string) (fs.FileMode, error) {
 	n, err := strconv.ParseUint(text, 8, 32)
 	if err != nil || n > 0o777 {
-		return 0, fmt.Errorf("mode %q is not octal permission bits", text)
+		return 0, errors.Errorf("mode %q is not octal permission bits", text)
 	}
 	return fs.FileMode(n), nil
 }
@@ -403,7 +404,7 @@ func parseMode(text string) (fs.FileMode, error) {
 // plan hashed.
 func verifyBackup(ctx context.Context, dir string, written []byte, plan adoptionPlan) error {
 	fail := func(be backupEntry, format string, args ...any) error {
-		return &stageError{stage: stageBackup, root: be.Root, path: be.RelPath, err: fmt.Errorf("the backup does not match: "+format, args...)}
+		return &stageError{stage: stageBackup, root: be.Root, path: be.RelPath, err: errors.Errorf("the backup does not match: "+format, args...)}
 	}
 	data, err := readRegularNoLink(filepath.Join(dir, "manifest.json"))
 	if err != nil {
@@ -418,7 +419,7 @@ func verifyBackup(ctx context.Context, dir string, written []byte, plan adoption
 	}
 	moves := plan.moves()
 	if len(m.Entries) != len(moves) {
-		return &stageError{stage: stageBackup, err: fmt.Errorf("the backup does not match: %d entries for %d moves", len(m.Entries), len(moves))}
+		return &stageError{stage: stageBackup, err: errors.Errorf("the backup does not match: %d entries for %d moves", len(m.Entries), len(moves))}
 	}
 	for i, be := range m.Entries {
 		pe := moves[i].entry
@@ -449,7 +450,7 @@ func checkBackupCopy(ctx context.Context, dir string, be backupEntry) (string, e
 			return "", err
 		}
 		if sum != be.SHA256 || size != be.Size {
-			return "", fmt.Errorf("the copy hashes to %s", sum)
+			return "", errors.Errorf("the copy hashes to %s", sum)
 		}
 		return sum, nil
 	case backupTypeDir:
@@ -459,7 +460,7 @@ func checkBackupCopy(ctx context.Context, dir string, be backupEntry) (string, e
 		}
 		sum, err := tree.SHA256()
 		if err != nil || sum != be.SHA256 {
-			return "", fmt.Errorf("the copied folder hashes to %s", sum)
+			return "", errors.Errorf("the copied folder hashes to %s", sum)
 		}
 		return sum, nil
 	case backupTypeKeys:
@@ -468,7 +469,7 @@ func checkBackupCopy(ctx context.Context, dir string, be backupEntry) (string, e
 			return "", err
 		}
 		if sha256Hex(file) != be.SHA256 || int64(len(file)) != be.Size {
-			return "", fmt.Errorf("the copied file hashes to %s", sha256Hex(file))
+			return "", errors.Errorf("the copied file hashes to %s", sha256Hex(file))
 		}
 		value, err := keyValue(be.Tool, be.Kind, be.Name, file)
 		if err != nil {
@@ -476,11 +477,11 @@ func checkBackupCopy(ctx context.Context, dir string, be backupEntry) (string, e
 		}
 		sum := sha256Hex(value)
 		if len(be.RemovedKeys) != 1 || sum != be.RemovedKeys[0].SHA256 {
-			return "", fmt.Errorf("the copied value hashes to %s", sum)
+			return "", errors.Errorf("the copied value hashes to %s", sum)
 		}
 		return sum, nil
 	}
-	return "", fmt.Errorf("unknown type %q", be.Type)
+	return "", errors.Errorf("unknown type %q", be.Type)
 }
 
 // backupTree hashes a copied folder: it must hold exactly the manifest's
@@ -506,7 +507,7 @@ func backupTree(ctx context.Context, dir string, files []backupFile) (domain.Lad
 		rel := slashRel(dir, path)
 		f, ok := want[rel]
 		if !ok || f.Dir != d.IsDir() {
-			return fmt.Errorf("%s is not in the manifest", rel)
+			return errors.Errorf("%s is not in the manifest", rel)
 		}
 		seen++
 		if f.Dir {
@@ -517,7 +518,7 @@ func backupTree(ctx context.Context, dir string, files []backupFile) (domain.Lad
 			return err
 		}
 		if size != f.Size || sum != f.SHA256 {
-			return fmt.Errorf("%s hashes to %s", rel, sum)
+			return errors.Errorf("%s hashes to %s", rel, sum)
 		}
 		mode, err := parseMode(f.Mode)
 		if err != nil {
@@ -530,7 +531,7 @@ func backupTree(ctx context.Context, dir string, files []backupFile) (domain.Lad
 		return tree, err
 	}
 	if seen != len(want) {
-		return tree, fmt.Errorf("%d of the manifest's %d files are in the copy", seen, len(want))
+		return tree, errors.Errorf("%d of the manifest's %d files are in the copy", seen, len(want))
 	}
 	return tree, nil
 }
@@ -584,7 +585,7 @@ func restoreCopy(dir string, be backupEntry) error {
 		}
 		return os.Chtimes(be.Path, be.MTime, be.MTime)
 	}
-	return fmt.Errorf("%s is a %s entry, not a file or a folder", be.RelPath, be.Type)
+	return errors.Errorf("%s is a %s entry, not a file or a folder", be.RelPath, be.Type)
 }
 
 // restoreFile copies the backup copy src to a new file at dst with mode and

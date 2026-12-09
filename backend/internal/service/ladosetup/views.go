@@ -9,7 +9,8 @@ package ladosetup
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
@@ -57,7 +58,7 @@ func (s *Service) Overview(ctx context.Context, rescan bool) (Overview, error) {
 	for _, a := range inv.Adoptions {
 		recorded, err := s.deps.Store.ListLadoSetupItemsForAdoption(ctx, a.ID)
 		if err != nil {
-			return Overview{}, fmt.Errorf("list the items of adoption %s: %w", a.ID, err)
+			return Overview{}, errors.Errorf("list the items of adoption %s: %w", a.ID, err)
 		}
 		counts[a.ID] = len(recorded)
 	}
@@ -148,7 +149,7 @@ func (s *Service) Item(ctx context.Context, id domain.LadoSetupItemID) (ItemView
 	}
 	it, versions, ok, err := s.deps.Store.LadoSetupItem(ctx, id)
 	if err != nil {
-		return ItemView{}, fmt.Errorf("read the setup item: %w", err)
+		return ItemView{}, errors.Errorf("read the setup item: %w", err)
 	}
 	if !ok {
 		return ItemView{}, apierr.NotFound(CodeNotFound, "LADO does not manage this setup item.")
@@ -213,14 +214,14 @@ func (s *Service) Adoption(ctx context.Context, id domain.LadoSetupAdoptionID) (
 	}
 	adoption, ok, err := s.deps.Store.LadoSetupAdoption(ctx, id)
 	if err != nil {
-		return AdoptionView{}, fmt.Errorf("read the adoption: %w", err)
+		return AdoptionView{}, errors.Errorf("read the adoption: %w", err)
 	}
 	if !ok {
 		return AdoptionView{}, apierr.NotFound(CodeNotFound, "LADO has no such adoption.")
 	}
 	items, err := s.deps.Store.ListLadoSetupItemsForAdoption(ctx, id)
 	if err != nil {
-		return AdoptionView{}, fmt.Errorf("list the adoption's items: %w", err)
+		return AdoptionView{}, errors.Errorf("list the adoption's items: %w", err)
 	}
 	view := AdoptionView{Adoption: adoption, Items: items}
 	if _, m, err := s.readBackupManifest(adoption); err != nil {

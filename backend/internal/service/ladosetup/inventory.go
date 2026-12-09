@@ -13,8 +13,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -22,6 +20,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
@@ -44,10 +44,10 @@ func (s *Service) scan(ctx context.Context) (Inventory, error) {
 	if s.deps.Store != nil {
 		var err error
 		if items, err = s.deps.Store.ListLiveLadoSetupItems(ctx); err != nil {
-			return Inventory{}, fmt.Errorf("list the managed setup items: %w", err)
+			return Inventory{}, errors.Errorf("list the managed setup items: %w", err)
 		}
 		if adoptions, err = s.deps.Store.ListLadoSetupAdoptions(ctx); err != nil {
-			return Inventory{}, fmt.Errorf("list the setup adoptions: %w", err)
+			return Inventory{}, errors.Errorf("list the setup adoptions: %w", err)
 		}
 	}
 	sc := &scanner{deps: s.deps, linked: linkedRoots(s.deps)}
@@ -62,7 +62,7 @@ func (s *Service) scan(ctx context.Context) (Inventory, error) {
 	drift := append(s.editedDrift(ctx, items), newLocalDrift(sc.entries, s.baselineSums())...)
 	// A scan cut short reads folders as unreadable; it is not kept.
 	if err := ctx.Err(); err != nil {
-		return Inventory{}, fmt.Errorf("scan the local setup: %w", err)
+		return Inventory{}, errors.Errorf("scan the local setup: %w", err)
 	}
 	verified := make(map[domain.LadoSetupTool]bool, len(setupTools))
 	for _, tool := range setupTools {
@@ -186,7 +186,7 @@ func (sc *scanner) item(ctx context.Context, e domain.LadoSetupEntry, mode fs.Fi
 	case mode.IsRegular():
 		size, sum, err = fileSum(e.Path)
 	default:
-		err = fmt.Errorf("%s is not a regular file or a folder", e.Path)
+		err = errors.Errorf("%s is not a regular file or a folder", e.Path)
 	}
 	switch {
 	case errors.Is(err, errLink):
@@ -231,11 +231,11 @@ func treeOf(ctx context.Context, dir string) (domain.LadoSetupTree, error) {
 		}
 		switch {
 		case d.Type()&fs.ModeSymlink != 0:
-			return fmt.Errorf("%s %w", path, errLink)
+			return errors.Errorf("%s %w", path, errLink)
 		case d.IsDir():
 			return nil
 		case !d.Type().IsRegular():
-			return fmt.Errorf("%s is not a regular file", path)
+			return errors.Errorf("%s is not a regular file", path)
 		}
 		info, err := d.Info()
 		if err != nil {
@@ -309,14 +309,14 @@ func checkRegular(f *os.File, path string, follow bool) error {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file", path)
+		return errors.Errorf("%s is not a regular file", path)
 	}
 	if follow {
 		return nil
 	}
 	// The path is still the file that was opened, and not a link to it.
 	if here, err := os.Lstat(path); err != nil || !os.SameFile(info, here) {
-		return fmt.Errorf("%s %w", path, errLink)
+		return errors.Errorf("%s %w", path, errLink)
 	}
 	return nil
 }

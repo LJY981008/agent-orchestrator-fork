@@ -14,7 +14,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -24,6 +23,8 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
@@ -80,7 +81,7 @@ func keyValue(tool domain.LadoSetupTool, kind domain.LadoSetupKind, name string,
 		servers, _ := doc[codexServersKey].(map[string]any)
 		table, ok := servers[name].(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("no [%s.%s] table", codexServersKey, name)
+			return nil, errors.Errorf("no [%s.%s] table", codexServersKey, name)
 		}
 		return marshalCanonical(table)
 	case tool == domain.LadoSetupToolClaudeCode && kind == domain.LadoSetupKindMCPServer:
@@ -89,14 +90,14 @@ func keyValue(tool domain.LadoSetupTool, kind domain.LadoSetupKind, name string,
 			return nil, err
 		}
 		if !ok {
-			return nil, fmt.Errorf("no %s", claudeMCPKey)
+			return nil, errors.Errorf("no %s", claudeMCPKey)
 		}
 		value, ok, err := jsonMemberValue(servers, name)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
-			return nil, fmt.Errorf("no MCP server %s", name)
+			return nil, errors.Errorf("no MCP server %s", name)
 		}
 		return canonicalJSON(value)
 	case tool == domain.LadoSetupToolClaudeCode && kind == domain.LadoSetupKindSetting:
@@ -105,7 +106,7 @@ func keyValue(tool domain.LadoSetupTool, kind domain.LadoSetupKind, name string,
 			return nil, err
 		}
 		if !ok {
-			return nil, fmt.Errorf("no setting %s", name)
+			return nil, errors.Errorf("no setting %s", name)
 		}
 		if name == claudeEnvKey {
 			if value, _, err = withoutLoginEnv(value); err != nil {
@@ -117,7 +118,7 @@ func keyValue(tool domain.LadoSetupTool, kind domain.LadoSetupKind, name string,
 		}
 		return canonicalJSON(value)
 	}
-	return nil, fmt.Errorf("%s %s is not a key item", tool, kind)
+	return nil, errors.Errorf("%s %s is not a key item", tool, kind)
 }
 
 // writeManaged writes one item version into the managed folder from its
@@ -131,7 +132,7 @@ func (s *Service) writeManaged(iv domain.LadoSetupItemWithVersion) error {
 	case domain.LadoSetupContentFile:
 		data, err := s.deps.Blobs.Get(v.SHA256, maxBlobBytes)
 		if err != nil {
-			return fmt.Errorf("read %s from its blob: %w", it.Name, err)
+			return errors.Errorf("read %s from its blob: %w", it.Name, err)
 		}
 		mode := privateFile
 		if v.Executable {
@@ -153,11 +154,11 @@ func (s *Service) writeManaged(iv domain.LadoSetupItemWithVersion) error {
 	case domain.LadoSetupContentJSON:
 		content, err := s.deps.Blobs.Get(v.SHA256, maxBlobBytes)
 		if err != nil {
-			return fmt.Errorf("read %s from its blob: %w", it.Name, err)
+			return errors.Errorf("read %s from its blob: %w", it.Name, err)
 		}
 		return s.editManagedKeys(it, func(file []byte) ([]byte, error) { return withKey(it, file, content) })
 	}
-	return fmt.Errorf("unknown content kind %q", v.ContentKind)
+	return errors.Errorf("unknown content kind %q", v.ContentKind)
 }
 
 // removeManaged takes an item out of the managed folder. An item that is not
@@ -177,7 +178,7 @@ func (s *Service) removeManaged(it domain.LadoSetupItem) error {
 func (s *Service) editManagedKeys(it domain.LadoSetupItem, edit func([]byte) ([]byte, error)) error {
 	path := managedKeyFile(s.deps.StateDir, it.Tool, it.Kind)
 	if path == "" {
-		return fmt.Errorf("%s %s has no managed key file", it.Tool, it.Kind)
+		return errors.Errorf("%s %s has no managed key file", it.Tool, it.Kind)
 	}
 	data, err := readRegularNoLink(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -185,7 +186,7 @@ func (s *Service) editManagedKeys(it domain.LadoSetupItem, edit func([]byte) ([]
 	}
 	out, err := edit(data)
 	if err != nil {
-		return fmt.Errorf("edit %s: %w", filepath.Base(path), err)
+		return errors.Errorf("edit %s: %w", filepath.Base(path), err)
 	}
 	if bytes.Equal(out, data) {
 		return nil
@@ -277,7 +278,7 @@ func (s *Service) writeTreeFiles(dir string, tree domain.LadoSetupTree) error {
 	for _, e := range tree.Entries {
 		data, err := s.deps.Blobs.Get(e.SHA256, maxBlobBytes)
 		if err != nil {
-			return fmt.Errorf("read %s from its blob: %w", e.Path, err)
+			return errors.Errorf("read %s from its blob: %w", e.Path, err)
 		}
 		dst := filepath.Join(dir, filepath.FromSlash(e.Path))
 		if err := os.MkdirAll(filepath.Dir(dst), privateDir); err != nil {
@@ -299,11 +300,11 @@ func (s *Service) writeTreeFiles(dir string, tree domain.LadoSetupTree) error {
 func (s *Service) treeOfVersion(v domain.LadoSetupItemVersion) (domain.LadoSetupTree, error) {
 	data, err := s.deps.Blobs.Get(v.SHA256, maxBlobBytes)
 	if err != nil {
-		return domain.LadoSetupTree{}, fmt.Errorf("read the folder manifest: %w", err)
+		return domain.LadoSetupTree{}, errors.Errorf("read the folder manifest: %w", err)
 	}
 	var tree domain.LadoSetupTree
 	if err := json.Unmarshal(data, &tree); err != nil {
-		return domain.LadoSetupTree{}, fmt.Errorf("read the folder manifest: %w", err)
+		return domain.LadoSetupTree{}, errors.Errorf("read the folder manifest: %w", err)
 	}
 	tree, err = tree.Normalize()
 	if err != nil {
@@ -362,7 +363,7 @@ func (s *Service) checkManaged(ctx context.Context, iv domain.LadoSetupItemWithV
 // item's executable bit counts too, where the file system keeps one.
 func (s *Service) compareManaged(iv domain.LadoSetupItemWithVersion, sum string) error {
 	if sum != iv.Version.SHA256 {
-		return fmt.Errorf("the managed copy hashes to %s, not %s", sum, iv.Version.SHA256)
+		return errors.Errorf("the managed copy hashes to %s, not %s", sum, iv.Version.SHA256)
 	}
 	if iv.Version.ContentKind == domain.LadoSetupContentFile && runtime.GOOS != "windows" {
 		info, err := os.Lstat(managedPath(s.deps.StateDir, iv.Item.Tool, iv.Item.Kind, iv.Item.Name))
@@ -370,7 +371,7 @@ func (s *Service) compareManaged(iv domain.LadoSetupItemWithVersion, sum string)
 			return err
 		}
 		if exec := info.Mode().Perm()&0o111 != 0; exec != iv.Version.Executable {
-			return fmt.Errorf("the managed copy is executable=%t, not %t", exec, iv.Version.Executable)
+			return errors.Errorf("the managed copy is executable=%t, not %t", exec, iv.Version.Executable)
 		}
 	}
 	return nil
@@ -388,7 +389,7 @@ func codexServerBlock(name string, content []byte) ([]byte, error) {
 	for _, key := range sortedKeys(table) {
 		value, err := tomlInline(table[key])
 		if err != nil {
-			return nil, fmt.Errorf("%s.%s: %w", name, key, err)
+			return nil, errors.Errorf("%s.%s: %w", name, key, err)
 		}
 		fmt.Fprintf(&buf, "%s = %s\n", tomlKeyText(key), value)
 	}
@@ -420,7 +421,7 @@ func checkCodexOverride(name string, content []byte) error {
 	// they reach logs and responses.
 	var doc map[string]any
 	if toml.Unmarshal([]byte(value), &doc) != nil {
-		return fmt.Errorf("the -c value of the MCP server %s does not parse", name)
+		return errors.Errorf("the -c value of the MCP server %s does not parse", name)
 	}
 	servers, _ := doc[codexServersKey].(map[string]any)
 	got, err := marshalCanonical(servers[name])
@@ -432,14 +433,14 @@ func checkCodexOverride(name string, content []byte) error {
 		return err
 	}
 	if !bytes.Equal(got, want) {
-		return fmt.Errorf("the -c value of the MCP server %s reads back as other values", name)
+		return errors.Errorf("the -c value of the MCP server %s reads back as other values", name)
 	}
 	return nil
 }
 
 func codexServerTable(name string, content []byte) (map[string]any, error) {
 	if !codexServerName.MatchString(name) {
-		return nil, fmt.Errorf("the MCP server name %q needs quoting", name)
+		return nil, errors.Errorf("the MCP server name %q needs quoting", name)
 	}
 	v, err := decodeNumbered(content)
 	if err != nil {
@@ -447,7 +448,7 @@ func codexServerTable(name string, content []byte) (map[string]any, error) {
 	}
 	table, ok := v.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("the MCP server %s is not a table", name)
+		return nil, errors.Errorf("the MCP server %s is not a table", name)
 	}
 	return table, nil
 }
@@ -497,7 +498,7 @@ func tomlInline(v any) (string, error) {
 		}
 		return "{" + strings.Join(parts, ", ") + "}", nil
 	}
-	return "", fmt.Errorf("TOML has no form of %T", v)
+	return "", errors.Errorf("TOML has no form of %T", v)
 }
 
 var bareTOMLKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)

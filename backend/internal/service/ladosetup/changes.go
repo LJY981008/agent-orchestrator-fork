@@ -16,13 +16,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
@@ -480,7 +481,7 @@ func (s *Service) prepare(ctx context.Context, c Change) (*preparedChange, error
 	case OpRevoke:
 		return s.prepareRevoke(ctx, c)
 	}
-	return nil, fmt.Errorf("unknown setup change %q", c.Op)
+	return nil, errors.Errorf("unknown setup change %q", c.Op)
 }
 
 // prepareCreate checks a new item's name and content. No live item may
@@ -501,7 +502,7 @@ func (s *Service) prepareCreate(ctx context.Context, c Change) (*preparedChange,
 	}
 	items, err := s.deps.Store.ListLiveLadoSetupItems(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list the managed setup items: %w", err)
+		return nil, errors.Errorf("list the managed setup items: %w", err)
 	}
 	for _, iv := range items {
 		if iv.Item.Tool == c.Tool && iv.Item.Kind == c.Kind && (iv.Item.Name == c.Name || !isKeyKind(c.Kind) && samePlace(iv.Item.Name, c.Name)) {
@@ -537,7 +538,7 @@ func (s *Service) prepareEdit(ctx context.Context, c Change) (*preparedChange, e
 	var tree domain.LadoSetupTree
 	if latest.ContentKind == domain.LadoSetupContentTree {
 		if tree, err = s.treeOfVersion(latest); err != nil {
-			return nil, fmt.Errorf("read %s: %w", it.Name, err)
+			return nil, errors.Errorf("read %s: %w", it.Name, err)
 		}
 		if !oneFileSkill(it, tree) {
 			return nil, apierr.Conflict(CodeFolderItem,
@@ -676,7 +677,7 @@ func (s *Service) prepareAccept(ctx context.Context, c Change) (*preparedChange,
 		change: ladopolicy.SetupChange{Accept: &acceptance}}
 	live, err := s.deps.Store.ListLiveLadoConflictAcceptances(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list the setup conflict acceptances: %w", err)
+		return nil, errors.Errorf("list the setup conflict acceptances: %w", err)
 	}
 	for _, have := range live {
 		if have.Code == a.Code && have.ItemID == it.ID && have.Detail == a.Detail && have.ContentSHA256 == latest.SHA256 &&
@@ -692,7 +693,7 @@ func (s *Service) prepareAccept(ctx context.Context, c Change) (*preparedChange,
 func (s *Service) prepareRevoke(ctx context.Context, c Change) (*preparedChange, error) {
 	live, err := s.deps.Store.ListLiveLadoConflictAcceptances(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list the setup conflict acceptances: %w", err)
+		return nil, errors.Errorf("list the setup conflict acceptances: %w", err)
 	}
 	i := slices.IndexFunc(live, func(a domain.LadoConflictAcceptance) bool { return a.ID == c.AcceptanceID })
 	if i < 0 {
@@ -701,7 +702,7 @@ func (s *Service) prepareRevoke(ctx context.Context, c Change) (*preparedChange,
 	a := live[i]
 	it, _, ok, err := s.deps.Store.LadoSetupItem(ctx, a.ItemID)
 	if err != nil {
-		return nil, fmt.Errorf("read the setup item: %w", err)
+		return nil, errors.Errorf("read the setup item: %w", err)
 	}
 	if !ok {
 		return nil, acceptanceNotFound()
@@ -714,7 +715,7 @@ func (s *Service) prepareRevoke(ctx context.Context, c Change) (*preparedChange,
 		scope.task = domain.LadoTaskID(a.ScopeID)
 		// A task LADO no longer has is compared without its project.
 		if task, ok, err := s.deps.Store.LadoTask(ctx, scope.task); err != nil {
-			return nil, fmt.Errorf("read the task: %w", err)
+			return nil, errors.Errorf("read the task: %w", err)
 		} else if ok {
 			scope.project = task.ProjectID
 		}
@@ -776,7 +777,7 @@ func (s *Service) write(ctx context.Context, p *preparedChange, ap approval, sum
 	case OpCreate:
 		p.version.Actor = ap.actor
 		if err := s.putBlobs(p.content.blobs); err != nil {
-			return fmt.Errorf("store %s: %w", it.Name, err)
+			return errors.Errorf("store %s: %w", it.Name, err)
 		}
 		event := s.changeEvent(ap, actionItemCreated, subjectItem, string(it.ID), map[string]any{
 			"tool": it.Tool, "kind": it.Kind, "name": it.Name, "version": 1, "sha256": p.version.SHA256, "change": sum,
@@ -789,7 +790,7 @@ func (s *Service) write(ctx context.Context, p *preparedChange, ap approval, sum
 	case OpEdit:
 		p.version.Actor = ap.actor
 		if err := s.putBlobs(p.content.blobs); err != nil {
-			return fmt.Errorf("store %s: %w", it.Name, err)
+			return errors.Errorf("store %s: %w", it.Name, err)
 		}
 		event := s.changeEvent(ap, actionItemUpdated, subjectItem, string(it.ID), map[string]any{
 			"version": p.version.Version, "sha256": p.version.SHA256, "previousSha256": p.latest.SHA256, "change": sum,
@@ -838,7 +839,7 @@ func (s *Service) write(ctx context.Context, p *preparedChange, ap approval, sum
 			if errors.Is(err, domain.ErrLadoConflictAcceptanceNotLive) {
 				return acceptanceNotFound()
 			}
-			return fmt.Errorf("revoke the acceptance: %w", err)
+			return errors.Errorf("revoke the acceptance: %w", err)
 		}
 		res.Acceptance.RevokedAt = now
 	}
@@ -866,7 +867,7 @@ func (s *Service) putBlobs(blobs [][]byte) error {
 			return err
 		}
 		if sum != sha256Hex(data) {
-			return fmt.Errorf("the blob is named %s, not %s", sum, sha256Hex(data))
+			return errors.Errorf("the blob is named %s, not %s", sum, sha256Hex(data))
 		}
 	}
 	return nil
@@ -926,7 +927,7 @@ func changeFailed(err error, it domain.LadoSetupItem) error {
 	case errors.Is(err, domain.ErrLadoPresenceReplayed):
 		return ladopresence.Replayed()
 	}
-	return fmt.Errorf("change %s: %w", it.Name, err)
+	return errors.Errorf("change %s: %w", it.Name, err)
 }
 
 // applyDrift keeps or reverts an item's drift. Keep makes the managed copy
@@ -1107,7 +1108,7 @@ func (s *Service) itemGives(iv domain.LadoSetupItemWithVersion, code, detail str
 	if isKeyKind(it.Kind) {
 		content, err := s.deps.Blobs.Get(iv.Version.SHA256, maxBlobBytes)
 		if err != nil {
-			return false, fmt.Errorf("read %s from its blob: %w", it.Name, err)
+			return false, errors.Errorf("read %s from its blob: %w", it.Name, err)
 		}
 		c.Content = content
 	}
@@ -1153,7 +1154,7 @@ func (s *Service) scopeOf(ctx context.Context, scope domain.LadoRuleScope, id st
 		}
 		projects, err := s.deps.Projects.ListProjects(ctx)
 		if err != nil {
-			return scopeRef{}, fmt.Errorf("list the projects: %w", err)
+			return scopeRef{}, errors.Errorf("list the projects: %w", err)
 		}
 		if !slices.ContainsFunc(projects, func(p domain.ProjectRecord) bool { return p.ID == id && p.ArchivedAt.IsZero() }) {
 			return scopeRef{}, notFound
@@ -1162,7 +1163,7 @@ func (s *Service) scopeOf(ctx context.Context, scope domain.LadoRuleScope, id st
 	case domain.LadoScopeTask:
 		task, ok, err := s.deps.Store.LadoTask(ctx, domain.LadoTaskID(id))
 		if err != nil {
-			return scopeRef{}, fmt.Errorf("read the task: %w", err)
+			return scopeRef{}, errors.Errorf("read the task: %w", err)
 		}
 		if !ok || task.IssueRef == "" {
 			return scopeRef{}, notFound
@@ -1186,7 +1187,7 @@ func (s *Service) storedBinding(ctx context.Context, item domain.LadoSetupItemID
 		bindings, err = s.deps.Store.ListLadoSetupBindings(ctx, scope, id)
 	}
 	if err != nil {
-		return "", fmt.Errorf("list the setup bindings: %w", err)
+		return "", errors.Errorf("list the setup bindings: %w", err)
 	}
 	for _, b := range bindings {
 		if b.ItemID == item && b.Scope == scope && b.ScopeID == id {
@@ -1453,7 +1454,7 @@ func (s *Service) versionView(it domain.LadoSetupItem, v domain.LadoSetupItemVer
 	if v.ContentKind == domain.LadoSetupContentTree {
 		tree, err := s.treeOfVersion(v)
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", it.Name, err)
+			return nil, errors.Errorf("read %s: %w", it.Name, err)
 		}
 		view.Files = tree.Entries
 		if !oneFileSkill(it, tree) {
@@ -1466,7 +1467,7 @@ func (s *Service) versionView(it domain.LadoSetupItem, v domain.LadoSetupItemVer
 	}
 	data, err := s.deps.Blobs.Get(sum, maxChangeBytes)
 	if err != nil {
-		return nil, fmt.Errorf("read %s from its blob: %w", it.Name, err)
+		return nil, errors.Errorf("read %s from its blob: %w", it.Name, err)
 	}
 	if v.ContentKind == domain.LadoSetupContentJSON {
 		view.Text = indentJSON(data)

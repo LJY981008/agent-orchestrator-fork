@@ -12,7 +12,6 @@ package ladosetup
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -20,6 +19,8 @@ import (
 	"runtime"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
@@ -144,7 +145,7 @@ func readBaseline(stateDir string) (setupBaseline, error) {
 		return setupBaseline{}, err
 	}
 	if b.Format != baselineFormat {
-		return setupBaseline{}, fmt.Errorf("the drift baseline is %q, not %q", b.Format, baselineFormat)
+		return setupBaseline{}, errors.Errorf("the drift baseline is %q, not %q", b.Format, baselineFormat)
 	}
 	return b, nil
 }
@@ -256,7 +257,7 @@ func (s *Service) keepDrift(ctx context.Context, itemID domain.LadoSetupItemID, 
 	ctx = context.WithoutCancel(ctx)
 	for _, data := range content.blobs {
 		if _, err := s.deps.Blobs.Put(data); err != nil {
-			return domain.LadoSetupItemVersion{}, fmt.Errorf("store the managed copy of %s: %w", it.Name, err)
+			return domain.LadoSetupItemVersion{}, errors.Errorf("store the managed copy of %s: %w", it.Name, err)
 		}
 	}
 	now := s.now()
@@ -280,7 +281,7 @@ func (s *Service) keepDrift(ctx context.Context, itemID domain.LadoSetupItemID, 
 	case errors.Is(err, domain.ErrLadoPresenceReplayed):
 		return domain.LadoSetupItemVersion{}, ladopresence.Replayed()
 	case err != nil:
-		return domain.LadoSetupItemVersion{}, fmt.Errorf("keep the drift of %s: %w", it.Name, err)
+		return domain.LadoSetupItemVersion{}, errors.Errorf("keep the drift of %s: %w", it.Name, err)
 	}
 	v.Version = latest.Version + 1
 	s.rescan(ctx)
@@ -311,23 +312,23 @@ func (s *Service) RevertDrift(ctx context.Context, itemID domain.LadoSetupItemID
 	ctx = context.WithoutCancel(ctx)
 	if err := s.writeManaged(iv); err != nil {
 		if !isKeyKind(it.Kind) || s.managedKeyFileParses(it.Tool, it.Kind) {
-			return domain.LadoSetupItemVersion{}, fmt.Errorf("revert %s: %w", it.Name, err)
+			return domain.LadoSetupItemVersion{}, errors.Errorf("revert %s: %w", it.Name, err)
 		}
 		// The managed key file no longer parses: it is written again from the
 		// versions of the items it holds. Edits in a file that parses are
 		// never thrown away so.
 		s.deps.Log.Warn("LADO writes a managed setup file again from its items", "item", it.Name, "err", err)
 		if err := s.rewriteManagedKeyFile(ctx, it.Tool, it.Kind); err != nil {
-			return domain.LadoSetupItemVersion{}, fmt.Errorf("revert %s: %w", it.Name, err)
+			return domain.LadoSetupItemVersion{}, errors.Errorf("revert %s: %w", it.Name, err)
 		}
 	}
 	if err := s.checkManaged(ctx, iv); err != nil {
-		return domain.LadoSetupItemVersion{}, fmt.Errorf("revert %s: %w", it.Name, err)
+		return domain.LadoSetupItemVersion{}, errors.Errorf("revert %s: %w", it.Name, err)
 	}
 	payload, _ := json.Marshal(map[string]any{"version": iv.Version.Version, "sha256": iv.Version.SHA256, "previousSha256": before})
 	event := domain.LadoAuditEvent{At: s.now(), Actor: actorAPI, Action: actionDriftReverted, SubjectKind: subjectItem, SubjectID: string(it.ID), Payload: payload}
 	if _, err := s.deps.Store.AppendLadoAuditEvent(ctx, event); err != nil {
-		return domain.LadoSetupItemVersion{}, fmt.Errorf("record the revert of %s: %w", it.Name, err)
+		return domain.LadoSetupItemVersion{}, errors.Errorf("record the revert of %s: %w", it.Name, err)
 	}
 	s.rescan(ctx)
 	return iv.Version, nil
@@ -337,7 +338,7 @@ func (s *Service) RevertDrift(ctx context.Context, itemID domain.LadoSetupItemID
 func (s *Service) liveItem(ctx context.Context, id domain.LadoSetupItemID) (domain.LadoSetupItemWithVersion, error) {
 	it, versions, ok, err := s.deps.Store.LadoSetupItem(ctx, id)
 	if err != nil {
-		return domain.LadoSetupItemWithVersion{}, fmt.Errorf("read the setup item: %w", err)
+		return domain.LadoSetupItemWithVersion{}, errors.Errorf("read the setup item: %w", err)
 	}
 	if !ok || !it.Live() || len(versions) == 0 {
 		return domain.LadoSetupItemWithVersion{}, itemNotFound()
@@ -411,7 +412,7 @@ func (s *Service) readManaged(ctx context.Context, it domain.LadoSetupItem, late
 			return managedContent{}, err
 		}
 		if sha256Hex(data) != e.SHA256 {
-			return managedContent{}, fmt.Errorf("%s changed while LADO read it", e.Path)
+			return managedContent{}, errors.Errorf("%s changed while LADO read it", e.Path)
 		}
 		c.blobs = append(c.blobs, data)
 	}
@@ -462,7 +463,7 @@ func (s *Service) managedKeyFileParses(tool domain.LadoSetupTool, kind domain.La
 func (s *Service) rewriteManagedKeyFile(ctx context.Context, tool domain.LadoSetupTool, kind domain.LadoSetupKind) error {
 	items, err := s.deps.Store.ListLiveLadoSetupItems(ctx)
 	if err != nil {
-		return fmt.Errorf("list the managed setup items: %w", err)
+		return errors.Errorf("list the managed setup items: %w", err)
 	}
 	var out []byte
 	for _, iv := range items {
@@ -471,7 +472,7 @@ func (s *Service) rewriteManagedKeyFile(ctx context.Context, tool domain.LadoSet
 		}
 		content, err := s.deps.Blobs.Get(iv.Version.SHA256, maxBlobBytes)
 		if err != nil {
-			return fmt.Errorf("read %s from its blob: %w", iv.Item.Name, err)
+			return errors.Errorf("read %s from its blob: %w", iv.Item.Name, err)
 		}
 		if out, err = withKey(iv.Item, out, content); err != nil {
 			return err

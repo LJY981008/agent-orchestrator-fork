@@ -9,7 +9,6 @@ package ladosetup
 
 import (
 	"context"
-	"errors"
 	"io"
 	"path"
 	"path/filepath"
@@ -20,6 +19,8 @@ import (
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )

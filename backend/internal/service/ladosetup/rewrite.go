@@ -12,8 +12,9 @@ package ladosetup
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"slices"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // HookRewrite is one command an adoption rewrites.
@@ -46,7 +47,7 @@ func rewriteHookPaths(setting string, value []byte, claudeDir string, moved []st
 	dec.UseNumber()
 	var v any
 	if err := dec.Decode(&v); err != nil {
-		return nil, nil, fmt.Errorf("read %s: %w", setting, err)
+		return nil, nil, errors.Errorf("read %s: %w", setting, err)
 	}
 	var rewrites []HookRewrite
 	// rewriteCommand rewrites one command, or returns "" when it names no
@@ -112,7 +113,7 @@ func rewriteHookPaths(setting string, value []byte, claudeDir string, moved []st
 	}
 	out, err := marshalCanonical(v)
 	if err != nil {
-		return nil, nil, fmt.Errorf("write %s: %w", setting, err)
+		return nil, nil, errors.Errorf("write %s: %w", setting, err)
 	}
 	return out, rewrites, nil
 }

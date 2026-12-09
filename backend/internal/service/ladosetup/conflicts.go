@@ -9,7 +9,6 @@ package ladosetup
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -17,6 +16,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/claudecode"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -108,7 +109,7 @@ var conflictSeverity = map[string]domain.LadoProblemSeverity{
 // warnings.
 func checkAcceptable(code string) error {
 	if conflictSeverity[code] != domain.LadoSeverityWarning {
-		return fmt.Errorf("%w: %s", ErrConflictNotAcceptable, code)
+		return errors.Errorf("%w: %s", ErrConflictNotAcceptable, code)
 	}
 	return nil
 }
@@ -605,7 +606,7 @@ func (cc *conflictChecker) pluginHooks(name string) ([]claudeHook, error) {
 	}
 	dir := cc.plugins[name].InstallPath
 	if dir == "" || !filepath.IsAbs(dir) {
-		return nil, fmt.Errorf("plugin %s has no user install", name)
+		return nil, errors.Errorf("plugin %s has no user install", name)
 	}
 	data, err := readRegular(filepath.Join(dir, "hooks", "hooks.json"))
 	if errors.Is(err, fs.ErrNotExist) {

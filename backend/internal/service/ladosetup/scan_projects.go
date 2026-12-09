@@ -12,14 +12,14 @@ package ladosetup
 import (
 	"bytes"
 	"context"
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
@@ -54,7 +54,7 @@ func (sc *scanner) projects(ctx context.Context) ([]ProjectScan, error) {
 	}
 	records, err := sc.deps.Projects.ListProjects(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list the projects: %w", err)
+		return nil, errors.Errorf("list the projects: %w", err)
 	}
 	var scans []ProjectScan
 	for _, p := range records {
@@ -88,7 +88,7 @@ func (sc *scanner) project(ctx context.Context, id domain.ProjectID, dir string)
 		return errors.New("the project has no folder")
 	}
 	if _, err := os.Stat(dir); err != nil {
-		return fmt.Errorf("read the project folder: %w", err)
+		return errors.Errorf("read the project folder: %w", err)
 	}
 	tracked, err := trackedSetupFiles(ctx, dir, gitTimeout)
 	if err != nil {
@@ -171,15 +171,15 @@ func trackedSetupFiles(ctx context.Context, dir string, timeout time.Duration) (
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=Never")
 	out, err := cmd.Output()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, fmt.Errorf("git ls-files gave no answer within %s", timeout)
+		return nil, errors.Errorf("git ls-files gave no answer within %s", timeout)
 	}
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) && len(bytes.TrimSpace(exitErr.Stderr)) > 0 {
 			line, _, _ := strings.Cut(strings.TrimSpace(string(exitErr.Stderr)), "\n")
-			return nil, fmt.Errorf("git ls-files: %s", line)
+			return nil, errors.Errorf("git ls-files: %s", line)
 		}
-		return nil, fmt.Errorf("git ls-files: %w", err)
+		return nil, errors.Errorf("git ls-files: %w", err)
 	}
 	var files []string
 	for _, rel := range bytes.Split(out, []byte{0}) {
