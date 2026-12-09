@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
@@ -79,8 +79,12 @@ describe("LadoSetupItemEditor", () => {
 		vi.resetAllMocks();
 	});
 
-	afterEach(() => {
+	// Radix's focus scope dispatches an event on a 0 ms timer when the dialog
+	// unmounts; let it run before the file ends, or it can fire after jsdom is
+	// gone and fail the run as an unhandled error (seen in CI under load).
+	afterEach(async () => {
 		cleanup();
+		await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 		vi.restoreAllMocks();
 	});
 
@@ -284,7 +288,10 @@ describe("LadoSetupHistoryDialog", () => {
 		vi.resetAllMocks();
 	});
 
-	afterEach(cleanup);
+	afterEach(async () => {
+		cleanup();
+		await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+	});
 
 	it("lists every version newest first with who made it, and shows the one picked", async () => {
 		const user = userEvent.setup();

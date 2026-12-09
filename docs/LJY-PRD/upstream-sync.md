@@ -932,7 +932,8 @@ unshare -rmnp --fork --mount-proc /var/tmp/ao-sync-lab/tools/lab-inner.sh $R dae
   - `/var/tmp/ao-sync-lab/snapshot/`(스냅숏).
   - `run-before/`(덤프·로그. 사본 DB 는 디스크를 아끼려고 측정 뒤 지웠다).
   - `captures/before/`, `tools/`(아래 도구, `results-before.json` 은 자동 테스트 137개의 종료 코드·시간).
-- 병합 뒤 측정은 `run-after/` 를 새로 만들어 스냅숏을 복사해 쓴다.
+- 병합 뒤 측정은 `run-after/` 를 새로 만들어 스냅숏을 복사해 썼다.
+- **통합이 PR(#131)을 연 뒤 `snapshot/`·`run-before/`·`run-after/`(실제 데이터 사본)를 지웠다.** 남은 것은 `captures/`(병합 전후 캡처, 실제 데이터가 보여 저장소·PR 에 올리지 않음)와 `tools/` 다. 격리 실행이 실제 `/tmp` 에 남긴 `ao-brd-*` 링크도 지웠다.
 
 ### 도구 (커밋하지 않는 임시 코드의 원문)
 
