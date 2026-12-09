@@ -73,6 +73,10 @@ type Store interface {
 	// (overlapping).
 	LadoOverlapHolders(ctx context.Context, now time.Time) ([]domain.LadoLiveRunTask, error)
 	ListLadoQueuedOverlapCandidates(ctx context.Context, entryID domain.LadoQueueEntryID) ([]domain.LadoLiveRunTask, error)
+	// EnsureLadoMigrations holds the migration numbers a task's workers
+	// name their new files with, one per sequential track its plan adds to
+	// (dispatch_migrations.go, #128).
+	EnsureLadoMigrations(ctx context.Context, taskID domain.LadoTaskID, requests []domain.LadoMigrationRequest, at time.Time) ([]domain.LadoMigrationReservation, error)
 	PartStore
 	ResolveStore
 }

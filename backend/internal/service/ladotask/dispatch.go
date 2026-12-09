@@ -48,6 +48,17 @@ type RunInput struct {
 	Revision     domain.LadoPlanRevision
 	Approval     domain.LadoPlanApproval
 	Snapshot     domain.LadoPolicySnapshot
+	// Migrations are the task's open migration number reservations (#128),
+	// by repository, track and number: the numbers its workers name their
+	// new migration files with. The dispatcher adds the ones it reserves
+	// just before it starts the first worker; later ticks and resolve
+	// workers read them here again, after verification renumbered a clash.
+	Migrations []domain.LadoMigrationReservation
+	// GeneratedFiles are the project's generated files the plan's
+	// affected_paths may change (#128), with the command that makes them
+	// again: part workers leave them uncommitted, and the integration or
+	// single worker regenerates them once on the latest base.
+	GeneratedFiles []domain.LadoGeneratedFiles
 }
 
 // RunInput reads the inputs of the task's newest approval from what LADO
@@ -91,17 +102,39 @@ func (s *Service) RunInput(ctx context.Context, task domain.LadoTask) (RunInput,
 	if !ok {
 		return RunInput{}, errors.Errorf("approval %s has no rule snapshot", approval.ID)
 	}
+	migrations, err := s.deps.Store.ListLadoMigrationReservations(ctx, task.ProjectID, task.ID)
+	if err != nil {
+		return RunInput{}, errors.Errorf("read the migration reservations of task %s: %w", task.ID, err)
+	}
+	generated, err := s.planGeneratedFiles(ctx, task, plan)
+	if err != nil {
+		return RunInput{}, err
+	}
 	// The snapshot counts the trusted comments it left out, not the
 	// untrusted ones.
 	selection := domain.LadoCommentSelection{Omitted: issue.OmittedComments}
 	return RunInput{
-		PlanText:     string(plan),
-		PlanFile:     planFile,
-		IssueContext: renderIssueFile(task, issue, rev.IssueSnapshotSHA256, selection),
-		Revision:     rev,
-		Approval:     approval,
-		Snapshot:     snapshot,
+		PlanText:       string(plan),
+		PlanFile:       planFile,
+		IssueContext:   renderIssueFile(task, issue, rev.IssueSnapshotSHA256, selection),
+		Revision:       rev,
+		Approval:       approval,
+		Snapshot:       snapshot,
+		Migrations:     migrations,
+		GeneratedFiles: generated,
 	}, nil
+}
+
+// planGeneratedFiles returns the project's generated files that the pinned
+// plan's affected_paths may change (domain.LadoGeneratedFilesFor), nil when
+// it names none of them.
+func (s *Service) planGeneratedFiles(ctx context.Context, task domain.LadoTask, content []byte) ([]domain.LadoGeneratedFiles, error) {
+	settings, err := s.deps.Store.LadoProjectSettings(ctx, task.ProjectID)
+	if err != nil {
+		return nil, errors.Errorf("read the LADO settings of project %s: %w", task.ProjectID, err)
+	}
+	plan, _ := domain.ParseLadoPlan(content, domain.LadoPlanExpectations{})
+	return domain.LadoGeneratedFilesFor(settings.GeneratedFiles(), plan.AffectedPaths), nil
 }
 
 // RevisionPaths returns the affected_paths of a pinned plan revision, read

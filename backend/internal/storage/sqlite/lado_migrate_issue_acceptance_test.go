@@ -13,31 +13,31 @@ import (
 // this package's tests by measured time, and every migration test opens a
 // whole database (knowledge note sqlite-race-shard-shift).
 
-// ladoPlanApprovalColumns are lado_plan_approvals' columns before 0023.
+// ladoPlanApprovalColumns are lado_plan_approvals' columns before 0024.
 var ladoPlanApprovalColumns = []string{"id", "revision_id", "task_id", "sha256", "proof_nonce", "approved_at"}
 
-// 0023 adds accepted_issue_snapshot_sha256 to lado_plan_approvals: an
+// 0024 adds accepted_issue_snapshot_sha256 to lado_plan_approvals: an
 // approval written before it, or one that accepted nothing, reads as empty.
-func TestLadoMigrate0023AcceptedIssueSnapshot(t *testing.T) {
+func TestLadoMigrate0024AcceptedIssueSnapshot(t *testing.T) {
 	ctx := context.Background()
 	db := openLadoDatabase(t, 1)
-	if got, want := appliedVersion(t, db, ladoVersionTable), latestLadoMigration(t); got != want || got < 23 {
+	if got, want := appliedVersion(t, db, ladoVersionTable), latestLadoMigration(t); got != want || got < 24 {
 		t.Fatalf("%s = %d, want %d", ladoVersionTable, got, want)
 	}
 	provider := ladoMigrationProvider(t, db)
-	if _, err := provider.DownTo(ctx, 22); err != nil {
-		t.Fatalf("down to 0022: %v", err)
+	if _, err := provider.DownTo(ctx, 23); err != nil {
+		t.Fatalf("down to 0023: %v", err)
 	}
 	if got := tableColumns(t, db, "lado_plan_approvals"); !slices.Equal(got, ladoPlanApprovalColumns) {
-		t.Fatalf("lado_plan_approvals before 0023 = %v, want %v", got, ladoPlanApprovalColumns)
+		t.Fatalf("lado_plan_approvals before 0024 = %v, want %v", got, ladoPlanApprovalColumns)
 	}
 	insertLadoSnapshotFixture(t, db)
 
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("up to 0023: %v", err)
+		t.Fatalf("up to 0024: %v", err)
 	}
 	if got, want := tableColumns(t, db, "lado_plan_approvals"), append(slices.Clone(ladoPlanApprovalColumns), "accepted_issue_snapshot_sha256"); !slices.Equal(got, want) {
-		t.Fatalf("lado_plan_approvals after 0023 = %v, want %v", got, want)
+		t.Fatalf("lado_plan_approvals after 0024 = %v, want %v", got, want)
 	}
 	var accepted string
 	if err := db.QueryRow(`SELECT accepted_issue_snapshot_sha256 FROM lado_plan_approvals WHERE id = 'approval'`).Scan(&accepted); err != nil || accepted != "" {
@@ -59,10 +59,10 @@ func TestLadoMigrate0023AcceptedIssueSnapshot(t *testing.T) {
 	}
 }
 
-// Down from 0023 drops only the column: the approvals, the rule snapshot
-// that refers to one and 0022's tables stay; going up again reads them as
+// Down from 0024 drops only the column: the approvals, the rule snapshot
+// that refers to one and the earlier migrations' tables stay; going up again reads them as
 // having accepted nothing.
-func TestLadoMigrate0023StepsKeepApprovals(t *testing.T) {
+func TestLadoMigrate0024StepsKeepApprovals(t *testing.T) {
 	ctx := context.Background()
 	db := openLadoDatabase(t, 1)
 	insertLadoSnapshotFixture(t, db)
@@ -70,14 +70,14 @@ func TestLadoMigrate0023StepsKeepApprovals(t *testing.T) {
 	mustExec(t, db, `INSERT INTO lado_chat_retention (id, enabled, updated_at) VALUES (1, 1, CURRENT_TIMESTAMP)`)
 
 	provider := ladoMigrationProvider(t, db)
-	if _, err := provider.DownTo(ctx, 23); err != nil {
-		t.Fatalf("down to 0023: %v", err)
+	if _, err := provider.DownTo(ctx, 24); err != nil {
+		t.Fatalf("down to 0024: %v", err)
 	}
 	if _, err := provider.Down(ctx); err != nil {
-		t.Fatalf("down from 0023: %v", err)
+		t.Fatalf("down from 0024: %v", err)
 	}
-	if got := appliedVersion(t, db, ladoVersionTable); got != 22 {
-		t.Fatalf("%s after the down migration = %d, want 22", ladoVersionTable, got)
+	if got := appliedVersion(t, db, ladoVersionTable); got != 23 {
+		t.Fatalf("%s after the down migration = %d, want 23", ladoVersionTable, got)
 	}
 	if got := tableColumns(t, db, "lado_plan_approvals"); !slices.Equal(got, ladoPlanApprovalColumns) {
 		t.Fatalf("lado_plan_approvals after the down migration = %v, want %v", got, ladoPlanApprovalColumns)
@@ -93,7 +93,7 @@ func TestLadoMigrate0023StepsKeepApprovals(t *testing.T) {
 	}
 
 	if _, err := provider.UpByOne(ctx); err != nil {
-		t.Fatalf("up to 0023: %v", err)
+		t.Fatalf("up to 0024: %v", err)
 	}
 	if got := countRows(t, db, `SELECT COUNT(*) FROM lado_plan_approvals WHERE id = 'approval' AND accepted_issue_snapshot_sha256 = ''`); got != 1 {
 		t.Fatalf("approvals reading as accepting nothing after the round trip = %d, want 1", got)

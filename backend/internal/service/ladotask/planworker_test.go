@@ -215,7 +215,8 @@ func TestPlanWorkerReviewsALargePlanWithACritic(t *testing.T) {
 		t.Fatalf("critic spawn = %+v", critic)
 	}
 	if !strings.Contains(critic.Prompt, "backend/a/**") || strings.Contains(critic.Prompt, "secret issue detail") ||
-		!strings.Contains(critic.Prompt, "ao lado plan critique submit --request "+string(req.ID)) {
+		!strings.Contains(critic.Prompt, "ao lado plan critique submit --request "+string(req.ID)) ||
+		!strings.Contains(critic.Prompt, "## Open tasks of this project") {
 		t.Fatalf("critic prompt:\n%s", critic.Prompt)
 	}
 	running, _, _ := pf.store.LadoPlanCritique(ctx, req.ID, 1)
