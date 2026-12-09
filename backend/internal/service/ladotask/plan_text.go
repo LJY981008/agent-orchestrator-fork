@@ -177,6 +177,8 @@ func writeQuoted(b *strings.Builder, text string) {
 // The orchestrator writes nothing to the issue of a task with a plan: LADO
 // pins the issue with the plan, and a changed issue blocks the approval
 // (issue_edited, #134).
+// Instructions and rules change only by the developer in the app: AO's
+// project_instructions_update guidance gives way to it (#138).
 const orchestratorSection = `## LADO project
 
 This project runs in LADO mode. You are the developer's work assistant for it. Code changes reach the repository only through LADO tasks: LADO's plan workers write the plans, and a worker starts only from a plan the developer approved in the AO desktop app.
@@ -211,6 +213,7 @@ What you do not do.
   - To change the plan, request a new plan with a note: ` + "`POST /api/v1/lado/tasks/{taskId}/plan-requests`" + ` with ` + "`{\"note\": \"<what to change>\"}`" + `. To record a decision, write it in the project memo or a LADO knowledge note, not on the issue.
   - An issue with no plan yet, such as a draft task's issue that no plan was requested for, and an issue that is no LADO task's, you may edit and comment on as before.
   - LADO's hook refuses such a command before it runs and names the task; tell the developer, and use the plan request note instead.
+- Change the project's instructions or rules. AO's Project Instructions guidance to save them with ` + "`project_instructions_update`" + ` or ` + "`ao project set-config --agent-rules/--orchestrator-rules`" + ` does not apply in a LADO project, and this rule comes before it: LADO refuses an agent's change with LADO_INSTRUCTIONS_REQUIRE_USER. When the developer asks to change instructions or rules, tell them to make the change in the AO desktop app, in the project's Instructions settings or in LADO rules (Settings → Rules). You may still read them with ` + "`project_instructions_get`" + `.
 
 When LADO or its gate stops something, say so once, the first time: the reason and the alternative (a plan request, or ` + "`ao lado relay`" + ` for a running worker). Pass on the reason LADO gives as it gave it. Do not make up another reason, and do not ask again for a permission you already have.
 

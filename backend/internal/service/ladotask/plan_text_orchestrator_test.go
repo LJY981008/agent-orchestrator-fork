@@ -147,3 +147,18 @@ func TestOrchestratorSectionKeepsOffIssuesWithAPlan(t *testing.T) {
 		}
 	}
 }
+
+// LADO fork: in a LADO project an agent's instruction change is refused with
+// LADO_INSTRUCTIONS_REQUIRE_USER, so the orchestrator section overrides AO's
+// Project Instructions guidance and sends the developer to the app (#138).
+func TestLadoOrchestratorInstructionsGuardSentence(t *testing.T) {
+	for _, want := range []string{
+		"LADO_INSTRUCTIONS_REQUIRE_USER",
+		"AO's Project Instructions guidance to save them with `project_instructions_update` or `ao project set-config --agent-rules/--orchestrator-rules` does not apply in a LADO project, and this rule comes before it",
+		"tell them to make the change in the AO desktop app, in the project's Instructions settings or in LADO rules (Settings → Rules)",
+	} {
+		if !strings.Contains(orchestratorSection, want) {
+			t.Fatalf("LADO orchestrator section lacks %q:\n%s", want, orchestratorSection)
+		}
+	}
+}

@@ -860,9 +860,15 @@ upstream 의 다음 네 변경은 포크가 계획한 작업(#129 Ask 목록, #1
 | upstream | 무엇 | 겹치는 포크 작업 | 지금 상태와 볼 것 |
 |---|---|---|---|
 | #9710 `494eecf376` | 오케스트레이터 인스펙터의 Workers 목록을 "다음 단계를 누가 쥐었나"(Needs you·Working·In review·Ready to merge·Idle·Done)로 묶는다(`OrchestratorChildrenSection.tsx`, `SessionMarkerGlyph.tsx`) | #129 Ask 목록(needs_input 보고·채팅 대기 요청을 한곳에) | "Needs you" 묶음이 #129 가 하려던 일의 일부를 한다. #129 는 새 패널 대신 이 묶음에 LADO 의 needs_input·승인 대기 이유를 더하는 쪽을 먼저 검토한다 |
-| #9912 `f974d717c6` | 프로젝트 설정의 Instructions 화면(개발자 모드)과 MCP 도구 `project_instructions_get`·`project_instructions_update`(`PATCH /projects/{id}/instructions`) | #119 저장소 하네스 분리, LADO 규칙 | 에이전트가 MCP 로 프로젝트 지시문(agentRules·orchestratorRules)을 고칠 수 있다. 기존 `ao project set-config` 로도 되던 일이라 새 권한은 아니지만 LADO 게이트·감사 밖이다. #119 가 지시문을 다룰 때 이 경로를 LADO 실행 세션에서 막을지 정한다 |
+| #9912 `f974d717c6` | 프로젝트 설정의 Instructions 화면(개발자 모드)과 MCP 도구 `project_instructions_get`·`project_instructions_update`(`PATCH /projects/{id}/instructions`) | #119 저장소 하네스 분리, LADO 규칙 | #138 에서 막았다: LADO 모드 프로젝트에서 에이전트 호출(caller 헤더, 세션·토큰 호출자)이 지시문을 바꾸면 세 라우트(`PATCH /projects/{id}/instructions`, `PUT /projects/{id}/config`, `PUT /projects/{id}`)가 403 `LADO_INSTRUCTIONS_REQUIRE_USER` 로 거절하고, 오케스트레이터 지시문이 upstream 안내보다 앞선다고 적는다(TDD §1.2). 사람(데스크톱·원격 기기)의 변경은 upstream 그대로이고, 그 변경을 LADO 규칙 버전·감사·presence 로 옮기는 일은 #119 몫이다 |
 | #9816 `51bca68404` | Connectors 탭에서 Claude Code·Codex 의 MCP 서버를 각 CLI(`claude mcp …`, `codex mcp …`)로 보고 더하고 지운다(`/agents/{agent}/mcp-servers`) | #14 로컬 설정 채택, #119 | 로컬 설정 채택은 MCP 설정을 LADO 경로 하나로 모은다(Claude 설정 홈·Codex `-c` 덧씌움). Connectors 탭은 사용자 실제 설정을 고치므로 채택한 설정과 어긋날 수 있다. #119 가 채택 범위를 다시 정할 때 이 탭을 LADO 경로에 잇거나 LADO 모드에서 읽기 전용으로 둘지 정한다 |
 | #9043 `5215016390` | "에이전트끼리 스킬 공유" 설정: 에이전트가 읽지 않는 사용자 스킬을 세션별 폴더로 복사해 붙인다(`session_manager/skill_bridge*.go`) | #14 로컬 설정 채택, #119 | 설정 기본값은 꺼짐(`app_settings.skill_sharing` DEFAULT 0)이라 지금 LADO 세션에는 변화가 없다. 켜면 채택하지 않은 사용자 스킬이 LADO 세션에 들어간다. #119 가 LADO 실행 세션에서 이 설정을 무시할지 정한다 |
+
+### #130 뒤 LADO 게이트 밖 경로 (#138)
+
+- **채팅 턴 설정의 모델 변경**: LADO 실행(계획 워커·정원사 포함)에서 `SetTurnSettings` 와 모델 config option 은 다른 모델을 409 `LADO_EXECUTION_FIXED` 로 거절한다. effort·승인 모드는 지금 규칙대로다(TDD §6.4). 화면이 거절 이유를 보이지 않아 모델 선택이 조용히 되돌아가는 것은 후속 작업 후보다.
+- **세션 포크**: LADO 설정 홈을 거쳐도 원본 기록을 찾는다(회귀 테스트만 더함, 코드 변경 없음). 사본 정리(`forkNativeSessionFile`)는 base 설정 폴더로 찾아 upstream 계정 홈 동작과 같다(범위 밖). LADO 모드 프로젝트의 포크는 `LADO_TASK_REQUIRED` 로 거절된다.
+- **지시 MCP·`ao project set-config`**: 에이전트 호출은 LADO 모드에서 `LADO_INSTRUCTIONS_REQUIRE_USER` 로 거절한다. 사람의 변경·감사 기록은 #119 몫이다.
 
 ## 격리 절차 기록 (병합 뒤, 통합 20·21단계)
 
