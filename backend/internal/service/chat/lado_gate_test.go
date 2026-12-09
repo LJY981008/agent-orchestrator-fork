@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
 )
@@ -305,5 +306,267 @@ func TestLadoReadOnlySessionStartsReadOnly(t *testing.T) {
 			t.Fatalf("read-only %v: provider started with ReadOnly %v", readOnly, started.ReadOnly)
 		}
 		svc.StopAll(context.Background())
+	}
+}
+
+// ladoExecutionFixed is the refusal LADO's gate gives a LADO execution's
+// agent or model change (service/ladogate AuthorizeExecutionChange).
+func ladoExecutionFixed() error {
+	return apierr.Conflict("LADO_EXECUTION_FIXED",
+		"This session runs an approved LADO task: its agent and interface stay as approved.", nil)
+}
+
+func isLadoExecutionFixed(err error) bool {
+	var apiErr *apierr.Error
+	return errors.As(err, &apiErr) && apiErr.Code == "LADO_EXECUTION_FIXED"
+}
+
+// ladoApprovedModelHarness is a running session whose turns use approved,
+// with high effort, as a LADO execution's controller holds the model it was
+// spawned with.
+func ladoApprovedModelHarness(t *testing.T, approved string) *harness {
+	t.Helper()
+	h := newHarness(t)
+	if _, err := h.svc.SetTurnSettings(context.Background(), testSession, domain.ConversationSettings{
+		Model: approved, ReasoningEffort: "high",
+	}); err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+	return h
+}
+
+// A LADO execution's turn settings cannot move it to another model, an empty
+// one (the provider's default) included: the gate refuses before anything is
+// recorded.
+func TestLadoModelGateRefusesAnExecutionsTurnModel(t *testing.T) {
+	for _, requested := range []string{"gpt-5.4", ""} {
+		h := ladoApprovedModelHarness(t, "gpt-5.5")
+		ctx := context.Background()
+		gate := &ladoRecordingGate{changeErr: ladoExecutionFixed()}
+		h.svc.SetWorkGate(gate)
+		before := h.ctrl.Settings()
+
+		_, err := h.svc.SetTurnSettings(ctx, testSession, domain.ConversationSettings{
+			Model: requested, ReasoningEffort: "low",
+		})
+		if !isLadoExecutionFixed(err) {
+			t.Fatalf("model %q: SetTurnSettings error = %v, want LADO_EXECUTION_FIXED", requested, err)
+		}
+		if want := []domain.SessionID{testSession}; !reflect.DeepEqual(gate.changes, want) {
+			t.Fatalf("model %q: gate saw execution changes %v, want %v", requested, gate.changes, want)
+		}
+		if got := h.ctrl.Settings(); got != before {
+			t.Fatalf("model %q: controller settings = %+v after a refusal, want %+v", requested, got, before)
+		}
+		if conversation, err := h.st.ConversationForSession(ctx, testSession); err != nil || conversation.Settings != before {
+			t.Fatalf("model %q: stored settings = %+v (%v), want %+v", requested, conversation.Settings, err, before)
+		}
+	}
+}
+
+// The same model with another effort is no execution change: it is recorded,
+// and the approval still stops at LADO's ceiling.
+func TestLadoModelGateLetsAnExecutionChangeEffort(t *testing.T) {
+	h := ladoApprovedModelHarness(t, "gpt-5.5")
+	ctx := context.Background()
+	gate := &ladoRecordingGate{changeErr: ladoExecutionFixed(), capTo: domain.PermissionModeAuto}
+	h.svc.SetWorkGate(gate)
+
+	got, err := h.svc.SetTurnSettings(ctx, testSession, domain.ConversationSettings{
+		Model: "gpt-5.5", ReasoningEffort: "low", ApprovalMode: domain.PermissionModeBypassPermissions,
+	})
+	if err != nil {
+		t.Fatalf("SetTurnSettings: %v", err)
+	}
+	want := domain.ConversationSettings{Model: "gpt-5.5", ReasoningEffort: "low", ApprovalMode: domain.PermissionModeAuto}
+	if got != want || len(gate.changes) != 0 {
+		t.Fatalf("settings = %+v after asking %v, want %+v without an execution question", got, gate.changes, want)
+	}
+	if conversation, err := h.st.ConversationForSession(ctx, testSession); err != nil || conversation.Settings != want {
+		t.Fatalf("stored settings = %+v (%v), want %+v", conversation.Settings, err, want)
+	}
+}
+
+// A session that is no LADO execution changes models as upstream: the gate is
+// asked and lets it, and without a gate nothing is asked.
+func TestLadoModelGateLeavesOtherSessionsTurnModels(t *testing.T) {
+	for _, withGate := range []bool{true, false} {
+		h := ladoApprovedModelHarness(t, "gpt-5.5")
+		ctx := context.Background()
+		gate := &ladoRecordingGate{}
+		if withGate {
+			h.svc.SetWorkGate(gate)
+		}
+
+		got, err := h.svc.SetTurnSettings(ctx, testSession, domain.ConversationSettings{Model: "gpt-5.4", ReasoningEffort: "high"})
+		if err != nil || got.Model != "gpt-5.4" || h.ctrl.Settings().Model != "gpt-5.4" {
+			t.Fatalf("gate %v: settings = %+v (%v), controller model %q; want gpt-5.4", withGate, got, err, h.ctrl.Settings().Model)
+		}
+		wantAsked := 0
+		if withGate {
+			wantAsked = 1
+		}
+		if len(gate.changes) != wantAsked {
+			t.Fatalf("gate %v: execution questions %v, want %d", withGate, gate.changes, wantAsked)
+		}
+	}
+}
+
+// ladoModelConversation offers a model picker and an effort picker, as Claude
+// Code's provider does, and records every option that reaches the provider.
+type ladoModelConversation struct {
+	*fakeConversation
+	mu      sync.Mutex
+	model   string
+	effort  string
+	applied []string
+}
+
+func (c *ladoModelConversation) ListConfigOptions(context.Context) ([]ports.ChatConfigOption, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return []ports.ChatConfigOption{
+		{
+			ID: "model", Category: "model", Type: ports.ChatConfigOptionSelect,
+			Current: ports.ChatConfigOptionValue{Select: c.model},
+			Choices: []ports.ChatConfigOptionChoice{{Value: "default"}, {Value: "opus"}, {Value: "sonnet"}},
+		},
+		{
+			ID: "effort", Category: "thought_level", Type: ports.ChatConfigOptionSelect,
+			Current: ports.ChatConfigOptionValue{Select: c.effort},
+			Choices: []ports.ChatConfigOptionChoice{{Value: "low"}, {Value: "high"}},
+		},
+	}, nil
+}
+
+func (c *ladoModelConversation) SetConfigOption(ctx context.Context, id string, value ports.ChatConfigOptionValue) ([]ports.ChatConfigOption, error) {
+	c.mu.Lock()
+	c.applied = append(c.applied, id+":"+value.Select)
+	switch id {
+	case "model":
+		c.model = value.Select
+	case "effort":
+		c.effort = value.Select
+	}
+	c.mu.Unlock()
+	return c.ListConfigOptions(ctx)
+}
+
+func (c *ladoModelConversation) appliedOptions() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.applied...)
+}
+
+// startLadoModelWorker starts a Claude Code Chat worker whose picker shows
+// "opus" while the controller's own model is still empty, as Claude's does.
+func startLadoModelWorker(t *testing.T) (*chatsvc.Service, *ladoModelConversation, domain.SessionID) {
+	t.Helper()
+	st := openStore(t)
+	ctx := context.Background()
+	const worker = domain.SessionID("p1-2")
+	if _, err := st.CreateSession(ctx, domain.SessionRecord{
+		ID: worker, ProjectID: testProject, Kind: domain.KindWorker, Harness: domain.HarnessClaudeCode,
+		Mode: domain.SessionModeChat, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("seed worker: %v", err)
+	}
+	conv := &ladoModelConversation{fakeConversation: newFakeConversation(), model: "opus", effort: "high"}
+	svc := chatsvc.New(chatsvc.Options{
+		Store: st, Sessions: st,
+		Drivers: fakeRegistry{driver: fakeDriver{conv: conv}},
+		Log:     slog.New(slog.DiscardHandler),
+		NewID:   func() string { return "lado-model-option-id" },
+	})
+	t.Cleanup(func() { _ = svc.Stop(ctx, worker) })
+	if _, err := svc.Start(ctx, chatsvc.StartConfig{
+		SessionID: worker, ProjectID: testProject, Harness: domain.HarnessClaudeCode, WorkspacePath: t.TempDir(),
+	}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	return svc, conv, worker
+}
+
+// A LADO execution's model picker cannot move it to another model: the gate
+// refuses before the provider hears of it, and the controller keeps its
+// settings.
+func TestLadoModelGateRefusesAnExecutionsConfigModel(t *testing.T) {
+	svc, conv, worker := startLadoModelWorker(t)
+	ctx := context.Background()
+	started := len(conv.appliedOptions())
+	controller, err := svc.Controller(worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := controller.Settings()
+	gate := &ladoRecordingGate{changeErr: ladoExecutionFixed()}
+	svc.SetWorkGate(gate)
+
+	if _, err := svc.SetConfigOption(ctx, worker, "model", ports.ChatConfigOptionValue{Select: "sonnet"}); !isLadoExecutionFixed(err) {
+		t.Fatalf("SetConfigOption error = %v, want LADO_EXECUTION_FIXED", err)
+	}
+	if want := []domain.SessionID{worker}; !reflect.DeepEqual(gate.changes, want) {
+		t.Fatalf("gate saw execution changes %v, want %v", gate.changes, want)
+	}
+	if applied := conv.appliedOptions()[started:]; len(applied) != 0 {
+		t.Fatalf("provider received %v after a refusal, want nothing", applied)
+	}
+	if got := controller.Settings(); got != before {
+		t.Fatalf("controller settings = %+v after a refusal, want %+v", got, before)
+	}
+}
+
+// Picking the model the picker already shows, or another effort, is no
+// execution change: the gate is not asked and the provider applies it.
+func TestLadoModelGateLetsAnExecutionRepickItsModel(t *testing.T) {
+	svc, conv, worker := startLadoModelWorker(t)
+	ctx := context.Background()
+	started := len(conv.appliedOptions())
+	gate := &ladoRecordingGate{changeErr: ladoExecutionFixed()}
+	svc.SetWorkGate(gate)
+
+	if _, err := svc.SetConfigOption(ctx, worker, "model", ports.ChatConfigOptionValue{Select: "opus"}); err != nil {
+		t.Fatalf("SetConfigOption model again: %v", err)
+	}
+	if _, err := svc.SetConfigOption(ctx, worker, "effort", ports.ChatConfigOptionValue{Select: "low"}); err != nil {
+		t.Fatalf("SetConfigOption effort: %v", err)
+	}
+	if len(gate.changes) != 0 {
+		t.Fatalf("gate saw execution changes %v, want none", gate.changes)
+	}
+	if applied, want := conv.appliedOptions()[started:], []string{"model:opus", "effort:low"}; !reflect.DeepEqual(applied, want) {
+		t.Fatalf("provider received %v, want %v", applied, want)
+	}
+}
+
+// A session that is no LADO execution picks models as upstream, with the
+// gate installed or without it.
+func TestLadoModelGateLetsOtherSessionsPickConfigModels(t *testing.T) {
+	for _, withGate := range []bool{true, false} {
+		svc, conv, worker := startLadoModelWorker(t)
+		ctx := context.Background()
+		started := len(conv.appliedOptions())
+		gate := &ladoRecordingGate{}
+		if withGate {
+			svc.SetWorkGate(gate)
+		}
+
+		if _, err := svc.SetConfigOption(ctx, worker, "model", ports.ChatConfigOptionValue{Select: "sonnet"}); err != nil {
+			t.Fatalf("gate %v: SetConfigOption: %v", withGate, err)
+		}
+		if applied, want := conv.appliedOptions()[started:], []string{"model:sonnet"}; !reflect.DeepEqual(applied, want) {
+			t.Fatalf("gate %v: provider received %v, want %v", withGate, applied, want)
+		}
+		controller, err := svc.Controller(worker)
+		if err != nil || controller.Settings().Model != "sonnet" {
+			t.Fatalf("gate %v: controller model after the pick (%v), want sonnet", withGate, err)
+		}
+		wantAsked := 0
+		if withGate {
+			wantAsked = 1
+		}
+		if len(gate.changes) != wantAsked {
+			t.Fatalf("gate %v: execution questions %v, want %d", withGate, gate.changes, wantAsked)
+		}
 	}
 }
