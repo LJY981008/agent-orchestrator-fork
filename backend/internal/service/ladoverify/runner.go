@@ -8,8 +8,6 @@ package ladoverify
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -19,6 +17,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
 
@@ -100,7 +99,7 @@ func RunCommand(ctx context.Context, spec CommandSpec) CommandResult {
 	case strings.TrimSpace(spec.Command) == "":
 		return CommandResult{Status: domain.LadoCheckRunError, Err: errors.New("run a check command: the command is empty")}
 	case spec.Timeout <= 0:
-		return CommandResult{Status: domain.LadoCheckRunError, Err: fmt.Errorf("run a check command: the time limit %s is not positive", spec.Timeout)}
+		return CommandResult{Status: domain.LadoCheckRunError, Err: errors.Errorf("run a check command: the time limit %s is not positive", spec.Timeout)}
 	}
 	env := spec.Env
 	if env == nil {
@@ -111,7 +110,7 @@ func RunCommand(ctx context.Context, spec CommandSpec) CommandResult {
 	if !slices.ContainsFunc(env, func(entry string) bool { return strings.EqualFold(envName(entry), "GH_CONFIG_DIR") }) {
 		ghConfig, err := os.MkdirTemp("", "lado-check-gh-")
 		if err != nil {
-			return CommandResult{Status: domain.LadoCheckRunError, Err: fmt.Errorf("run a check command: make the GitHub CLI's folder: %w", err)}
+			return CommandResult{Status: domain.LadoCheckRunError, Err: errors.Errorf("run a check command: make the GitHub CLI's folder: %w", err)}
 		}
 		defer func() { _ = os.RemoveAll(ghConfig) }()
 		env = append(slices.Clip(env), "GH_CONFIG_DIR="+ghConfig)
@@ -130,9 +129,9 @@ func RunCommand(ctx context.Context, spec CommandSpec) CommandResult {
 	cmd.Stdout, cmd.Stderr = output, output
 
 	if err := cmd.Start(); err != nil {
-		result := CommandResult{Status: domain.LadoCheckRunError, Duration: time.Since(started), Err: fmt.Errorf("start the check command: %w", err)}
+		result := CommandResult{Status: domain.LadoCheckRunError, Duration: time.Since(started), Err: errors.Errorf("start the check command: %w", err)}
 		if ctx.Err() != nil {
-			result.Status, result.Err = domain.LadoCheckRunCancelled, fmt.Errorf("the check command was cancelled before it started: %w", ctx.Err())
+			result.Status, result.Err = domain.LadoCheckRunCancelled, errors.Errorf("the check command was cancelled before it started: %w", ctx.Err())
 		}
 		return result
 	}
@@ -158,16 +157,16 @@ func commandEnd(ctx, runCtx context.Context, state *os.ProcessState, waitErr err
 	if !exited || runtime.GOOS == "windows" {
 		switch {
 		case ctx.Err() != nil:
-			return domain.LadoCheckRunCancelled, nil, fmt.Errorf("the check command was cancelled: %w", ctx.Err())
+			return domain.LadoCheckRunCancelled, nil, errors.Errorf("the check command was cancelled: %w", ctx.Err())
 		case runCtx.Err() != nil:
-			return domain.LadoCheckRunTimedOut, nil, fmt.Errorf("the check command ran longer than its time limit of %s", limit)
+			return domain.LadoCheckRunTimedOut, nil, errors.Errorf("the check command ran longer than its time limit of %s", limit)
 		}
 	}
 	if !exited {
 		if waitErr == nil {
 			waitErr = errors.New("the check command ended without an exit code")
 		}
-		return domain.LadoCheckRunFailed, nil, fmt.Errorf("the check command was stopped: %w", waitErr)
+		return domain.LadoCheckRunFailed, nil, errors.Errorf("the check command was stopped: %w", waitErr)
 	}
 	code := state.ExitCode()
 	if code == 0 {
