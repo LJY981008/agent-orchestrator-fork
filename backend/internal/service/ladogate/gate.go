@@ -11,11 +11,11 @@ package ladogate
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
@@ -162,7 +162,7 @@ func (g *Gate) AuthorizeSend(ctx context.Context, target domain.SessionID, origi
 	}
 	rec, found, err := g.sessions.GetSession(ctx, target)
 	if err != nil {
-		return fmt.Errorf("LADO gate: read session %s: %w", target, err)
+		return errors.Errorf("LADO gate: read session %s: %w", target, err)
 	}
 	if !found || rec.ProjectID == "" || rec.Kind == domain.KindOrchestrator {
 		return nil
@@ -194,7 +194,7 @@ func (g *Gate) granted(ctx context.Context, cfg ports.SpawnConfig) (bool, error)
 		grant, err = g.grants.LadoPartSpawnGrant(ctx, cfg.ClientRequestID, time.Now())
 	}
 	if err != nil {
-		return false, fmt.Errorf("LADO gate: %w", err)
+		return false, errors.Errorf("LADO gate: %w", err)
 	}
 	return grant.Active && grant.ProjectID == cfg.ProjectID && grant.Hash == cfg.ClientRequestHash, nil
 }
@@ -214,14 +214,14 @@ func (g *Gate) planWorkerGranted(ctx context.Context, cfg ports.SpawnConfig) (bo
 	}
 	req, found, err := g.plans.LadoPlanRequest(ctx, id)
 	if err != nil {
-		return true, false, fmt.Errorf("LADO gate: read plan request %s: %w", id, err)
+		return true, false, errors.Errorf("LADO gate: read plan request %s: %w", id, err)
 	}
 	if !found || !req.Open() {
 		return true, false, nil
 	}
 	task, found, err := g.executions.LadoTask(ctx, req.TaskID)
 	if err != nil {
-		return true, false, fmt.Errorf("LADO gate: read task %s: %w", req.TaskID, err)
+		return true, false, errors.Errorf("LADO gate: read task %s: %w", req.TaskID, err)
 	}
 	if !found || task.ProjectID != cfg.ProjectID {
 		return true, false, nil
@@ -231,7 +231,7 @@ func (g *Gate) planWorkerGranted(ctx context.Context, cfg ports.SpawnConfig) (bo
 	}
 	critique, found, err := g.plans.LadoPlanCritique(ctx, id, attempt)
 	if err != nil {
-		return true, false, fmt.Errorf("LADO gate: read plan critique %s/%d: %w", id, attempt, err)
+		return true, false, errors.Errorf("LADO gate: read plan critique %s/%d: %w", id, attempt, err)
 	}
 	return true, found && critique.State == domain.LadoCritiqueRunning && critique.SessionID == "", nil
 }
@@ -252,7 +252,7 @@ func (g *Gate) gardenerGranted(ctx context.Context, cfg ports.SpawnConfig) (bool
 	}
 	granted, err := g.gardens.GardenSpawnGranted(ctx, string(project), run, attempt)
 	if err != nil {
-		return true, false, fmt.Errorf("LADO gate: read gardener run %s/%s: %w", project, run, err)
+		return true, false, errors.Errorf("LADO gate: read gardener run %s/%s: %w", project, run, err)
 	}
 	return true, granted, nil
 }
@@ -313,7 +313,7 @@ func (g *Gate) AuthorizeExecutionChange(ctx context.Context, target domain.Sessi
 func (g *Gate) AuthorizeRestore(ctx context.Context, target domain.SessionID) error {
 	exec, ok, err := g.executions.LadoExecution(ctx, target)
 	if err != nil {
-		return fmt.Errorf("LADO gate: read execution %s: %w", target, err)
+		return errors.Errorf("LADO gate: read execution %s: %w", target, err)
 	}
 	if !ok {
 		return nil
@@ -324,7 +324,7 @@ func (g *Gate) AuthorizeRestore(ctx context.Context, target domain.SessionID) er
 	} else {
 		task, found, err := g.executions.LadoTask(ctx, exec.TaskID)
 		if err != nil {
-			return fmt.Errorf("LADO gate: read task %s: %w", exec.TaskID, err)
+			return errors.Errorf("LADO gate: read task %s: %w", exec.TaskID, err)
 		}
 		if found && !task.CancelledAt.IsZero() {
 			reason = "task_cancelled"
@@ -346,7 +346,7 @@ func (g *Gate) AuthorizeRestore(ctx context.Context, target domain.SessionID) er
 func (g *Gate) execution(ctx context.Context, target domain.SessionID) (domain.LadoEntryPolicy, bool, error) {
 	rec, found, err := g.sessions.GetSession(ctx, target)
 	if err != nil {
-		return domain.LadoEntryPolicy{}, false, fmt.Errorf("LADO gate: read session %s: %w", target, err)
+		return domain.LadoEntryPolicy{}, false, errors.Errorf("LADO gate: read session %s: %w", target, err)
 	}
 	if !found {
 		return domain.LadoEntryPolicy{}, false, nil
@@ -358,12 +358,12 @@ func (g *Gate) execution(ctx context.Context, target domain.SessionID) (domain.L
 	}
 	policy, execution, err := g.policies.LadoEntryPolicyByClientRequest(ctx, rec.ClientRequestID)
 	if err != nil {
-		return domain.LadoEntryPolicy{}, false, fmt.Errorf("LADO gate: session %s: %w", target, err)
+		return domain.LadoEntryPolicy{}, false, errors.Errorf("LADO gate: session %s: %w", target, err)
 	}
 	if execution && domain.LadoPermissionRank(policy.Ceiling) == 0 {
 		// Dispatch blocks a snapshot without a ceiling; refuse rather than
 		// guess one.
-		return domain.LadoEntryPolicy{}, false, fmt.Errorf("LADO gate: session %s: rule snapshot has no permission ceiling", target)
+		return domain.LadoEntryPolicy{}, false, errors.Errorf("LADO gate: session %s: rule snapshot has no permission ceiling", target)
 	}
 	return policy, execution, nil
 }
@@ -380,7 +380,7 @@ func aboveCeiling(mode, ceiling domain.PermissionMode) bool {
 func (g *Gate) ladoMode(ctx context.Context, projectID domain.ProjectID) (bool, error) {
 	settings, err := g.settings.LadoProjectSettings(ctx, projectID)
 	if err != nil {
-		return false, fmt.Errorf("LADO gate: %w", err)
+		return false, errors.Errorf("LADO gate: %w", err)
 	}
 	return settings.LadoMode, nil
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 )
 
@@ -23,7 +24,7 @@ func (s *Service) resolveTask(ctx context.Context, project domain.ProjectID, ref
 	if strings.HasPrefix(ref, "lado-task-") {
 		task, ok, err := s.deps.Store.LadoTask(ctx, domain.LadoTaskID(ref))
 		if err != nil {
-			return domain.LadoTask{}, fmt.Errorf("read LADO task %s: %w", ref, err)
+			return domain.LadoTask{}, errors.Errorf("read LADO task %s: %w", ref, err)
 		}
 		if !ok {
 			return domain.LadoTask{}, taskNotFound(ref)
@@ -41,7 +42,7 @@ func (s *Service) resolveTask(ctx context.Context, project domain.ProjectID, ref
 	}
 	tasks, err := s.deps.Store.ListLadoTasks(ctx, project, true)
 	if err != nil {
-		return domain.LadoTask{}, fmt.Errorf("list LADO tasks of project %s: %w", project, err)
+		return domain.LadoTask{}, errors.Errorf("list LADO tasks of project %s: %w", project, err)
 	}
 	var found []domain.LadoTask
 	for _, task := range tasks {
@@ -107,7 +108,7 @@ func (s *Service) pickWorker(ctx context.Context, task domain.LadoTask, named do
 	}
 	executions, err := s.deps.Store.LadoRelayExecutions(ctx, task.ID)
 	if err != nil {
-		return domain.LadoExecution{}, fmt.Errorf("read executions of task %s: %w", task.ID, err)
+		return domain.LadoExecution{}, errors.Errorf("read executions of task %s: %w", task.ID, err)
 	}
 	if named != "" {
 		for _, e := range executions {

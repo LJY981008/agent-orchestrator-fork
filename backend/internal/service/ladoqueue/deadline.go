@@ -9,11 +9,10 @@ package ladoqueue
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // stopOverdue stops each execution without a PR whose session still runs
@@ -24,7 +23,7 @@ import (
 func (s *Service) stopOverdue(ctx context.Context, now time.Time) error {
 	overdue, err := s.deps.Store.LadoExecutionsPastDeadline(ctx, now)
 	if err != nil {
-		return fmt.Errorf("list the executions past their deadline: %w", err)
+		return errors.Errorf("list the executions past their deadline: %w", err)
 	}
 	var problems []error
 	for _, exec := range overdue {
@@ -40,7 +39,7 @@ func (s *Service) stopOverdue(ctx context.Context, now time.Time) error {
 			continue
 		}
 		if err := s.markTimedOut(context.WithoutCancel(ctx), exec); err != nil {
-			problems = append(problems, fmt.Errorf("execution %s: %w", exec.SessionID, err))
+			problems = append(problems, errors.Errorf("execution %s: %w", exec.SessionID, err))
 		}
 	}
 	return errors.Join(problems...)
@@ -61,7 +60,7 @@ func (s *Service) markTimedOut(ctx context.Context, exec domain.LadoExecution) e
 		Payload:     payload,
 	})
 	if err != nil {
-		return fmt.Errorf("mark timed out: %w", err)
+		return errors.Errorf("mark timed out: %w", err)
 	}
 	if marked {
 		s.deps.Log.Info("LADO stopped a worker at its deadline", "task", exec.TaskID, "session", exec.SessionID, "deadline", exec.DeadlineAt)
