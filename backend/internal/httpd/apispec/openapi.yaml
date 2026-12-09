@@ -8949,6 +8949,46 @@ paths:
         again, its attempts started over; needs no presence proof
       tags:
       - lado
+  /api/v1/lado/issue-write-checks:
+    post:
+      operationId: checkLadoIssueWrite
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckLadoIssueWriteRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoIssueWriteCheckResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Ask whether a LADO orchestrator may comment on an issue or edit its
+        title or body; LADO refuses, and records the refusal, when the issue belongs
+        to a task of the session's LADO project with a plan revision or a plan request
+        waiting for one, because the write would keep the plan from being approved
+      tags:
+      - lado
   /api/v1/lado/knowledge/garden/report:
     post:
       operationId: submitLadoKnowledgeGardenReport
@@ -30780,6 +30820,38 @@ components:
       required:
       - url
       type: object
+    CheckLadoIssueWriteRequest:
+      properties:
+        action:
+          description: comment adds a comment; edit changes the title or the body.
+          enum:
+          - comment
+          - edit
+          type: string
+        number:
+          description: The issue number.
+          minimum: 1
+          type: integer
+        provider:
+          description: The issue's tracker.
+          enum:
+          - github
+          - gitlab
+          type: string
+        repo:
+          description: The issue's repository, owner/repo on GitHub or group/project
+            on GitLab; omitted when the command names none and the folder's origin
+            does not either, and then any repository's issue of the number counts.
+          type: string
+        sessionId:
+          description: The session that runs the command (AO_SESSION_ID).
+          type: string
+      required:
+      - sessionId
+      - provider
+      - number
+      - action
+      type: object
     CheckLadoLogSourceRequest:
       properties:
         sourceId:
@@ -38549,6 +38621,29 @@ components:
       - body
       - state
       - url
+      type: object
+    LadoIssueWriteCheckResponse:
+      properties:
+        blocked:
+          description: 'The issue belongs to a task of the session''s LADO project
+            with a plan revision or a plan request waiting for one: the write would
+            keep the plan from being approved.'
+          type: boolean
+        issue:
+          description: The canonical issue id, when blocked.
+          type: string
+        message:
+          description: Why LADO refuses the write and what to do instead, when blocked.
+          type: string
+        revision:
+          description: The task's latest plan revision number; omitted while its first
+            plan is still being written.
+          type: integer
+        taskId:
+          description: The task whose plan pinned the issue, when blocked.
+          type: string
+      required:
+      - blocked
       type: object
     LadoKnowledgeArchivedResponse:
       properties:

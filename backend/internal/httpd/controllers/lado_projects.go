@@ -119,6 +119,7 @@ func (c *LadoController) Register(r chi.Router) {
 	c.registerWatch(r)
 	c.registerKnowledge(r)
 	c.registerRelay(r)
+	c.registerIssueGuard(r)
 	c.registerLogWatch(r)
 	c.registerAccountLimits(r)
 	c.registerDBChanges(r)
