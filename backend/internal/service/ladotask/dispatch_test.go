@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	githubtracker "github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/github"
 	gitlabtracker "github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/gitlab"
@@ -134,6 +136,110 @@ func TestRunInputCarriesThePinnedPlanAndIssue(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("RunInput of a task without an approval succeeded")
+	}
+}
+
+// The run input carries the task's open migration reservations and the
+// generated files the plan's paths may change (#128), which the dispatcher
+// writes into every worker's prompt.
+func TestRunInputCarriesReservationsAndGeneratedFiles(t *testing.T) {
+	pf := newPlanFixture(t)
+	ctx := context.Background()
+	const track = "backend/internal/storage/sqlite/migrations_lado"
+	rev := pf.pinLegacy(t, pf.workerPlan("issue", "",
+		track+"/*.sql",
+		"backend/internal/httpd/controllers/lado_*.go",
+		"backend/internal/httpd/apispec/openapi.yaml"))
+	if !rev.Valid() {
+		t.Fatalf("revision = %+v, want a valid plan", rev)
+	}
+	if _, err := pf.svc.ApprovePlan(ctx, rev.ID, rev.SHA256, policyA, pf.proof(rev.ID)); err != nil {
+		t.Fatalf("ApprovePlan: %v", err)
+	}
+
+	// Before the dispatcher reserves anything the task holds no number.
+	in, err := pf.svc.RunInput(ctx, pf.latest(t))
+	if err != nil {
+		t.Fatalf("RunInput: %v", err)
+	}
+	if len(in.Migrations) != 0 {
+		t.Fatalf("migrations before a reservation = %+v, want none", in.Migrations)
+	}
+	// openapi.yaml is one of the api entry's files; sqlc's gen/ and the tray
+	// catalog lie outside the plan's paths.
+	want := []domain.LadoGeneratedFiles{{Paths: []string{"backend/internal/httpd/apispec/openapi.yaml", "frontend/src/api/schema.ts"}, Command: "npm run api"}}
+	if !reflect.DeepEqual(in.GeneratedFiles, want) {
+		t.Fatalf("generated files = %+v, want %+v", in.GeneratedFiles, want)
+	}
+
+	// Another task's reservation on the same track is not this task's.
+	other, err := pf.svc.Create(ctx, CreateInput{ProjectID: "demo", Text: "Add logout"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	request := domain.LadoMigrationRequest{Track: track, Floor: 22, Width: 4}
+	if _, err := pf.store.EnsureLadoMigrations(ctx, other.ID, []domain.LadoMigrationRequest{request}, pf.now); err != nil {
+		t.Fatalf("EnsureLadoMigrations of the other task: %v", err)
+	}
+	if _, err := pf.store.EnsureLadoMigrations(ctx, pf.task.ID, []domain.LadoMigrationRequest{request}, pf.now); err != nil {
+		t.Fatalf("EnsureLadoMigrations: %v", err)
+	}
+	in, err = pf.svc.RunInput(ctx, pf.latest(t))
+	if err != nil {
+		t.Fatalf("RunInput: %v", err)
+	}
+	if len(in.Migrations) != 1 || in.Migrations[0].TaskID != pf.task.ID || in.Migrations[0].Track != track ||
+		in.Migrations[0].Prefix() != "0024_" || !in.Migrations[0].Open() {
+		t.Fatalf("migrations = %+v, want the task's open 0024 on %s", in.Migrations, track)
+	}
+
+	// A renumbered reservation reaches the next run input, the old one does
+	// not.
+	request.Floor = 30
+	if _, err := pf.store.RenumberLadoMigration(ctx, pf.task.ID, request, pf.now.Add(time.Minute)); err != nil {
+		t.Fatalf("RenumberLadoMigration: %v", err)
+	}
+	in, err = pf.svc.RunInput(ctx, pf.latest(t))
+	if err != nil {
+		t.Fatalf("RunInput: %v", err)
+	}
+	if len(in.Migrations) != 1 || in.Migrations[0].Prefix() != "0031_" {
+		t.Fatalf("migrations after a renumbering = %+v, want only 0031", in.Migrations)
+	}
+}
+
+// A plan that names no generated file carries none, and one whose paths
+// cover the frontend carries the tray catalog's entry too.
+func TestRunInputGeneratedFilesFollowThePlanPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		paths []string
+		want  []string
+	}{
+		{"none", []string{"docs/**"}, nil},
+		{"sqlc", []string{"backend/internal/storage/sqlite/queries/*.sql"}, nil},
+		{"gen", []string{"backend/internal/storage/sqlite/**"}, []string{"npm run sqlc"}},
+		{"frontend", []string{"frontend/src/**"}, []string{"npm run api", "node frontend/scripts/sync-tray-catalog.mjs"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pf := newPlanFixture(t)
+			ctx := context.Background()
+			rev := pf.pinLegacy(t, pf.workerPlan("issue", "", tc.paths...))
+			if _, err := pf.svc.ApprovePlan(ctx, rev.ID, rev.SHA256, policyA, pf.proof(rev.ID)); err != nil {
+				t.Fatalf("ApprovePlan: %v", err)
+			}
+			in, err := pf.svc.RunInput(ctx, pf.latest(t))
+			if err != nil {
+				t.Fatalf("RunInput: %v", err)
+			}
+			var got []string
+			for _, entry := range in.GeneratedFiles {
+				got = append(got, entry.Command)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("generated file commands = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

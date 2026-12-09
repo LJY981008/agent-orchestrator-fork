@@ -119,7 +119,34 @@ var partsGuidance = fmt.Sprintf(`Leave parts out when the work has at most %[1]d
 - A part whose worker reports done without a commit stops the run, unless the part sets allow_empty: true.
 
 `, domain.LadoPlanSmallSteps, domain.LadoPlanSmallFiles, domain.LadoPlanPartTargetSteps, domain.LadoPlanPartMaxSteps,
-	domain.LadoPlanPartMaxPaths, domain.LadoPlanPartMaxFiles, domain.LadoPlanLargeRepoFiles)
+	domain.LadoPlanPartMaxPaths, domain.LadoPlanPartMaxFiles, domain.LadoPlanLargeRepoFiles) + sharedFilesGuidance()
+
+// sharedFilesGuidance says how a plan treats the files parallel work clashes
+// on (#128): the project's generated files, which the integration step makes
+// again, and new migrations, whose numbers LADO reserves on a sequential
+// track and the repository's rules give on a timestamp track.
+func sharedFilesGuidance() string {
+	var b strings.Builder
+	b.WriteString("Generated files and migrations:\n\n")
+	b.WriteString("- The project's generated files are made again by the integration steps, or by the last step when the plan has no parts; " +
+		"part workers do not commit them. Keep them in affected_paths where the work changes them, but give no part a step for them. " +
+		"LADO's list of generated files, with the command that makes them:\n")
+	for _, entry := range domain.LadoDefaultGeneratedFiles {
+		quoted := make([]string, len(entry.Paths))
+		for i, path := range entry.Paths {
+			quoted[i] = "`" + path + "`"
+		}
+		fmt.Fprintf(&b, "  - %s: `%s`\n", strings.Join(quoted, ", "), entry.Command)
+	}
+	b.WriteString("- A sequential migration track is a migrations* folder whose files are numbered in order (0001_<name>.sql, 0002_…), " +
+		"such as this repository's `backend/internal/storage/sqlite/migrations_lado/`. " +
+		"Write a new migration there in affected_paths as `<track>/*.sql` and do not choose its number: " +
+		"LADO reserves the next free number when it dispatches the task and gives it to the workers. Plan one new file per track.\n")
+	fmt.Fprintf(&b, "- A timestamp migration track, whose numbers have %d digits or more, gets no reservation: the plan follows the repository's rules for it "+
+		"(in this repository: `npm run migration:create`, the shippedMigrations ledger in `backend/internal/storage/sqlite/migrate_burned_versions_test.go` and burnedVersion).\n\n",
+		domain.LadoMigrationTimestampWidth)
+	return b.String()
+}
 
 // planRequestMessage is the coordination message that asks the orchestrator
 // for a plan. The snapshot itself sits in a file next to the plan, so a long
