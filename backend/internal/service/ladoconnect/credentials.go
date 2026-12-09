@@ -14,9 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
-
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // GitHubHost is the only GitHub host LADO supports: AO's GitHub API base is

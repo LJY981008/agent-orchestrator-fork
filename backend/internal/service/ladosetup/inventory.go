@@ -21,9 +21,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
-
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // setupTools are the tools LADO manages setup for.

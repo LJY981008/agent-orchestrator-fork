@@ -31,9 +31,8 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
-
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // sessionCopySuffix names a managed copy a session changed that LADO puts
