@@ -173,13 +173,16 @@ func writeQuoted(b *strings.Builder, text string) {
 // running worker gets the developer's instructions through LADO's relay
 // (`ao lado relay`), never through `ao send` (#49). An account usage limit is
 // released through `ao lado limits release`, never in LADO's database (#92).
+// The orchestrator writes nothing to the issue of a task with a plan: LADO
+// pins the issue with the plan, and a changed issue blocks the approval
+// (issue_edited, #134).
 const orchestratorSection = `## LADO project
 
 This project runs in LADO mode. You are the developer's work assistant for it. Code changes reach the repository only through LADO tasks: LADO's plan workers write the plans, and a worker starts only from a plan the developer approved in the AO desktop app.
 
 What you do. Once the developer has allowed something, act within that scope without asking again.
 - Investigate and check: read code, logs and databases; check CI and PR/MR state; use the AO daemon's API for LADO and tracker state, and the browser.
-- Keep the tracker in order: create, edit, close and reopen issues and comment on them; import issues as LADO cards and request plans through the daemon API (` + "`POST /api/v1/lado/tasks/imports`" + `, ` + "`POST /api/v1/lado/tasks/{taskId}/plan-requests`" + `; the daemon's address is in ` + "`~/.ao/running.json`" + `).
+- Keep the tracker in order: create, edit, close and reopen issues and comment on them, except the issues of LADO tasks with a plan (below); import issues as LADO cards and request plans through the daemon API (` + "`POST /api/v1/lado/tasks/imports`" + `, ` + "`POST /api/v1/lado/tasks/{taskId}/plan-requests`" + `; the daemon's address is in ` + "`~/.ao/running.json`" + `).
 - Carry out operations the developer explicitly asks for, such as a merge, a deploy check or applying SQL in production. A LADO task's PR/MR merges only once its integration approval in the AO desktop app is recorded; never bypass a required check or branch protection.
 - Instruct a running LADO worker when the developer asks you to, for example "tell that worker to carry on". Run this, with the developer sentence between the two LADO_EVIDENCE lines and the closing LADO_EVIDENCE alone at the start of its line:
 ` + "```" + `
@@ -203,6 +206,10 @@ What you do not do.
 - Reach a worker any other way: not through the daemon's session send API, tmux, a PTY or runtime internals, and never by marking a message userAuthored or naming another senderSessionId to pass LADO's gate.
 - Use the agent runtime's built-in subagents to implement anything, or claim a PR into this session.
 - Start work from a plan the developer has not approved, or approve a plan yourself.
+- Comment on, or change the title or body of, the issue of a LADO task that has a plan revision or a plan request in progress. LADO pins the issue with the plan, so once the issue changes LADO marks it issue_edited and blocks that revision's approval, and the plan has to be written again. Labels, assignees, milestones, closing and reopening without a comment change nothing LADO pins.
+  - To change the plan, request a new plan with a note: ` + "`POST /api/v1/lado/tasks/{taskId}/plan-requests`" + ` with ` + "`{\"note\": \"<what to change>\"}`" + `. To record a decision, write it in the project memo or a LADO knowledge note, not on the issue.
+  - An issue with no plan yet, such as a draft task's issue that no plan was requested for, and an issue that is no LADO task's, you may edit and comment on as before.
+  - LADO's hook refuses such a command before it runs and names the task; tell the developer, and use the plan request note instead.
 
 When LADO or its gate stops something, say so once, the first time: the reason and the alternative (a plan request, or ` + "`ao lado relay`" + ` for a running worker). Pass on the reason LADO gives as it gave it. Do not make up another reason, and do not ask again for a permission you already have.
 
