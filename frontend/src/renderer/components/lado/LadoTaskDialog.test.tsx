@@ -503,6 +503,120 @@ test("warns when the issue changed since the plan, and shows an approved plan as
 	expect(within(dialog).getByText("Approved")).toBeInTheDocument();
 });
 
+// #134: the issue changed since the plan; the developer sees what changed and
+// may approve while ignoring it.
+const issueChanges: lado.LadoIssueChanges = {
+	titleChanged: true,
+	bodyChanged: true,
+	plannedTitle: "Add a login",
+	plannedBody: "The plan was in the first comment.",
+	commentsAdded: [{ id: "40", author: "orchestrator", createdAt: "2026-10-20T11:00:00Z", body: "Decision: keep the route", url: "https://github.com/acme/demo/issues/12#issuecomment-40" }],
+	commentsEdited: [{ id: "30", author: "ljy", createdAt: "2026-10-20T08:00:00Z", body: "## Plan\n1. Add the route now", plannedBody: "## Plan\n1. Add the route" }],
+	commentsRemoved: [{ id: "33", author: "ljy", createdAt: "2026-10-20T08:30:00Z", body: "Old idea" }],
+};
+
+function changedView(plan: lado.LadoPlan, fields: Partial<lado.LadoTaskView> = {}): lado.LadoTaskView {
+	return { ...plannedView(plan), issueChangedSincePlan: true, issueSnapshotSha256: "b".repeat(64), issueChanges, ...fields };
+}
+
+const issueEdited = planned({
+	approved: true,
+	task: { ...task, state: "review_required", stateReason: "issue_edited", plan: { requestPending: false, latest: revision, approvedRevisionId: revision.id } },
+});
+
+test("shows what changed on the issue since the plan, with what the plan saw folded away", async () => {
+	const user = userEvent.setup();
+	vi.mocked(lado.fetchLadoTaskView).mockResolvedValue(changedView(issueEdited));
+	vi.mocked(lado.fetchLadoPlan).mockResolvedValue(issueEdited);
+	renderDialog();
+	const dialog = await screen.findByTestId("lado-task-dialog");
+	await within(dialog).findByTestId("lado-plan");
+
+	const changes = within(dialog).getByTestId("lado-issue-changes");
+	expect(within(changes).getByRole("heading", { name: "Changes to the issue since this plan" })).toBeInTheDocument();
+	expect(within(changes).getByText("The title changed.")).toBeInTheDocument();
+	expect(within(changes).getByText("The body changed.")).toBeInTheDocument();
+	// What the plan saw stays folded until asked for.
+	expect(within(changes).queryByText("The plan was in the first comment.")).not.toBeInTheDocument();
+	const body = within(changes).getByTestId("lado-issue-changes-body");
+	const toggle = within(body).getByRole("button", { name: "As planned" });
+	expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await user.click(toggle);
+	expect(toggle).toHaveAttribute("aria-expanded", "true");
+	expect(within(body).getByText("The plan was in the first comment.")).toBeInTheDocument();
+
+	const rows = within(changes).getAllByTestId("lado-issue-change-comment");
+	expect(rows.map((row) => row.getAttribute("data-change"))).toEqual(["added", "edited", "removed"]);
+	expect(rows[0]).toHaveTextContent("Added comment");
+	expect(rows[0]).toHaveTextContent("orchestrator");
+	expect(rows[0]).toHaveTextContent("Decision: keep the route");
+	expect(rows[1]).toHaveTextContent("Edited comment");
+	expect(rows[1]).toHaveTextContent("Add the route now");
+	expect(within(rows[1]).getByRole("button", { name: "As planned" })).toBeInTheDocument();
+	expect(rows[2]).toHaveTextContent("Removed comment");
+	expect(rows[2]).toHaveTextContent("Old idea");
+	// The issue_edited reason is the warning line above, not a second notice.
+	expect(within(dialog).getAllByRole("status").filter((line) => line.textContent?.includes("changed since this plan was made"))).toHaveLength(1);
+});
+
+test("approves while ignoring the issue's changes, by the hash of the issue the view read", async () => {
+	vi.mocked(lado.fetchLadoTaskView).mockResolvedValue(changedView(issueEdited));
+	vi.mocked(lado.fetchLadoPlan).mockResolvedValue(issueEdited);
+	vi.mocked(lado.approveLadoPlan).mockResolvedValue({ ...approval, acceptedIssueSnapshotSha256: "b".repeat(64) });
+	renderDialog();
+	const dialog = await screen.findByTestId("lado-task-dialog");
+	await within(dialog).findByTestId("lado-plan");
+
+	// Only the choice to ignore the changes, or to request changes, is offered.
+	expect(within(dialog).queryByRole("button", { name: "Approve plan" })).not.toBeInTheDocument();
+	expect(within(dialog).getByRole("button", { name: "Request changes" })).toBeEnabled();
+	const ignore = within(dialog).getByRole("button", { name: "Ignore changes and approve" });
+	expect(ignore).toBeEnabled();
+	fireEvent.click(ignore);
+	await waitFor(() => expect(lado.approveLadoPlan).toHaveBeenCalledWith("lado-plan-1", revision.sha256, "e".repeat(64), "b".repeat(64)));
+});
+
+test("says the issue changed again and reads it again when the approval meets newer changes", async () => {
+	vi.mocked(lado.fetchLadoTaskView).mockResolvedValue(changedView(issueEdited));
+	vi.mocked(lado.fetchLadoPlan).mockResolvedValue(issueEdited);
+	vi.mocked(lado.approveLadoPlan).mockRejectedValue(new lado.LadoApiError("The issue changed again.", "LADO_ISSUE_CHANGED_AGAIN"));
+	renderDialog();
+	const dialog = await screen.findByTestId("lado-task-dialog");
+	await within(dialog).findByTestId("lado-plan");
+	expect(lado.fetchLadoTaskView).toHaveBeenCalledTimes(1);
+
+	fireEvent.click(within(dialog).getByRole("button", { name: "Ignore changes and approve" }));
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent("The issue changed again after you reviewed it. Check the new changes, then approve again.");
+	await waitFor(() => expect(lado.fetchLadoTaskView).toHaveBeenCalledTimes(2));
+});
+
+test("an unchanged issue keeps the plain approval, and an approval that ignored changes says so", async () => {
+	const ignoredApproval = { ...approval, acceptedIssueSnapshotSha256: "b".repeat(64) };
+	const failed = planned({
+		approved: true,
+		task: { ...task, state: "failed", stateReason: "attempts_exhausted", plan: { requestPending: false, latest: revision, approvedRevisionId: revision.id } },
+	});
+	vi.mocked(lado.fetchLadoTaskView).mockResolvedValue({
+		...plannedView(failed),
+		issueSnapshotSha256: "b".repeat(64),
+		history: { requests: [], revisions: [revision], approvals: [ignoredApproval], critiques: [] },
+	});
+	vi.mocked(lado.fetchLadoPlan).mockResolvedValue(failed);
+	vi.mocked(lado.approveLadoPlan).mockResolvedValue(ignoredApproval);
+	renderDialog();
+	const dialog = await screen.findByTestId("lado-task-dialog");
+	const plan = await within(dialog).findByTestId("lado-plan");
+
+	expect(within(plan).getByTestId("lado-plan-issue-changes-ignored")).toHaveTextContent("Issue changes ignored");
+	expect(within(dialog).queryByTestId("lado-issue-changes")).not.toBeInTheDocument();
+	expect(within(dialog).queryByRole("button", { name: "Ignore changes and approve" })).not.toBeInTheDocument();
+	const approve = within(dialog).getByRole("button", { name: "Approve plan" });
+	await waitFor(() => expect(approve).toBeEnabled());
+	fireEvent.click(approve);
+	// The daemon carries the accepted snapshot over; the renderer sends none.
+	await waitFor(() => expect(lado.approveLadoPlan).toHaveBeenCalledWith("lado-plan-1", revision.sha256, "e".repeat(64)));
+});
+
 test("an older revision says why it cannot be approved", async () => {
 	const older = { ...revision, id: "lado-plan-0", number: 1 };
 	const latest = { ...revision, number: 2 };

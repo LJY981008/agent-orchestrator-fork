@@ -84,6 +84,33 @@ describe("approveLadoPlan", () => {
 		});
 		expect(aoBridge.lado?.presence?.approvePlan).toHaveBeenCalled();
 	});
+
+	// #134: main reads the issue's hash from the task view and signs it itself.
+	it("asks the desktop app to ignore the issue's changes, without sending the hash", async () => {
+		approvePlanMock.mockResolvedValue({ status: "approved", approval: { ...approval, acceptedIssueSnapshotSha256: "b".repeat(64) } });
+		await expect(approveLadoPlan("lado-plan-1", "a".repeat(64), policySha, "b".repeat(64))).resolves.toEqual({
+			...approval,
+			acceptedIssueSnapshotSha256: "b".repeat(64),
+		});
+		expect(approvePlanMock).toHaveBeenCalledWith("lado-plan-1", { acceptIssueChanges: true });
+		expect(post).not.toHaveBeenCalled();
+	});
+
+	it("sends the accepted issue snapshot when ignoring the issue's changes in a browser", async () => {
+		approvePlanMock.mockResolvedValue(null);
+		post.mockResolvedValue({ data: approval, error: undefined });
+		await approveLadoPlan("lado-plan-1", "a".repeat(64), policySha, "b".repeat(64));
+		expect(post).toHaveBeenCalledWith("/api/v1/lado/plans/{revisionId}/approve", {
+			params: { path: { revisionId: "lado-plan-1" } },
+			body: { sha256: "a".repeat(64), policySha256: policySha, acceptIssueSnapshotSha256: "b".repeat(64) },
+		});
+	});
+
+	it("keeps LADO_ISSUE_CHANGED_AGAIN when the issue changed after the review", async () => {
+		approvePlanMock.mockResolvedValue({ status: "error", code: "LADO_ISSUE_CHANGED_AGAIN", message: "The issue changed again." });
+		const error = await approveLadoPlan("lado-plan-1", "a".repeat(64), policySha, "b".repeat(64)).catch((caught: unknown) => caught);
+		expect((error as LadoApiError).code).toBe("LADO_ISSUE_CHANGED_AGAIN");
+	});
 });
 
 const ceiling = { id: "agent.permission.ceiling", version: 4, ceiling: { mode: "auto" } } as LadoRule;
