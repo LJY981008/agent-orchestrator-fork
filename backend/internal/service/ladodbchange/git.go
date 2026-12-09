@@ -9,7 +9,6 @@ package ladodbchange
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
 
@@ -86,15 +86,15 @@ func IsObjectID(s string) bool { return objectID.MatchString(s) }
 // MergeBase runs git merge-base.
 func (ExecGit) MergeBase(ctx context.Context, dir, a, b string) (string, error) {
 	if a == "" || b == "" {
-		return "", fmt.Errorf("find the merge base of %q and %q: a revision is empty", a, b)
+		return "", errors.Errorf("find the merge base of %q and %q: a revision is empty", a, b)
 	}
 	out, err := runGit(ctx, dir, gitTimeout, "merge-base", "--end-of-options", a, b)
 	var gitErr *gitError
 	switch {
 	case errors.As(err, &gitErr) && gitErr.code == 1 && gitErr.line == "":
-		return "", fmt.Errorf("%s and %s share no commit in %s", a, b, dir)
+		return "", errors.Errorf("%s and %s share no commit in %s", a, b, dir)
 	case err != nil:
-		return "", fmt.Errorf("find the merge base of %s and %s in %s: %w", a, b, dir, err)
+		return "", errors.Errorf("find the merge base of %s and %s in %s: %w", a, b, dir, err)
 	}
 	return oneObject(out, "merge-base")
 }
@@ -103,16 +103,16 @@ func (ExecGit) MergeBase(ctx context.Context, dir, a, b string) (string, error) 
 // mode and blob, without the developer's diff settings.
 func (ExecGit) Diff(ctx context.Context, dir, from, to string) ([]Change, error) {
 	if !objectID.MatchString(from) || !objectID.MatchString(to) {
-		return nil, fmt.Errorf("diff %q and %q: not commit ids", from, to)
+		return nil, errors.Errorf("diff %q and %q: not commit ids", from, to)
 	}
 	out, err := runGit(ctx, dir, gitTimeout, "diff-tree", "-r", "--no-commit-id", "--no-renames", "--raw", "-z",
 		"--end-of-options", from, to, "--")
 	if err != nil {
-		return nil, fmt.Errorf("diff %s and %s in %s: %w", from, to, dir, err)
+		return nil, errors.Errorf("diff %s and %s in %s: %w", from, to, dir, err)
 	}
 	changes, err := parseRawDiff(string(out))
 	if err != nil {
-		return nil, fmt.Errorf("diff %s and %s in %s: %w", from, to, dir, err)
+		return nil, errors.Errorf("diff %s and %s in %s: %w", from, to, dir, err)
 	}
 	return changes, nil
 }
@@ -150,14 +150,14 @@ func parseRawDiff(out string) ([]Change, error) {
 // given, and keeps the blobs.
 func (ExecGit) Tree(ctx context.Context, dir, commit string, paths ...string) ([]TreeEntry, error) {
 	if !objectID.MatchString(commit) {
-		return nil, fmt.Errorf("list the tree of %q: not a commit id", commit)
+		return nil, errors.Errorf("list the tree of %q: not a commit id", commit)
 	}
 	// ls-tree reads "--" as a path: --end-of-options keeps the paths
 	// from being read as options.
 	args := append([]string{"ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit}, paths...)
 	out, err := runGit(ctx, dir, gitTimeout, args...)
 	if err != nil {
-		return nil, fmt.Errorf("list the tree of %s in %s: %w", commit, dir, err)
+		return nil, errors.Errorf("list the tree of %s in %s: %w", commit, dir, err)
 	}
 	var entries []TreeEntry
 	for record := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
@@ -167,7 +167,7 @@ func (ExecGit) Tree(ctx context.Context, dir, commit string, paths ...string) ([
 		meta, path, ok := strings.Cut(record, "\t")
 		fields := strings.Fields(meta)
 		if !ok || len(fields) != 3 || path == "" {
-			return nil, fmt.Errorf("list the tree of %s in %s: git printed an unexpected entry", commit, dir)
+			return nil, errors.Errorf("list the tree of %s in %s: git printed an unexpected entry", commit, dir)
 		}
 		if fields[1] != "blob" {
 			continue
@@ -180,11 +180,11 @@ func (ExecGit) Tree(ctx context.Context, dir, commit string, paths ...string) ([
 // Blob runs git cat-file blob and keeps at most limit bytes of its output.
 func (ExecGit) Blob(ctx context.Context, dir, blob string, limit int) ([]byte, bool, error) {
 	if !objectID.MatchString(blob) {
-		return nil, false, fmt.Errorf("read blob %q: not an object id", blob)
+		return nil, false, errors.Errorf("read blob %q: not an object id", blob)
 	}
 	capped := &capWriter{limit: limit}
 	if err := runGitTo(ctx, dir, gitTimeout, capped, "cat-file", "blob", blob); err != nil {
-		return nil, false, fmt.Errorf("read blob %s in %s: %w", blob, dir, err)
+		return nil, false, errors.Errorf("read blob %s in %s: %w", blob, dir, err)
 	}
 	return capped.buf.Bytes(), capped.over, nil
 }
@@ -192,19 +192,19 @@ func (ExecGit) Blob(ctx context.Context, dir, blob string, limit int) ([]byte, b
 // RemoteHead runs git symbolic-ref on refs/remotes/<remote>/HEAD.
 func (ExecGit) RemoteHead(ctx context.Context, dir, remote string) (string, error) {
 	if !refName(remote) {
-		return "", fmt.Errorf("read the HEAD of remote %q: not a remote name", remote)
+		return "", errors.Errorf("read the HEAD of remote %q: not a remote name", remote)
 	}
 	out, err := runGit(ctx, dir, gitTimeout, "symbolic-ref", "--quiet", "--end-of-options", "refs/remotes/"+remote+"/HEAD")
 	var gitErr *gitError
 	switch {
 	case errors.As(err, &gitErr) && gitErr.code == 1:
-		return "", fmt.Errorf("refs/remotes/%s/HEAD in %s: %w", remote, dir, ErrRefNotFound)
+		return "", errors.Errorf("refs/remotes/%s/HEAD in %s: %w", remote, dir, ErrRefNotFound)
 	case err != nil:
-		return "", fmt.Errorf("read refs/remotes/%s/HEAD in %s: %w", remote, dir, err)
+		return "", errors.Errorf("read refs/remotes/%s/HEAD in %s: %w", remote, dir, err)
 	}
 	branch, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "refs/remotes/"+remote+"/")
 	if !ok || !refName(branch) {
-		return "", fmt.Errorf("refs/remotes/%s/HEAD in %s names no branch of the remote", remote, dir)
+		return "", errors.Errorf("refs/remotes/%s/HEAD in %s names no branch of the remote", remote, dir)
 	}
 	return branch, nil
 }
@@ -213,12 +213,12 @@ func (ExecGit) RemoteHead(ctx context.Context, dir, remote string) (string, erro
 // submodules left out.
 func (ExecGit) Fetch(ctx context.Context, dir, remote, branch string) error {
 	if !refName(remote) || !refName(branch) {
-		return fmt.Errorf("fetch %q from %q: not a branch and remote git can fetch", branch, remote)
+		return errors.Errorf("fetch %q from %q: not a branch and remote git can fetch", branch, remote)
 	}
 	refspec := "+refs/heads/" + branch + ":refs/remotes/" + remote + "/" + branch
 	if _, err := runGit(ctx, dir, fetchTimeout, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules",
 		"--end-of-options", remote, refspec); err != nil {
-		return fmt.Errorf("fetch %s from %s in %s: %w", branch, remote, dir, err)
+		return errors.Errorf("fetch %s from %s in %s: %w", branch, remote, dir, err)
 	}
 	return nil
 }
@@ -226,15 +226,15 @@ func (ExecGit) Fetch(ctx context.Context, dir, remote, branch string) error {
 // RevParse runs git rev-parse --verify --quiet on ref's commit.
 func (ExecGit) RevParse(ctx context.Context, dir, ref string) (string, error) {
 	if ref == "" || strings.HasPrefix(ref, "-") {
-		return "", fmt.Errorf("read ref %q: not a ref", ref)
+		return "", errors.Errorf("read ref %q: not a ref", ref)
 	}
 	out, err := runGit(ctx, dir, gitTimeout, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
 	var gitErr *gitError
 	switch {
 	case errors.As(err, &gitErr) && gitErr.code == 1:
-		return "", fmt.Errorf("%s in %s: %w", ref, dir, ErrRefNotFound)
+		return "", errors.Errorf("%s in %s: %w", ref, dir, ErrRefNotFound)
 	case err != nil:
-		return "", fmt.Errorf("read %s in %s: %w", ref, dir, err)
+		return "", errors.Errorf("read %s in %s: %w", ref, dir, err)
 	}
 	return oneObject(out, "rev-parse")
 }
@@ -258,7 +258,7 @@ func refName(name string) bool {
 func oneObject(out []byte, command string) (string, error) {
 	sha := strings.TrimSpace(string(out))
 	if !objectID.MatchString(sha) {
-		return "", fmt.Errorf("git %s printed no object id", command)
+		return "", errors.Errorf("git %s printed no object id", command)
 	}
 	return sha, nil
 }
@@ -326,16 +326,16 @@ func runGitTo(ctx context.Context, dir string, timeout time.Duration, stdout io.
 		return nil
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("git %s gave no answer within %s", args[0], timeout)
+		return errors.Errorf("git %s gave no answer within %s", args[0], timeout)
 	}
 	if ctx.Err() != nil {
-		return fmt.Errorf("git %s: %w", args[0], ctx.Err())
+		return errors.Errorf("git %s: %w", args[0], ctx.Err())
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		return &gitError{command: args[0], code: exitErr.ExitCode(), line: failureLine(stderr.String())}
 	}
-	return fmt.Errorf("run git %s: %w", args[0], err)
+	return errors.Errorf("run git %s: %w", args[0], err)
 }
 
 // failureLine is the line of git's stderr that says why it failed: the first

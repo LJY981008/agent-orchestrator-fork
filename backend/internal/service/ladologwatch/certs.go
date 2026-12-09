@@ -7,14 +7,14 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
-	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // certsMaxFile caps each imported file.
@@ -69,14 +69,14 @@ func CertName(project, source string) string {
 // neither. A failure leaves the stored set as it was.
 func (c *CertStore) Import(name, ca, cert, key string) error {
 	if !certsNamePattern.MatchString(name) {
-		return fmt.Errorf("%w: bad certificate set name", ErrCertInvalid)
+		return errors.Errorf("%w: bad certificate set name", ErrCertInvalid)
 	}
 	ca, cert, key = strings.TrimSpace(ca), strings.TrimSpace(cert), strings.TrimSpace(key)
 	if ca == "" {
-		return fmt.Errorf("%w: a CA certificate is needed", ErrCertInvalid)
+		return errors.Errorf("%w: a CA certificate is needed", ErrCertInvalid)
 	}
 	if (cert == "") != (key == "") {
-		return fmt.Errorf("%w: give the client certificate and its key together", ErrCertInvalid)
+		return errors.Errorf("%w: give the client certificate and its key together", ErrCertInvalid)
 	}
 	caPEM, err := certsRead(ca, "CA certificate")
 	if err != nil {
@@ -102,7 +102,7 @@ func (c *CertStore) Import(name, ca, cert, key string) error {
 			return err
 		}
 		if _, err := tls.X509KeyPair(certPEM, keyPEM); err != nil {
-			return fmt.Errorf("%w: the client certificate and the private key do not pair", ErrCertInvalid)
+			return errors.Errorf("%w: the client certificate and the private key do not pair", ErrCertInvalid)
 		}
 		files[certsCertFile] = certPEM
 		files[certsKeyFile] = keyPEM
@@ -115,12 +115,12 @@ func (c *CertStore) Import(name, ca, cert, key string) error {
 // Delete removes the set name. A missing set is not an error.
 func (c *CertStore) Delete(name string) error {
 	if !certsNamePattern.MatchString(name) {
-		return fmt.Errorf("%w: bad certificate set name", ErrCertInvalid)
+		return errors.Errorf("%w: bad certificate set name", ErrCertInvalid)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := os.RemoveAll(filepath.Join(c.dir, name)); err != nil {
-		return fmt.Errorf("remove the stored TLS files: %w", err)
+		return errors.Errorf("remove the stored TLS files: %w", err)
 	}
 	return nil
 }
@@ -165,11 +165,11 @@ func (c *CertStore) replace(name string, files map[string][]byte) error {
 	}
 	tmp, err := os.MkdirTemp(c.dir, "."+name+"-new-")
 	if err != nil {
-		return fmt.Errorf("store the TLS files: %w", err)
+		return errors.Errorf("store the TLS files: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	if err := os.Chmod(tmp, 0o700); err != nil { //nolint:gosec // G302: a directory needs its execute bit; 0700 keeps it to the user.
-		return fmt.Errorf("protect the TLS files: %w", err)
+		return errors.Errorf("protect the TLS files: %w", err)
 	}
 	for file, data := range files {
 		if err := certsWriteFile(filepath.Join(tmp, file), data); err != nil {
@@ -182,14 +182,14 @@ func (c *CertStore) replace(name string, files map[string][]byte) error {
 		old = filepath.Join(c.dir, "."+name+"-old")
 		_ = os.RemoveAll(old)
 		if err := os.Rename(final, old); err != nil {
-			return fmt.Errorf("replace the stored TLS files: %w", err)
+			return errors.Errorf("replace the stored TLS files: %w", err)
 		}
 	}
 	if err := os.Rename(tmp, final); err != nil {
 		if old != "" {
 			_ = os.Rename(old, final)
 		}
-		return fmt.Errorf("replace the stored TLS files: %w", err)
+		return errors.Errorf("replace the stored TLS files: %w", err)
 	}
 	if old != "" {
 		_ = os.RemoveAll(old)
@@ -200,10 +200,10 @@ func (c *CertStore) replace(name string, files map[string][]byte) error {
 // certsMkdir makes a 0700 directory.
 func certsMkdir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create the LADO credentials directory: %w", err)
+		return errors.Errorf("create the LADO credentials directory: %w", err)
 	}
 	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory needs its execute bit; 0700 keeps it to the user.
-		return fmt.Errorf("protect the LADO credentials directory: %w", err)
+		return errors.Errorf("protect the LADO credentials directory: %w", err)
 	}
 	return nil
 }
@@ -212,18 +212,18 @@ func certsMkdir(dir string) error {
 func certsWriteFile(path string, data []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the path is inside the LADO credentials directory.
 	if err != nil {
-		return fmt.Errorf("store the TLS files: %w", err)
+		return errors.Errorf("store the TLS files: %w", err)
 	}
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("store the TLS files: %w", err)
+		return errors.Errorf("store the TLS files: %w", err)
 	}
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("store the TLS files: %w", err)
+		return errors.Errorf("store the TLS files: %w", err)
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("store the TLS files: %w", err)
+		return errors.Errorf("store the TLS files: %w", err)
 	}
 	return nil
 }
@@ -240,21 +240,21 @@ func certsRead(path, what string) ([]byte, error) {
 	f, err := os.Open(path) //nolint:gosec // G304: the user chose this file to import; it is only read.
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%w: the %s file does not exist", ErrCertInvalid, what)
+			return nil, errors.Errorf("%w: the %s file does not exist", ErrCertInvalid, what)
 		}
-		return nil, fmt.Errorf("%w: the %s file cannot be read", ErrCertInvalid, what)
+		return nil, errors.Errorf("%w: the %s file cannot be read", ErrCertInvalid, what)
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%w: the %s is not a regular file", ErrCertInvalid, what)
+		return nil, errors.Errorf("%w: the %s is not a regular file", ErrCertInvalid, what)
 	}
 	data, err := io.ReadAll(io.LimitReader(f, certsMaxFile+1))
 	if err != nil {
-		return nil, fmt.Errorf("%w: the %s file cannot be read", ErrCertInvalid, what)
+		return nil, errors.Errorf("%w: the %s file cannot be read", ErrCertInvalid, what)
 	}
 	if len(data) > certsMaxFile {
-		return nil, fmt.Errorf("%w: the %s file is larger than 64 KiB", ErrCertInvalid, what)
+		return nil, errors.Errorf("%w: the %s file is larger than 64 KiB", ErrCertInvalid, what)
 	}
 	return data, nil
 }
@@ -271,15 +271,15 @@ func certsCheckCertificates(data []byte, what string) error {
 			break
 		}
 		if block.Type != "CERTIFICATE" {
-			return fmt.Errorf("%w: the %s file holds a %q block, not only certificates", ErrCertInvalid, what, block.Type)
+			return errors.Errorf("%w: the %s file holds a %q block, not only certificates", ErrCertInvalid, what, block.Type)
 		}
 		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
-			return fmt.Errorf("%w: the %s file holds a certificate that does not parse", ErrCertInvalid, what)
+			return errors.Errorf("%w: the %s file holds a certificate that does not parse", ErrCertInvalid, what)
 		}
 		count++
 	}
 	if count == 0 {
-		return fmt.Errorf("%w: the %s file is not a PEM certificate", ErrCertInvalid, what)
+		return errors.Errorf("%w: the %s file is not a PEM certificate", ErrCertInvalid, what)
 	}
 	return nil
 }
@@ -305,7 +305,7 @@ func certsCheckKey(data []byte) error {
 		if bytes.Contains(data, []byte("ENCRYPTED")) {
 			return ErrCertKeyEncrypted
 		}
-		return fmt.Errorf("%w: the private key file is not a PEM private key", ErrCertInvalid)
+		return errors.Errorf("%w: the private key file is not a PEM private key", ErrCertInvalid)
 	}
 	return nil
 }

@@ -6,13 +6,12 @@ package ladodbchange
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // Item returns the db_changes item of a PR head, false when the repository's
@@ -71,7 +70,7 @@ func (s *Service) detect(ctx context.Context, settings domain.LadoDBChangeSettin
 		Planned: slices.Contains(in.Plan.ChangeKinds, domain.LadoChangeDBSchema),
 	}
 	if in.Dir == "" || in.Base == "" || !IsObjectID(in.Head) {
-		return details, fmt.Errorf("look for SQL files: the repository, the base or the head is missing")
+		return details, errors.Errorf("look for SQL files: the repository, the base or the head is missing")
 	}
 	base, err := s.deps.Git.MergeBase(ctx, in.Dir, in.Base, in.Head)
 	if err != nil {
@@ -97,7 +96,7 @@ func (s *Service) detect(ctx context.Context, settings domain.LadoDBChangeSettin
 	}
 	applied, err := s.deps.Store.LadoDBChangeAppliedPaths(ctx, in.ProjectID, in.Repo, paths)
 	if err != nil {
-		return details, fmt.Errorf("read the applied SQL files: %w", err)
+		return details, errors.Errorf("read the applied SQL files: %w", err)
 	}
 	for _, change := range matched {
 		done, wasApplied := applied[change.Path]
@@ -160,7 +159,7 @@ func (s *Service) pendingOf(ctx context.Context, project domain.ProjectID, detai
 	}
 	applied, err := s.deps.Store.LadoDBChangeAppliedPaths(ctx, project, details.Repo, paths)
 	if err != nil {
-		return nil, fmt.Errorf("read the applied SQL files: %w", err)
+		return nil, errors.Errorf("read the applied SQL files: %w", err)
 	}
 	var pending []domain.LadoDBChangeFileRef
 	for _, file := range files {

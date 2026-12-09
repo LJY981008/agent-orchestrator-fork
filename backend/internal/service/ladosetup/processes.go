@@ -8,13 +8,12 @@ package ladosetup
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/procmem"
 )
 
@@ -66,7 +65,7 @@ func (s *Service) RunningTools(ctx context.Context) (Running, error) {
 	}
 	records, err := s.deps.Sessions.ListAllSessions(ctx)
 	if err != nil {
-		return Running{}, fmt.Errorf("list the sessions: %w", err)
+		return Running{}, errors.Errorf("list the sessions: %w", err)
 	}
 	var running Running
 	for _, rec := range records {
@@ -83,7 +82,7 @@ func (s *Service) RunningTools(ctx context.Context) (Running, error) {
 	}
 	procs, err := s.deps.Processes(ctx)
 	if err != nil {
-		return Running{}, fmt.Errorf("list the processes: %w", err)
+		return Running{}, errors.Errorf("list the processes: %w", err)
 	}
 	self := os.Getpid()
 	for _, p := range procs {

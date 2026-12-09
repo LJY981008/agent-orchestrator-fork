@@ -8,12 +8,12 @@ package ladoverify
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // prRepoNotInWorkspaceError says that the PR is in a repository none of the
@@ -57,9 +57,9 @@ func (s *Service) verifyRepo(ctx context.Context, task domain.LadoTask, session 
 	project, ok, err := s.deps.Projects.GetProject(ctx, string(task.ProjectID))
 	switch {
 	case err != nil:
-		return verifyPlace{}, fmt.Errorf("read project %s: %w", task.ProjectID, err)
+		return verifyPlace{}, errors.Errorf("read project %s: %w", task.ProjectID, err)
 	case !ok:
-		return verifyPlace{}, fmt.Errorf("project %s not found", task.ProjectID)
+		return verifyPlace{}, errors.Errorf("project %s not found", task.ProjectID)
 	}
 	place := verifyPlace{project: project, repo: task.Repo, dir: project.Path}
 	if project.Kind.WithDefault() != domain.ProjectKindWorkspace {
@@ -76,7 +76,7 @@ func (s *Service) verifyRepo(ctx context.Context, task domain.LadoTask, session 
 	}
 	children, err := s.deps.Projects.ListWorkspaceRepos(ctx, project.ID)
 	if err != nil {
-		return verifyPlace{}, fmt.Errorf("read the workspace repositories of project %s: %w", project.ID, err)
+		return verifyPlace{}, errors.Errorf("read the workspace repositories of project %s: %w", project.ID, err)
 	}
 	if child, ok := domain.LadoMatchWorkspaceRepo(place.repo, children); ok {
 		if repo, err := domain.LadoTrackerRepoFromOrigin(child.RepoOriginURL); err == nil && !domain.LadoSameRepo(repo, place.repo) {
@@ -92,7 +92,7 @@ func (s *Service) verifyRepo(ctx context.Context, task domain.LadoTask, session 
 	if fromPR {
 		return place, &prRepoNotInWorkspaceError{repo: place.repo}
 	}
-	return place, fmt.Errorf("no workspace repository has the origin %s", domain.LadoRepoRef(place.repo))
+	return place, errors.Errorf("no workspace repository has the origin %s", domain.LadoRepoRef(place.repo))
 }
 
 // warnUnreadablePR logs, once per session and URL, that LADO could not read

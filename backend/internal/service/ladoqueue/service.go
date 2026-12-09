@@ -10,8 +10,6 @@ package ladoqueue
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -20,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/procmem"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
@@ -312,7 +311,7 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 	settings, err := s.deps.Store.LadoDispatchSettings(ctx)
 	known := &settings
 	if err != nil {
-		problems = append(problems, fmt.Errorf("read the dispatch settings: %w", err))
+		problems = append(problems, errors.Errorf("read the dispatch settings: %w", err))
 		known = nil
 	}
 	recovered := s.recover(ctx, now, known)

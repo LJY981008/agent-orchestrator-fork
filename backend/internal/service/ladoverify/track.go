@@ -16,13 +16,12 @@ package ladoverify
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 const (
@@ -44,7 +43,7 @@ const (
 func (s *Service) trackPRs(ctx context.Context) error {
 	executions, err := s.deps.Store.ListLadoExecutionPRsToTrack(ctx, trackBatch)
 	if err != nil {
-		return fmt.Errorf("list the executions with pull requests to track: %w", err)
+		return errors.Errorf("list the executions with pull requests to track: %w", err)
 	}
 	now := s.now()
 	resting := map[domain.SessionID]bool{}
@@ -78,7 +77,7 @@ func (s *Service) trackPRs(ctx context.Context) error {
 		}
 		s.mu.Unlock()
 		if err != nil {
-			problems = append(problems, fmt.Errorf("track the pull requests of execution %s: %w", exec.SessionID, err))
+			problems = append(problems, errors.Errorf("track the pull requests of execution %s: %w", exec.SessionID, err))
 		}
 	}
 	return errors.Join(problems...)
@@ -152,7 +151,7 @@ func (s *Service) trackExecution(ctx context.Context, exec domain.LadoExecution,
 			At: now, Actor: "lado", Action: ladoAuditPRReplaced, SubjectKind: "execution", SubjectID: string(exec.SessionID), Payload: payload,
 		})
 		if err != nil {
-			return fmt.Errorf("replace pull request %s with %s: %w", tracked.PR.URL, next.URL, err)
+			return errors.Errorf("replace pull request %s with %s: %w", tracked.PR.URL, next.URL, err)
 		}
 		used[next.URL] = true
 		if replaced {
@@ -177,7 +176,7 @@ func (s *Service) trackExecution(ctx context.Context, exec domain.LadoExecution,
 		}
 		tracked, err := s.deps.Store.TrackLadoExecutionPR(ctx, exec.SessionID, c.pr.URL, c.repo, position(c.repo), now)
 		if err != nil {
-			return fmt.Errorf("track pull request %s: %w", c.pr.URL, err)
+			return errors.Errorf("track pull request %s: %w", c.pr.URL, err)
 		}
 		live[c.repo] = true
 		if tracked {
@@ -201,23 +200,23 @@ func (s *Service) prRepoMatcher(ctx context.Context, taskID domain.LadoTaskID) (
 	task, ok, err := s.deps.Tasks.LadoTask(ctx, taskID)
 	switch {
 	case err != nil:
-		return prRepoMatcher{}, fmt.Errorf("read task %s: %w", taskID, err)
+		return prRepoMatcher{}, errors.Errorf("read task %s: %w", taskID, err)
 	case !ok:
-		return prRepoMatcher{}, fmt.Errorf("task %s not found", taskID)
+		return prRepoMatcher{}, errors.Errorf("task %s not found", taskID)
 	}
 	project, ok, err := s.deps.Projects.GetProject(ctx, string(task.ProjectID))
 	switch {
 	case err != nil:
-		return prRepoMatcher{}, fmt.Errorf("read project %s: %w", task.ProjectID, err)
+		return prRepoMatcher{}, errors.Errorf("read project %s: %w", task.ProjectID, err)
 	case !ok:
-		return prRepoMatcher{}, fmt.Errorf("project %s not found", task.ProjectID)
+		return prRepoMatcher{}, errors.Errorf("project %s not found", task.ProjectID)
 	}
 	if project.Kind.WithDefault() != domain.ProjectKindWorkspace {
 		return prRepoMatcher{}, nil
 	}
 	children, err := s.deps.Projects.ListWorkspaceRepos(ctx, project.ID)
 	if err != nil {
-		return prRepoMatcher{}, fmt.Errorf("read the workspace repositories of project %s: %w", project.ID, err)
+		return prRepoMatcher{}, errors.Errorf("read the workspace repositories of project %s: %w", project.ID, err)
 	}
 	return prRepoMatcher{workspace: true, children: children}, nil
 }

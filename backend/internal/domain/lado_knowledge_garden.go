@@ -18,8 +18,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -29,6 +27,8 @@ import (
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // Limits of archiving and merging.
@@ -559,7 +559,7 @@ var ErrLadoKnowledgeUnknownCommand = errors.New("unknown knowledge command")
 func LadoKnowledgeCommandMatches(cmd LadoKnowledgeCommand, command string) (bool, error) {
 	head, ok := LadoKnowledgeCommandHeadOf(cmd)
 	if !ok {
-		return false, fmt.Errorf("%w: %s", ErrLadoKnowledgeUnknownCommand, cmd)
+		return false, errors.Errorf("%w: %s", ErrLadoKnowledgeUnknownCommand, cmd)
 	}
 	if strings.ContainsRune(command, '\r') {
 		return false, nil

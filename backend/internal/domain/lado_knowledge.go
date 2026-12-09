@@ -8,7 +8,6 @@ package domain
 // not the one its front matter shows.
 
 import (
-	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -20,6 +19,8 @@ import (
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoKnowledgeKind says what a note records.

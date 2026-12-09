@@ -138,13 +138,6 @@ linters:
       - path-except: internal/((service/[\w.-]+|session_manager)/|(httpd(/apierr|/apispec|/controllers|/envelope|/requestscope)?|daemon(/supervisor)?|lifecycle|lifecyclelog|autoreview|review|reviewgateway|attachmentstore|mobilebridge|observe(/[\w.-]+)?|domain|ports|pricing(/catalogsync)?|storage/sqlite(/searchtext|/timestamps)?)/[\w.-]+$)
         linters: [forbidigo]
         text: "use internal/errors Errorf"
-      # LADO fork: LADO-only packages and files (names starting with lado) still
-      # use fmt.Errorf and the standard errors package, about 630 places. Moving
-      # them to internal/errors is a follow-up. Hook lines in shared files and
-      # fork files without the lado prefix follow the upstream rule.
-      - path: (^|/)lado[\w.-]*(/|$)
-        linters: [depguard, forbidigo]
-        text: "use internal/errors"
       # Tests: relax the noisiest checks (deliberate error-drops, repeated setup,
       # preallocation, and upgrade-response bodies that don't need closing).
       - path: _test\.go

@@ -21,8 +21,6 @@ package ladoverify
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -34,6 +32,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -436,9 +435,9 @@ func (s *Service) projectRepos(ctx context.Context, projectID domain.ProjectID) 
 	project, ok, err := s.deps.Projects.GetProject(ctx, string(projectID))
 	switch {
 	case err != nil:
-		return nil, fmt.Errorf("read project %s: %w", projectID, err)
+		return nil, errors.Errorf("read project %s: %w", projectID, err)
 	case !ok:
-		return nil, fmt.Errorf("project %s not found", projectID)
+		return nil, errors.Errorf("project %s not found", projectID)
 	}
 	var places []repoPlace
 	if project.Kind.WithDefault() != domain.ProjectKindWorkspace {
@@ -450,7 +449,7 @@ func (s *Service) projectRepos(ctx context.Context, projectID domain.ProjectID) 
 	}
 	children, err := s.deps.Projects.ListWorkspaceRepos(ctx, project.ID)
 	if err != nil {
-		return nil, fmt.Errorf("read the workspace repositories of project %s: %w", project.ID, err)
+		return nil, errors.Errorf("read the workspace repositories of project %s: %w", project.ID, err)
 	}
 	for _, child := range children {
 		repo, err := domain.LadoTrackerRepoFromOrigin(child.RepoOriginURL)
@@ -475,7 +474,7 @@ func (s *Service) baseBranchOf(ctx context.Context, place repoPlace) (string, er
 	base, err := s.deps.Branches.ResolveDefaultBranch(ctx, place.dir, place.configured)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("resolve the base branch: %w", err)
+		return "", errors.Errorf("resolve the base branch: %w", err)
 	case base.Branch == "":
 		return "", errors.New("resolve the base branch: no branch")
 	}
@@ -515,7 +514,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	}
 	executions, listErr := s.deps.Store.ListLadoExecutionsToVerify(ctx, limit+len(resting))
 	if listErr != nil {
-		problems = append(problems, fmt.Errorf("list the executions to verify: %w", listErr))
+		problems = append(problems, errors.Errorf("list the executions to verify: %w", listErr))
 	}
 	keys := map[domain.SessionID]string{}
 	if len(urgent) > 0 {
@@ -550,7 +549,7 @@ func (s *Service) Tick(ctx context.Context) error {
 		}
 		s.mu.Unlock()
 		if err != nil {
-			problems = append(problems, fmt.Errorf("execution %s, pull request %s: %w", exec.SessionID, exec.PR.URL, err))
+			problems = append(problems, errors.Errorf("execution %s, pull request %s: %w", exec.SessionID, exec.PR.URL, err))
 		}
 	}
 	if listErr == nil && ctx.Err() == nil && len(executions) < limit+len(resting) {
@@ -561,7 +560,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	}
 	if ctx.Err() == nil {
 		if _, err := s.deps.Store.SettleLadoExecutionsAwaitingRepos(ctx); err != nil {
-			problems = append(problems, fmt.Errorf("settle the executions awaiting repositories: %w", err))
+			problems = append(problems, errors.Errorf("settle the executions awaiting repositories: %w", err))
 		}
 	}
 	if ctx.Err() == nil {
@@ -614,7 +613,7 @@ func (s *Service) cancelLeftovers(ctx context.Context) error {
 	}
 	n, err := s.deps.Store.CancelRunningLadoCheckRuns(ctx, s.now())
 	if err != nil {
-		return fmt.Errorf("cancel the check runs a stopped daemon left running: %w", err)
+		return errors.Errorf("cancel the check runs a stopped daemon left running: %w", err)
 	}
 	if n > 0 {
 		s.deps.Log.Info("LADO cancelled the check runs a stopped daemon left running; they run again", "runs", n)

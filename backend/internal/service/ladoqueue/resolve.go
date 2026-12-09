@@ -15,12 +15,12 @@ package ladoqueue
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 )
@@ -49,15 +49,15 @@ type execRemoteGit struct{}
 
 func (execRemoteGit) FetchBranch(ctx context.Context, dir, remote, branch string) (string, error) {
 	if !plainRefPart(remote) || !plainRefPart(branch) {
-		return "", fmt.Errorf("fetch: %q of remote %q is not a plain branch name", branch, remote)
+		return "", errors.Errorf("fetch: %q of remote %q is not a plain branch name", branch, remote)
 	}
 	tracking := "refs/remotes/" + remote + "/" + branch
 	if _, err := runPartGit(ctx, dir, nil, "fetch", "--no-tags", "--quiet", "--end-of-options", remote, "+refs/heads/"+branch+":"+tracking); err != nil {
-		return "", fmt.Errorf("fetch %s from %s: %w", branch, remote, err)
+		return "", errors.Errorf("fetch %s from %s: %w", branch, remote, err)
 	}
 	sha, err := runPartGit(ctx, dir, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", tracking+"^{commit}")
 	if err != nil || !commitID.MatchString(sha) {
-		return "", fmt.Errorf("read %s of %s after the fetch: %w", branch, remote, errors.Join(err, errors.New("no commit")))
+		return "", errors.Errorf("read %s of %s after the fetch: %w", branch, remote, errors.Join(err, errors.New("no commit")))
 	}
 	return sha, nil
 }
@@ -92,7 +92,7 @@ type resolveRound struct {
 func (s *Service) resolvePass(ctx context.Context, now time.Time, settings domain.LadoDispatchSettings) error {
 	candidates, err := s.deps.Store.ListLadoExecutionsToResolve(ctx, resolveListLimit)
 	if err != nil {
-		return fmt.Errorf("list the PRs to resolve: %w", err)
+		return errors.Errorf("list the PRs to resolve: %w", err)
 	}
 	if len(candidates) == 0 {
 		return nil
@@ -109,7 +109,7 @@ func (s *Service) resolvePass(ctx context.Context, now time.Time, settings domai
 			break
 		}
 		if err := s.resolveOne(ctx, c, round); err != nil {
-			problems = append(problems, fmt.Errorf("resolve the PR of execution %s: %w", c.Execution.SessionID, err))
+			problems = append(problems, errors.Errorf("resolve the PR of execution %s: %w", c.Execution.SessionID, err))
 		}
 	}
 	return errors.Join(problems...)
@@ -240,26 +240,26 @@ type resolveRepo struct {
 func (s *Service) readResolveRepo(ctx context.Context, exec domain.LadoExecution) (resolveRepo, bool, error) {
 	task, ok, err := s.deps.Store.LadoTask(ctx, exec.TaskID)
 	if err != nil {
-		return resolveRepo{}, false, fmt.Errorf("read task %s: %w", exec.TaskID, err)
+		return resolveRepo{}, false, errors.Errorf("read task %s: %w", exec.TaskID, err)
 	}
 	if !ok {
 		return resolveRepo{}, false, nil
 	}
 	issue, children, err := s.taskRepos(ctx, task)
 	if err != nil {
-		return resolveRepo{}, false, fmt.Errorf("resolve the task's repository: %w", err)
+		return resolveRepo{}, false, errors.Errorf("resolve the task's repository: %w", err)
 	}
 	place, own := issue, true
 	if relative := strings.Trim(trackedRepo(exec), "/"); relative != "" && relative != strings.Trim(issue.relative, "/") {
 		child, found := childPlace(children, relative)
 		if !found {
-			return resolveRepo{}, false, fmt.Errorf("resolve the PR's repository: the project has no repository %s/", relative)
+			return resolveRepo{}, false, errors.Errorf("resolve the PR's repository: the project has no repository %s/", relative)
 		}
 		place, own = child, false
 	}
 	base, err := s.resolveBase(ctx, place)
 	if err != nil {
-		return resolveRepo{}, false, fmt.Errorf("resolve the PR's repository: %w", err)
+		return resolveRepo{}, false, errors.Errorf("resolve the PR's repository: %w", err)
 	}
 	repo := resolveRepo{task: task, dir: place.dir, baseBranch: exec.PR.TargetBranch}
 	if own {
@@ -347,7 +347,7 @@ func (s *Service) startResolve(ctx context.Context, c domain.LadoResolveCandidat
 	}
 	in, err := s.deps.Tasks.RunInput(ctx, task)
 	if err != nil {
-		return fmt.Errorf("read the task's inputs: %w", err)
+		return errors.Errorf("read the task's inputs: %w", err)
 	}
 	if in.Approval.ID != exec.PlanApprovalID {
 		return nil
@@ -424,7 +424,7 @@ func (s *Service) startResolve(ctx context.Context, c domain.LadoResolveCandidat
 				// if it cannot be, the request stays and recovery settles it
 				// once it expired.
 				if _, killErr := s.deps.Sessions.RequestKill(context.WithoutCancel(ctx), rec.ID); killErr != nil {
-					return fmt.Errorf("stop the half-started resolve worker %s: %s", rec.ID, problem(killErr, "the session could not be stopped"))
+					return errors.Errorf("stop the half-started resolve worker %s: %s", rec.ID, problem(killErr, "the session could not be stopped"))
 				}
 			}
 			if _, clearErr := s.deps.Store.ClearLadoResolveSpawnRequest(context.WithoutCancel(ctx), exec.SessionID, request); clearErr != nil {
@@ -505,15 +505,15 @@ func (s *Service) linkResolve(ctx context.Context, request string, exec domain.L
 	}
 	s.deps.Log.Warn("LADO started a resolve worker but could not link it, so it stops it", "task", exec.TaskID, "session", id, "err", err)
 	if _, killErr := s.deps.Sessions.RequestKill(ctx, id); killErr != nil {
-		return fmt.Errorf("link session %s: %w; stop it: %s", id, err, problem(killErr, "the session could not be stopped"))
+		return errors.Errorf("link session %s: %w; stop it: %s", id, err, problem(killErr, "the session could not be stopped"))
 	}
 	if _, clearErr := s.deps.Store.ClearLadoResolveSpawnRequest(ctx, exec.SessionID, request); clearErr != nil {
-		return errors.Join(fmt.Errorf("link session %s: %w", id, err), clearErr)
+		return errors.Join(errors.Errorf("link session %s: %w", id, err), clearErr)
 	}
 	if errors.Is(err, domain.ErrLadoLeaseLost) {
 		return nil
 	}
-	return fmt.Errorf("link session %s: %w", id, err)
+	return errors.Errorf("link session %s: %w", id, err)
 }
 
 // followResolve follows a running resolve: a worker that asked for a
@@ -529,7 +529,7 @@ func (s *Service) followResolve(ctx context.Context, c domain.LadoResolveCandida
 	}
 	state, note, found, err := s.deps.Store.LatestSessionReport(ctx, r.SessionID)
 	if err != nil {
-		return fmt.Errorf("read the reports of session %s: %w", r.SessionID, err)
+		return errors.Errorf("read the reports of session %s: %w", r.SessionID, err)
 	}
 	if found && state == domain.ReportNeedsInput {
 		return s.resolveNeedsHuman(ctx, c, now, "the resolve worker asked for a decision: "+oneLine(note))
@@ -583,7 +583,7 @@ func (s *Service) resolvedRemotely(ctx context.Context, c domain.LadoResolveCand
 		return false, err
 	}
 	if !ok {
-		return false, fmt.Errorf("task %s not found", c.Execution.TaskID)
+		return false, errors.Errorf("task %s not found", c.Execution.TaskID)
 	}
 	tip, err := s.deps.Remote.FetchBranch(ctx, repo.dir, repo.remote, c.PRSourceBranch)
 	if err != nil {
@@ -697,7 +697,7 @@ func (s *Service) writeResolve(ctx context.Context, r domain.LadoPRResolve, now 
 	r.UpdatedAt = now
 	ok, err := s.deps.Store.UpsertLadoPRResolve(context.WithoutCancel(ctx), r)
 	if err != nil {
-		return false, fmt.Errorf("write the resolve of execution %s: %w", r.ExecutionSessionID, err)
+		return false, errors.Errorf("write the resolve of execution %s: %w", r.ExecutionSessionID, err)
 	}
 	if !ok {
 		s.deps.Log.Debug("LADO's resolve changed meanwhile", "execution", r.ExecutionSessionID)
@@ -736,12 +736,12 @@ func (s *Service) forgetResolve(id domain.SessionID) {
 func (s *Service) recoverResolveSpawns(ctx context.Context, now time.Time, settings *domain.LadoDispatchSettings) error {
 	rows, err := s.deps.Store.ListExpiredLadoResolveSpawns(ctx, now)
 	if err != nil {
-		return fmt.Errorf("list the resolve worker starts: %w", err)
+		return errors.Errorf("list the resolve worker starts: %w", err)
 	}
 	var problems []error
 	for _, row := range rows {
 		if err := s.recoverResolveSpawn(ctx, row, settings); err != nil {
-			problems = append(problems, fmt.Errorf("recover the start %s: %w", row.SpawnRequest, err))
+			problems = append(problems, errors.Errorf("recover the start %s: %w", row.SpawnRequest, err))
 		}
 	}
 	return errors.Join(problems...)
@@ -775,7 +775,7 @@ func (s *Service) recoverResolveSpawn(ctx context.Context, row domain.LadoPRReso
 	}
 	if found && !rec.IsTerminated {
 		if _, err := s.deps.Sessions.RequestKill(ctx, rec.ID); err != nil {
-			return fmt.Errorf("stop session %s: %s", rec.ID, problem(err, "the session could not be stopped"))
+			return errors.Errorf("stop session %s: %s", rec.ID, problem(err, "the session could not be stopped"))
 		}
 	}
 	_, err = s.deps.Store.ClearLadoResolveSpawnRequest(ctx, row.ExecutionSessionID, request)

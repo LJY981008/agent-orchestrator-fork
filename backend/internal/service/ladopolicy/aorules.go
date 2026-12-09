@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -14,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // AORuleKind names an AO project instruction setting (domain.ProjectConfig).
@@ -130,19 +129,19 @@ func fileError(err error) error {
 // reads.
 func projectRelativeFile(projectPath, rel string) (string, error) {
 	if strings.TrimSpace(projectPath) == "" {
-		return "", fmt.Errorf("project path is required")
+		return "", errors.Errorf("project path is required")
 	}
 	trimmed := strings.TrimSpace(rel)
 	if filepath.IsAbs(trimmed) || strings.HasPrefix(trimmed, "/") || strings.HasPrefix(trimmed, `\`) {
-		return "", fmt.Errorf("path must be repo-relative and must not escape the project root")
+		return "", errors.Errorf("path must be repo-relative and must not escape the project root")
 	}
 	clean := filepath.Clean(trimmed)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("path must be repo-relative and must not escape the project root")
+		return "", errors.Errorf("path must be repo-relative and must not escape the project root")
 	}
 	for _, seg := range strings.Split(filepath.ToSlash(clean), "/") {
 		if seg == ".." {
-			return "", fmt.Errorf("path must be repo-relative and must not escape the project root")
+			return "", errors.Errorf("path must be repo-relative and must not escape the project root")
 		}
 	}
 	return filepath.Join(projectPath, clean), nil

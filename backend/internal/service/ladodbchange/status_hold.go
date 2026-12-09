@@ -8,9 +8,9 @@ package ladodbchange
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // HoldIntegrationStatus reports whether the approval's lado/integration
@@ -33,19 +33,19 @@ func (s *Service) HoldIntegrationStatus(ctx context.Context, approval domain.Lad
 	}
 	held, err := s.deps.Store.LadoIntegrationStatusHeld(ctx, approval.ID)
 	if err != nil {
-		return false, fmt.Errorf("read the hold of approval %s: %w", approval.ID, err)
+		return false, errors.Errorf("read the hold of approval %s: %w", approval.ID, err)
 	}
 	if len(pending) == 0 {
 		if held {
 			if err := s.deps.Store.ReleaseLadoIntegrationStatus(ctx, approval.ID); err != nil {
-				return false, fmt.Errorf("release the hold of approval %s: %w", approval.ID, err)
+				return false, errors.Errorf("release the hold of approval %s: %w", approval.ID, err)
 			}
 		}
 		return false, nil
 	}
 	if !held {
 		if err := s.deps.Store.HoldLadoIntegrationStatus(ctx, approval.ID, s.now()); err != nil {
-			return false, fmt.Errorf("hold the status of approval %s: %w", approval.ID, err)
+			return false, errors.Errorf("hold the status of approval %s: %w", approval.ID, err)
 		}
 	}
 	return true, nil
@@ -56,16 +56,16 @@ func (s *Service) projectOf(ctx context.Context, session domain.SessionID) (doma
 	exec, ok, err := s.deps.Store.LadoExecution(ctx, session)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("read execution %s: %w", session, err)
+		return "", errors.Errorf("read execution %s: %w", session, err)
 	case !ok:
-		return "", fmt.Errorf("execution %s not found", session)
+		return "", errors.Errorf("execution %s not found", session)
 	}
 	task, ok, err := s.deps.Store.LadoTask(ctx, exec.TaskID)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("read task %s: %w", exec.TaskID, err)
+		return "", errors.Errorf("read task %s: %w", exec.TaskID, err)
 	case !ok:
-		return "", fmt.Errorf("task %s not found", exec.TaskID)
+		return "", errors.Errorf("task %s not found", exec.TaskID)
 	}
 	return task.ProjectID, nil
 }

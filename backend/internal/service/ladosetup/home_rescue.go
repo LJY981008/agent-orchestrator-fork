@@ -24,8 +24,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -34,6 +32,7 @@ import (
 	"strconv"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // sessionCopySuffix names a managed copy a session changed that LADO puts
@@ -144,7 +143,7 @@ func (s *Service) rescueToBase(ctx context.Context, r *homeRescue, key, p string
 		return nil
 	}
 	if err := s.rescueTo(ctx, p, filepath.Join(r.base, filepath.FromSlash(key))); err != nil {
-		return fmt.Errorf("rescue %s to the base: %w", key, err)
+		return errors.Errorf("rescue %s to the base: %w", key, err)
 	}
 	return nil
 }
@@ -304,11 +303,11 @@ func (s *Service) rescueCopy(ctx context.Context, r *homeRescue, p string, c hom
 		return err
 	}
 	if !ok || len(versions) == 0 {
-		return fmt.Errorf("LADO has no item %s for a managed copy", c.Item)
+		return errors.Errorf("LADO has no item %s for a managed copy", c.Item)
 	}
 	managed := managedPath(s.deps.StateDir, it.Tool, it.Kind, it.Name)
 	if managed == "" {
-		return fmt.Errorf("a %s item has no managed copy", it.Kind)
+		return errors.Errorf("a %s item has no managed copy", it.Kind)
 	}
 	latest := versions[len(versions)-1]
 	cur, err := readRegularNoLink(managed)

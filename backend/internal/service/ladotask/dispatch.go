@@ -6,9 +6,9 @@ package ladotask
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // IssueCheck is a task's issue as it reads now.
@@ -27,7 +27,7 @@ type IssueCheck struct {
 func (s *Service) IssueCheck(ctx context.Context, task domain.LadoTask) (IssueCheck, error) {
 	issue, comments, err := s.readIssueWithComments(ctx, task)
 	if err != nil {
-		return IssueCheck{}, fmt.Errorf("check the issue of task %s: %w", task.ID, err)
+		return IssueCheck{}, errors.Errorf("check the issue of task %s: %w", task.ID, err)
 	}
 	snapshot, _ := domain.NewLadoIssueSnapshot(task.IssueRef, issue.Title, issue.Body, comments)
 	return IssueCheck{SHA256: snapshot.SHA256(), State: issue.State}, nil
@@ -56,18 +56,18 @@ type RunInput struct {
 func (s *Service) RunInput(ctx context.Context, task domain.LadoTask) (RunInput, error) {
 	approval := task.Plan.Approval
 	if approval.ID == "" {
-		return RunInput{}, fmt.Errorf("task %s has no approved plan", task.ID)
+		return RunInput{}, errors.Errorf("task %s has no approved plan", task.ID)
 	}
 	rev, ok, err := s.deps.Store.LadoPlanRevision(ctx, approval.RevisionID)
 	if err != nil {
-		return RunInput{}, fmt.Errorf("read plan revision %s: %w", approval.RevisionID, err)
+		return RunInput{}, errors.Errorf("read plan revision %s: %w", approval.RevisionID, err)
 	}
 	if !ok || rev.SHA256 != approval.SHA256 {
-		return RunInput{}, fmt.Errorf("approval %s names no pinned revision %s", approval.ID, approval.RevisionID)
+		return RunInput{}, errors.Errorf("approval %s names no pinned revision %s", approval.ID, approval.RevisionID)
 	}
 	plan, err := s.deps.Blobs.Get(rev.SHA256, domain.LadoPlanMaxBytes)
 	if err != nil {
-		return RunInput{}, fmt.Errorf("read the pinned plan of revision %s: %w", rev.ID, err)
+		return RunInput{}, errors.Errorf("read the pinned plan of revision %s: %w", rev.ID, err)
 	}
 	var planFile string
 	if s.deps.DataDir != "" {
@@ -82,14 +82,14 @@ func (s *Service) RunInput(ctx context.Context, task domain.LadoTask) (RunInput,
 	// The revision keeps the hash of its request's issue snapshot.
 	issue, err := s.pinnedIssue(rev.IssueSnapshotSHA256)
 	if err != nil {
-		return RunInput{}, fmt.Errorf("read the pinned issue of revision %s: %w", rev.ID, err)
+		return RunInput{}, errors.Errorf("read the pinned issue of revision %s: %w", rev.ID, err)
 	}
 	snapshot, ok, err := s.deps.Store.LadoPolicySnapshot(ctx, approval.ID)
 	if err != nil {
-		return RunInput{}, fmt.Errorf("read the rule snapshot of approval %s: %w", approval.ID, err)
+		return RunInput{}, errors.Errorf("read the rule snapshot of approval %s: %w", approval.ID, err)
 	}
 	if !ok {
-		return RunInput{}, fmt.Errorf("approval %s has no rule snapshot", approval.ID)
+		return RunInput{}, errors.Errorf("approval %s has no rule snapshot", approval.ID)
 	}
 	// The snapshot counts the trusted comments it left out, not the
 	// untrusted ones.
@@ -110,14 +110,14 @@ func (s *Service) RunInput(ctx context.Context, task domain.LadoTask) (RunInput,
 func (s *Service) RevisionPaths(ctx context.Context, id domain.LadoPlanRevisionID) ([]string, error) {
 	rev, ok, err := s.deps.Store.LadoPlanRevision(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("read plan revision %s: %w", id, err)
+		return nil, errors.Errorf("read plan revision %s: %w", id, err)
 	}
 	if !ok {
-		return nil, fmt.Errorf("plan revision %s not found", id)
+		return nil, errors.Errorf("plan revision %s not found", id)
 	}
 	content, err := s.deps.Blobs.Get(rev.SHA256, domain.LadoPlanMaxBytes)
 	if err != nil {
-		return nil, fmt.Errorf("read the pinned plan of revision %s: %w", id, err)
+		return nil, errors.Errorf("read the pinned plan of revision %s: %w", id, err)
 	}
 	plan, _ := domain.ParseLadoPlan(content, domain.LadoPlanExpectations{})
 	return plan.AffectedPaths, nil

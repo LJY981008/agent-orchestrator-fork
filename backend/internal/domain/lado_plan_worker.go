@@ -10,7 +10,6 @@ package domain
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -19,6 +18,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoPlanRequestKind says who writes a request's plan.
@@ -295,23 +296,23 @@ var ErrLadoPlanFindingsInvalid = errors.New("invalid plan findings")
 // and fields over their length.
 func ValidateLadoPlanFindings(findings []LadoPlanFinding) error {
 	if len(findings) > LadoPlanFindingsMax {
-		return fmt.Errorf("%w: at most %d findings, got %d", ErrLadoPlanFindingsInvalid, LadoPlanFindingsMax, len(findings))
+		return errors.Errorf("%w: at most %d findings, got %d", ErrLadoPlanFindingsInvalid, LadoPlanFindingsMax, len(findings))
 	}
 	seen := map[string]bool{}
 	for i, f := range findings {
 		switch {
 		case !ladoFindingID.MatchString(f.ID):
-			return fmt.Errorf("%w: finding %d has the id %q; use a short word such as C1", ErrLadoPlanFindingsInvalid, i+1, f.ID)
+			return errors.Errorf("%w: finding %d has the id %q; use a short word such as C1", ErrLadoPlanFindingsInvalid, i+1, f.ID)
 		case seen[f.ID]:
-			return fmt.Errorf("%w: the id %s repeats", ErrLadoPlanFindingsInvalid, f.ID)
+			return errors.Errorf("%w: the id %s repeats", ErrLadoPlanFindingsInvalid, f.ID)
 		case f.Severity != LadoFindingP1 && f.Severity != LadoFindingMajor && f.Severity != LadoFindingMinor:
-			return fmt.Errorf("%w: finding %s has the severity %q; use P1, major or minor", ErrLadoPlanFindingsInvalid, f.ID, f.Severity)
+			return errors.Errorf("%w: finding %s has the severity %q; use P1, major or minor", ErrLadoPlanFindingsInvalid, f.ID, f.Severity)
 		case strings.TrimSpace(f.Title) == "" || utf8.RuneCountInString(f.Title) > ladoFindingTitleRunes:
-			return fmt.Errorf("%w: finding %s needs a title of at most %d characters", ErrLadoPlanFindingsInvalid, f.ID, ladoFindingTitleRunes)
+			return errors.Errorf("%w: finding %s needs a title of at most %d characters", ErrLadoPlanFindingsInvalid, f.ID, ladoFindingTitleRunes)
 		}
 		for _, field := range []string{f.FailureScenario, f.Where, f.Suggestion} {
 			if utf8.RuneCountInString(field) > ladoFindingFieldRunes {
-				return fmt.Errorf("%w: finding %s has a field over %d characters", ErrLadoPlanFindingsInvalid, f.ID, ladoFindingFieldRunes)
+				return errors.Errorf("%w: finding %s has a field over %d characters", ErrLadoPlanFindingsInvalid, f.ID, ladoFindingFieldRunes)
 			}
 		}
 		seen[f.ID] = true
@@ -400,18 +401,18 @@ var ErrLadoPlanReviewSettingsInvalid = errors.New("invalid plan review settings"
 // hold.
 func (s LadoPlanReviewSettings) Validate() error {
 	if s.MaxPaths < 1 || s.MaxPaths > LadoPlanReviewMaxPaths {
-		return fmt.Errorf("%w: maxPaths must be 1 to %d, got %d", ErrLadoPlanReviewSettingsInvalid, LadoPlanReviewMaxPaths, s.MaxPaths)
+		return errors.Errorf("%w: maxPaths must be 1 to %d, got %d", ErrLadoPlanReviewSettingsInvalid, LadoPlanReviewMaxPaths, s.MaxPaths)
 	}
 	for kind, globs := range s.Patterns {
 		if !slices.Contains(LadoChangeKinds, kind) {
-			return fmt.Errorf("%w: unknown change kind %q", ErrLadoPlanReviewSettingsInvalid, kind)
+			return errors.Errorf("%w: unknown change kind %q", ErrLadoPlanReviewSettingsInvalid, kind)
 		}
 		if len(globs) > LadoProtectedPathsMax {
-			return fmt.Errorf("%w: at most %d globs for %s", ErrLadoPlanReviewSettingsInvalid, LadoProtectedPathsMax, kind)
+			return errors.Errorf("%w: at most %d globs for %s", ErrLadoPlanReviewSettingsInvalid, LadoProtectedPathsMax, kind)
 		}
 		for _, glob := range globs {
 			if glob == "" || strings.TrimSpace(glob) != glob || !validLadoAffectedPath(glob) {
-				return fmt.Errorf("%w: %s glob %q", ErrLadoPlanReviewSettingsInvalid, kind, glob)
+				return errors.Errorf("%w: %s glob %q", ErrLadoPlanReviewSettingsInvalid, kind, glob)
 			}
 		}
 	}
