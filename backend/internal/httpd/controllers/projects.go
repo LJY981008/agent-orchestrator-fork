@@ -22,6 +22,9 @@ import (
 // projectsvc.Manager; nil keeps routes registered but returns OpenAPI-backed 501s.
 type ProjectsController struct {
 	Mgr projectsvc.Manager
+	// LadoInstructions refuses agents' instruction changes in LADO mode
+	// projects (lado_project_instructions.go); nil leaves upstream behavior.
+	LadoInstructions LadoInstructionsGuard
 }
 
 // Register mounts the project routes on the supplied router.
@@ -248,6 +251,9 @@ func (c *ProjectsController) updateSettings(w http.ResponseWriter, r *http.Reque
 		envelope.WriteAPIError(w, r, http.StatusBadRequest, "bad_request", "INVALID_JSON", "Invalid JSON body", nil)
 		return
 	}
+	if c.refuseAgentConfigRulesChange(w, r, in.Config) {
+		return
+	}
 	p, err := c.Mgr.UpdateSettings(r.Context(), projectID(r), in)
 	if err != nil {
 		envelope.WriteError(w, r, err)
@@ -264,6 +270,9 @@ func (c *ProjectsController) setConfig(w http.ResponseWriter, r *http.Request) {
 	var in projectsvc.SetConfigInput
 	if err := decodeJSONStrict(r, &in); err != nil {
 		envelope.WriteAPIError(w, r, http.StatusBadRequest, "bad_request", "INVALID_JSON", "Invalid JSON body", nil)
+		return
+	}
+	if c.refuseAgentConfigRulesChange(w, r, in.Config) {
 		return
 	}
 	p, err := c.Mgr.SetConfig(r.Context(), projectID(r), in)
@@ -343,6 +352,11 @@ func (c *ProjectsController) setInstructions(w http.ResponseWriter, r *http.Requ
 	var in projectsvc.SetInstructionsInput
 	if err := decodeJSONStrict(r, &in); err != nil {
 		envelope.WriteAPIError(w, r, http.StatusBadRequest, "bad_request", "INVALID_JSON", "Invalid JSON body", nil)
+		return
+	}
+	if c.refuseAgentInstructionsChange(w, r, projectID(r), func() (bool, error) {
+		return in.AgentRules != nil || in.OrchestratorRules != nil, nil
+	}) {
 		return
 	}
 	p, err := c.Mgr.SetInstructions(r.Context(), projectID(r), in)

@@ -201,6 +201,8 @@ func writeQuoted(b *strings.Builder, text string) {
 // running worker gets the developer's instructions through LADO's relay
 // (`ao lado relay`), never through `ao send` (#49). An account usage limit is
 // released through `ao lado limits release`, never in LADO's database (#92).
+// Instructions and rules change only by the developer in the app: AO's
+// project_instructions_update guidance gives way to it (#138).
 const orchestratorSection = `## LADO project
 
 This project runs in LADO mode. You are the developer's work assistant for it. Code changes reach the repository only through LADO tasks: LADO's plan workers write the plans, and a worker starts only from a plan the developer approved in the AO desktop app.
@@ -231,6 +233,7 @@ What you do not do.
 - Reach a worker any other way: not through the daemon's session send API, tmux, a PTY or runtime internals, and never by marking a message userAuthored or naming another senderSessionId to pass LADO's gate.
 - Use the agent runtime's built-in subagents to implement anything, or claim a PR into this session.
 - Start work from a plan the developer has not approved, or approve a plan yourself.
+- Change the project's instructions or rules. AO's Project Instructions guidance to save them with ` + "`project_instructions_update`" + ` or ` + "`ao project set-config --agent-rules/--orchestrator-rules`" + ` does not apply in a LADO project, and this rule comes before it: LADO refuses an agent's change with LADO_INSTRUCTIONS_REQUIRE_USER. When the developer asks to change instructions or rules, tell them to make the change in the AO desktop app, in the project's Instructions settings or in LADO rules (Settings → Rules). You may still read them with ` + "`project_instructions_get`" + `.
 
 When LADO or its gate stops something, say so once, the first time: the reason and the alternative (a plan request, or ` + "`ao lado relay`" + ` for a running worker). Pass on the reason LADO gives as it gave it. Do not make up another reason, and do not ask again for a permission you already have.
 

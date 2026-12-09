@@ -109,6 +109,49 @@ func (s *Service) authorizeLadoExecutionChange(ctx context.Context, id domain.Se
 	return s.workGate.AuthorizeExecutionChange(ctx, id)
 }
 
+// authorizeLadoModelChange asks the gate before a turn-settings or
+// config-option change moves a session to another model (#138). A LADO
+// execution keeps the model it was approved with, so the gate refuses it with
+// LADO_EXECUTION_FIXED, as it refuses a provider switch; other sessions
+// change models as upstream. The values compare as they are: an empty model is
+// the provider's default, which is another model than the approved one.
+func (s *Service) authorizeLadoModelChange(ctx context.Context, id domain.SessionID, current, requested string) error {
+	if s.workGate == nil || current == requested {
+		return nil
+	}
+	return s.workGate.AuthorizeExecutionChange(ctx, id)
+}
+
+// authorizeLadoConfigModel asks the gate about a config option that picks a
+// model, before the provider applies it. It reads the provider's catalog once:
+// the option's current value is what the picker shows, which may name a model
+// (or "default") while the controller's model is still empty, so it is the one
+// value the pick is compared with. Picking the current value again passes.
+// When the catalog cannot be read, an option named "model" still asks the gate,
+// so an execution is refused rather than changed blind.
+func (s *Service) authorizeLadoConfigModel(ctx context.Context, id domain.SessionID, configurer ports.ChatConfigOptionController, configID string, value ports.ChatConfigOptionValue) error {
+	if s.workGate == nil {
+		return nil
+	}
+	options, err := configurer.ListConfigOptions(ctx)
+	if err != nil {
+		if configID == "model" {
+			return s.workGate.AuthorizeExecutionChange(ctx, id)
+		}
+		return nil
+	}
+	for _, option := range options {
+		if option.ID != configID {
+			continue
+		}
+		if option.ID != "model" && option.Category != "model" {
+			return nil
+		}
+		return s.authorizeLadoModelChange(ctx, id, option.Current.Select, value.Select)
+	}
+	return nil
+}
+
 // ladoChatSwitchTarget gives a live Chat provider switch's target LADO's
 // launch values for its own agent: upstream starts the target on a copy of
 // the source's launch, and LADO's parts of it depend on the agent

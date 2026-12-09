@@ -3131,6 +3131,10 @@ func (s *Service) SetConfigOption(
 	}
 	controller.configMu.Lock()
 	defer controller.configMu.Unlock()
+	// LADO fork: an execution keeps its approved model (lado_gate.go).
+	if err := s.authorizeLadoConfigModel(ctx, id, configurer, configID, value); err != nil {
+		return nil, err
+	}
 	previous := controller.Settings()
 	options, err := configurer.SetConfigOption(ctx, configID, value)
 	if err != nil {
@@ -3347,6 +3351,10 @@ func (s *Service) SetTurnSettings(
 		return domain.ConversationSettings{}, err
 	}
 	defer release()
+	// LADO fork: an execution keeps its approved model (lado_gate.go).
+	if err := s.authorizeLadoModelChange(ctx, id, controller.Settings().Model, settings.Model); err != nil {
+		return domain.ConversationSettings{}, err
+	}
 	return s.setTurnSettings(ctx, controller, domain.SessionConversationOwner(id), settings)
 }
 
