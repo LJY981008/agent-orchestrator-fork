@@ -805,3 +805,34 @@ func TestLadoIssueRepo(t *testing.T) {
 		t.Fatalf("LadoIssueRepo = %+v, want %+v", got, want)
 	}
 }
+
+// Issue #134: the issue must read as the valid newest approval accepted it,
+// otherwise as the latest revision pinned it.
+func TestLadoTaskPlanExpectedIssueSHA256(t *testing.T) {
+	pinned, accepted := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	rev := domain.LadoPlanRevision{ID: "lado-plan-2", SHA256: strings.Repeat("c", 64), IssueSnapshotSHA256: pinned}
+	approval := domain.LadoPlanApproval{ID: "lado-approval-1", RevisionID: rev.ID, SHA256: rev.SHA256}
+	acceptedBy := func(a domain.LadoPlanApproval) domain.LadoPlanApproval {
+		a.AcceptedIssueSHA256 = accepted
+		return a
+	}
+	newer := rev
+	newer.ID, newer.SHA256 = "lado-plan-3", strings.Repeat("d", 64)
+	for _, tc := range []struct {
+		name string
+		plan domain.LadoTaskPlan
+		want string
+	}{
+		{"no approval", domain.LadoTaskPlan{Latest: rev}, pinned},
+		{"an approval that accepted nothing", domain.LadoTaskPlan{Latest: rev, Approval: approval}, pinned},
+		{"an approval that accepted a change", domain.LadoTaskPlan{Latest: rev, Approval: acceptedBy(approval)}, accepted},
+		{"an accepting approval of an older revision", domain.LadoTaskPlan{Latest: newer, Approval: acceptedBy(approval)}, pinned},
+		{"no revision", domain.LadoTaskPlan{Approval: acceptedBy(approval)}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.plan.ExpectedIssueSHA256(); got != tc.want {
+				t.Fatalf("ExpectedIssueSHA256 = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

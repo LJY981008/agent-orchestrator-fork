@@ -114,26 +114,26 @@ INSERT INTO lado_presence_proofs (nonce, action, subject_id, dev, expires_at, us
 VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: InsertLadoPlanApproval :one
-INSERT INTO lado_plan_approvals (id, revision_id, task_id, sha256, proof_nonce, approved_at)
-VALUES (?, ?, ?, ?, ?, ?)
-RETURNING id, revision_id, task_id, sha256, proof_nonce, approved_at;
+INSERT INTO lado_plan_approvals (id, revision_id, task_id, sha256, proof_nonce, approved_at, accepted_issue_snapshot_sha256)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+RETURNING id, revision_id, task_id, sha256, proof_nonce, approved_at, accepted_issue_snapshot_sha256;
 
 -- name: GetLatestLadoPlanApproval :one
-SELECT id, revision_id, task_id, sha256, proof_nonce, approved_at
+SELECT id, revision_id, task_id, sha256, proof_nonce, approved_at, accepted_issue_snapshot_sha256
 FROM lado_plan_approvals
 WHERE task_id = ?
 ORDER BY approved_at DESC, id DESC
 LIMIT 1;
 
 -- name: ListLadoPlanApprovalsByProject :many
-SELECT a.id, a.revision_id, a.task_id, a.sha256, a.proof_nonce, a.approved_at
+SELECT a.id, a.revision_id, a.task_id, a.sha256, a.proof_nonce, a.approved_at, a.accepted_issue_snapshot_sha256
 FROM lado_plan_approvals a
 JOIN lado_tasks t ON t.id = a.task_id
 WHERE t.project_id = ?
 ORDER BY a.task_id, a.approved_at, a.id;
 
 -- name: ListLadoPlanApprovalsByTask :many
-SELECT id, revision_id, task_id, sha256, proof_nonce, approved_at
+SELECT id, revision_id, task_id, sha256, proof_nonce, approved_at, accepted_issue_snapshot_sha256
 FROM lado_plan_approvals
 WHERE task_id = ?
 ORDER BY approved_at, id;

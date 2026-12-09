@@ -287,6 +287,115 @@ func TestIssueEditedAfterApprovalNeedsReview(t *testing.T) {
 	})
 }
 
+// liveIssueSHA is the snapshot sha256 IssueCheck gives the fixture's issue
+// as it reads now.
+func liveIssueSHA(f *fixture) string {
+	snapshot, _ := domain.NewLadoIssueSnapshot(f.tasks.live.ID, f.tasks.live.Title, f.tasks.live.Body, f.tasks.comments)
+	return snapshot.SHA256()
+}
+
+// Issue #134: an approval that accepted the issue as it changed after the
+// plan was made dispatches while the issue still reads as accepted; a change
+// after that needs a new approval, and so does one no approval accepted.
+func TestIssueChangeAcceptedAtApproval(t *testing.T) {
+	comment := domain.LadoIssueComment{ID: "901", Author: "maintainer", AuthorTrusted: true, CreatedAt: t0.Add(-time.Minute), Body: "Decision noted: 60 minutes."}
+	accept := func(f *fixture, approval domain.LadoPlanApproval) {
+		task := testTask()
+		task.Plan.Approval = approval
+		f.store.setTask(task)
+	}
+	accepted := func(f *fixture) domain.LadoPlanApproval {
+		approval := testApproval()
+		approval.AcceptedIssueSHA256 = liveIssueSHA(f)
+		return approval
+	}
+	for _, c := range []struct {
+		name    string
+		arrange func(*fixture)
+		// edited is the review reason; empty when the worker starts.
+		edited string
+	}{
+		{"the issue reads as accepted", func(f *fixture) {
+			f.tasks.comments = []domain.LadoIssueComment{comment}
+			accept(f, accepted(f))
+		}, ""},
+		{"the issue changed again after the approval", func(f *fixture) {
+			f.tasks.comments = []domain.LadoIssueComment{comment}
+			accept(f, accepted(f))
+			f.tasks.live.Body += " Also on mobile."
+		}, domain.LadoReviewIssueEdited},
+		{"a comment edited after the approval", func(f *fixture) {
+			f.tasks.comments = []domain.LadoIssueComment{comment}
+			accept(f, accepted(f))
+			f.tasks.comments[0].Body = "Decision noted: 90 minutes."
+		}, domain.LadoReviewIssueEdited},
+		{"the issue went back to the plan's", func(f *fixture) {
+			f.tasks.comments = []domain.LadoIssueComment{comment}
+			accept(f, accepted(f))
+			f.tasks.comments = nil
+		}, domain.LadoReviewIssueEdited},
+		{"no change accepted", func(f *fixture) {
+			f.tasks.comments = []domain.LadoIssueComment{comment}
+		}, domain.LadoReviewIssueEdited},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			c.arrange(f)
+			f.store.add(testEntry("entry-1", t0.Add(-10*time.Minute)))
+
+			f.tick(t, t0)
+
+			e := f.store.entry("entry-1")
+			spawned := f.sessions.spawned()
+			if c.edited == "" {
+				if len(spawned) != 1 {
+					t.Fatalf("spawned %d workers, want one: entry = %+v", len(spawned), e)
+				}
+				return
+			}
+			if e.State(t0) != domain.LadoQueueReviewRequired || e.ReviewRequiredReason != c.edited {
+				t.Fatalf("entry = %+v, want review required for %s", e, c.edited)
+			}
+			if len(spawned) != 0 {
+				t.Fatalf("spawned %d workers, want none", len(spawned))
+			}
+		})
+	}
+
+	// The developer ignored a change, the rules changed before the dispatch,
+	// and the developer approved the same revision again without accepting
+	// anything: the new approval carries the accepted snapshot, so the worker
+	// starts.
+	t.Run("an approval of the same revision that carried the accepted snapshot", func(t *testing.T) {
+		f := newFixture(t)
+		f.tasks.comments = []domain.LadoIssueComment{comment}
+		first := accepted(f)
+		accept(f, first)
+		rules := f.policy.sha
+		f.policy.sha = strings.Repeat("0", 64)
+		f.store.add(testEntry("entry-1", t0.Add(-10*time.Minute)))
+
+		f.tick(t, t0)
+
+		if e := f.store.entry("entry-1"); e.State(t0) != domain.LadoQueueReviewRequired || e.ReviewRequiredReason != domain.LadoReviewRulesChanged {
+			t.Fatalf("entry = %+v, want review required for rules_changed", e)
+		}
+		f.policy.sha = rules
+		again := first
+		again.ID, again.ApprovedAt = "approval-2", t0.Add(time.Minute)
+		accept(f, again)
+		entry := testEntry("entry-2", t0.Add(time.Minute))
+		entry.PlanApprovalID = again.ID
+		f.store.add(entry)
+
+		f.tick(t, t0.Add(2*time.Minute))
+
+		if spawned := f.sessions.spawned(); len(spawned) != 1 {
+			t.Fatalf("spawned %d workers, want one: entry = %+v", len(spawned), f.store.entry("entry-2"))
+		}
+	})
+}
+
 // Gate 15: an agent that cannot run an execution blocks the task, and no
 // worker starts.
 func TestUnsupportedAgentBlocksWithoutSpawning(t *testing.T) {

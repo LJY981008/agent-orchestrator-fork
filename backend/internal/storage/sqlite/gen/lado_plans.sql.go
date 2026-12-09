@@ -308,7 +308,7 @@ func (q *Queries) GetLadoPlanRevisionMetrics(ctx context.Context, revisionID str
 }
 
 const getLatestLadoPlanApproval = `-- name: GetLatestLadoPlanApproval :one
-SELECT id, revision_id, task_id, sha256, proof_nonce, approved_at
+SELECT id, revision_id, task_id, sha256, proof_nonce, approved_at, accepted_issue_snapshot_sha256
 FROM lado_plan_approvals
 WHERE task_id = ?
 ORDER BY approved_at DESC, id DESC
@@ -325,6 +325,7 @@ func (q *Queries) GetLatestLadoPlanApproval(ctx context.Context, taskID string) 
 		&i.Sha256,
 		&i.ProofNonce,
 		&i.ApprovedAt,
+		&i.AcceptedIssueSnapshotSha256,
 	)
 	return i, err
 }
@@ -361,18 +362,19 @@ func (q *Queries) GetLatestLadoPlanRevision(ctx context.Context, taskID string) 
 }
 
 const insertLadoPlanApproval = `-- name: InsertLadoPlanApproval :one
-INSERT INTO lado_plan_approvals (id, revision_id, task_id, sha256, proof_nonce, approved_at)
-VALUES (?, ?, ?, ?, ?, ?)
-RETURNING id, revision_id, task_id, sha256, proof_nonce, approved_at
+INSERT INTO lado_plan_approvals (id, revision_id, task_id, sha256, proof_nonce, approved_at, accepted_issue_snapshot_sha256)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+RETURNING id, revision_id, task_id, sha256, proof_nonce, approved_at, accepted_issue_snapshot_sha256
 `
 
 type InsertLadoPlanApprovalParams struct {
-	ID         string
-	RevisionID string
-	TaskID     string
-	Sha256     string
-	ProofNonce string
-	ApprovedAt time.Time
+	ID                          string
+	RevisionID                  string
+	TaskID                      string
+	Sha256                      string
+	ProofNonce                  string
+	ApprovedAt                  time.Time
+	AcceptedIssueSnapshotSha256 string
 }
 
 func (q *Queries) InsertLadoPlanApproval(ctx context.Context, arg InsertLadoPlanApprovalParams) (LadoPlanApproval, error) {
@@ -383,6 +385,7 @@ func (q *Queries) InsertLadoPlanApproval(ctx context.Context, arg InsertLadoPlan
 		arg.Sha256,
 		arg.ProofNonce,
 		arg.ApprovedAt,
+		arg.AcceptedIssueSnapshotSha256,
 	)
 	var i LadoPlanApproval
 	err := row.Scan(
@@ -392,6 +395,7 @@ func (q *Queries) InsertLadoPlanApproval(ctx context.Context, arg InsertLadoPlan
 		&i.Sha256,
 		&i.ProofNonce,
 		&i.ApprovedAt,
+		&i.AcceptedIssueSnapshotSha256,
 	)
 	return i, err
 }
@@ -587,7 +591,7 @@ func (q *Queries) InsertLadoPresenceProof(ctx context.Context, arg InsertLadoPre
 }
 
 const listLadoPlanApprovalsByProject = `-- name: ListLadoPlanApprovalsByProject :many
-SELECT a.id, a.revision_id, a.task_id, a.sha256, a.proof_nonce, a.approved_at
+SELECT a.id, a.revision_id, a.task_id, a.sha256, a.proof_nonce, a.approved_at, a.accepted_issue_snapshot_sha256
 FROM lado_plan_approvals a
 JOIN lado_tasks t ON t.id = a.task_id
 WHERE t.project_id = ?
@@ -610,6 +614,7 @@ func (q *Queries) ListLadoPlanApprovalsByProject(ctx context.Context, projectID 
 			&i.Sha256,
 			&i.ProofNonce,
 			&i.ApprovedAt,
+			&i.AcceptedIssueSnapshotSha256,
 		); err != nil {
 			return nil, err
 		}
@@ -625,7 +630,7 @@ func (q *Queries) ListLadoPlanApprovalsByProject(ctx context.Context, projectID 
 }
 
 const listLadoPlanApprovalsByTask = `-- name: ListLadoPlanApprovalsByTask :many
-SELECT id, revision_id, task_id, sha256, proof_nonce, approved_at
+SELECT id, revision_id, task_id, sha256, proof_nonce, approved_at, accepted_issue_snapshot_sha256
 FROM lado_plan_approvals
 WHERE task_id = ?
 ORDER BY approved_at, id
@@ -647,6 +652,7 @@ func (q *Queries) ListLadoPlanApprovalsByTask(ctx context.Context, taskID string
 			&i.Sha256,
 			&i.ProofNonce,
 			&i.ApprovedAt,
+			&i.AcceptedIssueSnapshotSha256,
 		); err != nil {
 			return nil, err
 		}

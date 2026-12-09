@@ -92,6 +92,18 @@ func (p LadoTaskPlan) ApprovalValid() bool {
 	return p.Latest.ID != "" && p.Approval.RevisionID == p.Latest.ID && p.Approval.SHA256 == p.Latest.SHA256
 }
 
+// ExpectedIssueSHA256 is the issue snapshot sha256 the task's issue must
+// still read as for the plan to run: the snapshot the valid newest approval
+// accepted when it has one (issue #134), otherwise the one the latest
+// revision was made from. An approval that no longer covers the latest
+// revision accepts nothing.
+func (p LadoTaskPlan) ExpectedIssueSHA256() string {
+	if p.ApprovalValid() && p.Approval.AcceptedIssueSHA256 != "" {
+		return p.Approval.AcceptedIssueSHA256
+	}
+	return p.Latest.IssueSnapshotSHA256
+}
+
 // RequestPending reports whether the newest plan request still waits for a
 // revision: no revision came after it and LADO has not given up delivering it.
 func (p LadoTaskPlan) RequestPending() bool {
