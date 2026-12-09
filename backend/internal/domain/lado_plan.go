@@ -264,6 +264,12 @@ type LadoPlanApproval struct {
 	// (docs/LJY-PRD/adr/0002-human-presence-approval-channel.md).
 	ProofNonce string
 	ApprovedAt time.Time
+	// AcceptedIssueSHA256 is the sha256 of the issue snapshot the developer
+	// accepted with this approval: the issue changed after the plan was made
+	// and the developer judged the change did not affect it (issue #134).
+	// Empty means the approval accepted no change, so the issue must still
+	// read as the revision pinned it (LadoTaskPlan.ExpectedIssueSHA256).
+	AcceptedIssueSHA256 string
 }
 
 // LadoPlanProblem is one thing wrong with a plan file. Code is stable, so the

@@ -278,12 +278,13 @@ func (s *Store) ApproveLadoPlan(ctx context.Context, approval domain.LadoPlanApp
 			return err
 		}
 		row, err := q.InsertLadoPlanApproval(ctx, gen.InsertLadoPlanApprovalParams{
-			ID:         string(approval.ID),
-			RevisionID: string(approval.RevisionID),
-			TaskID:     string(approval.TaskID),
-			Sha256:     approval.SHA256,
-			ProofNonce: proof.Nonce,
-			ApprovedAt: approval.ApprovedAt.UTC(),
+			ID:                          string(approval.ID),
+			RevisionID:                  string(approval.RevisionID),
+			TaskID:                      string(approval.TaskID),
+			Sha256:                      approval.SHA256,
+			ProofNonce:                  proof.Nonce,
+			ApprovedAt:                  approval.ApprovedAt.UTC(),
+			AcceptedIssueSnapshotSha256: approval.AcceptedIssueSHA256,
 		})
 		if err != nil {
 			return err
@@ -659,12 +660,13 @@ func ladoPlanRevisionFromGen(row gen.LadoPlanRevision) domain.LadoPlanRevision {
 
 func ladoPlanApprovalFromGen(row gen.LadoPlanApproval) domain.LadoPlanApproval {
 	return domain.LadoPlanApproval{
-		ID:         domain.LadoPlanApprovalID(row.ID),
-		RevisionID: domain.LadoPlanRevisionID(row.RevisionID),
-		TaskID:     domain.LadoTaskID(row.TaskID),
-		SHA256:     row.Sha256,
-		ProofNonce: row.ProofNonce,
-		ApprovedAt: row.ApprovedAt.UTC(),
+		ID:                  domain.LadoPlanApprovalID(row.ID),
+		RevisionID:          domain.LadoPlanRevisionID(row.RevisionID),
+		TaskID:              domain.LadoTaskID(row.TaskID),
+		SHA256:              row.Sha256,
+		ProofNonce:          row.ProofNonce,
+		ApprovedAt:          row.ApprovedAt.UTC(),
+		AcceptedIssueSHA256: row.AcceptedIssueSnapshotSha256,
 	}
 }
 

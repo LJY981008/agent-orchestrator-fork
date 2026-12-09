@@ -936,12 +936,13 @@ type LadoPartRunRepo struct {
 }
 
 type LadoPlanApproval struct {
-	ID         string
-	RevisionID string
-	TaskID     string
-	Sha256     string
-	ProofNonce string
-	ApprovedAt time.Time
+	ID                          string
+	RevisionID                  string
+	TaskID                      string
+	Sha256                      string
+	ProofNonce                  string
+	ApprovedAt                  time.Time
+	AcceptedIssueSnapshotSha256 string
 }
 
 type LadoPlanCritique struct {
