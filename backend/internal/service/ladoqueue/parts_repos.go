@@ -260,7 +260,7 @@ func (s *Service) finishMergeRepos(ctx context.Context, r *partRun, i int) error
 			}
 		}
 		message := fmt.Sprintf("chore(lado): 파트 %s(%s)를 %s 통합 브랜치에 병합", part.PartID, oneLine(part.Title), folder)
-		merged, err := s.deps.PartGit.Merge(ctx, repo.Dir, row.MergeFromSHA, row.MergeTipSHA, message)
+		merged, generated, err := s.mergeTip(ctx, r, repo.Dir, repo.Relative, row.MergeFromSHA, row.MergeTipSHA, message)
 		if errors.Is(err, errMergeConflict) {
 			next := *part
 			next.State, next.MergeSessionID, next.MergeBranch, next.MergeRepo = domain.LadoPartConflict, "", "", strings.Trim(repo.Relative, "/")
@@ -282,7 +282,7 @@ func (s *Service) finishMergeRepos(ctx context.Context, r *partRun, i int) error
 			return err
 		}
 		row.MergedSHA = merged
-		if err := s.recordRepoMerge(ctx, r, i, k, *part, row, row.MergeFromSHA, nil); err != nil {
+		if err := s.recordRepoMerge(ctx, r, i, k, *part, row, row.MergeFromSHA, generatedDetail(nil, inFolder(repo.Relative, generated))); err != nil {
 			return err
 		}
 	}
@@ -334,6 +334,7 @@ func (s *Service) fastForwardRepo(ctx context.Context, r *partRun, i int, note s
 		return s.failRun(ctx, r, part.PartID, "the integration branch in "+folder+" moved outside LADO")
 	}
 	head := tip
+	var generated []string
 	ahead, err := s.deps.PartGit.IsAncestor(ctx, repo.Dir, current, tip)
 	if err != nil {
 		return err
@@ -345,7 +346,8 @@ func (s *Service) fastForwardRepo(ctx context.Context, r *partRun, i int, note s
 		}
 	case !ahead:
 		message := fmt.Sprintf("chore(lado): 파트 %s(%s)의 충돌 해결을 %s 통합 브랜치에 병합", part.PartID, oneLine(part.Title), folder)
-		merged, err := s.deps.PartGit.Merge(ctx, repo.Dir, current, tip, message)
+		merged, kept, err := s.mergeTip(ctx, r, repo.Dir, repo.Relative, current, tip, message)
+		generated = kept
 		if errors.Is(err, errMergeConflict) {
 			return s.mergeAttemptFailed(ctx, r, i, "the merge worker's branch conflicts with what merged meanwhile")
 		}
@@ -362,7 +364,8 @@ func (s *Service) fastForwardRepo(ctx context.Context, r *partRun, i int, note s
 		// The integration worker reads how the conflict was resolved.
 		next.Summary = strings.TrimSpace(next.Summary + " Merge worker: " + note)
 	}
-	if err := s.recordRepoMerge(ctx, r, i, k, next, row, current, map[string]any{"mergeWorker": part.MergeSessionID}); err != nil {
+	extra := generatedDetail(map[string]any{"mergeWorker": part.MergeSessionID}, inFolder(repo.Relative, generated))
+	if err := s.recordRepoMerge(ctx, r, i, k, next, row, current, extra); err != nil {
 		return err
 	}
 	return s.mergeRest(ctx, r, i)
@@ -375,6 +378,20 @@ func (s *Service) mergeRest(ctx context.Context, r *partRun, i int) error {
 		return nil
 	}
 	return s.finishMergeRepos(ctx, r, i)
+}
+
+// inFolder names files of the repository at relative by their place in the
+// project's folder, as "back/x.go" (#64).
+func inFolder(relative string, files []string) []string {
+	relative = strings.Trim(relative, "/")
+	if relative == "" || len(files) == 0 {
+		return files
+	}
+	out := make([]string, len(files))
+	for i, f := range files {
+		out[i] = relative + "/" + f
+	}
+	return out
 }
 
 // recordRepoMerge stores the part's merge in the run's repository k, row,
