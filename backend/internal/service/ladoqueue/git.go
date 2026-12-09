@@ -2,14 +2,13 @@ package ladoqueue
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
 
@@ -43,22 +42,22 @@ func (execGit) RevParse(ctx context.Context, dir, ref string) (string, error) {
 		err = errors.New("no output")
 	}
 	if err != nil {
-		return "", fmt.Errorf("%s names no commit in %s: %w", ref, dir, err)
+		return "", errors.Errorf("%s names no commit in %s: %w", ref, dir, err)
 	}
 	return sha, nil
 }
 
 func (execGit) CountCommits(ctx context.Context, dir, from, to string) (int, error) {
 	if !commitID.MatchString(from) || !commitID.MatchString(to) {
-		return 0, fmt.Errorf("count the commits from %q to %q: not commit ids", from, to)
+		return 0, errors.Errorf("count the commits from %q to %q: not commit ids", from, to)
 	}
 	out, err := runGit(ctx, dir, "rev-list", "--count", "--end-of-options", from+".."+to, "--")
 	if err != nil {
-		return 0, fmt.Errorf("count the commits from %s to %s in %s: %w", from, to, dir, err)
+		return 0, errors.Errorf("count the commits from %s to %s in %s: %w", from, to, dir, err)
 	}
 	n, err := strconv.Atoi(out)
 	if err != nil {
-		return 0, fmt.Errorf("count the commits from %s to %s in %s: %w", from, to, dir, err)
+		return 0, errors.Errorf("count the commits from %s to %s in %s: %w", from, to, dir, err)
 	}
 	return n, nil
 }
@@ -93,7 +92,7 @@ func runGit(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=Never")
 	out, err := cmd.Output()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return "", fmt.Errorf("git %s gave no answer within %s", args[0], gitTimeout)
+		return "", errors.Errorf("git %s gave no answer within %s", args[0], gitTimeout)
 	}
 	if err != nil {
 		return "", err

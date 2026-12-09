@@ -11,7 +11,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
 )
 
@@ -211,7 +211,7 @@ func (s *Service) verifyHeadIn(ctx context.Context, exec domain.LadoExecution, o
 	}
 	previous, found, err := s.deps.Store.GetLadoVerification(ctx, exec.SessionID, in.head)
 	if err != nil {
-		return domain.LadoVerification{}, in, fmt.Errorf("read the record of head %s: %w", in.head, err)
+		return domain.LadoVerification{}, in, errors.Errorf("read the record of head %s: %w", in.head, err)
 	}
 	if found && previous.Notified != nil {
 		record.Notified = previous.Notified
@@ -221,7 +221,7 @@ func (s *Service) verifyHeadIn(ctx context.Context, exec domain.LadoExecution, o
 			ev.links[i].ID, ev.links[i].CreatedAt = "lado-evidence-"+s.deps.NewID(), now
 		}
 		if err := s.deps.Store.ReplaceLadoEvidenceLinks(ctx, exec.SessionID, in.head, ev.links); err != nil {
-			return domain.LadoVerification{}, in, fmt.Errorf("store the evidence links of head %s: %w", in.head, err)
+			return domain.LadoVerification{}, in, errors.Errorf("store the evidence links of head %s: %w", in.head, err)
 		}
 	}
 	if opts.startWork {
@@ -231,7 +231,7 @@ func (s *Service) verifyHeadIn(ctx context.Context, exec domain.LadoExecution, o
 		record.Notified = s.requestResolve(ctx, in, record.Notified)   // LADO #85
 	}
 	if _, err := s.deps.Store.UpsertLadoVerification(ctx, record); err != nil {
-		return domain.LadoVerification{}, in, fmt.Errorf("store the record of head %s: %w", in.head, err)
+		return domain.LadoVerification{}, in, errors.Errorf("store the record of head %s: %w", in.head, err)
 	}
 	s.markVerified(ctx, record)
 	return record, in, nil
@@ -264,13 +264,13 @@ func (s *Service) storeRepoMissing(ctx context.Context, in headInputs, repo doma
 	}
 	previous, found, err := s.deps.Store.GetLadoVerification(ctx, in.exec.SessionID, in.head)
 	if err != nil {
-		return domain.LadoVerification{}, fmt.Errorf("read the record of head %s: %w", in.head, err)
+		return domain.LadoVerification{}, errors.Errorf("read the record of head %s: %w", in.head, err)
 	}
 	if found && previous.Notified != nil {
 		record.Notified = previous.Notified
 	}
 	if _, err := s.deps.Store.UpsertLadoVerification(ctx, record); err != nil {
-		return domain.LadoVerification{}, fmt.Errorf("store the record of head %s: %w", in.head, err)
+		return domain.LadoVerification{}, errors.Errorf("store the record of head %s: %w", in.head, err)
 	}
 	s.markVerified(ctx, record)
 	return record, nil
@@ -287,9 +287,9 @@ func (s *Service) headInputs(ctx context.Context, exec domain.LadoExecution, for
 	task, ok, err := s.deps.Tasks.LadoTask(ctx, exec.TaskID)
 	switch {
 	case err != nil:
-		return in, fmt.Errorf("read task %s: %w", exec.TaskID, err)
+		return in, errors.Errorf("read task %s: %w", exec.TaskID, err)
 	case !ok:
-		return in, fmt.Errorf("task %s not found", exec.TaskID)
+		return in, errors.Errorf("task %s not found", exec.TaskID)
 	}
 	in.task = task
 	in.target = cmp.Or(exec.PR.TargetBranch, exec.BaseBranch)
@@ -300,19 +300,19 @@ func (s *Service) headInputs(ctx context.Context, exec domain.LadoExecution, for
 		return in, err
 	}
 	if in.plan, err = s.deps.Plans.ApprovedPlan(ctx, exec.PlanRevisionID); err != nil {
-		return in, fmt.Errorf("read the approved plan: %w", err)
+		return in, errors.Errorf("read the approved plan: %w", err)
 	}
 	if in.validators, err = s.readValidators(ctx, exec); err != nil {
 		return in, err
 	}
 	commands, minutes, err := s.deps.Store.LadoProjectChecks(ctx, task.ProjectID)
 	if err != nil {
-		return in, fmt.Errorf("read the project's check commands: %w", err)
+		return in, errors.Errorf("read the project's check commands: %w", err)
 	}
 	in.commands, in.timeout = commands, time.Duration(minutes)*time.Minute
 	settings, err := s.deps.Store.LadoProjectSettings(ctx, task.ProjectID)
 	if err != nil {
-		return in, fmt.Errorf("read the project's LADO settings: %w", err)
+		return in, errors.Errorf("read the project's LADO settings: %w", err)
 	}
 	// #128: the project's generated files never overlap either, even when
 	// it set its own ignore globs.
@@ -354,7 +354,7 @@ func (s *Service) readOwner(ctx context.Context, in *headInputs, relative string
 	}
 	session, ok, err := s.deps.Sessions.GetSession(ctx, in.exec.SessionID)
 	if err != nil {
-		return fmt.Errorf("read the worker session: %w", err)
+		return errors.Errorf("read the worker session: %w", err)
 	}
 	own := ""
 	if ok {
@@ -367,7 +367,7 @@ func (s *Service) readOwner(ctx context.Context, in *headInputs, relative string
 	if id := in.exec.Resolve.SessionID; id != "" && id != in.exec.SessionID {
 		worker, ok, err := s.deps.Sessions.GetSession(ctx, id)
 		if err != nil {
-			return fmt.Errorf("read the resolve worker session: %w", err)
+			return errors.Errorf("read the resolve worker session: %w", err)
 		}
 		if ok {
 			tree := worktreeOf(worker)
@@ -402,7 +402,7 @@ func (s *Service) readValidators(ctx context.Context, exec domain.LadoExecution)
 	}
 	snapshot, ok, err := s.deps.Snapshots.LadoPolicySnapshot(ctx, exec.PlanApprovalID)
 	if err != nil {
-		return set, fmt.Errorf("read the rule snapshot: %w", err)
+		return set, errors.Errorf("read the rule snapshot: %w", err)
 	}
 	if !ok {
 		// The plan was approved before LADO had rules.
@@ -412,20 +412,20 @@ func (s *Service) readValidators(ctx context.Context, exec domain.LadoExecution)
 		Validators []ladopolicy.SnapshotValidator `json:"validators"`
 	}
 	if err := json.Unmarshal(snapshot.Content, &content); err != nil {
-		return set, fmt.Errorf("read the rule snapshot: %w", err)
+		return set, errors.Errorf("read the rule snapshot: %w", err)
 	}
 	for _, validator := range content.Validators {
 		switch validator.Kind {
 		case ladopolicy.ValidatorCommitMessageLocale:
 			var cfg domain.LadoCommitLocaleConfig
 			if err := json.Unmarshal(validator.Config, &cfg); err != nil {
-				return set, fmt.Errorf("read the rule snapshot's commit message validator: %w", err)
+				return set, errors.Errorf("read the rule snapshot's commit message validator: %w", err)
 			}
 			set.commitLocale = &cfg
 		case ladopolicy.ValidatorProtectedPaths:
 			var cfg domain.LadoProtectedPathsConfig
 			if err := json.Unmarshal(validator.Config, &cfg); err != nil {
-				return set, fmt.Errorf("read the rule snapshot's protected paths validator: %w", err)
+				return set, errors.Errorf("read the rule snapshot's protected paths validator: %w", err)
 			}
 			set.protectedOn, set.protected = true, cfg.Globs
 		}
@@ -443,11 +443,11 @@ func (s *Service) evaluate(ctx context.Context, in headInputs, opts verifyOption
 	required, named := RequiredContexts(read.Rules)
 	checks, checksErr := s.deps.Store.ListLadoCommitChecks(ctx, in.exec.PR.URL, in.head)
 	if checksErr != nil {
-		checksErr = fmt.Errorf("read the head's CI checks: %w", checksErr)
+		checksErr = errors.Errorf("read the head's CI checks: %w", checksErr)
 	}
 	runs, runsErr := s.deps.Store.ListLadoCheckRuns(ctx, in.exec.SessionID, in.head)
 	if runsErr != nil {
-		runsErr = fmt.Errorf("read the head's check runs: %w", runsErr)
+		runsErr = errors.Errorf("read the head's check runs: %w", runsErr)
 	}
 	branch := s.branch(ctx, in)
 
@@ -837,10 +837,10 @@ func (s *Service) reviewItem(ctx context.Context, in headInputs, opts verifyOpti
 		}
 		var err error
 		if review.Rounds, err = s.reviewRounds(ctx, in.exec); err != nil {
-			return domain.LadoVerifyItem{}, fmt.Errorf("read the review rounds: %w", err)
+			return domain.LadoVerifyItem{}, errors.Errorf("read the review rounds: %w", err)
 		}
 		if review.Runs, err = s.deps.Reviews.Runs(ctx, in.exec.SessionID); err != nil {
-			return domain.LadoVerifyItem{}, fmt.Errorf("read the review runs: %w", err)
+			return domain.LadoVerifyItem{}, errors.Errorf("read the review runs: %w", err)
 		}
 		ev.reviewRuns = review.Runs
 	}

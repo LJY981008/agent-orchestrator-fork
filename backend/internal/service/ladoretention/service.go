@@ -11,14 +11,13 @@ package ladoretention
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 )
 
@@ -397,7 +396,7 @@ func (s *Service) now() time.Time { return s.deps.Clock().UTC() }
 func (s *Service) audit(actor, action string, payload any) (domain.LadoAuditEvent, error) {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return domain.LadoAuditEvent{}, fmt.Errorf("encode the audit event: %w", err)
+		return domain.LadoAuditEvent{}, errors.Errorf("encode the audit event: %w", err)
 	}
 	return domain.LadoAuditEvent{
 		At: s.now(), Actor: actor, Action: action,

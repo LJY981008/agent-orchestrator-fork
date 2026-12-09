@@ -11,10 +11,11 @@ import (
 	"context"
 	"database/sql"
 	"embed"
-	"fmt"
 	"io/fs"
 
 	"github.com/pressly/goose/v3"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 //go:embed migrations_lado/*.sql
@@ -466,7 +467,7 @@ func dropLadoCDCTriggers(db *sql.DB) error {
 	}
 	for _, name := range names {
 		if _, err := db.Exec(`DROP TRIGGER IF EXISTS ` + quoteSQLiteIdent(name)); err != nil {
-			return fmt.Errorf("drop %s: %w", name, err)
+			return errors.Errorf("drop %s: %w", name, err)
 		}
 	}
 	return nil
@@ -493,21 +494,21 @@ func ladoCDCTriggerNames(db *sql.DB) ([]string, error) {
 func migrateLado(db *sql.DB) error {
 	migrations, err := fs.Sub(ladoMigrationsFS, "migrations_lado")
 	if err != nil {
-		return fmt.Errorf("open LADO migrations: %w", err)
+		return errors.Errorf("open LADO migrations: %w", err)
 	}
 	provider, err := goose.NewProvider(goose.DialectSQLite3, db, migrations,
 		goose.WithTableName(ladoVersionTable),
 		goose.WithDisableGlobalRegistry(true),
 	)
 	if err != nil {
-		return fmt.Errorf("prepare LADO migrations: %w", err)
+		return errors.Errorf("prepare LADO migrations: %w", err)
 	}
 	if _, err := provider.Up(context.Background()); err != nil {
-		return fmt.Errorf("run LADO migrations: %w", err)
+		return errors.Errorf("run LADO migrations: %w", err)
 	}
 	for _, statement := range ladoCDCTriggers {
 		if _, err := db.Exec(statement); err != nil {
-			return fmt.Errorf("create LADO change trigger: %w", err)
+			return errors.Errorf("create LADO change trigger: %w", err)
 		}
 	}
 	return nil

@@ -13,13 +13,13 @@ package ladoqueue
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 )
@@ -81,7 +81,7 @@ func (s *Service) startParts(ctx context.Context, entry domain.LadoQueueEntry, t
 		s.deps.Log.Warn("LADO lost the claim of a queue entry before starting its parts", "entry", entry.ID, "task", task.ID)
 		return false, nil
 	case err != nil:
-		return false, fmt.Errorf("start the parts run: %w", err)
+		return false, errors.Errorf("start the parts run: %w", err)
 	}
 	s.deps.Log.Info("LADO started a task's parts run", "entry", entry.ID, "task", task.ID, "branch", branch, "parts", len(parts), "repos", len(repos))
 	return true, nil
@@ -103,7 +103,7 @@ func (s *Service) audit(action string, entry domain.LadoQueueEntryID, payload ma
 func (s *Service) partsPass(ctx context.Context, now time.Time, settings domain.LadoDispatchSettings) error {
 	runs, err := s.deps.Store.ActiveLadoPartRuns(ctx)
 	if err != nil {
-		return fmt.Errorf("list the parts runs: %w", err)
+		return errors.Errorf("list the parts runs: %w", err)
 	}
 	if len(runs) == 0 {
 		return nil
@@ -120,7 +120,7 @@ func (s *Service) partsPass(ctx context.Context, now time.Time, settings domain.
 			break
 		}
 		if err := s.advanceRun(ctx, active, settings, &load, tight, holds, now); err != nil {
-			problems = append(problems, fmt.Errorf("parts run %s: %w", active.Entry.ID, err))
+			problems = append(problems, errors.Errorf("parts run %s: %w", active.Entry.ID, err))
 		}
 	}
 	return errors.Join(problems...)
@@ -154,10 +154,10 @@ func (r *partRun) multi() bool {
 func (s *Service) advanceRun(ctx context.Context, active domain.LadoActivePartRun, settings domain.LadoDispatchSettings, load *domain.LadoRunLoad, tight bool, holds launchHolds, now time.Time) error {
 	task, ok, err := s.deps.Store.LadoTask(ctx, active.Entry.TaskID)
 	if err != nil {
-		return fmt.Errorf("read task %s: %w", active.Entry.TaskID, err)
+		return errors.Errorf("read task %s: %w", active.Entry.TaskID, err)
 	}
 	if !ok {
-		return fmt.Errorf("task %s not found", active.Entry.TaskID)
+		return errors.Errorf("task %s not found", active.Entry.TaskID)
 	}
 	if reason := unwanted(task, active.Entry.PlanApprovalID); reason != "" {
 		// The pass that stops unwanted runs (stopUnwanted) stops its workers.
@@ -268,7 +268,7 @@ func (s *Service) writePart(ctx context.Context, part *domain.LadoTaskPart, next
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("part %s changed under the pass", part.PartID)
+		return errors.Errorf("part %s changed under the pass", part.PartID)
 	}
 	*part = next
 	return nil
@@ -508,7 +508,7 @@ func (s *Service) recordMergedAt(ctx context.Context, r *partRun, i int, next do
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("part %s changed under the pass", next.PartID)
+		return errors.Errorf("part %s changed under the pass", next.PartID)
 	}
 	r.parts[i] = next
 	r.run.HeadSHA = next.MergedSHA
@@ -659,7 +659,7 @@ func (s *Service) startReady(ctx context.Context, r *partRun, settings domain.La
 			err = s.startPart(ctx, r, i, settings)
 		}
 		if err != nil {
-			problems = append(problems, fmt.Errorf("part %s: %w", part.PartID, err))
+			problems = append(problems, errors.Errorf("part %s: %w", part.PartID, err))
 			continue
 		}
 		load.Workers++
@@ -721,7 +721,7 @@ func (s *Service) input(ctx context.Context, r *partRun) (ladotask.RunInput, err
 		return ladotask.RunInput{}, err
 	}
 	if in.Approval.ID != r.entry.PlanApprovalID {
-		return ladotask.RunInput{}, fmt.Errorf("the task's newest approval is not the run's")
+		return ladotask.RunInput{}, errors.Errorf("the task's newest approval is not the run's")
 	}
 	r.in = &in
 	return in, nil
@@ -1002,7 +1002,7 @@ func (s *Service) linkRunWorker(ctx context.Context, r *partRun, req domain.Lado
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("link session %s: %w", id, err)
+		return errors.Errorf("link session %s: %w", id, err)
 	}
 	s.deps.Log.Info("LADO started a parts run worker", "task", r.task.ID, "role", req.Role, "part", req.Part, "attempt", req.Attempt, "session", id)
 	return nil
@@ -1028,7 +1028,7 @@ func roleLabel(req domain.LadoRunRequest) string {
 func (s *Service) recoverPartSpawns(ctx context.Context, now time.Time, settings *domain.LadoDispatchSettings) error {
 	entries, err := s.deps.Store.LadoPartSpawnRequests(ctx)
 	if err != nil {
-		return fmt.Errorf("list the parts run starts: %w", err)
+		return errors.Errorf("list the parts run starts: %w", err)
 	}
 	var problems []error
 	for _, entry := range entries {
@@ -1036,7 +1036,7 @@ func (s *Service) recoverPartSpawns(ctx context.Context, now time.Time, settings
 			continue
 		}
 		if err := s.recoverPartSpawn(ctx, entry, settings); err != nil {
-			problems = append(problems, fmt.Errorf("recover the start %s: %w", entry.PartSpawnRequest, err))
+			problems = append(problems, errors.Errorf("recover the start %s: %w", entry.PartSpawnRequest, err))
 		}
 	}
 	return errors.Join(problems...)
@@ -1061,7 +1061,7 @@ func (s *Service) recoverPartSpawn(ctx context.Context, entry domain.LadoQueueEn
 	}
 	if found && !rec.IsTerminated {
 		if _, err := s.deps.Sessions.RequestKill(ctx, rec.ID); err != nil {
-			return fmt.Errorf("stop session %s: %s", rec.ID, problem(err, "the session could not be stopped"))
+			return errors.Errorf("stop session %s: %s", rec.ID, problem(err, "the session could not be stopped"))
 		}
 	}
 	_, err = s.deps.Store.ClearLadoPartSpawnRequest(ctx, entry.ID, request)
@@ -1073,17 +1073,17 @@ func (s *Service) recoverPartSpawn(ctx context.Context, entry domain.LadoQueueEn
 func (s *Service) relinkRunWorker(ctx context.Context, entry domain.LadoQueueEntry, req domain.LadoRunRequest, request string, rec domain.SessionRecord, settings domain.LadoDispatchSettings) error {
 	run, ok, err := s.deps.Store.LadoPartRun(ctx, entry.ID)
 	if err != nil {
-		return fmt.Errorf("read the parts run: %w", err)
+		return errors.Errorf("read the parts run: %w", err)
 	}
 	if !ok {
 		return errors.New("the parts run is gone")
 	}
 	task, ok, err := s.deps.Store.LadoTask(ctx, entry.TaskID)
 	if err != nil {
-		return fmt.Errorf("read task %s: %w", entry.TaskID, err)
+		return errors.Errorf("read task %s: %w", entry.TaskID, err)
 	}
 	if !ok {
-		return fmt.Errorf("task %s not found", entry.TaskID)
+		return errors.Errorf("task %s not found", entry.TaskID)
 	}
 	r := &partRun{run: run, entry: entry, task: task}
 	if err := s.loadRepos(ctx, r); err != nil {
@@ -1099,7 +1099,7 @@ func (s *Service) relinkRunWorker(ctx context.Context, entry domain.LadoQueueEnt
 		}
 		i := slices.IndexFunc(parts, func(p domain.LadoTaskPart) bool { return p.PartID == req.Part })
 		if i < 0 {
-			return fmt.Errorf("the run has no part %s", req.Part)
+			return errors.Errorf("the run has no part %s", req.Part)
 		}
 		next := parts[i]
 		oldState = next.State

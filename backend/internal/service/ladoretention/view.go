@@ -2,10 +2,10 @@ package ladoretention
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // View is the state of the chat retention.

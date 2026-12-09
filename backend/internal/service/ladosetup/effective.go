@@ -11,8 +11,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io/fs"
 	"path"
 	"path/filepath"
@@ -20,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
 )
 
@@ -137,7 +136,7 @@ func (s *Service) projectSettings(ctx context.Context, id domain.ProjectID) ([]b
 	}
 	projects, err := s.deps.Projects.ListProjects(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list the projects: %w", err)
+		return nil, errors.Errorf("list the projects: %w", err)
 	}
 	for _, p := range projects {
 		if domain.ProjectID(p.ID) == id && p.Path != "" {
@@ -183,11 +182,11 @@ func (s *Service) readScope(ctx context.Context, project domain.ProjectID, task 
 	}
 	var err error
 	if st.items, err = s.deps.Store.ListLiveLadoSetupItems(ctx); err != nil {
-		return nil, fmt.Errorf("list the managed setup items: %w", err)
+		return nil, errors.Errorf("list the managed setup items: %w", err)
 	}
 	global, err := s.deps.Store.ListLadoSetupGlobalBindings(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list the setup Global bindings: %w", err)
+		return nil, errors.Errorf("list the setup Global bindings: %w", err)
 	}
 	st.bind(global)
 	for _, scope := range []struct {
@@ -199,12 +198,12 @@ func (s *Service) readScope(ctx context.Context, project domain.ProjectID, task 
 		}
 		bindings, err := s.deps.Store.ListLadoSetupBindings(ctx, scope.scope, scope.id)
 		if err != nil {
-			return nil, fmt.Errorf("list the setup bindings of a %s: %w", scope.scope, err)
+			return nil, errors.Errorf("list the setup bindings of a %s: %w", scope.scope, err)
 		}
 		st.bind(bindings)
 	}
 	if st.acceptances, err = s.deps.Store.ListLiveLadoConflictAcceptances(ctx); err != nil {
-		return nil, fmt.Errorf("list the setup conflict acceptances: %w", err)
+		return nil, errors.Errorf("list the setup conflict acceptances: %w", err)
 	}
 	return st, nil
 }
@@ -307,7 +306,7 @@ func (s *Service) onItems(st *scopeSetup, tools []domain.LadoSetupTool) ([]ladop
 			if isKeyKind(item.Kind) {
 				content, err := s.versionContent(st, iv.Version)
 				if err != nil {
-					return nil, nil, fmt.Errorf("read the content of %s %s %s: %w", item.Tool, item.Kind, item.Name, err)
+					return nil, nil, errors.Errorf("read the content of %s %s %s: %w", item.Tool, item.Kind, item.Name, err)
 				}
 				c.Content = content
 			}

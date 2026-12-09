@@ -11,11 +11,11 @@ package ladoqueue
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // branchAt is a branch LADO makes in the repository at dir, at sha.
@@ -143,7 +143,7 @@ func (s *Service) writePartRepos(ctx context.Context, r *partRun, i int, next do
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("part %s changed under the pass", part.PartID)
+		return errors.Errorf("part %s changed under the pass", part.PartID)
 	}
 	*part = next
 	r.setPartRepos(part.PartID, rows...)
@@ -443,7 +443,7 @@ func (s *Service) recordRepoMerge(ctx context.Context, r *partRun, i, k int, nex
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("part %s changed under the pass", part.PartID)
+		return errors.Errorf("part %s changed under the pass", part.PartID)
 	}
 	*part = next
 	r.setPartRepos(part.PartID, row)

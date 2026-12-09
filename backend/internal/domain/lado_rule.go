@@ -5,11 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoRuleID identifies a LADO rule. Built-in rules have fixed ids, such as
@@ -304,11 +304,11 @@ var ErrLadoProtectedPathsInvalid = errors.New("invalid protected paths")
 // drive letter or NUL, or not a valid pattern.
 func ValidateLadoProtectedPaths(globs []string) error {
 	if len(globs) == 0 || len(globs) > LadoProtectedPathsMax {
-		return fmt.Errorf("%w: want 1 to %d globs, got %d", ErrLadoProtectedPathsInvalid, LadoProtectedPathsMax, len(globs))
+		return errors.Errorf("%w: want 1 to %d globs, got %d", ErrLadoProtectedPathsInvalid, LadoProtectedPathsMax, len(globs))
 	}
 	for i, glob := range globs {
 		if glob == "" || strings.TrimSpace(glob) != glob || !validLadoAffectedPath(glob) {
-			return fmt.Errorf("%w: glob %d %q", ErrLadoProtectedPathsInvalid, i, glob)
+			return errors.Errorf("%w: glob %d %q", ErrLadoProtectedPathsInvalid, i, glob)
 		}
 	}
 	return nil

@@ -9,11 +9,10 @@ package daemon
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/controllers"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladorelay"
@@ -84,11 +83,11 @@ func (c ladoRelayConversations) ProjectMessages(ctx context.Context, project dom
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read the orchestrator conversation of project %s: %w", project, err)
+		return nil, errors.Errorf("read the orchestrator conversation of project %s: %w", project, err)
 	}
 	messages, err := c.store.ConversationMessages(ctx, conversation.ID)
 	if err != nil {
-		return nil, fmt.Errorf("read the messages of conversation %s: %w", conversation.ID, err)
+		return nil, errors.Errorf("read the messages of conversation %s: %w", conversation.ID, err)
 	}
 	developer := make([]domain.ConversationMessage, 0, len(messages))
 	for _, m := range messages {

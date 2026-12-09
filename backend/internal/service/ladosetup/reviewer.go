@@ -11,12 +11,11 @@ package ladosetup
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // reviewerInstructionsHeading heads LADO's section of a reviewer's system
@@ -51,7 +50,7 @@ func (s *Service) ReviewerSection(ctx context.Context, worker domain.SessionID, 
 	}
 	rec, found, err := s.deps.Sessions.GetSession(ctx, worker)
 	if err != nil {
-		return "", fmt.Errorf("read the worker session %s: %w", worker, err)
+		return "", errors.Errorf("read the worker session %s: %w", worker, err)
 	}
 	if !found {
 		return "", nil
@@ -80,7 +79,7 @@ func (s *Service) ReviewerSection(ctx context.Context, worker domain.SessionID, 
 	for _, iv := range files {
 		data, err := s.deps.Blobs.Get(iv.Version.SHA256, maxBlobBytes)
 		if err != nil {
-			return "", fmt.Errorf("read %s from its blob: %w", iv.Item.Name, err)
+			return "", errors.Errorf("read %s from its blob: %w", iv.Item.Name, err)
 		}
 		text := strings.TrimSpace(string(data))
 		if text == "" {

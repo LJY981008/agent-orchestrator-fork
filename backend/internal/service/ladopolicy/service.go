@@ -8,7 +8,6 @@ package ladopolicy
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -20,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopresence"
 )
@@ -150,14 +150,14 @@ func (s *Service) EnsureBuiltins(ctx context.Context) error {
 	}
 	added, err := s.deps.Store.EnsureLadoBuiltinRules(ctx, seeds)
 	if err != nil {
-		return fmt.Errorf("seed LADO built-in rules: %w", err)
+		return errors.Errorf("seed LADO built-in rules: %w", err)
 	}
 	if len(added) > 0 {
 		s.deps.Log.Info("LADO seeded built-in rules", "rules", added)
 	}
 	rules, err := s.deps.Store.ListLadoRules(ctx, true)
 	if err != nil {
-		return fmt.Errorf("read LADO rules: %w", err)
+		return errors.Errorf("read LADO rules: %w", err)
 	}
 	var upgraded []domain.LadoRuleID
 	for _, def := range defs {
@@ -176,7 +176,7 @@ func (s *Service) EnsureBuiltins(ctx context.Context) error {
 			// The developer changed the rule meanwhile, which keeps it.
 			s.deps.Log.Info("LADO left a built-in rule as the developer changed it", "rule", rule.ID)
 		case err != nil:
-			return fmt.Errorf("upgrade LADO built-in rule %s: %w", rule.ID, err)
+			return errors.Errorf("upgrade LADO built-in rule %s: %w", rule.ID, err)
 		default:
 			upgraded = append(upgraded, rule.ID)
 		}
@@ -754,7 +754,7 @@ func (s *Service) approved(ctx context.Context, task domain.LadoTask, now Resolu
 	}
 	var content SnapshotContent
 	if err := json.Unmarshal(snapshot.Content, &content); err != nil {
-		return nil, s.loadFailed(fmt.Errorf("decode rule snapshot %s: %w", snapshot.ID, err))
+		return nil, s.loadFailed(errors.Errorf("decode rule snapshot %s: %w", snapshot.ID, err))
 	}
 	view := &ApprovedView{
 		Snapshot:       snapshot,

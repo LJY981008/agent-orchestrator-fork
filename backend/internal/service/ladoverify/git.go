@@ -14,7 +14,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -28,6 +27,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
 
@@ -112,15 +112,15 @@ var commitID = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 // MergeBase runs git merge-base.
 func (ExecGit) MergeBase(ctx context.Context, dir, a, b string) (string, error) {
 	if a == "" || b == "" {
-		return "", fmt.Errorf("find the merge base of %q and %q: a revision is empty", a, b)
+		return "", errors.Errorf("find the merge base of %q and %q: a revision is empty", a, b)
 	}
 	out, err := runGit(ctx, dir, gitTimeout, "merge-base", "--end-of-options", a, b)
 	var gitErr *gitError
 	switch {
 	case errors.As(err, &gitErr) && gitErr.code == 1 && gitErr.line == "":
-		return "", fmt.Errorf("%s and %s share no commit in %s", a, b, dir)
+		return "", errors.Errorf("%s and %s share no commit in %s", a, b, dir)
 	case err != nil:
-		return "", fmt.Errorf("find the merge base of %s and %s in %s: %w", a, b, dir, err)
+		return "", errors.Errorf("find the merge base of %s and %s in %s: %w", a, b, dir, err)
 	}
 	return oneCommit(out, "merge-base")
 }
@@ -128,15 +128,15 @@ func (ExecGit) MergeBase(ctx context.Context, dir, a, b string) (string, error) 
 // Commits runs git rev-list --no-merges --reverse with each full message.
 func (ExecGit) Commits(ctx context.Context, dir, from, to string) ([]Commit, error) {
 	if !commitID.MatchString(from) || !commitID.MatchString(to) {
-		return nil, fmt.Errorf("list the commits from %q to %q: not commit ids", from, to)
+		return nil, errors.Errorf("list the commits from %q to %q: not commit ids", from, to)
 	}
 	out, err := runGit(ctx, dir, gitTimeout, "rev-list", "--no-merges", "--reverse", "--format=%H%x00%B%x00", "--end-of-options", from+".."+to, "--")
 	if err != nil {
-		return nil, fmt.Errorf("list the commits from %s to %s in %s: %w", from, to, dir, err)
+		return nil, errors.Errorf("list the commits from %s to %s in %s: %w", from, to, dir, err)
 	}
 	commits, err := parseCommits(string(out))
 	if err != nil {
-		return nil, fmt.Errorf("list the commits from %s to %s in %s: %w", from, to, dir, err)
+		return nil, errors.Errorf("list the commits from %s to %s in %s: %w", from, to, dir, err)
 	}
 	return commits, nil
 }
@@ -167,15 +167,15 @@ func parseCommits(out string) ([]Commit, error) {
 // git diff (colour, external tools).
 func (ExecGit) ChangedPaths(ctx context.Context, dir, from, to string) ([]string, error) {
 	if !commitID.MatchString(from) || !commitID.MatchString(to) {
-		return nil, fmt.Errorf("list the paths changed from %q to %q: not commit ids", from, to)
+		return nil, errors.Errorf("list the paths changed from %q to %q: not commit ids", from, to)
 	}
 	out, err := runGit(ctx, dir, gitTimeout, "diff-tree", "-r", "--no-commit-id", "--name-status", "-M", "-z", "--end-of-options", from, to, "--")
 	if err != nil {
-		return nil, fmt.Errorf("list the paths changed from %s to %s in %s: %w", from, to, dir, err)
+		return nil, errors.Errorf("list the paths changed from %s to %s in %s: %w", from, to, dir, err)
 	}
 	paths, err := parseNameStatus(string(out))
 	if err != nil {
-		return nil, fmt.Errorf("list the paths changed from %s to %s in %s: %w", from, to, dir, err)
+		return nil, errors.Errorf("list the paths changed from %s to %s in %s: %w", from, to, dir, err)
 	}
 	return paths, nil
 }
@@ -257,7 +257,7 @@ func (ExecGit) Reflog(ctx context.Context, dir, ref string) ([]ReflogEntry, erro
 	out, err := runGit(ctx, dir, gitTimeout, "reflog", "show", "--no-show-signature", "--date=unix",
 		"--format=%H%x00%gd%x00%gs%x00", "--end-of-options", ref, "--")
 	if err != nil {
-		return nil, fmt.Errorf("read the reflog of %s in %s: %w", ref, dir, err)
+		return nil, errors.Errorf("read the reflog of %s in %s: %w", ref, dir, err)
 	}
 	// NUL ends each field: a reflog subject, taken from a commit message,
 	// may hold any other control character (review of #31).
@@ -269,11 +269,11 @@ func (ExecGit) Reflog(ctx context.Context, dir, ref string) ([]ReflogEntry, erro
 			break
 		}
 		if i+2 >= len(fields) || !commitID.MatchString(commit) {
-			return nil, fmt.Errorf("read the reflog of %s in %s: git printed an unexpected entry", ref, dir)
+			return nil, errors.Errorf("read the reflog of %s in %s: git printed an unexpected entry", ref, dir)
 		}
 		at, err := reflogTime(fields[i+1])
 		if err != nil {
-			return nil, fmt.Errorf("read the reflog of %s in %s: %w", ref, dir, err)
+			return nil, errors.Errorf("read the reflog of %s in %s: %w", ref, dir, err)
 		}
 		entries = append(entries, ReflogEntry{Commit: commit, Selector: fields[i+1], Subject: fields[i+2], At: at})
 	}
@@ -285,11 +285,11 @@ func (ExecGit) Reflog(ctx context.Context, dir, ref string) ([]ReflogEntry, erro
 func reflogTime(selector string) (time.Time, error) {
 	open := strings.LastIndex(selector, "@{")
 	if open < 0 || !strings.HasSuffix(selector, "}") {
-		return time.Time{}, fmt.Errorf("the reflog selector %q has no time", selector)
+		return time.Time{}, errors.Errorf("the reflog selector %q has no time", selector)
 	}
 	seconds, err := strconv.ParseInt(selector[open+2:len(selector)-1], 10, 64)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("the reflog selector %q has no time", selector)
+		return time.Time{}, errors.Errorf("the reflog selector %q has no time", selector)
 	}
 	return time.Unix(seconds, 0).UTC(), nil
 }
@@ -297,7 +297,7 @@ func reflogTime(selector string) (time.Time, error) {
 // IsAncestor runs git merge-base --is-ancestor.
 func (ExecGit) IsAncestor(ctx context.Context, dir, ancestor, descendant string) (bool, error) {
 	if ancestor == "" || descendant == "" {
-		return false, fmt.Errorf("tell whether %q is an ancestor of %q: a revision is empty", ancestor, descendant)
+		return false, errors.Errorf("tell whether %q is an ancestor of %q: a revision is empty", ancestor, descendant)
 	}
 	_, err := runGit(ctx, dir, gitTimeout, "merge-base", "--is-ancestor", "--end-of-options", ancestor, descendant)
 	var gitErr *gitError
@@ -307,7 +307,7 @@ func (ExecGit) IsAncestor(ctx context.Context, dir, ancestor, descendant string)
 	case errors.As(err, &gitErr) && gitErr.code == 1:
 		return false, nil
 	default:
-		return false, fmt.Errorf("tell whether %s is an ancestor of %s in %s: %w", ancestor, descendant, dir, err)
+		return false, errors.Errorf("tell whether %s is an ancestor of %s in %s: %w", ancestor, descendant, dir, err)
 	}
 }
 
@@ -321,9 +321,9 @@ func (ExecGit) RevParse(ctx context.Context, dir, ref string) (string, error) {
 	switch {
 	case errors.As(err, &gitErr) && gitErr.code == 1:
 		// --quiet turns a ref that names no commit into a silent exit 1.
-		return "", fmt.Errorf("%s in %s: %w", ref, dir, ErrRefNotFound)
+		return "", errors.Errorf("%s in %s: %w", ref, dir, ErrRefNotFound)
 	case err != nil:
-		return "", fmt.Errorf("read %s in %s: %w", ref, dir, err)
+		return "", errors.Errorf("read %s in %s: %w", ref, dir, err)
 	}
 	return oneCommit(out, "rev-parse")
 }
@@ -331,7 +331,7 @@ func (ExecGit) RevParse(ctx context.Context, dir, ref string) (string, error) {
 // HasCommit runs git rev-parse --verify --quiet on sha^{commit}.
 func (g ExecGit) HasCommit(ctx context.Context, dir, sha string) (bool, error) {
 	if !commitID.MatchString(sha) {
-		return false, fmt.Errorf("look for commit %q: not a commit id", sha)
+		return false, errors.Errorf("look for commit %q: not a commit id", sha)
 	}
 	_, err := g.RevParse(ctx, dir, sha)
 	switch {
@@ -353,7 +353,7 @@ func (g ExecGit) HasCommit(ctx context.Context, dir, sha string) (bool, error) {
 func (ExecGit) Status(ctx context.Context, dir string) (string, error) {
 	out, err := runGit(ctx, dir, gitTimeout, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
-		return "", fmt.Errorf("read the status of %s: %w", dir, err)
+		return "", errors.Errorf("read the status of %s: %w", dir, err)
 	}
 	var status strings.Builder
 	entries := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
@@ -383,7 +383,7 @@ func (ExecGit) Status(ctx context.Context, dir string) (string, error) {
 func (ExecGit) DirtyPaths(ctx context.Context, dir string) ([]string, error) {
 	out, err := runGit(ctx, dir, gitTimeout, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
-		return nil, fmt.Errorf("read the status of %s: %w", dir, err)
+		return nil, errors.Errorf("read the status of %s: %w", dir, err)
 	}
 	var paths []string
 	entries := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
@@ -436,11 +436,11 @@ func contentDigest(file string) string {
 // tags and submodules left out.
 func (ExecGit) Fetch(ctx context.Context, dir, remote, branch string) error {
 	if !refName(remote) || !refName(branch) {
-		return fmt.Errorf("fetch %q from %q: not a branch and remote git can fetch", branch, remote)
+		return errors.Errorf("fetch %q from %q: not a branch and remote git can fetch", branch, remote)
 	}
 	refspec := "+refs/heads/" + branch + ":refs/remotes/" + remote + "/" + branch
 	if _, err := runGit(ctx, dir, fetchTimeout, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--end-of-options", remote, refspec); err != nil {
-		return fmt.Errorf("fetch %s from %s in %s: %w", branch, remote, dir, err)
+		return errors.Errorf("fetch %s from %s in %s: %w", branch, remote, dir, err)
 	}
 	return nil
 }
@@ -471,11 +471,11 @@ func PullHeadRef(provider domain.TrackerProvider, number int) string {
 // reads. Tags and submodules are left out.
 func (ExecGit) FetchPullHead(ctx context.Context, dir, remote, ref string) error {
 	if !refName(remote) || !pullHeadRef.MatchString(ref) {
-		return fmt.Errorf("fetch %q from %q: not a pull request head and remote git can fetch", ref, remote)
+		return errors.Errorf("fetch %q from %q: not a pull request head and remote git can fetch", ref, remote)
 	}
 	if _, err := runGit(ctx, dir, fetchTimeout, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
 		"--end-of-options", remote, ref); err != nil {
-		return fmt.Errorf("fetch %s from %s in %s: %w", ref, remote, dir, err)
+		return errors.Errorf("fetch %s from %s in %s: %w", ref, remote, dir, err)
 	}
 	return nil
 }
@@ -500,7 +500,7 @@ func refName(name string) bool {
 func oneCommit(out []byte, command string) (string, error) {
 	sha := strings.TrimSpace(string(out))
 	if !commitID.MatchString(sha) {
-		return "", fmt.Errorf("git %s printed no commit id", command)
+		return "", errors.Errorf("git %s printed no commit id", command)
 	}
 	return sha, nil
 }
@@ -538,16 +538,16 @@ func runGit(ctx context.Context, dir string, timeout time.Duration, args ...stri
 		return out, nil
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, fmt.Errorf("git %s gave no answer within %s", args[0], timeout)
+		return nil, errors.Errorf("git %s gave no answer within %s", args[0], timeout)
 	}
 	if ctx.Err() != nil {
-		return nil, fmt.Errorf("git %s: %w", args[0], ctx.Err())
+		return nil, errors.Errorf("git %s: %w", args[0], ctx.Err())
 	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		return nil, &gitError{command: args[0], code: exitErr.ExitCode(), line: failureLine(stderr.String())}
 	}
-	return nil, fmt.Errorf("run git %s: %w", args[0], err)
+	return nil, errors.Errorf("run git %s: %w", args[0], err)
 }
 
 // credentialInURL matches the user information of a URL, where a remote can

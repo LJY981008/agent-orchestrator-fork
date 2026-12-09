@@ -9,8 +9,6 @@ package ladoqueue
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path"
@@ -19,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
 
@@ -67,7 +66,7 @@ type execPartGit struct{}
 func ladoRef(name string) (string, error) {
 	ref := "refs/heads/" + name
 	if !strings.HasPrefix(ref, ladoRefPrefix) || strings.Contains(name, "..") || strings.ContainsAny(name, " ~^:?*[\\") {
-		return "", fmt.Errorf("LADO writes only branches under lado/, not %q", name)
+		return "", errors.Errorf("LADO writes only branches under lado/, not %q", name)
 	}
 	return ref, nil
 }
@@ -79,7 +78,7 @@ func (execPartGit) BranchSHA(ctx context.Context, dir, name string) (string, err
 	}
 	out, err := runPartGit(ctx, dir, nil, "for-each-ref", "--format=%(objectname)", "--end-of-options", ref)
 	if err != nil {
-		return "", fmt.Errorf("read branch %s: %w", name, err)
+		return "", errors.Errorf("read branch %s: %w", name, err)
 	}
 	return out, nil
 }
@@ -90,7 +89,7 @@ func (g execPartGit) CreateBranch(ctx context.Context, dir, name, sha string) er
 		return err
 	}
 	if !commitID.MatchString(sha) {
-		return fmt.Errorf("create branch %s: %q is not a commit id", name, sha)
+		return errors.Errorf("create branch %s: %q is not a commit id", name, sha)
 	}
 	current, err := g.BranchSHA(ctx, dir, name)
 	if err != nil {
@@ -101,11 +100,11 @@ func (g execPartGit) CreateBranch(ctx context.Context, dir, name, sha string) er
 		return nil
 	case "":
 	default:
-		return fmt.Errorf("branch %s already points at %s, not %s", name, current, sha)
+		return errors.Errorf("branch %s already points at %s, not %s", name, current, sha)
 	}
 	// The empty old value creates the ref only while it does not exist.
 	if _, err := runPartGit(ctx, dir, nil, "update-ref", "-m", "LADO: start "+name, "--end-of-options", ref, sha, ""); err != nil {
-		return fmt.Errorf("create branch %s: %w", name, err)
+		return errors.Errorf("create branch %s: %w", name, err)
 	}
 	return nil
 }
@@ -116,10 +115,10 @@ func (execPartGit) MoveBranch(ctx context.Context, dir, name, newSHA, oldSHA str
 		return err
 	}
 	if !commitID.MatchString(newSHA) || !commitID.MatchString(oldSHA) {
-		return fmt.Errorf("move branch %s: not commit ids", name)
+		return errors.Errorf("move branch %s: not commit ids", name)
 	}
 	if _, err := runPartGit(ctx, dir, nil, "update-ref", "-m", "LADO: integrate", "--end-of-options", ref, newSHA, oldSHA); err != nil {
-		return fmt.Errorf("move branch %s from %s to %s: %w", name, oldSHA, newSHA, err)
+		return errors.Errorf("move branch %s from %s to %s: %w", name, oldSHA, newSHA, err)
 	}
 	return nil
 }
@@ -134,11 +133,11 @@ func (execPartGit) Merge(ctx context.Context, dir, head, tip, message string) (s
 		return "", errMergeConflict
 	}
 	if err != nil {
-		return "", fmt.Errorf("merge %s into %s: %w", tip, head, err)
+		return "", errors.Errorf("merge %s into %s: %w", tip, head, err)
 	}
 	tree, _, _ = strings.Cut(tree, "\n")
 	if !commitID.MatchString(tree) {
-		return "", fmt.Errorf("merge %s into %s: git gave no tree", tip, head)
+		return "", errors.Errorf("merge %s into %s: git gave no tree", tip, head)
 	}
 	return commitMerge(ctx, dir, tree, head, tip, message)
 }
@@ -151,10 +150,10 @@ func commitMerge(ctx context.Context, dir, tree, head, tip, message string) (str
 	}
 	sha, err := runPartGit(ctx, dir, env, "-c", "commit.gpgsign=false", "commit-tree", tree, "-p", head, "-p", tip, "-m", message)
 	if err != nil {
-		return "", fmt.Errorf("commit the merge of %s into %s: %w", tip, head, err)
+		return "", errors.Errorf("commit the merge of %s into %s: %w", tip, head, err)
 	}
 	if !commitID.MatchString(sha) {
-		return "", fmt.Errorf("commit the merge of %s into %s: git gave no commit", tip, head)
+		return "", errors.Errorf("commit the merge of %s into %s: git gave no commit", tip, head)
 	}
 	return sha, nil
 }
@@ -169,7 +168,7 @@ func (execPartGit) IsAncestor(ctx context.Context, dir, ancestor, descendant str
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("is %s an ancestor of %s: %w", ancestor, descendant, err)
+		return false, errors.Errorf("is %s an ancestor of %s: %w", ancestor, descendant, err)
 	}
 	return true, nil
 }
@@ -180,11 +179,11 @@ func (execPartGit) Parents(ctx context.Context, dir, sha string) ([]string, erro
 	}
 	out, err := runPartGit(ctx, dir, nil, "rev-list", "--parents", "-n", "1", "--end-of-options", sha, "--")
 	if err != nil {
-		return nil, fmt.Errorf("read the parents of %s: %w", sha, err)
+		return nil, errors.Errorf("read the parents of %s: %w", sha, err)
 	}
 	fields := strings.Fields(out)
 	if len(fields) == 0 {
-		return nil, fmt.Errorf("read the parents of %s: no output", sha)
+		return nil, errors.Errorf("read the parents of %s: no output", sha)
 	}
 	return fields[1:], nil
 }
@@ -198,7 +197,7 @@ func runPartGit(ctx context.Context, dir string, env []string, args ...string) (
 	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=Never"), env...)
 	out, err := cmd.Output()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return "", fmt.Errorf("git %s gave no answer within %s", args[0], partGitTimeout)
+		return "", errors.Errorf("git %s gave no answer within %s", args[0], partGitTimeout)
 	}
 	if err != nil {
 		return strings.TrimSpace(string(out)), err

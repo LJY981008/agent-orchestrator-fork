@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 const (
@@ -132,7 +133,7 @@ func (s *Service) fixMessage(in headInputs, ev evaluation, item domain.LadoVerif
 		what = fmt.Sprintf("the base branch %s took a merge that changed the same paths as your branch", in.target)
 		body = overlapFailure(details, ev.reservations, overlapGenerated(in, details))
 	default:
-		return "", fmt.Errorf("no fix request for the %s item", item.Kind)
+		return "", errors.Errorf("no fix request for the %s item", item.Kind)
 	}
 	header := fmt.Sprintf("LADO checked head %s of your pull request, and the %s item failed: %s.", shortCommit(in.head), item.Kind, what)
 	return fitFixMessage(header, body), nil

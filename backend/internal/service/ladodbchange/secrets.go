@@ -11,8 +11,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // SecretValueMax caps a secret's value in bytes.
@@ -96,14 +95,14 @@ func (s *Service) readSecrets(project domain.ProjectID, repo string) (map[string
 		return map[string]string{}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read the database change secrets: %w", err)
+		return nil, errors.Errorf("read the database change secrets: %w", err)
 	}
 	var file secretsFile
 	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("the database change secrets file %s is not valid JSON", path)
+		return nil, errors.Errorf("the database change secrets file %s is not valid JSON", path)
 	}
 	if file.ProjectID != project || file.Repo != repo {
-		return nil, fmt.Errorf("the database change secrets file %s belongs to another repository", path)
+		return nil, errors.Errorf("the database change secrets file %s belongs to another repository", path)
 	}
 	if file.Secrets == nil {
 		file.Secrets = map[string]string{}
@@ -184,16 +183,16 @@ func (s *Service) writeSecrets(project domain.ProjectID, repo string, values map
 	path := s.secretsPath(project, repo)
 	if len(values) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("remove the database change secrets file: %w", err)
+			return errors.Errorf("remove the database change secrets file: %w", err)
 		}
 		return nil
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create the LADO database secrets directory: %w", err)
+		return errors.Errorf("create the LADO database secrets directory: %w", err)
 	}
 	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory needs its execute bit; 0700 keeps it to the user.
-		return fmt.Errorf("protect the LADO database secrets directory: %w", err)
+		return errors.Errorf("protect the LADO database secrets directory: %w", err)
 	}
 	data, err := json.MarshalIndent(secretsFile{Version: 1, ProjectID: project, Repo: repo, Secrets: values}, "", "  ")
 	if err != nil {
@@ -201,27 +200,27 @@ func (s *Service) writeSecrets(project domain.ProjectID, repo string, values map
 	}
 	tmp, err := os.CreateTemp(dir, ".db-secrets-*.json")
 	if err != nil {
-		return fmt.Errorf("write the database change secrets file: %w", err)
+		return errors.Errorf("write the database change secrets file: %w", err)
 	}
 	tmpPath := tmp.Name()
 	defer func() { _ = os.Remove(tmpPath) }()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("protect the database change secrets file: %w", err)
+		return errors.Errorf("protect the database change secrets file: %w", err)
 	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("write the database change secrets file: %w", err)
+		return errors.Errorf("write the database change secrets file: %w", err)
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("write the database change secrets file: %w", err)
+		return errors.Errorf("write the database change secrets file: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("write the database change secrets file: %w", err)
+		return errors.Errorf("write the database change secrets file: %w", err)
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("replace the database change secrets file: %w", err)
+		return errors.Errorf("replace the database change secrets file: %w", err)
 	}
 	return nil
 }

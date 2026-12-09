@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoknowledge"
 )
 
@@ -302,7 +303,7 @@ func (p PromptSource) OrchestratorSection(ctx context.Context, projectID domain.
 	}
 	settings, err := p.Settings.LadoProjectSettings(ctx, projectID)
 	if err != nil {
-		return "", fmt.Errorf("read LADO project settings: %w", err)
+		return "", errors.Errorf("read LADO project settings: %w", err)
 	}
 	if !settings.LadoMode {
 		return "", nil
@@ -320,7 +321,7 @@ func (p PromptSource) OrchestratorSection(ctx context.Context, projectID domain.
 func (p PromptSource) WorkerSection(ctx context.Context, sessionID domain.SessionID) (string, error) {
 	rec, found, err := p.Sessions.GetSession(ctx, sessionID)
 	if err != nil {
-		return "", fmt.Errorf("read session %s: %w", sessionID, err)
+		return "", errors.Errorf("read session %s: %w", sessionID, err)
 	}
 	if !found {
 		return "", nil
@@ -333,7 +334,7 @@ func (p PromptSource) WorkerSection(ctx context.Context, sessionID domain.Sessio
 	}
 	policy, ok, err := p.Policies.LadoEntryPolicyByClientRequest(ctx, rec.ClientRequestID)
 	if err != nil {
-		return "", fmt.Errorf("read the LADO rules of session %s: %w", sessionID, err)
+		return "", errors.Errorf("read the LADO rules of session %s: %w", sessionID, err)
 	}
 	if !ok {
 		return "", nil
@@ -352,7 +353,7 @@ func (p PromptSource) planWorkerSection(ctx context.Context, req domain.LadoPlan
 		}
 		rule, ok, err := p.Rules.LadoRule(ctx, id)
 		if err != nil {
-			return "", fmt.Errorf("read the plan worker role %s: %w", role, err)
+			return "", errors.Errorf("read the plan worker role %s: %w", role, err)
 		}
 		if ok && rule.ArchivedAt.IsZero() {
 			instruction = rule.Version.Content.Instruction
@@ -372,7 +373,7 @@ func (p PromptSource) CodexSection(ctx context.Context, projectID domain.Project
 	}
 	rec, _, err := p.Sessions.GetSession(ctx, sessionID)
 	if err != nil {
-		return "", fmt.Errorf("read session %s: %w", sessionID, err)
+		return "", errors.Errorf("read session %s: %w", sessionID, err)
 	}
 	if harness == "" && rec.Harness != domain.HarnessCodex {
 		return "", nil

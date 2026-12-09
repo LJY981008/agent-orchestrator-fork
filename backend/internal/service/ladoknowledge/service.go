@@ -27,7 +27,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -40,6 +39,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 )
 
@@ -237,7 +237,7 @@ func readJSONLimit(path string, v any, limit int64) (bool, error) {
 		return false, err
 	}
 	if err := json.Unmarshal(data, v); err != nil {
-		return false, fmt.Errorf("%s: %w", filepath.Base(path), err)
+		return false, errors.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	return true, nil
 }
@@ -258,10 +258,10 @@ func readRegular(path string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+		return nil, errors.Errorf("%s is not a regular file", filepath.Base(path))
 	}
 	if info.Size() > limit {
-		return nil, fmt.Errorf("%s is larger than %d bytes", filepath.Base(path), limit)
+		return nil, errors.Errorf("%s is larger than %d bytes", filepath.Base(path), limit)
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -420,7 +420,7 @@ func (s *Service) syncLocked(projectID domain.ProjectID, f folder) (snapshot, []
 // LADO cannot read leaves that section out.
 func (s *Service) saveLocked(f folder, snap snapshot) error {
 	if err := writeJSON(f.recordsPath(), snap.records); err != nil {
-		return fmt.Errorf("save knowledge records: %w", err)
+		return errors.Errorf("save knowledge records: %w", err)
 	}
 	index := domain.RenderLadoKnowledgeDiskIndex(snap.entries())
 	if log, err := snap.loadArchive(f); err != nil {
@@ -429,7 +429,7 @@ func (s *Service) saveLocked(f folder, snap snapshot) error {
 		index = append(index, domain.RenderLadoKnowledgeArchiveIndex(log.Notes)...)
 	}
 	if err := writeAtomic(f.indexPath(), index); err != nil {
-		return fmt.Errorf("render knowledge index: %w", err)
+		return errors.Errorf("render knowledge index: %w", err)
 	}
 	return nil
 }
