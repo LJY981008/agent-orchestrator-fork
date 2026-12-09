@@ -7,10 +7,9 @@ package ladoqueue
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // Why LADO stopped a run, in its execution.stopped audit event.
@@ -25,7 +24,7 @@ const (
 func (s *Service) stopUnwanted(ctx context.Context) error {
 	running, err := s.deps.Store.LiveLadoExecutions(ctx)
 	if err != nil {
-		return fmt.Errorf("list the running executions: %w", err)
+		return errors.Errorf("list the running executions: %w", err)
 	}
 	var problems []error
 	for _, exec := range running {
@@ -34,7 +33,7 @@ func (s *Service) stopUnwanted(ctx context.Context) error {
 		}
 		task, ok, err := s.deps.Store.LadoTask(ctx, exec.TaskID)
 		if err != nil {
-			problems = append(problems, fmt.Errorf("execution %s: read task %s: %w", exec.SessionID, exec.TaskID, err))
+			problems = append(problems, errors.Errorf("execution %s: read task %s: %w", exec.SessionID, exec.TaskID, err))
 			continue
 		}
 		if !ok {
@@ -83,7 +82,7 @@ func (s *Service) stopRun(ctx context.Context, taskID domain.LadoTaskID, session
 		SubjectID:   string(sessionID),
 		Payload:     payload,
 	}); err != nil {
-		return fmt.Errorf("execution %s: audit the stop: %w", sessionID, err)
+		return errors.Errorf("execution %s: audit the stop: %w", sessionID, err)
 	}
 	return nil
 }

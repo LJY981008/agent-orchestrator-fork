@@ -7,7 +7,6 @@ package ladoqueue
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
@@ -67,7 +67,7 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 	// latest revision, and the task runs no worker of another approval.
 	task, ok, err := s.deps.Store.LadoTask(ctx, entry.TaskID)
 	if err == nil && !ok {
-		err = fmt.Errorf("task %s not found", entry.TaskID)
+		err = errors.Errorf("task %s not found", entry.TaskID)
 	}
 	if err != nil {
 		s.deps.Log.Warn("LADO could not read the task of a queue entry", "entry", entry.ID, "err", err)
@@ -316,7 +316,7 @@ func startedFor(rec domain.SessionRecord, project domain.ProjectID, hash string)
 func snapshotContent(snapshot domain.LadoPolicySnapshot) (ladopolicy.SnapshotContent, error) {
 	var content ladopolicy.SnapshotContent
 	if err := json.Unmarshal(snapshot.Content, &content); err != nil {
-		return ladopolicy.SnapshotContent{}, fmt.Errorf("decode rule snapshot %s: %w", snapshot.ID, err)
+		return ladopolicy.SnapshotContent{}, errors.Errorf("decode rule snapshot %s: %w", snapshot.ID, err)
 	}
 	return content, nil
 }
@@ -395,7 +395,7 @@ func (s *Service) taskRepos(ctx context.Context, task domain.LadoTask) (repoPlac
 		return repoPlace{}, nil, err
 	}
 	if !ok {
-		return repoPlace{}, nil, fmt.Errorf("project %s not found", task.ProjectID)
+		return repoPlace{}, nil, errors.Errorf("project %s not found", task.ProjectID)
 	}
 	issue := repoPlace{dir: project.Path, configured: project.Config.WorktreeBaseBranch()}
 	if project.Kind.WithDefault() != domain.ProjectKindWorkspace {
@@ -419,7 +419,7 @@ func (s *Service) taskRepos(ctx context.Context, task domain.LadoTask) (repoPlac
 		}
 	}
 	if !found {
-		return repoPlace{}, nil, fmt.Errorf("no workspace repository has the origin %s", domain.LadoRepoRef(task.Repo))
+		return repoPlace{}, nil, errors.Errorf("no workspace repository has the origin %s", domain.LadoRepoRef(task.Repo))
 	}
 	return issue, children, nil
 }
@@ -573,7 +573,7 @@ func (s *Service) link(ctx context.Context, entry domain.LadoQueueEntry, exec do
 	}
 	err := s.deps.Store.LinkLadoExecution(ctx, entry.ID, entry.LeaseToken, exec)
 	if err != nil && !errors.Is(err, domain.ErrLadoLeaseLost) {
-		return fmt.Errorf("link session %s: %w", exec.SessionID, err)
+		return errors.Errorf("link session %s: %w", exec.SessionID, err)
 	}
 	return err
 }
@@ -743,7 +743,7 @@ func (s *Service) release(ctx context.Context, entry domain.LadoQueueEntry, next
 func (s *Service) settled(entry domain.LadoQueueEntry, outcome string, ok bool, err error, level slog.Level) error {
 	switch {
 	case err != nil:
-		return fmt.Errorf("record %q: %w", outcome, err)
+		return errors.Errorf("record %q: %w", outcome, err)
 	case !ok:
 		s.deps.Log.Warn("LADO lost the claim of a queue entry before recording it", "entry", entry.ID, "outcome", outcome)
 	default:

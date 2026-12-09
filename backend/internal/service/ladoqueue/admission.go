@@ -8,14 +8,13 @@ package ladoqueue
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/procmem"
 )
 
@@ -53,7 +52,7 @@ func (s *Service) admit(ctx context.Context, now time.Time, settings domain.Lado
 		}
 		limit, err := s.deps.Store.LadoProjectMaxConcurrent(ctx, project)
 		if err != nil {
-			return 0, fmt.Errorf("read the run cap of project %s: %w", project, err)
+			return 0, errors.Errorf("read the run cap of project %s: %w", project, err)
 		}
 		caps[project] = limit
 		return limit, nil
@@ -114,19 +113,19 @@ func (s *Service) admit(ctx context.Context, now time.Time, settings domain.Lado
 		if err != nil {
 			problems = append(problems, err)
 			if err := s.handBack(ctx, entry); err != nil {
-				problems = append(problems, fmt.Errorf("queue entry %s: %w", entry.ID, err))
+				problems = append(problems, errors.Errorf("queue entry %s: %w", entry.ID, err))
 			}
 			break
 		}
 		if perProject[entry.ProjectID] >= limit && !load.Runs(entry.TaskID) {
 			// Only a race gets here: the claim left full projects out.
 			if err := s.hold(ctx, entry, domain.LadoWaitingSlotProject, now.Add(s.deps.Interval)); err != nil {
-				problems = append(problems, fmt.Errorf("queue entry %s: %w", entry.ID, err))
+				problems = append(problems, errors.Errorf("queue entry %s: %w", entry.ID, err))
 			}
 			continue
 		}
 		if _, err := s.dispatch(ctx, entry, settings, now); err != nil {
-			problems = append(problems, fmt.Errorf("queue entry %s: %w", entry.ID, err))
+			problems = append(problems, errors.Errorf("queue entry %s: %w", entry.ID, err))
 		}
 	}
 	return errors.Join(problems...)

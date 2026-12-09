@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 )
 
@@ -31,7 +32,7 @@ func (s *Service) verifyEvidence(ctx context.Context, project domain.ProjectID, 
 	}
 	messages, err := s.deps.Conversations.ProjectMessages(ctx, project)
 	if err != nil {
-		return domain.ConversationMessage{}, fmt.Errorf("read the orchestrator conversation of project %s: %w", project, err)
+		return domain.ConversationMessage{}, errors.Errorf("read the orchestrator conversation of project %s: %w", project, err)
 	}
 	want := domain.LadoRelayNormalize(evidence)
 	oldest := now.Add(-domain.LadoRelayEvidenceMaxAge)
