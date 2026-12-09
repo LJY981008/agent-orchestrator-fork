@@ -352,7 +352,7 @@ func (s *Service) finishMerge(ctx context.Context, r *partRun, i int) error {
 		return s.failRun(ctx, r, part.PartID, "the integration branch moved outside LADO")
 	}
 	message := fmt.Sprintf("chore(lado): 파트 %s(%s)를 통합 브랜치에 병합", part.PartID, oneLine(part.Title))
-	merged, err := s.deps.PartGit.Merge(ctx, r.run.RepoDir, part.MergeFromSHA, part.MergeTipSHA, message)
+	merged, generated, err := s.mergeTip(ctx, r, r.run.RepoDir, "", part.MergeFromSHA, part.MergeTipSHA, message)
 	if errors.Is(err, errMergeConflict) {
 		next := *part
 		next.State, next.MergeSessionID, next.MergeBranch = domain.LadoPartConflict, "", ""
@@ -371,7 +371,7 @@ func (s *Service) finishMerge(ctx context.Context, r *partRun, i int) error {
 	}
 	next := *part
 	next.State, next.MergedSHA = domain.LadoPartMerged, merged
-	return s.recordMerged(ctx, r, i, next, domain.LadoPartMerging, nil)
+	return s.recordMerged(ctx, r, i, next, domain.LadoPartMerging, generatedDetail(nil, generated))
 }
 
 // fastForward moves the integration branch to a merge worker's branch, which
@@ -414,6 +414,7 @@ func (s *Service) fastForward(ctx context.Context, r *partRun, i int, note strin
 		return s.failRun(ctx, r, part.PartID, "the integration branch moved outside LADO")
 	}
 	head := tip
+	var generated []string
 	ahead, err := s.deps.PartGit.IsAncestor(ctx, r.run.RepoDir, current, tip)
 	if err != nil {
 		return err
@@ -425,7 +426,8 @@ func (s *Service) fastForward(ctx context.Context, r *partRun, i int, note strin
 		}
 	case !ahead:
 		message := fmt.Sprintf("chore(lado): 파트 %s(%s)의 충돌 해결을 통합 브랜치에 병합", part.PartID, oneLine(part.Title))
-		merged, err := s.deps.PartGit.Merge(ctx, r.run.RepoDir, current, tip, message)
+		merged, kept, err := s.mergeTip(ctx, r, r.run.RepoDir, "", current, tip, message)
+		generated = kept
 		if errors.Is(err, errMergeConflict) {
 			return s.mergeAttemptFailed(ctx, r, i, "the merge worker's branch conflicts with what merged meanwhile")
 		}
@@ -443,7 +445,47 @@ func (s *Service) fastForward(ctx context.Context, r *partRun, i int, note strin
 		// The integration worker reads how the conflict was resolved.
 		next.Summary = strings.TrimSpace(next.Summary + " Merge worker: " + note)
 	}
-	return s.recordMergedAt(ctx, r, i, next, domain.LadoPartConflict, current, map[string]any{"mergeWorker": part.MergeSessionID})
+	return s.recordMergedAt(ctx, r, i, next, domain.LadoPartConflict, current, generatedDetail(map[string]any{"mergeWorker": part.MergeSessionID}, generated))
+}
+
+// mergeTip merges tip into head in the repository at dir, relative to the
+// project's folder ("" for the project's own repository). When the PartGit
+// can (generatedMerger), a merge whose only conflicts are in the project's
+// generated files (#128) keeps head's side of them, which the integration
+// worker makes again; it returns those files too. A conflict anywhere else is
+// errMergeConflict, for a merge worker.
+func (s *Service) mergeTip(ctx context.Context, r *partRun, dir, relative, head, tip, message string) (string, []string, error) {
+	merger, ok := s.deps.PartGit.(generatedMerger)
+	if !ok {
+		merged, err := s.deps.PartGit.Merge(ctx, dir, head, tip, message)
+		return merged, nil, err
+	}
+	settings, err := s.deps.Store.LadoProjectSettings(ctx, r.run.ProjectID)
+	if err != nil {
+		// The settings are only read for the list, which projects cannot
+		// change yet: the defaults are the list then.
+		settings = domain.LadoProjectSettings{ProjectID: r.run.ProjectID}
+	}
+	globs := generatedGlobsIn(domain.LadoGeneratedGlobs(settings.GeneratedFiles()), relative)
+	merged, generated, err := merger.MergeKeepingGenerated(ctx, dir, head, tip, message, globs)
+	if err == nil && len(generated) > 0 {
+		s.deps.Log.Info("LADO merged a part keeping the integration side of conflicting generated files",
+			"task", r.task.ID, "repo", relative, "files", strings.Join(generated, ", "))
+	}
+	return merged, generated, err
+}
+
+// generatedDetail adds the generated files a merge kept from the integration
+// side to an audit event's detail, as generatedResolved.
+func generatedDetail(extra map[string]any, generated []string) map[string]any {
+	if len(generated) == 0 {
+		return extra
+	}
+	out := map[string]any{"generatedResolved": generated}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
 }
 
 // recordMerged stores a part as merged and the integration head it left,
@@ -560,9 +602,11 @@ func (s *Service) startReady(ctx context.Context, r *partRun, settings domain.La
 		}
 		return s.startIntegration(ctx, r, settings, load, now)
 	}
-	ignore := domain.LadoDefaultOverlapIgnore
+	// Generated files never hold a part back (#128): the integration worker
+	// makes them again.
+	ignore := domain.LadoProjectSettings{}.OverlapGlobs()
 	if ps, err := s.deps.Store.LadoProjectSettings(ctx, r.run.ProjectID); err == nil {
-		ignore = ps.OverlapIgnoreOrDefault()
+		ignore = ps.OverlapGlobs()
 	}
 	var problems []error
 	for i := range r.parts {
