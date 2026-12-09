@@ -23,6 +23,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/mobilebridge"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/presence"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoproject"
 	prsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/pr"
 	projectsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/project"
 	reviewsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/review"
@@ -385,6 +386,10 @@ func ladoSessionRecords(sessions controllers.SessionService) controllers.LadoSes
 	}
 	return sessions
 }
+
+// The daemon's LADO project service must stay a guard: ladoInstructionsGuard
+// finds it by type assertion, which would otherwise turn the guard off quietly.
+var _ controllers.LadoInstructionsGuard = (*ladoproject.Service)(nil)
 
 // ladoInstructionsGuard is the LADO project service when it can refuse
 // agents' instruction changes (#138); nil otherwise, leaving the project
