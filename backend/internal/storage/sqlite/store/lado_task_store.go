@@ -240,10 +240,10 @@ func (s *Store) SetLadoTaskPreferences(ctx context.Context, id domain.LadoTaskID
 	return task, true, nil
 }
 
-// CancelLadoTask cancels a task and its open queue entries. Cancelling a
-// cancelled task keeps the first cancellation. A running execution goes on:
-// stopping its session is the task service's. It reports false for an
-// unknown or pending task.
+// CancelLadoTask cancels a task, its open queue entries and its open
+// migration reservations (#128). Cancelling a cancelled task keeps the first
+// cancellation. A running execution goes on: stopping its session is the task
+// service's. It reports false for an unknown or pending task.
 func (s *Store) CancelLadoTask(ctx context.Context, id domain.LadoTaskID, at time.Time) (domain.LadoTask, bool, error) {
 	if err := s.cancelLadoTask(ctx, id, at); err != nil {
 		return domain.LadoTask{}, false, err
@@ -270,11 +270,14 @@ func (s *Store) cancelLadoTask(ctx context.Context, id domain.LadoTaskID, at tim
 		}
 		// Also when the task was cancelled before: a cancelled task keeps no
 		// entry that could still dispatch.
-		_, err := q.CancelOpenLadoQueueEntriesForTask(ctx, gen.CancelOpenLadoQueueEntriesForTaskParams{
+		if _, err := q.CancelOpenLadoQueueEntriesForTask(ctx, gen.CancelOpenLadoQueueEntriesForTaskParams{
 			CancelledAt: ladoNullTime(at),
 			TaskID:      string(id),
-		})
-		return err
+		}); err != nil {
+			return err
+		}
+		// Nor a migration number another task could use (#128).
+		return releaseLadoTaskMigrationsTx(ctx, q, id, domain.LadoMigrationCancelled, at)
 	})
 }
 
