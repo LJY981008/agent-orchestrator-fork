@@ -85,14 +85,15 @@ describe("approveLadoPlan", () => {
 		expect(aoBridge.lado?.presence?.approvePlan).toHaveBeenCalled();
 	});
 
-	// #134: main reads the issue's hash from the task view and signs it itself.
-	it("asks the desktop app to ignore the issue's changes, without sending the hash", async () => {
+	// #134: main reads the issue's hash from the task view and signs it itself;
+	// the hash the developer saw goes along only as what main expects to read.
+	it("asks the desktop app to ignore the issue's changes the developer saw", async () => {
 		approvePlanMock.mockResolvedValue({ status: "approved", approval: { ...approval, acceptedIssueSnapshotSha256: "b".repeat(64) } });
 		await expect(approveLadoPlan("lado-plan-1", "a".repeat(64), policySha, "b".repeat(64))).resolves.toEqual({
 			...approval,
 			acceptedIssueSnapshotSha256: "b".repeat(64),
 		});
-		expect(approvePlanMock).toHaveBeenCalledWith("lado-plan-1", { acceptIssueChanges: true });
+		expect(approvePlanMock).toHaveBeenCalledWith("lado-plan-1", { acceptIssueChanges: true, expectedIssueSnapshotSha256: "b".repeat(64) });
 		expect(post).not.toHaveBeenCalled();
 	});
 

@@ -394,12 +394,17 @@ async function approvePlan(
 	if (!deps.isTrustedSender(sender)) {
 		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can ask for an approval.");
 	}
-	// The revision id and whether to accept the issue's changes are all the
-	// renderer gives; anything else it sends, such as a hash, is ignored.
+	// The revision id, whether to accept the issue's changes and the hash of
+	// the issue the developer saw are all the renderer gives; anything else it
+	// sends is ignored, and main signs no hash of the renderer's.
 	const revisionId = record(input)?.revisionId;
 	const acceptIssueChanges = record(input)?.acceptIssueChanges === true;
+	const expectedIssueSha256 = record(input)?.expectedIssueSnapshotSha256;
 	if (typeof revisionId !== "string" || !REVISION_ID.test(revisionId)) {
 		return failure("LADO_PLAN_REVISION_ID_INVALID", "Invalid plan revision id.");
+	}
+	if (acceptIssueChanges && (typeof expectedIssueSha256 !== "string" || !SHA256_HEX.test(expectedIssueSha256))) {
+		return failure("LADO_ISSUE_SNAPSHOT_SHA_INVALID", "Name the issue snapshot whose changes you reviewed.");
 	}
 	const planPath = `/api/v1/lado/plans/${encodeURIComponent(revisionId)}`;
 	const read = await callDaemon(deps, planPath, { method: "GET", headers: { accept: "application/json" } });
@@ -423,7 +428,9 @@ async function approvePlan(
 	if (!rules) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this task's rules could not be read.");
 	// Accepting the issue's changes (#134) binds the issue as the daemon reads
 	// it now, never a hash from the renderer. When nothing changed there is
-	// nothing to accept, and the approval is an ordinary one.
+	// nothing to accept, and the approval is an ordinary one. An issue that no
+	// longer reads as the one the developer reviewed is refused before the
+	// confirmation: its new changes were never shown, only counted.
 	let issue: IssueChangesSubject | null = null;
 	if (acceptIssueChanges) {
 		const viewPath = `/api/v1/lado/tasks/${encodeURIComponent(plan.taskId)}`;
@@ -433,6 +440,12 @@ async function approvePlan(
 		if (read === "unreadable") return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this task could not be read.");
 		if (read === "no-snapshot") {
 			return failure("LADO_ISSUE_READ_FAILED", "The issue could not be read, so its changes cannot be accepted. Try again later.");
+		}
+		if (read && read.sha256 !== expectedIssueSha256) {
+			return failure(
+				"LADO_ISSUE_CHANGED_AGAIN",
+				"The issue changed again after you reviewed its changes. Open the task again and review what changed.",
+			);
 		}
 		issue = read;
 	}

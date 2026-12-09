@@ -1004,7 +1004,7 @@ describe("registerLadoPresenceIpc", () => {
 });
 
 describe("approving while accepting the issue's changes (#134)", () => {
-	const request = { revisionId: "lado-plan-1", acceptIssueChanges: true };
+	const request = { revisionId: "lado-plan-1", acceptIssueChanges: true, expectedIssueSnapshotSha256: ISSUE_SHA };
 
 	it("names what changed, then signs the issue hash main read from the daemon", async () => {
 		const { approve, calls, dialog } = setup();
@@ -1039,6 +1039,29 @@ describe("approving while accepting the issue's changes (#134)", () => {
 				"Approving records that these changes do not affect the plan. If the issue changes again, the approval is blocked again.\n\n" +
 				"Rules: 2 on, permission ceiling Auto\nrules sha256 cccccccccccc",
 		});
+	});
+
+	it("refuses an issue that changed after the developer reviewed it, before asking", async () => {
+		// The task view showed the developer the issue as hash 8…; it reads as 9… now.
+		const { approve, calls, dialog } = setup();
+		await expect(approve({ ...request, expectedIssueSnapshotSha256: "8".repeat(64) })).resolves.toMatchObject({
+			status: "error",
+			code: "LADO_ISSUE_CHANGED_AGAIN",
+		});
+		expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(calls.map(({ init }) => init.method)).toEqual(["GET", "GET", "GET"]);
+	});
+
+	it("refuses to accept changes without the issue the developer reviewed", async () => {
+		for (const expected of [undefined, "", "9".repeat(63), "F".repeat(64), 42]) {
+			const { approve, calls, dialog } = setup();
+			await expect(approve({ ...request, expectedIssueSnapshotSha256: expected })).resolves.toMatchObject({
+				status: "error",
+				code: "LADO_ISSUE_SNAPSHOT_SHA_INVALID",
+			});
+			expect(dialog.showMessageBox).not.toHaveBeenCalled();
+			expect(calls).toHaveLength(0);
+		}
 	});
 
 	it("approves as usual when the issue did not change", async () => {

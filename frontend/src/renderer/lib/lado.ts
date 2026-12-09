@@ -525,12 +525,13 @@ export async function approveLadoPlan(
 	acceptIssueSnapshotSha256?: string,
 ): Promise<LadoPlanApproval | null> {
 	// The bridge answers null when there is no desktop main process to ask.
-	// Main reads the issue's hash itself, so only the choice to ignore the
-	// issue's changes crosses, and only when the developer made it.
+	// Main reads and signs the issue's hash itself. The hash the developer saw
+	// crosses only so main can refuse an issue that changed since, and only
+	// when the developer chose to ignore the changes.
 	const presence = aoBridge.lado?.presence;
 	const result =
 		(await (acceptIssueSnapshotSha256
-			? presence?.approvePlan(revisionId, { acceptIssueChanges: true })
+			? presence?.approvePlan(revisionId, { acceptIssueChanges: true, expectedIssueSnapshotSha256: acceptIssueSnapshotSha256 })
 			: presence?.approvePlan(revisionId))) ?? null;
 	if (result) {
 		if (result.status === "cancelled") return null;
