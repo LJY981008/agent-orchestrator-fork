@@ -11,8 +11,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // EvidenceMaxBytes is the largest evidence file LADO pins; a larger one is
@@ -93,7 +92,7 @@ func ParseEvidence(data []byte) (EvidenceFile, error) {
 	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(front), &doc); err != nil {
-		return EvidenceFile{}, fmt.Errorf("the evidence file's front matter: %w", err)
+		return EvidenceFile{}, errors.Errorf("the evidence file's front matter: %w", err)
 	}
 	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return EvidenceFile{}, errors.New("the evidence file's front matter is empty or not a mapping")
@@ -111,7 +110,7 @@ func ParseEvidence(data []byte) (EvidenceFile, error) {
 		} `yaml:"criteria"`
 	}
 	if err := doc.Decode(&raw); err != nil {
-		return EvidenceFile{}, fmt.Errorf("the evidence file's front matter: %w", err)
+		return EvidenceFile{}, errors.Errorf("the evidence file's front matter: %w", err)
 	}
 	file := EvidenceFile{Head: strings.TrimSpace(raw.Head)}
 	for _, c := range raw.Criteria {
@@ -152,7 +151,7 @@ type Blobs interface {
 func PinEvidence(ctx context.Context, artifacts Artifacts, blobs Blobs, session domain.SessionID) (*EvidenceFileRef, []byte, error) {
 	versions, err := artifacts.Versions(ctx, session, domain.LadoEvidencePath)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list the evidence file's versions: %w", err)
+		return nil, nil, errors.Errorf("list the evidence file's versions: %w", err)
 	}
 	if len(versions) == 0 {
 		return nil, nil, nil
@@ -168,7 +167,7 @@ func PinEvidence(ctx context.Context, artifacts Artifacts, blobs Blobs, session 
 	}
 	content, err := artifacts.Read(ctx, newest)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read version %d of the evidence file: %w", newest.Version, err)
+		return nil, nil, errors.Errorf("read version %d of the evidence file: %w", newest.Version, err)
 	}
 	if len(content) > EvidenceMaxBytes {
 		return nil, nil, nil
@@ -177,10 +176,10 @@ func PinEvidence(ctx context.Context, artifacts Artifacts, blobs Blobs, session 
 	if hex.EncodeToString(sum[:]) != newest.SHA256 {
 		// The agent can write to AO's version store; a copy that no longer
 		// matches AO's record is not the version AO captured.
-		return nil, nil, fmt.Errorf("version %d: %w", newest.Version, ErrEvidenceHashMismatch)
+		return nil, nil, errors.Errorf("version %d: %w", newest.Version, ErrEvidenceHashMismatch)
 	}
 	if _, err := blobs.Put(content); err != nil {
-		return nil, nil, fmt.Errorf("pin the evidence file: %w", err)
+		return nil, nil, errors.Errorf("pin the evidence file: %w", err)
 	}
 	ref := &EvidenceFileRef{Session: session, Path: domain.LadoEvidencePath, Version: int(newest.Version), SHA256: newest.SHA256}
 	return ref, content, nil

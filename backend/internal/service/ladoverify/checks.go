@@ -7,11 +7,11 @@ package ladoverify
 // check keeps the task Validating whatever the worker said (PRD gate 6).
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // EvaluateRequiredChecks computes the required_checks item from the CI
@@ -125,7 +125,7 @@ func EvaluateCommands(in CommandsInput) (domain.LadoVerifyItem, error) {
 	switch in.WorktreeCode {
 	case "", domain.LadoCodeWorktreeMissing, domain.LadoCodeWorktreeNotAtHead, domain.LadoCodeWorktreeDirty, domain.LadoCodeWorktreeChanged:
 	default:
-		return domain.LadoVerifyItem{}, fmt.Errorf("evaluate the check commands: unknown worktree code %q", in.WorktreeCode)
+		return domain.LadoVerifyItem{}, errors.Errorf("evaluate the check commands: unknown worktree code %q", in.WorktreeCode)
 	}
 	if len(in.Commands) == 0 {
 		if in.RequiredNamed {
@@ -151,7 +151,7 @@ func EvaluateCommands(in CommandsInput) (domain.LadoVerifyItem, error) {
 		details.Runs = append(details.Runs, entry)
 		outcome, code, err := commandOutcome(run, ran, in.WorktreeCode)
 		if err != nil {
-			return domain.LadoVerifyItem{}, fmt.Errorf("evaluate the check commands: %w", err)
+			return domain.LadoVerifyItem{}, errors.Errorf("evaluate the check commands: %w", err)
 		}
 		switch {
 		case outcome == domain.LadoVerifyFail && failCode == "":
@@ -220,5 +220,5 @@ func commandOutcome(run domain.LadoCheckRun, ran bool, worktreeCode string) (dom
 	case domain.LadoCheckRunFailed, domain.LadoCheckRunError:
 		return domain.LadoVerifyFail, domain.LadoCodeCommandsFailed, nil
 	}
-	return "", "", fmt.Errorf("check run %s has status %q", run.ID, run.Status)
+	return "", "", errors.Errorf("check run %s has status %q", run.ID, run.Status)
 }

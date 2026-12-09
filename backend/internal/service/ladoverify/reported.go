@@ -13,12 +13,12 @@ package ladoverify
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 const (
@@ -83,7 +83,7 @@ func (s *Service) claimReportedPRs(ctx context.Context) error {
 	}
 	executions, err := s.deps.Store.ListLadoExecutionsWithReportedPRs(ctx, trackBatch)
 	if err != nil {
-		return fmt.Errorf("list the executions with reported pull requests: %w", err)
+		return errors.Errorf("list the executions with reported pull requests: %w", err)
 	}
 	listed := map[string]bool{}
 	for _, exec := range executions {
@@ -177,7 +177,7 @@ func (s *Service) claimReportedPR(ctx context.Context, exec domain.LadoExecution
 		reason = domain.LadoReportedPRUnreachable
 	}
 	if err := s.deps.Store.RefuseLadoReportedPR(ctx, exec.SessionID, prURL, reason, now); err != nil {
-		return false, fmt.Errorf("record that execution %s cannot take reported pull request %s: %w", exec.SessionID, prURL, err)
+		return false, errors.Errorf("record that execution %s cannot take reported pull request %s: %w", exec.SessionID, prURL, err)
 	}
 	s.mu.Lock()
 	delete(s.reportedFailed, key)

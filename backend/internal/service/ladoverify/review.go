@@ -11,11 +11,11 @@ package ladoverify
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // Reviews is AO's review service as LADO uses it.

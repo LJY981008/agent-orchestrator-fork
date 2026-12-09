@@ -20,13 +20,12 @@ package ladoverify
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // BaseInput is what the base_branch item reads: the repository verified (in
@@ -86,12 +85,12 @@ func EvaluateBase(ctx context.Context, git Git, in BaseInput) (domain.LadoVerify
 	details := domain.LadoBaseBranchDetails{Branch: in.Branch, Remote: in.Remote, DispatchCommit: in.DispatchLocalSHA}
 	local, err := commitOf(ctx, git, in.Dir, "refs/heads/"+in.Branch)
 	if err != nil {
-		return domain.LadoVerifyItem{}, fmt.Errorf("evaluate the base branch: %w", err)
+		return domain.LadoVerifyItem{}, errors.Errorf("evaluate the base branch: %w", err)
 	}
 	remote := ""
 	if in.Remote != "" {
 		if remote, err = commitOf(ctx, git, in.Dir, "refs/remotes/"+in.Remote+"/"+in.Branch); err != nil {
-			return domain.LadoVerifyItem{}, fmt.Errorf("evaluate the base branch: %w", err)
+			return domain.LadoVerifyItem{}, errors.Errorf("evaluate the base branch: %w", err)
 		}
 	}
 	details.Deleted = local == "" && in.DispatchLocalSHA != ""
@@ -99,16 +98,16 @@ func EvaluateBase(ctx context.Context, git Git, in BaseInput) (domain.LadoVerify
 	if remote != "" {
 		onRemote := reachability(ctx, git, in.Dir, remote)
 		if details.AlreadyOnBase, err = headOnRemote(ctx, git, in, onRemote); err != nil {
-			return domain.LadoVerifyItem{}, fmt.Errorf("evaluate the base branch: %w", err)
+			return domain.LadoVerifyItem{}, errors.Errorf("evaluate the base branch: %w", err)
 		}
 		if local != "" {
 			if details.Moved, reflogOff, err = movedSince(ctx, git, in, local, onRemote); err != nil {
-				return domain.LadoVerifyItem{}, fmt.Errorf("evaluate the base branch: %w", err)
+				return domain.LadoVerifyItem{}, errors.Errorf("evaluate the base branch: %w", err)
 			}
 		}
 	}
 	if err := baseAdvance(ctx, git, in, &details); err != nil {
-		return domain.LadoVerifyItem{}, fmt.Errorf("evaluate the base branch: %w", err)
+		return domain.LadoVerifyItem{}, errors.Errorf("evaluate the base branch: %w", err)
 	}
 	notDefault := notDefaultBase(in)
 	if notDefault {

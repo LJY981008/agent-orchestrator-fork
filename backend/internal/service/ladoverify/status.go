@@ -12,13 +12,12 @@ package ladoverify
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -39,7 +38,7 @@ const (
 func (s *Service) retryStatuses(ctx context.Context) error {
 	approvals, err := s.deps.Store.ListLadoIntegrationStatusRetries(ctx, statusBatch)
 	if err != nil {
-		return fmt.Errorf("list the integration statuses to post: %w", err)
+		return errors.Errorf("list the integration statuses to post: %w", err)
 	}
 	var problems []error
 	for _, approval := range approvals {
@@ -53,7 +52,7 @@ func (s *Service) retryStatuses(ctx context.Context) error {
 			continue
 		}
 		if _, err := s.postIntegrationStatus(ctx, approval); err != nil {
-			problems = append(problems, fmt.Errorf("integration approval %s: %w", approval.ID, err))
+			problems = append(problems, errors.Errorf("integration approval %s: %w", approval.ID, err))
 		}
 	}
 	return errors.Join(problems...)
@@ -104,7 +103,7 @@ func (s *Service) postIntegrationStatusLocked(ctx context.Context, repo domain.T
 		delete(s.statusTried, approval.ID)
 		s.mu.Unlock()
 		if err != nil {
-			return approval, fmt.Errorf("check the approval's database changes: %w", err)
+			return approval, errors.Errorf("check the approval's database changes: %w", err)
 		}
 		return approval, nil
 	}
@@ -133,7 +132,7 @@ func (s *Service) postIntegrationStatusLocked(ctx context.Context, repo domain.T
 		state, attempts, message = domain.LadoIntegrationStatusFailed, attempts+1, redactedErrorLine(err)
 	}
 	if err := s.deps.Store.SetLadoIntegrationStatus(ctx, approval.ID, state, attempts, postedAt, message); err != nil {
-		return approval, fmt.Errorf("record the integration status: %w", err)
+		return approval, errors.Errorf("record the integration status: %w", err)
 	}
 	if state != domain.LadoIntegrationStatusFailed || attempts >= domain.LadoIntegrationStatusMaxAttempts {
 		s.mu.Lock()
@@ -186,7 +185,7 @@ func (s *Service) mergeRequestRef(ctx context.Context, url string) (string, int,
 	pr, ok, err := s.deps.Store.GetPR(ctx, url)
 	switch {
 	case err != nil:
-		return "", 0, fmt.Errorf("read pull request %s: %w", url, err)
+		return "", 0, errors.Errorf("read pull request %s: %w", url, err)
 	case !ok || (pr.SourceBranch == "" && pr.Number <= 0):
 		return "", 0, errSourceBranchUnknown
 	}
@@ -232,16 +231,16 @@ func (s *Service) approvalRepo(ctx context.Context, approval domain.LadoIntegrat
 	exec, ok, err := s.deps.Store.LadoExecution(ctx, approval.ExecutionSessionID)
 	switch {
 	case err != nil:
-		return domain.TrackerRepo{}, fmt.Errorf("read execution %s: %w", approval.ExecutionSessionID, err)
+		return domain.TrackerRepo{}, errors.Errorf("read execution %s: %w", approval.ExecutionSessionID, err)
 	case !ok:
-		return domain.TrackerRepo{}, fmt.Errorf("execution %s not found", approval.ExecutionSessionID)
+		return domain.TrackerRepo{}, errors.Errorf("execution %s not found", approval.ExecutionSessionID)
 	}
 	task, ok, err := s.deps.Tasks.LadoTask(ctx, exec.TaskID)
 	switch {
 	case err != nil:
-		return domain.TrackerRepo{}, fmt.Errorf("read task %s: %w", exec.TaskID, err)
+		return domain.TrackerRepo{}, errors.Errorf("read task %s: %w", exec.TaskID, err)
 	case !ok:
-		return domain.TrackerRepo{}, fmt.Errorf("task %s not found", exec.TaskID)
+		return domain.TrackerRepo{}, errors.Errorf("task %s not found", exec.TaskID)
 	}
 	place, err := s.verifyRepo(ctx, task, exec.SessionID, cmp.Or(approval.PRURL, exec.PR.URL))
 	if err != nil {
