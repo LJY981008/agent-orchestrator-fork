@@ -111,6 +111,8 @@ var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, n
 	"ControllersCreateLadoRelayRequest":            "CreateLadoRelayRequest",
 	"ControllersLadoRelayResponse":                 "LadoRelayResponse",
 	"ControllersLadoRelayListResponse":             "LadoRelayListResponse",
+	"ControllersCheckLadoIssueWriteRequest":        "CheckLadoIssueWriteRequest",
+	"ControllersLadoIssueWriteCheckResponse":       "LadoIssueWriteCheckResponse",
 	"ControllersLadoTimingPointResponse":           "LadoTimingPointResponse",
 	"ControllersLadoTaskTimelineResponse":          "LadoTaskTimelineResponse",
 	"ControllersLadoSessionMetricsResponse":        "LadoSessionMetricsResponse",
@@ -526,6 +528,12 @@ func ladoOperations() []operation {
 			summary: "Relay a developer's instruction from a LADO project's Chat orchestrator to a running execution worker of a task; LADO checks the caller, the task, the worker and that the evidence is a sentence the developer typed in the orchestrator's conversation, marks an instruction beyond that evidence or outside the approved plan, sends it as LADO and records the relay",
 			reqBody: controllers.CreateLadoRelayRequest{},
 			resps:   ladoResps(http.StatusCreated, controllers.LadoRelayResponse{}, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict),
+		},
+		{
+			method: http.MethodPost, path: "/api/v1/lado/issue-write-checks", id: "checkLadoIssueWrite", tag: "lado",
+			summary: "Ask whether a LADO orchestrator may comment on an issue or edit its title or body; LADO refuses, and records the refusal, when the issue belongs to a task of the session's LADO project with a plan revision or a plan request waiting for one, because the write would keep the plan from being approved",
+			reqBody: controllers.CheckLadoIssueWriteRequest{},
+			resps:   ladoResps(http.StatusOK, controllers.LadoIssueWriteCheckResponse{}, http.StatusBadRequest),
 		},
 		{
 			method: http.MethodGet, path: "/api/v1/lado/tasks/{taskId}/relays", id: "listLadoTaskRelays", tag: "lado",

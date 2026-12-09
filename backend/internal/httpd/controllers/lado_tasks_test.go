@@ -62,6 +62,15 @@ type fakeLadoTaskService struct {
 	critique    domain.LadoPlanCritique
 	gotSubmit   ladotask.SubmitPlanInput
 	gotCritique ladotask.SubmitCritiqueInput
+	// Issue write check route.
+	decision      ladotask.IssueWriteDecision
+	gotIssueWrite ladotask.IssueWriteCheck
+}
+
+func (f *fakeLadoTaskService) CheckIssueWrite(_ context.Context, in ladotask.IssueWriteCheck) (ladotask.IssueWriteDecision, error) {
+	f.calls++
+	f.gotIssueWrite = in
+	return f.decision, f.err
 }
 
 func (f *fakeLadoTaskService) SubmitPlan(_ context.Context, in ladotask.SubmitPlanInput) (domain.LadoPlanRequest, error) {

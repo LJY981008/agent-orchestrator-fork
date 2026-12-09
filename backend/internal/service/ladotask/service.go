@@ -65,6 +65,11 @@ type Store interface {
 	ApproveLadoPlan(ctx context.Context, approval domain.LadoPlanApproval, proof domain.LadoPresenceProof, event domain.LadoAuditEvent, snapshot *domain.LadoPolicySnapshot, entry *domain.LadoQueueEntry) (domain.LadoPlanApproval, domain.LadoAuditEvent, error)
 	LadoPolicySnapshot(ctx context.Context, approvalID domain.LadoPlanApprovalID) (domain.LadoPolicySnapshot, bool, error)
 
+	// GetSession and AppendLadoAuditEvent serve the issue write check
+	// (issue_guard.go, #134): who asks, and the record of each refusal.
+	GetSession(ctx context.Context, id domain.SessionID) (domain.SessionRecord, bool, error)
+	AppendLadoAuditEvent(ctx context.Context, ev domain.LadoAuditEvent) (domain.LadoAuditEvent, error)
+
 	PlanWorkerStore
 	TimingStore
 }
