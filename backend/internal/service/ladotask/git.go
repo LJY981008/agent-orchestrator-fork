@@ -2,12 +2,11 @@ package ladotask
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
 
@@ -48,10 +47,10 @@ func (execGit) RevParse(ctx context.Context, dir, ref string) (string, error) {
 		}
 		lastErr = err
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return "", fmt.Errorf("git rev-parse gave no answer within %s", revParseTimeout)
+			return "", errors.Errorf("git rev-parse gave no answer within %s", revParseTimeout)
 		}
 	}
-	return "", fmt.Errorf("%s names no commit in %s: %w", ref, dir, lastErr)
+	return "", errors.Errorf("%s names no commit in %s: %w", ref, dir, lastErr)
 }
 
 // ListFiles lists rev's tree with git ls-tree, NUL-separated so that no path
@@ -63,10 +62,10 @@ func (execGit) ListFiles(ctx context.Context, dir, rev string) ([]string, error)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=Never")
 	out, err := cmd.Output()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, fmt.Errorf("git ls-tree gave no answer within %s", listFilesTimeout)
+		return nil, errors.Errorf("git ls-tree gave no answer within %s", listFilesTimeout)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("list the files of %s in %s: %w", rev, dir, err)
+		return nil, errors.Errorf("list the files of %s in %s: %w", rev, dir, err)
 	}
 	var files []string
 	for name := range strings.SplitSeq(string(out), "\x00") {

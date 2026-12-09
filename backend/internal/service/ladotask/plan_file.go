@@ -13,14 +13,13 @@ package ladotask
 import (
 	"context"
 	"crypto/sha256"
-	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // PlanFileName is the name of the pinned plan in a run's folder.
@@ -45,7 +44,7 @@ func RunsDir(dataDir string, rev domain.LadoPlanRevisionID) string {
 func writePlanFile(dataDir string, rev domain.LadoPlanRevisionID, content []byte) (string, error) {
 	dir := RunsDir(dataDir, rev)
 	if dir == "" {
-		return "", fmt.Errorf("no runs folder for plan revision %q", rev)
+		return "", errors.Errorf("no runs folder for plan revision %q", rev)
 	}
 	path := filepath.Join(dir, PlanFileName)
 	want := sha256.Sum256(content)
@@ -55,14 +54,14 @@ func writePlanFile(dataDir string, rev domain.LadoPlanRevisionID, content []byte
 		return path, nil
 	case err == nil, errors.Is(err, fs.ErrNotExist):
 	default:
-		return "", fmt.Errorf("read the plan file of revision %s: %w", rev, err)
+		return "", errors.Errorf("read the plan file of revision %s: %w", rev, err)
 	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return "", fmt.Errorf("make the runs folder of revision %s: %w", rev, err)
+		return "", errors.Errorf("make the runs folder of revision %s: %w", rev, err)
 	}
 	tmp, err := os.CreateTemp(dir, ".plan-*.tmp")
 	if err != nil {
-		return "", fmt.Errorf("write the plan file of revision %s: %w", rev, err)
+		return "", errors.Errorf("write the plan file of revision %s: %w", rev, err)
 	}
 	tmpName := tmp.Name()
 	defer func() { _ = os.Remove(tmpName) }() // nothing once renamed
@@ -87,7 +86,7 @@ func writePlanFile(dataDir string, rev domain.LadoPlanRevisionID, content []byte
 		if ok, readErr := planFileHolds(path, want); readErr == nil && ok {
 			return path, nil
 		}
-		return "", fmt.Errorf("write the plan file of revision %s: %w", rev, err)
+		return "", errors.Errorf("write the plan file of revision %s: %w", rev, err)
 	}
 	return path, nil
 }
@@ -165,14 +164,14 @@ func regularFile(path string) bool {
 func (r *PlanDirResolver) revision(ctx context.Context, rec domain.SessionRecord, run domain.LadoRunRequest) (domain.LadoPlanRevisionID, error) {
 	exec, found, err := r.store.LadoExecution(ctx, rec.ID)
 	if err != nil {
-		return "", fmt.Errorf("read the execution of session %s: %w", rec.ID, err)
+		return "", errors.Errorf("read the execution of session %s: %w", rec.ID, err)
 	}
 	if found && exec.PlanRevisionID != "" {
 		return exec.PlanRevisionID, nil
 	}
 	tasks, err := r.store.ListLadoTasks(ctx, rec.ProjectID, false)
 	if err != nil {
-		return "", fmt.Errorf("list the LADO tasks of project %s: %w", rec.ProjectID, err)
+		return "", errors.Errorf("list the LADO tasks of project %s: %w", rec.ProjectID, err)
 	}
 	for _, task := range tasks {
 		if task.Queue.ID != run.Entry {
