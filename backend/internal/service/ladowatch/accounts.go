@@ -7,11 +7,11 @@ package ladowatch
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 const (
@@ -152,7 +152,7 @@ func (s *Service) auditAccount(ctx context.Context, actor, action, key string, a
 func (s *Service) releaseLimits(ctx context.Context, now time.Time) error {
 	limits, err := s.deps.Store.ListLadoAccountLimits(ctx)
 	if err != nil {
-		return fmt.Errorf("list the LADO account limits: %w", err)
+		return errors.Errorf("list the LADO account limits: %w", err)
 	}
 	for _, l := range limits {
 		if l.Released() {
@@ -163,7 +163,7 @@ func (s *Service) releaseLimits(ctx context.Context, now time.Time) error {
 			continue
 		}
 		if _, _, err := s.release(ctx, l.AccountKey, domain.LadoLimitReleaseReset, actorLado, "", now); err != nil {
-			return fmt.Errorf("release the LADO account limit %s: %w", l.AccountKey, err)
+			return errors.Errorf("release the LADO account limit %s: %w", l.AccountKey, err)
 		}
 	}
 	return nil

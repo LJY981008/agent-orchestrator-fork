@@ -10,7 +10,6 @@ package domain
 // never stored.
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -20,6 +19,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoTaskSourceLog is the LadoTask.Source of a task the log watch created.
@@ -588,49 +589,49 @@ func ladoLogValidatePatterns(field string, patterns []string) error {
 // range port and a host that starts with '-'.
 func ParseLadoLogEndpoint(endpoint string) (string, int, error) {
 	if endpoint == "" {
-		return "", 0, fmt.Errorf("엔드포인트를 tcp://host:port 꼴로 적으세요")
+		return "", 0, errors.Errorf("엔드포인트를 tcp://host:port 꼴로 적으세요")
 	}
 	if len(endpoint) > ladoLogMaxEndpointTextLength || strings.ContainsAny(endpoint, "?#%\\ \t") || ladoLogHasControl(endpoint) {
-		return "", 0, fmt.Errorf("엔드포인트는 tcp://host:port 만 받습니다(경로·쿼리·조각·인코딩 없이)")
+		return "", 0, errors.Errorf("엔드포인트는 tcp://host:port 만 받습니다(경로·쿼리·조각·인코딩 없이)")
 	}
 	scheme, rest, ok := strings.Cut(endpoint, "://")
 	if !ok {
-		return "", 0, fmt.Errorf("엔드포인트는 tcp://host:port 꼴이어야 합니다")
+		return "", 0, errors.Errorf("엔드포인트는 tcp://host:port 꼴이어야 합니다")
 	}
 	if !strings.EqualFold(scheme, "tcp") {
-		return "", 0, fmt.Errorf("%s:// 는 받지 않습니다 — 이번에는 tcp://host:port 만 받습니다", strings.ToLower(scheme))
+		return "", 0, errors.Errorf("%s:// 는 받지 않습니다 — 이번에는 tcp://host:port 만 받습니다", strings.ToLower(scheme))
 	}
 	if strings.Contains(rest, "@") {
-		return "", 0, fmt.Errorf("엔드포인트에 사용자 정보를 넣지 마세요")
+		return "", 0, errors.Errorf("엔드포인트에 사용자 정보를 넣지 마세요")
 	}
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return "", 0, fmt.Errorf("엔드포인트는 tcp://host:port 꼴이어야 합니다")
+		return "", 0, errors.Errorf("엔드포인트는 tcp://host:port 꼴이어야 합니다")
 	}
 	if u.Path != "" && u.Path != "/" {
-		return "", 0, fmt.Errorf("엔드포인트에 경로를 넣지 마세요")
+		return "", 0, errors.Errorf("엔드포인트에 경로를 넣지 마세요")
 	}
 	host, portText := u.Hostname(), u.Port()
 	if portText == "" || !strings.HasSuffix(u.Host, ":"+portText) {
-		return "", 0, fmt.Errorf("엔드포인트에 포트를 적으세요(예: tcp://host.example.test:2376)")
+		return "", 0, errors.Errorf("엔드포인트에 포트를 적으세요(예: tcp://host.example.test:2376)")
 	}
 	port, err := strconv.Atoi(portText)
 	if err != nil || port < 1 || port > 65535 {
-		return "", 0, fmt.Errorf("포트는 1–65535 사이여야 합니다")
+		return "", 0, errors.Errorf("포트는 1–65535 사이여야 합니다")
 	}
 	switch {
 	case host == "":
-		return "", 0, fmt.Errorf("엔드포인트에 호스트를 적으세요")
+		return "", 0, errors.Errorf("엔드포인트에 호스트를 적으세요")
 	case strings.HasPrefix(host, "-"):
-		return "", 0, fmt.Errorf("호스트는 '-' 로 시작할 수 없습니다")
+		return "", 0, errors.Errorf("호스트는 '-' 로 시작할 수 없습니다")
 	case strings.HasPrefix(u.Host, "["):
 		if ip := net.ParseIP(host); ip == nil || ip.To4() != nil && !strings.Contains(host, ":") {
-			return "", 0, fmt.Errorf("대괄호 안에는 IPv6 주소만 씁니다")
+			return "", 0, errors.Errorf("대괄호 안에는 IPv6 주소만 씁니다")
 		}
 	case strings.Contains(host, ":"):
-		return "", 0, fmt.Errorf("IPv6 주소는 대괄호로 감싸세요")
+		return "", 0, errors.Errorf("IPv6 주소는 대괄호로 감싸세요")
 	case len(host) > LadoLogMaxHostLength || !ladoLogHostnamePattern.MatchString(host):
-		return "", 0, fmt.Errorf("호스트 이름이 올바르지 않습니다")
+		return "", 0, errors.Errorf("호스트 이름이 올바르지 않습니다")
 	}
 	return host, port, nil
 }

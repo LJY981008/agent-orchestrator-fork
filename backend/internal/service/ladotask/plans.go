@@ -6,7 +6,6 @@ package ladotask
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -14,6 +13,7 @@ import (
 	githubtracker "github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/github"
 	gitlabtracker "github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/gitlab"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopresence"
 )
@@ -178,7 +178,7 @@ func issueReadFailed(ref domain.IssueID, err error) error {
 	failed := apierr.New(apierr.KindUnavailable, "LADO_ISSUE_READ_FAILED", fmt.Sprintf("Could not read %s: %v", ref, err),
 		map[string]any{"issue": string(ref), "reason": err.Error()})
 	if errors.Is(err, githubtracker.ErrNotFound) || errors.Is(err, gitlabtracker.ErrNotFound) {
-		return fmt.Errorf("%w: %w", domain.ErrLadoIssueNotFound, failed)
+		return errors.Errorf("%w: %w", domain.ErrLadoIssueNotFound, failed)
 	}
 	return failed
 }
@@ -650,7 +650,7 @@ func (s *Service) pinnedIssue(sum string) (domain.LadoIssueSnapshot, error) {
 	}
 	var snapshot domain.LadoIssueSnapshot
 	if err := json.Unmarshal(data, &snapshot); err != nil {
-		return domain.LadoIssueSnapshot{}, fmt.Errorf("decode issue snapshot %s: %w", sum, err)
+		return domain.LadoIssueSnapshot{}, errors.Errorf("decode issue snapshot %s: %w", sum, err)
 	}
 	return snapshot, nil
 }

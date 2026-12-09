@@ -5,13 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoTaskID identifies a LADO task.
@@ -528,7 +528,7 @@ func LadoIssueRef(id TrackerID) IssueID {
 func ParseLadoIssueRef(ref IssueID) (TrackerID, error) {
 	provider, repo, host, number, err := parseLadoRef(string(ref), true)
 	if err != nil {
-		return TrackerID{}, fmt.Errorf("invalid issue ref %q: %w", string(ref), err)
+		return TrackerID{}, errors.Errorf("invalid issue ref %q: %w", string(ref), err)
 	}
 	return TrackerID{Provider: provider, Native: repo + "#" + number, Host: host}, nil
 }
@@ -557,7 +557,7 @@ func LadoRepoRef(repo TrackerRepo) string {
 func ParseLadoRepoRef(ref string) (TrackerRepo, error) {
 	provider, repo, host, _, err := parseLadoRef(ref, false)
 	if err != nil {
-		return TrackerRepo{}, fmt.Errorf("invalid repository ref %q: %w", ref, err)
+		return TrackerRepo{}, errors.Errorf("invalid repository ref %q: %w", ref, err)
 	}
 	return TrackerRepo{Provider: provider, Native: repo, Host: host}, nil
 }
@@ -650,7 +650,7 @@ func LadoTrackerRepoFromOrigin(origin string) (TrackerRepo, error) {
 	native := identity.Namespace + "/" + identity.Name
 	if RepositoryProvider(host) == "github" {
 		if host != "github.com" && host != "www.github.com" {
-			return TrackerRepo{}, fmt.Errorf("repository host %s: LADO supports GitHub on github.com only", host)
+			return TrackerRepo{}, errors.Errorf("repository host %s: LADO supports GitHub on github.com only", host)
 		}
 		return TrackerRepo{Provider: TrackerProviderGitHub, Native: native}, nil
 	}

@@ -20,11 +20,11 @@ package ladoverify
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"sync/atomic"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // DBChanges is the database change service (ladodbchange) as the loop asks
@@ -165,14 +165,14 @@ func (s *Service) executionProject(ctx context.Context, session domain.SessionID
 	case err != nil:
 		return "", err
 	case !ok:
-		return "", fmt.Errorf("execution %s not found", session)
+		return "", errors.Errorf("execution %s not found", session)
 	}
 	task, ok, err := s.deps.Tasks.LadoTask(ctx, exec.TaskID)
 	switch {
 	case err != nil:
 		return "", err
 	case !ok:
-		return "", fmt.Errorf("task %s not found", exec.TaskID)
+		return "", errors.Errorf("task %s not found", exec.TaskID)
 	}
 	return task.ProjectID, nil
 }

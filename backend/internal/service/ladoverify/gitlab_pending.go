@@ -27,11 +27,10 @@ package ladoverify
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -122,7 +121,7 @@ func (s *Service) postWaitingStatus(ctx context.Context, exec domain.LadoExecuti
 	}
 	s.protection.notePost(repo, err != nil)
 	if err != nil {
-		return fmt.Errorf("post the waiting status: %w", err)
+		return errors.Errorf("post the waiting status: %w", err)
 	}
 	approval, approved, err := s.headApproval(ctx, exec, target)
 	if err != nil || !approved || approval.StatusState == domain.LadoIntegrationStatusNotApplicable {
@@ -142,7 +141,7 @@ func (s *Service) postWaitingStatus(ctx context.Context, exec domain.LadoExecuti
 func (s *Service) headApproval(ctx context.Context, exec domain.LadoExecution, target string) (domain.LadoIntegrationApproval, bool, error) {
 	approvals, err := s.deps.Store.ListLadoIntegrationApprovals(ctx, exec.SessionID, exec.PR.URL, exec.PR.HeadSHA)
 	if err != nil {
-		return domain.LadoIntegrationApproval{}, false, fmt.Errorf("read the integration approvals of head %s: %w", exec.PR.HeadSHA, err)
+		return domain.LadoIntegrationApproval{}, false, errors.Errorf("read the integration approvals of head %s: %w", exec.PR.HeadSHA, err)
 	}
 	approval, ok := domain.LadoApprovalFor(approvals, target)
 	return approval, ok, nil

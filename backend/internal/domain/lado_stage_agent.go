@@ -8,10 +8,10 @@ package domain
 // service all read that one function, so they agree on the order.
 
 import (
-	"errors"
-	"fmt"
 	"slices"
 	"unicode"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoStage is one stage of a LADO task whose workers can get their own
@@ -113,22 +113,22 @@ func ValidateLadoStageAgents(agents LadoStageAgents) error {
 	for _, stage := range sortedLadoStages(agents) {
 		agent := agents[stage]
 		if !stage.Valid() {
-			return fmt.Errorf("%w: unknown stage %q", ErrLadoStageInvalid, stage)
+			return errors.Errorf("%w: unknown stage %q", ErrLadoStageInvalid, stage)
 		}
 		if !LadoStageHarnessSupported(agent.Harness) {
-			return fmt.Errorf("%w: stage %s names harness %q", ErrLadoStageHarnessUnsupported, stage, agent.Harness)
+			return errors.Errorf("%w: stage %s names harness %q", ErrLadoStageHarnessUnsupported, stage, agent.Harness)
 		}
 		if agent.Model == "" {
 			if agent.Effort != "" {
-				return fmt.Errorf("%w: stage %s", ErrLadoStageEffortWithoutModel, stage)
+				return errors.Errorf("%w: stage %s", ErrLadoStageEffortWithoutModel, stage)
 			}
-			return fmt.Errorf("%w: stage %s has no model", ErrLadoStageInvalid, stage)
+			return errors.Errorf("%w: stage %s has no model", ErrLadoStageInvalid, stage)
 		}
 		if err := checkLadoStageValue(agent.Model); err != nil {
-			return fmt.Errorf("%w: stage %s model %w", ErrLadoStageInvalid, stage, err)
+			return errors.Errorf("%w: stage %s model %w", ErrLadoStageInvalid, stage, err)
 		}
 		if err := checkLadoStageValue(agent.Effort); err != nil {
-			return fmt.Errorf("%w: stage %s effort %w", ErrLadoStageInvalid, stage, err)
+			return errors.Errorf("%w: stage %s effort %w", ErrLadoStageInvalid, stage, err)
 		}
 	}
 	return nil
@@ -162,7 +162,7 @@ func sortedLadoStages(agents LadoStageAgents) []LadoStage {
 
 func checkLadoStageValue(v string) error {
 	if len(v) > LadoStageValueMaxBytes {
-		return fmt.Errorf("is longer than %d bytes", LadoStageValueMaxBytes)
+		return errors.Errorf("is longer than %d bytes", LadoStageValueMaxBytes)
 	}
 	for _, r := range v {
 		if unicode.IsSpace(r) || unicode.IsControl(r) {

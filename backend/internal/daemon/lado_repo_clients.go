@@ -8,7 +8,6 @@ package daemon
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -18,6 +17,7 @@ import (
 	trackergitlab "github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/gitlab"
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoconnect"
 )
@@ -116,7 +116,7 @@ func ladoClientHost(repo domain.TrackerRepo) (string, error) {
 		}
 		return "gitlab.com", nil
 	}
-	return "", fmt.Errorf("LADO does not support the %q tracker", repo.Provider)
+	return "", errors.Errorf("LADO does not support the %q tracker", repo.Provider)
 }
 
 func (c *ladoRepoClients) build(provider domain.TrackerProvider, host, token string) (ports.LadoRepoClient, error) {

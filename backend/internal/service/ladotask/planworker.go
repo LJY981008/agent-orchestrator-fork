@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoverify"
 	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
@@ -544,7 +544,7 @@ func (s *Service) startCritic(ctx context.Context, task domain.LadoTask, req dom
 		return
 	}
 	if err == nil && !planWorkerAgentSupported(harness) {
-		err = fmt.Errorf("LADO cannot keep %s read-only", harness)
+		err = errors.Errorf("LADO cannot keep %s read-only", harness)
 	}
 	var session domain.SessionID
 	if err == nil {

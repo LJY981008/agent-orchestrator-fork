@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 const (
@@ -168,7 +169,7 @@ func requestFor(requests []domain.LadoPlanRequest, version domain.SessionArtifac
 func (s *Service) pinVersion(ctx context.Context, task domain.LadoTask, req domain.LadoPlanRequest, version domain.SessionArtifactVersion) error {
 	content, err := s.deps.Artifacts.Read(ctx, version)
 	if err != nil {
-		return fmt.Errorf("read the artifact version: %w", err)
+		return errors.Errorf("read the artifact version: %w", err)
 	}
 	sum := sha256.Sum256(content)
 	if hex.EncodeToString(sum[:]) != version.SHA256 {
@@ -179,7 +180,7 @@ func (s *Service) pinVersion(ctx context.Context, task domain.LadoTask, req doma
 	}
 	if len(content) <= domain.LadoPlanMaxBytes {
 		if _, err := s.deps.Blobs.Put(content); err != nil {
-			return fmt.Errorf("pin the plan: %w", err)
+			return errors.Errorf("pin the plan: %w", err)
 		}
 	}
 	snapshot, err := s.snapshotOf(req)
@@ -292,7 +293,7 @@ func (s *Service) repoLayout(ctx context.Context, task domain.LadoTask) (repoLay
 		}
 	}
 	if !found {
-		return repoLayout{}, fmt.Errorf("no workspace repository has the origin %s", domain.LadoRepoRef(task.Repo))
+		return repoLayout{}, errors.Errorf("no workspace repository has the origin %s", domain.LadoRepoRef(task.Repo))
 	}
 	return layout, nil
 }

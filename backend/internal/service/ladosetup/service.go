@@ -11,7 +11,6 @@ package ladosetup
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -23,6 +22,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/procmem"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
 )
@@ -296,7 +296,7 @@ func (s *Service) lockScan(ctx context.Context) error {
 	case s.scanning <- struct{}{}:
 		return nil
 	case <-ctx.Done():
-		return fmt.Errorf("wait for the setup scan: %w", ctx.Err())
+		return errors.Errorf("wait for the setup scan: %w", ctx.Err())
 	}
 }
 

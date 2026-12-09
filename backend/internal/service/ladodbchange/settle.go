@@ -12,11 +12,11 @@ package ladodbchange
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // unknownGiveUp is how long Settled fails for a PR head before LADO lets it
@@ -56,7 +56,7 @@ func (s *Service) settled(ctx context.Context, exec domain.LadoExecution, record
 	task, ok, err := s.deps.Store.LadoTask(ctx, exec.TaskID)
 	switch {
 	case err != nil:
-		return fmt.Errorf("read task %s: %w", exec.TaskID, err)
+		return errors.Errorf("read task %s: %w", exec.TaskID, err)
 	case !ok:
 		return nil
 	}
@@ -81,14 +81,14 @@ func (s *Service) settled(ctx context.Context, exec domain.LadoExecution, record
 	}
 	if !has {
 		if in == nil {
-			return fmt.Errorf("LADO knows neither the record nor the inputs of merged head %s", exec.PR.HeadSHA)
+			return errors.Errorf("LADO knows neither the record nor the inputs of merged head %s", exec.PR.HeadSHA)
 		}
 		item, ok, err := s.Item(ctx, *in)
 		if err != nil || !ok {
 			return err
 		}
 		if err := json.Unmarshal(item.Details, &details); err != nil {
-			return fmt.Errorf("read the db_changes details: %w", err)
+			return errors.Errorf("read the db_changes details: %w", err)
 		}
 		s.job.setDetails(exec.PR.URL, exec.PR.HeadSHA, details)
 	}
@@ -129,7 +129,7 @@ func (s *Service) settleRun(ctx context.Context, exec domain.LadoExecution, proj
 		State: domain.LadoDBChangeRunAwaitingHuman, CreatedAt: now, UpdatedAt: now,
 	})
 	if err != nil {
-		return fmt.Errorf("make the %s run of %s: %w", kind, exec.PR.URL, err)
+		return errors.Errorf("make the %s run of %s: %w", kind, exec.PR.URL, err)
 	}
 	stale := []domain.LadoDBChangeRunState{
 		domain.LadoDBChangeRunQueued, domain.LadoDBChangeRunApplied, domain.LadoDBChangeRunMerging, domain.LadoDBChangeRunMergeFailed,

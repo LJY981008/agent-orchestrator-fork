@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -13,6 +12,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoVerifyFormat names the canonical JSON of a verification record. The
@@ -174,16 +175,16 @@ type LadoVerifyItem struct {
 // details encode as [] when nil.
 func NewLadoVerifyItem(kind LadoVerifyKind, outcome LadoVerifyOutcome, code string, details any) (LadoVerifyItem, error) {
 	if !slices.Contains(LadoVerifyKinds(), kind) && kind != LadoVerifyDBChanges {
-		return LadoVerifyItem{}, fmt.Errorf("unknown verification item %q", kind)
+		return LadoVerifyItem{}, errors.Errorf("unknown verification item %q", kind)
 	}
 	switch outcome {
 	case LadoVerifyPass, LadoVerifyInfo:
 	case LadoVerifyWait, LadoVerifyFail, LadoVerifyConfirm:
 		if code == "" {
-			return LadoVerifyItem{}, fmt.Errorf("verification item %s: a %s outcome needs a code", kind, outcome)
+			return LadoVerifyItem{}, errors.Errorf("verification item %s: a %s outcome needs a code", kind, outcome)
 		}
 	default:
-		return LadoVerifyItem{}, fmt.Errorf("verification item %s: unknown outcome %q", kind, outcome)
+		return LadoVerifyItem{}, errors.Errorf("verification item %s: unknown outcome %q", kind, outcome)
 	}
 	item := LadoVerifyItem{Kind: kind, Outcome: outcome, Code: code, Details: json.RawMessage("{}")}
 	if details == nil {
@@ -191,11 +192,11 @@ func NewLadoVerifyItem(kind LadoVerifyKind, outcome LadoVerifyOutcome, code stri
 	}
 	detailsKind, normalized := normalizeLadoVerifyDetails(details)
 	if detailsKind != kind {
-		return LadoVerifyItem{}, fmt.Errorf("verification item %s: details of type %T", kind, details)
+		return LadoVerifyItem{}, errors.Errorf("verification item %s: details of type %T", kind, details)
 	}
 	data, err := ladoCanonicalJSON(normalized)
 	if err != nil {
-		return LadoVerifyItem{}, fmt.Errorf("verification item %s: %w", kind, err)
+		return LadoVerifyItem{}, errors.Errorf("verification item %s: %w", kind, err)
 	}
 	item.Details = data
 	return item, nil
@@ -601,7 +602,7 @@ func (v LadoVerification) DBChanges() (LadoDBChangesDetails, bool, error) {
 		var details LadoDBChangesDetails
 		if len(item.Details) > 0 {
 			if err := json.Unmarshal(item.Details, &details); err != nil {
-				return LadoDBChangesDetails{}, false, fmt.Errorf("read the db_changes details: %w", err)
+				return LadoDBChangesDetails{}, false, errors.Errorf("read the db_changes details: %w", err)
 			}
 		}
 		return details, true, nil

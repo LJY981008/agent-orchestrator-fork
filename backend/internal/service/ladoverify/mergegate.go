@@ -11,11 +11,11 @@ package ladoverify
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
@@ -172,7 +172,7 @@ func (s *Service) approvedBaseHolds(ctx context.Context, pr domain.PullRequest, 
 	case err != nil:
 		return s.mergeGateFailed(pr, head, err)
 	case !ok:
-		return s.mergeGateFailed(pr, head, fmt.Errorf("execution %s not found", approval.ExecutionSessionID))
+		return s.mergeGateFailed(pr, head, errors.Errorf("execution %s not found", approval.ExecutionSessionID))
 	}
 	// The record is of the PR and head the approval holds for, whatever PR
 	// the execution's session has now.
@@ -186,7 +186,7 @@ func (s *Service) approvedBaseHolds(ctx context.Context, pr domain.PullRequest, 
 		return s.mergeGateFailed(pr, head, err)
 	}
 	if err := s.fetchBranch(ctx, in.dir, in.baseRemote, in.target); err != nil {
-		return s.mergeGateFailed(pr, head, fmt.Errorf("fetch the target branch: %s", redactedErrorLine(err)))
+		return s.mergeGateFailed(pr, head, errors.Errorf("fetch the target branch: %s", redactedErrorLine(err)))
 	}
 	s.fetchDue(fetchKey(in.dir, in.baseRemote, in.target), true)
 	tip, err := s.remoteTip(ctx, in)
@@ -221,7 +221,7 @@ func (s *Service) mergeOrderHolds(ctx context.Context, pr domain.PullRequest, he
 	case err != nil:
 		return s.mergeGateFailed(pr, head, err)
 	case !ok:
-		return s.mergeGateFailed(pr, head, fmt.Errorf("execution %s not found", approval.ExecutionSessionID))
+		return s.mergeGateFailed(pr, head, errors.Errorf("execution %s not found", approval.ExecutionSessionID))
 	}
 	blockers := domain.LadoMergeBlockers(exec, cmp.Or(approval.PRURL, pr.URL))
 	if len(blockers) == 0 {

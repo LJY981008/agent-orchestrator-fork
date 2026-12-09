@@ -11,7 +11,6 @@ package ladolaunch
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // AuditCompactBlocked is the audit action LADO records when a session starts
@@ -88,14 +88,14 @@ func (s *Service) CompactWindow(ctx context.Context, project domain.ProjectID) (
 	}
 	settings, err := s.opts.Store.LadoProjectSettings(ctx, project)
 	if err != nil {
-		return 0, false, fmt.Errorf("read the LADO settings of project %s: %w", project, err)
+		return 0, false, errors.Errorf("read the LADO settings of project %s: %w", project, err)
 	}
 	if !settings.LadoMode {
 		return 0, false, nil
 	}
 	watch, err := s.opts.Store.LadoEffectiveWatchSettings(ctx, project)
 	if err != nil {
-		return 0, false, fmt.Errorf("read the watch settings of project %s: %w", project, err)
+		return 0, false, errors.Errorf("read the watch settings of project %s: %w", project, err)
 	}
 	return watch.CompactWindow, true, nil
 }
@@ -164,7 +164,7 @@ func (s *Service) CodexOverrides(ctx context.Context, sessionID string) ([]strin
 	}
 	rec, found, err := s.opts.Store.GetSession(ctx, domain.SessionID(sessionID))
 	if err != nil {
-		return nil, fmt.Errorf("read session %s: %w", sessionID, err)
+		return nil, errors.Errorf("read session %s: %w", sessionID, err)
 	}
 	if !found {
 		return nil, nil

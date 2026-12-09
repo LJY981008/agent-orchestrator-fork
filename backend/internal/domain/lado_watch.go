@@ -7,10 +7,11 @@ package domain
 // account limits and the alerts live in migrations_lado/0012_lado_watch.sql.
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoWatchGlobalScope is the project id of the global settings row.
@@ -96,7 +97,7 @@ var ErrLadoWatchSettingOutOfRange = errors.New("LADO watch setting out of range"
 func (o LadoWatchOverrides) Validate() error {
 	check := func(name string, v, lo, hi int64) error {
 		if v < lo || v > hi {
-			return fmt.Errorf("%w: %s %d is not between %d and %d", ErrLadoWatchSettingOutOfRange, name, v, lo, hi)
+			return errors.Errorf("%w: %s %d is not between %d and %d", ErrLadoWatchSettingOutOfRange, name, v, lo, hi)
 		}
 		return nil
 	}

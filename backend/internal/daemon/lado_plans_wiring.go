@@ -8,14 +8,13 @@ package daemon
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/artifactversions"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopresence"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoqueue"
@@ -136,9 +135,9 @@ func (o ladoOrchestrators) Send(ctx context.Context, id domain.SessionID, messag
 	err := o.sender.Send(ctx, id, message, nil)
 	switch {
 	case errors.Is(err, sessionmanager.ErrNotFound), errors.Is(err, sessionmanager.ErrTerminated):
-		return fmt.Errorf("%w: %w", ladotask.ErrOrchestratorGone, err)
+		return errors.Errorf("%w: %w", ladotask.ErrOrchestratorGone, err)
 	case errors.Is(err, sessionmanager.ErrAgentExited):
-		return fmt.Errorf("%w: its agent exited; restart the orchestrator, then ask again: %w", ladotask.ErrOrchestratorGone, err)
+		return errors.Errorf("%w: its agent exited; restart the orchestrator, then ask again: %w", ladotask.ErrOrchestratorGone, err)
 	}
 	return err
 }
@@ -159,7 +158,7 @@ func (a ladoArtifacts) Read(ctx context.Context, version domain.SessionArtifactV
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("session %s is gone", version.SessionID)
+		return nil, errors.Errorf("session %s is gone", version.SessionID)
 	}
 	return a.capturer.ReadVersion(rec, version)
 }

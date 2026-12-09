@@ -38,8 +38,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -51,6 +49,7 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
@@ -132,7 +131,7 @@ func (s *Service) PrepareClaudeHome(ctx context.Context, in ports.LadoSetupHomeI
 		return nil, s.homeFailed(in.SessionID, homeStageItems, errors.New("LADO setup has no blob store or state dir"))
 	}
 	if !homeFolderName.MatchString(string(in.SessionID)) {
-		return nil, s.homeFailed(in.SessionID, homeStageBase, fmt.Errorf("the session id %q names no folder", in.SessionID))
+		return nil, s.homeFailed(in.SessionID, homeStageBase, errors.Errorf("the session id %q names no folder", in.SessionID))
 	}
 	base, ok, err := s.homeBase(in.Env)
 	if err != nil {
@@ -174,7 +173,7 @@ func (s *Service) sessionItems(ctx context.Context, tool domain.LadoSetupTool, p
 	if clientRequestID != "" {
 		pinned, ok, err := s.deps.Store.LadoSetupVersionsForClientRequest(ctx, clientRequestID)
 		if err != nil {
-			return nil, false, fmt.Errorf("read the setup an execution pinned: %w", err)
+			return nil, false, errors.Errorf("read the setup an execution pinned: %w", err)
 		}
 		if pinned = itemsOf(pinned, tool); ok && len(pinned) > 0 {
 			return pinned, true, nil
@@ -183,13 +182,13 @@ func (s *Service) sessionItems(ctx context.Context, tool domain.LadoSetupTool, p
 	}
 	live, err := s.deps.Store.ListLiveLadoSetupItems(ctx)
 	if err != nil {
-		return nil, false, fmt.Errorf("list the managed setup items: %w", err)
+		return nil, false, errors.Errorf("list the managed setup items: %w", err)
 	}
 	live = itemsOf(live, tool)
 	if execution {
 		at, _, err := s.deps.Store.LadoSetupPinnedAt(ctx, clientRequestID)
 		if err != nil {
-			return nil, false, fmt.Errorf("read when an execution's setup was pinned: %w", err)
+			return nil, false, errors.Errorf("read when an execution's setup was pinned: %w", err)
 		}
 		live = slices.DeleteFunc(live, func(iv domain.LadoSetupItemWithVersion) bool { return !iv.Item.CreatedAt.After(at) })
 		if len(live) > 0 {
@@ -224,12 +223,12 @@ func itemsOf(items []domain.LadoSetupItemWithVersion, tool domain.LadoSetupTool)
 func (s *Service) offForProject(ctx context.Context, project domain.ProjectID) (map[domain.LadoSetupItemID]bool, error) {
 	bindings, err := s.deps.Store.ListLadoSetupGlobalBindings(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list the setup Global bindings: %w", err)
+		return nil, errors.Errorf("list the setup Global bindings: %w", err)
 	}
 	if project != "" {
 		scoped, err := s.deps.Store.ListLadoSetupBindings(ctx, domain.LadoScopeProject, string(project))
 		if err != nil {
-			return nil, fmt.Errorf("list the setup bindings of a project: %w", err)
+			return nil, errors.Errorf("list the setup bindings of a project: %w", err)
 		}
 		// After the Global ones, so they win.
 		bindings = append(bindings, scoped...)
@@ -533,11 +532,11 @@ func itemPlace(plan map[string]*homeNode, it domain.LadoSetupItem) (*homeNode, [
 	if slices.ContainsFunc(segments, func(seg string) bool {
 		return seg == "" || seg == "." || seg == ".." || strings.ContainsAny(seg, "\\\x00")
 	}) {
-		return nil, nil, fmt.Errorf("the %s name %q leaves its folder", it.Kind, it.Name)
+		return nil, nil, errors.Errorf("the %s name %q leaves its folder", it.Kind, it.Name)
 	}
 	if it.Kind == domain.LadoSetupKindInstructions {
 		if len(segments) != 1 || !isMarkdown(it.Name) {
-			return nil, nil, fmt.Errorf("the instructions name %q is not a Markdown file name", it.Name)
+			return nil, nil, errors.Errorf("the instructions name %q is not a Markdown file name", it.Name)
 		}
 		return &homeNode{dir: plan}, segments, nil
 	}
@@ -546,11 +545,11 @@ func itemPlace(plan map[string]*homeNode, it domain.LadoSetupItem) (*homeNode, [
 			continue
 		}
 		if !folder.nested && len(segments) != 1 {
-			return nil, nil, fmt.Errorf("the %s name %q is not an entry of %s/", it.Kind, it.Name, folder.name)
+			return nil, nil, errors.Errorf("the %s name %q is not an entry of %s/", it.Kind, it.Name, folder.name)
 		}
 		return plan[folder.name], segments, nil
 	}
-	return nil, nil, fmt.Errorf("a %s item has no place in a config home", it.Kind)
+	return nil, nil, errors.Errorf("a %s item has no place in a config home", it.Kind)
 }
 
 // put places node at path under folder, making real folders on the way. A
@@ -580,7 +579,7 @@ func (s *Service) itemNode(ctx context.Context, iv domain.LadoSetupItemWithVersi
 	case domain.LadoSetupContentFile:
 		data, err := s.deps.Blobs.Get(v.SHA256, maxBlobBytes)
 		if err != nil {
-			return nil, fmt.Errorf("read %s from its blob: %w", iv.Item.Name, err)
+			return nil, errors.Errorf("read %s from its blob: %w", iv.Item.Name, err)
 		}
 		mode := privateFile
 		if v.Executable {
@@ -590,11 +589,11 @@ func (s *Service) itemNode(ctx context.Context, iv domain.LadoSetupItemWithVersi
 	case domain.LadoSetupContentTree:
 		dir, err := s.materializeTree(ctx, v)
 		if err != nil {
-			return nil, fmt.Errorf("make the tree of %s: %w", iv.Item.Name, err)
+			return nil, errors.Errorf("make the tree of %s: %w", iv.Item.Name, err)
 		}
 		return &homeNode{link: dir}, nil
 	}
-	return nil, fmt.Errorf("a %s item cannot hold %s content", iv.Item.Kind, v.ContentKind)
+	return nil, errors.Errorf("a %s item cannot hold %s content", iv.Item.Kind, v.ContentKind)
 }
 
 // materializeTree makes a folder item version's files once, at
@@ -603,7 +602,7 @@ func (s *Service) itemNode(ctx context.Context, iv domain.LadoSetupItemWithVersi
 // is made again.
 func (s *Service) materializeTree(ctx context.Context, v domain.LadoSetupItemVersion) (string, error) {
 	if !treeFolderName.MatchString(v.SHA256) {
-		return "", fmt.Errorf("the version sha256 %q names no folder", v.SHA256)
+		return "", errors.Errorf("the version sha256 %q names no folder", v.SHA256)
 	}
 	root := treesRoot(s.deps.StateDir)
 	dir := filepath.Join(root, v.SHA256)
@@ -673,7 +672,7 @@ func (s *Service) homeSettings(base homeBase, settings []domain.LadoSetupItemWit
 	for _, iv := range settings {
 		content, err := s.deps.Blobs.Get(iv.Version.SHA256, maxBlobBytes)
 		if err != nil {
-			return nil, fmt.Errorf("read the setting %s from its blob: %w", iv.Item.Name, err)
+			return nil, errors.Errorf("read the setting %s from its blob: %w", iv.Item.Name, err)
 		}
 		if iv.Item.Name == claudeEnvKey {
 			content = withLoginEnvOf(content, data)
@@ -1003,7 +1002,7 @@ func (s *Service) homeServers(baseData []byte, items []domain.LadoSetupItemWithV
 	}
 	if ok {
 		if servers, err = jsonMembers(value); err != nil {
-			return nil, fmt.Errorf("the base's %s: %w", claudeMCPKey, err)
+			return nil, errors.Errorf("the base's %s: %w", claudeMCPKey, err)
 		}
 	}
 	for _, iv := range items {
@@ -1012,7 +1011,7 @@ func (s *Service) homeServers(baseData []byte, items []domain.LadoSetupItemWithV
 		}
 		content, err := s.deps.Blobs.Get(iv.Version.SHA256, maxBlobBytes)
 		if err != nil {
-			return nil, fmt.Errorf("read the MCP server %s from its blob: %w", iv.Item.Name, err)
+			return nil, errors.Errorf("read the MCP server %s from its blob: %w", iv.Item.Name, err)
 		}
 		m := jsonMember{Key: iv.Item.Name, Value: content}
 		if i := slices.IndexFunc(servers, func(b jsonMember) bool { return b.Key == m.Key }); i >= 0 {
@@ -1157,7 +1156,7 @@ func (s *Service) CleanupHomes(ctx context.Context) error {
 	}
 	records, err := s.deps.Sessions.ListAllSessions(ctx)
 	if err != nil {
-		return fmt.Errorf("list AO's sessions: %w", err)
+		return errors.Errorf("list AO's sessions: %w", err)
 	}
 	live := map[domain.SessionID]bool{}
 	for _, rec := range records {
@@ -1287,7 +1286,7 @@ func checkHomeItem(ctx context.Context, home string, iv domain.LadoSetupItemWith
 		}
 	}
 	if sum != iv.Version.SHA256 {
-		return fmt.Errorf("the home holds %s, not %s", sum, iv.Version.SHA256)
+		return errors.Errorf("the home holds %s, not %s", sum, iv.Version.SHA256)
 	}
 	return nil
 }
@@ -1302,5 +1301,5 @@ func homeItemPath(home string, it domain.LadoSetupItem) (string, error) {
 			return filepath.Join(home, folder.name, filepath.FromSlash(it.Name)), nil
 		}
 	}
-	return "", fmt.Errorf("a %s item has no place in a config home", it.Kind)
+	return "", errors.Errorf("a %s item has no place in a config home", it.Kind)
 }

@@ -9,10 +9,10 @@ package ladosetup
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"slices"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // jsonMember is one member of a JSON object, with its value as written.
@@ -75,7 +75,7 @@ func formatJSONObject(members []jsonMember, newline bool) ([]byte, error) {
 			buf.Write(key)
 			buf.WriteString(": ")
 			if err := json.Indent(&buf, m.Value, "  ", "  "); err != nil {
-				return nil, fmt.Errorf("the value of %q: %w", m.Key, err)
+				return nil, errors.Errorf("the value of %q: %w", m.Key, err)
 			}
 			if i < len(members)-1 {
 				buf.WriteByte(',')
@@ -140,11 +140,11 @@ func jsonWithoutMCPServer(data []byte, name string) ([]byte, error) {
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("no %s in the object", claudeMCPKey)
+		return nil, errors.Errorf("no %s in the object", claudeMCPKey)
 	}
 	servers, err = jsonWithout(servers, name)
 	if err != nil {
-		return nil, fmt.Errorf("the value of %s: %w", claudeMCPKey, err)
+		return nil, errors.Errorf("the value of %s: %w", claudeMCPKey, err)
 	}
 	return jsonWith(data, claudeMCPKey, servers)
 }
@@ -158,7 +158,7 @@ func jsonWithMCPServer(data []byte, name string, value []byte) ([]byte, error) {
 	}
 	servers, err = jsonWith(servers, name, value)
 	if err != nil {
-		return nil, fmt.Errorf("the value of %s: %w", claudeMCPKey, err)
+		return nil, errors.Errorf("the value of %s: %w", claudeMCPKey, err)
 	}
 	return jsonWith(data, claudeMCPKey, bytes.TrimSuffix(servers, []byte("\n")))
 }
@@ -211,7 +211,7 @@ func jsonInsert(data []byte, key string, value []byte, order []string) ([]byte, 
 		return nil, err
 	}
 	if slices.ContainsFunc(members, func(m jsonMember) bool { return m.Key == key }) {
-		return nil, fmt.Errorf("the object has %q already", key)
+		return nil, errors.Errorf("the object has %q already", key)
 	}
 	members = insertMember(members, jsonMember{Key: key, Value: value}, order)
 	return formatJSONObject(members, len(bytes.TrimSpace(data)) == 0 || bytes.HasSuffix(data, []byte("\n")))

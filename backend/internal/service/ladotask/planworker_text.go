@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // maxInlineIssueBytes is the longest pinned issue a designer's first message
@@ -82,12 +83,12 @@ func planWorkerSection(role domain.LadoPlanRole, req domain.LadoPlanRequestID, i
 func (s *Service) designerPrompt(ctx context.Context, task domain.LadoTask, req domain.LadoPlanRequest) (string, string, error) {
 	snapshot, err := s.snapshotOf(req)
 	if err != nil {
-		return "", "", fmt.Errorf("read the pinned issue: %w", err)
+		return "", "", errors.Errorf("read the pinned issue: %w", err)
 	}
 	issue := renderIssueFile(task, snapshot, req.IssueSnapshotSHA256, domain.LadoCommentSelection{Omitted: snapshot.OmittedComments})
 	issuePath, err := s.writeRequestFile(req.ID, "issue.md", []byte(issue))
 	if err != nil {
-		return "", "", fmt.Errorf("write the pinned issue: %w", err)
+		return "", "", errors.Errorf("write the pinned issue: %w", err)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are LADO's plan worker for task %s, issue %s: %s\n\n", task.ID, task.IssueRef, oneLineText(snapshot.Title))
@@ -99,11 +100,11 @@ func (s *Service) designerPrompt(ctx context.Context, task domain.LadoTask, req 
 		basedOn, _, _ := s.deps.Store.LadoPlanRevision(ctx, req.BasedOn)
 		previous, err := s.deps.Blobs.Get(basedOn.SHA256, domain.LadoPlanMaxBytes)
 		if err != nil {
-			return "", "", fmt.Errorf("read revision %d: %w", basedOn.Number, err)
+			return "", "", errors.Errorf("read revision %d: %w", basedOn.Number, err)
 		}
 		path, err := s.writeRequestFile(req.ID, "previous-plan.md", previous)
 		if err != nil {
-			return "", "", fmt.Errorf("write revision %d: %w", basedOn.Number, err)
+			return "", "", errors.Errorf("write revision %d: %w", basedOn.Number, err)
 		}
 		fmt.Fprintf(&b, "The developer asked for changes to revision %d of the plan, which is at:\n%s\n\nTheir request:\n\n", basedOn.Number, path)
 		writeQuoted(&b, req.Note)
