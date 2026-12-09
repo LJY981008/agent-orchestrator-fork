@@ -10,6 +10,8 @@
 
 - 절차 전체는 TDD §1.4(Upstream sync)를 따른다.
 - 동기화 PR 은 GitHub 의 "Create a merge commit" 으로 병합한다. squash 로 들어갔으면 `git merge -s ours --no-ff <upstream sha>` 로 이력을 보정한다(#130 은 #131 squash 뒤 #132 로 보정).
+- 점검표 68행(GitLab MR AO 리뷰 제출)과 병합 뒤 카나리 C5 를 반드시 돌린다(#142).
+- 카나리 C1~C6 은 PR #131 본문의 "병합 직후 카나리 LADO 작업 순서"에 있다. C5(GitLab 프로젝트 하나에서 작업 돌리기)에는 'GitLab MR 의 AO 리뷰 제출 → 노트·디스커션 게시'를 포함한다(#142): 그 작업의 AO 리뷰가 Review failed 로 끝나지 않고, MR 에 리뷰 노트와 필수 변경 디스커션이 붙는지 본다.
 
 ## 기준 커밋
 
@@ -450,6 +452,8 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 
 **요약(병합 뒤)**: 행 67개 — 통과 51, 확인함 7, 대체 4, 병합 뒤 카나리 확인 5, 해당 없음 0, 실패 0. 나빠진 행 0. 대체 행은 41(turn 색인·시작 재연결 재시도를 upstream 것으로), 42(재연결 시간: 첫 기동만 마이그레이션·VACUUM 7분 44초), 52(동작은 통과, GitLab pending 관측기 backstop 만 upstream 방식), 66(sqlite-race 6샤드 → storage-race). 카나리 행은 17(C4)·21(C2)·47(C3)·53(C5)·64(C6). 병합 전 해당 없음 5행이 카나리 행이고, 병합 전 확인함 8행 중 42행이 대체로 갔다. CI 행 65~67 은 PR #131 head `6726642e26` 의 결과다.
 
+68행(GitLab MR AO 리뷰 제출)은 #130 뒤 #142 가 더했고, #130 병합 빌드에서는 GitLab AO 리뷰가 모두 Review failed 였다(읽기 전용 리뷰어 정책이 `--reviews -` 묶음 제출을 거부). 위 두 요약의 행 수에는 들지 않는다.
+
 ### 결과 값과 나빠짐
 
 - 결과 값: `통과`, `실패(환경: <원인>)`, `실패`, `확인함(<캡처 파일>)`, `대체(<이전 동작 → 새 동작, 확인 값>)`, `병합 뒤 카나리 확인(C<n>)`, `해당 없음(<이유>)`.
@@ -534,6 +538,7 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 | 65 | CI | macOS 건너뛰기 | #115 (#114) | main 최근 CI(`gh run list --repo LJY981008/agent-orchestrator-fork --branch main`)에서 macOS 작업이 skipped 이고 macOS 행렬 항목이 없는지 본다. 병합 뒤: PR head 의 모든 macOS 작업(upstream frontend.yml 의 macos-26-intel·macos-latest 포함)이 skipped 이고 queued 로 남지 않는지 `gh pr checks` | 통과(0d79ac5360 의 Frontend 46814021068: mac-update-helper skipped; CLI E2E 46814021056: native 행렬에 ubuntu·windows 만, macOS 없음) | 통과(PR #131 head 6726642e26: macOS 작업 frontend / mac-update-helper·mac-dmg-layout 은 skipped, cli-e2e 는 native (ubuntu-latest)·container 만, Host packages 는 linux-x64·linux-arm64 만. queued 로 남은 작업 0) | merge·통합 |
 | 66 | CI | SQLite race 시간(sqlite-race 6샤드 → upstream storage-race 대체 예정) | #100 (#99) | 병합 전: main 의 Go 실행에서 sqlite-race 6샤드 중 가장 긴 소요 시간과 결론. 병합 뒤: PR head 의 storage-race 소요 시간·결론(대체) | 통과(0d79ac5360 의 Go 46814021103: sqlite-race (0)~(5) 모두 success, 가장 긴 샤드 (5) 658초, go test -timeout 20m 안) | 대체(sqlite-race 6샤드 → upstream go / storage-race 한 작업. PR #131 head 6726642e26 의 CI 48195483646 에서 storage-race success, 9분 30초(병합 전 가장 긴 샤드 658초)) | merge·통합 |
 | 67 | CI | Go·프런트·Gitleaks CI 전체(main 최근 실행) | #115, #100 | main 최근 CI 의 워크플로 결론. 병합 뒤: PR head 의 같은 워크플로와 ci-ok·Gitleaks | 통과(0d79ac5360: Go 46814021103·Frontend 46814021068·CLI E2E 46814021056·Mobile 46814021066·e2e-gate tests 46814021093·gitleaks 46814021080 모두 success) | 통과(PR #131 head 6726642e26: CI 48195483646 의 ci-ok·go(backend-core 0~2·storage-race·lint·codegen-drift)·frontend(vitest 1~2·renderer-smoke 1~2·typecheck·product-ui·boundary·docs·cloud·postcondition)·cli-e2e·mobile success, gitleaks 48195483264 success, Host packages success, Cloud contract compatibility 는 `contract-breaking-change` 라벨로 success(계약 파일이 upstream 과 같고 깨지는 변경 1건은 upstream 의 steer 응답 const 변경). go / windows-workspace 는 upstream 대로 full 레인에서만 돌아 skipped. 첫 push 의 vitest (1) 은 Radix 포커스 타이머 테어다운 오류로 실패해 6726642e26 에서 고침) | merge·통합 |
+| 68 | GitLab | GitLab MR AO 리뷰 제출(읽기 전용 리뷰어 정책 통과) | #142 | `cd backend && go test ./internal/adapters/agent/claudecode/ -count=1 -run '^(TestLadoReviewerSubmitAcceptsGitLabBatch)$'`<br>`cd backend && go test ./internal/adapters/chatdriver/claudeacp/ -count=1 -run '^(TestLadoReviewerPermissionPolicyGitLabBatch)$'`<br>`cd backend && go test ./internal/cli/ -count=1 -run '^(TestHooks_ReviewerPermissionRequestAnswersInsteadOfBlocking\|TestLadoReviewerHookGitLabBatch\|TestReviewSubmitBatchForwardsGitLabComments)$'`<br>`cd backend && go test ./internal/review/ -count=1 -run '^(TestGitLabPromptSubmitCommandsPassTheReviewerPolicy\|TestGitLabOnlyQueuePromptsUseSubmitComments\|TestMixedQueuePromptMarksEachGitLabMergeRequest)$'`<br>`cd backend && go test ./internal/service/review/ -count=1 -run '^(TestSubmitPostsGitLabReviewWithCommentsAndReviewedSHA)$'` | 해당 없음(#142 에서 더함: #130 점검표가 놓친 행) | 통과 | 통합 |
 
 ### 첫 부모 커밋과 행의 대조
 
@@ -795,6 +800,12 @@ npm --prefix frontend test -- src/renderer/components/lado/LadoAccountLimitRelea
 # 63. 자기 squash 병합 겹침 (#79 (#75))
 cd backend && go test ./internal/service/ladoverify/ -count=1 -run '^(TestTickKeepsTheApprovalOfAPRTheHostMerged|TestTickRevokesWhenTheHostCannotBeRead|TestTickKeepsTheApprovalOfASiblingTheHostMerged|TestMergeGateDoesNotAskTheHostWhetherThePRMerged)$'
 cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^(TestLadoApprovalRevokedAfterTheMergeCountsForTheMergedHead)$'
+# 68. GitLab MR AO 리뷰 제출 (#142)
+cd backend && go test ./internal/adapters/agent/claudecode/ -count=1 -run '^(TestLadoReviewerSubmitAcceptsGitLabBatch)$'
+cd backend && go test ./internal/adapters/chatdriver/claudeacp/ -count=1 -run '^(TestLadoReviewerPermissionPolicyGitLabBatch)$'
+cd backend && go test ./internal/cli/ -count=1 -run '^(TestHooks_ReviewerPermissionRequestAnswersInsteadOfBlocking|TestLadoReviewerHookGitLabBatch|TestReviewSubmitBatchForwardsGitLabComments)$'
+cd backend && go test ./internal/review/ -count=1 -run '^(TestGitLabPromptSubmitCommandsPassTheReviewerPolicy|TestGitLabOnlyQueuePromptsUseSubmitComments|TestMixedQueuePromptMarksEachGitLabMergeRequest)$'
+cd backend && go test ./internal/service/review/ -count=1 -run '^(TestSubmitPostsGitLabReviewWithCommentsAndReviewedSHA)$'
 ```
 
 </details>
