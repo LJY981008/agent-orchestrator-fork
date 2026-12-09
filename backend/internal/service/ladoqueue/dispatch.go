@@ -86,7 +86,8 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 		return false, s.recheck(ctx, entry, domain.LadoWaitingRunLive, now)
 	}
 
-	// 2. The issue is open and reads as it did when the plan was made.
+	// 2. The issue is open and reads as it did when the plan was made, or as
+	// the developer accepted it when approving (issue #134).
 	issueMisses := s.takeIssueMisses(entry.ID)
 	issue, err := s.deps.Tasks.IssueCheck(ctx, task)
 	switch {
@@ -101,7 +102,7 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 	case issue.State == domain.IssueDone || issue.State == domain.IssueCancelled:
 		// IssueCheck recorded the state, so the task shows Closed unmerged.
 		return false, s.cancel(ctx, entry, now)
-	case issue.SHA256 != task.Plan.Latest.IssueSnapshotSHA256:
+	case issue.SHA256 != task.Plan.ExpectedIssueSHA256():
 		return false, s.review(ctx, entry, domain.LadoReviewIssueEdited)
 	}
 

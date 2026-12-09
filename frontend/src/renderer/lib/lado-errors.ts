@@ -46,6 +46,8 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_ISSUE_REF_INVALID: "lado.error.issueRefInvalid",
 	LADO_ISSUE_NOT_IN_REPOSITORY: "lado.error.issueNotInRepository",
 	LADO_ISSUE_READ_FAILED: "lado.error.issueReadFailed",
+	// The issue changed again after the developer reviewed its changes (#134).
+	LADO_ISSUE_CHANGED_AGAIN: "lado.error.issueChangedAgain",
 	LADO_TASK_CREATE_FAILED: "lado.error.internal",
 	LADO_TASKS_LOAD_FAILED: "lado.error.internal",
 	LADO_TASK_LOAD_FAILED: "lado.error.internal",

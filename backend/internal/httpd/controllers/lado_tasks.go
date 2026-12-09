@@ -30,9 +30,14 @@ type LadoTaskService interface {
 	RequestPlan(ctx context.Context, in ladotask.PlanRequestInput) (domain.LadoPlanRequest, error)
 	Plans(ctx context.Context, id domain.LadoTaskID) (ladotask.PlanHistory, error)
 	Plan(ctx context.Context, revisionID domain.LadoPlanRevisionID) (ladotask.PlanView, error)
-	ApprovePlan(ctx context.Context, revisionID domain.LadoPlanRevisionID, sha256, policySHA256 string, proof domain.LadoPresenceProof) (domain.LadoPlanApproval, error)
+	// ApprovePlanAcceptingIssue approves a revision; acceptIssueSHA256, when
+	// set, also accepts the issue's changes since the plan (#134).
+	ApprovePlanAcceptingIssue(ctx context.Context, revisionID domain.LadoPlanRevisionID, sha256, policySHA256, acceptIssueSHA256 string, proof domain.LadoPresenceProof) (domain.LadoPlanApproval, error)
 	SubmitPlan(ctx context.Context, in ladotask.SubmitPlanInput) (domain.LadoPlanRequest, error)
 	SubmitCritique(ctx context.Context, in ladotask.SubmitCritiqueInput) (domain.LadoPlanCritique, error)
+	// CheckIssueWrite decides whether an orchestrator may write to an issue
+	// (lado_issue_guard.go, #134).
+	CheckIssueWrite(ctx context.Context, in ladotask.IssueWriteCheck) (ladotask.IssueWriteDecision, error)
 }
 
 const (

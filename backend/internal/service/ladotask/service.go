@@ -69,6 +69,11 @@ type Store interface {
 	// every one of a project for a plan critic's open tasks.
 	ListLadoMigrationReservations(ctx context.Context, projectID domain.ProjectID, taskID domain.LadoTaskID) ([]domain.LadoMigrationReservation, error)
 
+	// GetSession and AppendLadoAuditEvent serve the issue write check
+	// (issue_guard.go, #134): who asks, and the record of each refusal.
+	GetSession(ctx context.Context, id domain.SessionID) (domain.SessionRecord, bool, error)
+	AppendLadoAuditEvent(ctx context.Context, ev domain.LadoAuditEvent) (domain.LadoAuditEvent, error)
+
 	PlanWorkerStore
 	TimingStore
 }

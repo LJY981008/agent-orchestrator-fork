@@ -22,7 +22,19 @@ export const LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL = "lado:presence:changeC
 export const LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL = "lado:presence:changeDbChanges";
 export const LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL = "lado:presence:applyDbChanges";
 
-export type LadoPresenceApproveRequest = { revisionId: string };
+/**
+ * acceptIssueChanges asks main to approve while accepting the issue's changes
+ * since the plan (#134). Main reads the issue's current snapshot hash from the
+ * daemon itself and signs that one. expectedIssueSnapshotSha256 is the hash of
+ * the issue the developer saw in the task view: main never signs it, and
+ * refuses with LADO_ISSUE_CHANGED_AGAIN when the issue no longer reads so, so a
+ * change that arrived after the developer looked is never accepted unseen.
+ */
+export type LadoPresenceApproveRequest = {
+	revisionId: string;
+	acceptIssueChanges?: boolean;
+	expectedIssueSnapshotSha256?: string;
+};
 
 export type LadoPresenceApproval = components["schemas"]["LadoPlanApprovalResponse"];
 

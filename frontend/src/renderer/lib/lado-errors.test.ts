@@ -1015,3 +1015,19 @@ describe("LADO chat retention errors (issue #110)", () => {
 		);
 	});
 });
+
+describe("LADO approvals that ignore the issue's changes (issue #134)", () => {
+	it("says the issue changed again in each language", () => {
+		const daemon = "The daemon's English text";
+		for (const locale of APP_LOCALES) {
+			const t = createFullAppI18n(locale).t;
+			const text = ladoErrorText(t, new LadoApiError(daemon, "LADO_ISSUE_CHANGED_AGAIN"));
+			expect(text, locale).not.toBe(daemon);
+			expect(text, locale).not.toMatch(/^lado\.|{{|}}/);
+		}
+		const en = createFullAppI18n("en").t;
+		expect(ladoErrorText(en, new LadoApiError(daemon, "LADO_ISSUE_CHANGED_AGAIN"))).toBe(
+			"The issue changed again after you reviewed it. Check the new changes, then approve again.",
+		);
+	});
+});

@@ -23,6 +23,8 @@ export type LadoConnection = components["schemas"]["LadoConnectionResponse"];
 export type LadoImportResult = components["schemas"]["ImportLadoTasksResponse"];
 export type LadoTaskView = components["schemas"]["LadoTaskViewResponse"];
 export type LadoIssueComment = components["schemas"]["LadoIssueCommentResponse"];
+export type LadoIssueChanges = components["schemas"]["LadoIssueChangesResponse"];
+export type LadoIssueCommentChange = components["schemas"]["LadoIssueCommentChangeResponse"];
 export type LadoPlan = components["schemas"]["LadoPlanResponse"];
 export type LadoPlanRevision = components["schemas"]["LadoPlanRevisionResponse"];
 export type LadoPlanProblem = components["schemas"]["LadoPlanProblemResponse"];
@@ -512,14 +514,25 @@ export async function fetchLadoPlan(revisionId: string): Promise<LadoPlan> {
  * developer cancelled. In a browser there is no main process: the call sends
  * policySha256, the effective rules' snapshotSha256, and the daemon accepts it
  * only in development (AO_LADO_DEV_PRESENCE=1).
+ * With acceptIssueSnapshotSha256, the task view's issueSnapshotSha256, the
+ * approval ignores the issue's changes since the plan (#134); the daemon
+ * refuses with LADO_ISSUE_CHANGED_AGAIN when the issue changed since.
  */
 export async function approveLadoPlan(
 	revisionId: string,
 	sha256: string,
 	policySha256: string,
+	acceptIssueSnapshotSha256?: string,
 ): Promise<LadoPlanApproval | null> {
 	// The bridge answers null when there is no desktop main process to ask.
-	const result = (await aoBridge.lado?.presence?.approvePlan(revisionId)) ?? null;
+	// Main reads and signs the issue's hash itself. The hash the developer saw
+	// crosses only so main can refuse an issue that changed since, and only
+	// when the developer chose to ignore the changes.
+	const presence = aoBridge.lado?.presence;
+	const result =
+		(await (acceptIssueSnapshotSha256
+			? presence?.approvePlan(revisionId, { acceptIssueChanges: true, expectedIssueSnapshotSha256: acceptIssueSnapshotSha256 })
+			: presence?.approvePlan(revisionId))) ?? null;
 	if (result) {
 		if (result.status === "cancelled") return null;
 		if (result.status === "error") throw new LadoApiError(result.message, result.code, result.details);
@@ -527,7 +540,7 @@ export async function approveLadoPlan(
 	}
 	const { data, error } = await apiClient.POST("/api/v1/lado/plans/{revisionId}/approve", {
 		params: { path: { revisionId } },
-		body: { sha256, policySha256 },
+		body: { sha256, policySha256, ...(acceptIssueSnapshotSha256 ? { acceptIssueSnapshotSha256 } : {}) },
 	});
 	if (error) throw ladoError(error, "Could not approve the plan");
 	return data;

@@ -594,3 +594,40 @@ func TestLadoTaskReadsCarryTheRuleSnapshot(t *testing.T) {
 		t.Fatalf("task without approvals: snapshot %+v, want none", ref)
 	}
 }
+
+// Issue #134: an approval keeps the issue snapshot the developer accepted,
+// and every read of the task's approvals returns it; an approval that
+// accepted nothing reads as empty.
+func TestApproveLadoPlanKeepsTheAcceptedIssueSnapshot(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	seedLadoTaskWithPlan(t, s)
+	rev := mustPin(t, s, ladoRevision("lado-plan-1", "lado-task-1", "req-1", 1, ladoSHA('a')))
+	plain := domain.LadoPlanApproval{ID: "lado-approval-1", RevisionID: rev.ID, TaskID: "lado-task-1", SHA256: rev.SHA256, ApprovedAt: ladoPlanAt.Add(time.Minute)}
+	stored, _, err := s.ApproveLadoPlan(ctx, plain, ladoProof("nonce-1", string(rev.ID)), ladoApprovalEvent(string(rev.ID)), nil, nil)
+	if err != nil || stored.AcceptedIssueSHA256 != "" {
+		t.Fatalf("a plain approval = %+v, %v; want no accepted snapshot", stored, err)
+	}
+	accepting := plain
+	accepting.ID, accepting.ApprovedAt, accepting.AcceptedIssueSHA256 = "lado-approval-2", ladoPlanAt.Add(2*time.Minute), ladoSHA('e')
+	stored, _, err = s.ApproveLadoPlan(ctx, accepting, ladoProof("nonce-2", string(rev.ID)), ladoApprovalEvent(string(rev.ID)), nil, nil)
+	if err != nil || stored.AcceptedIssueSHA256 != ladoSHA('e') {
+		t.Fatalf("an accepting approval = %+v, %v; want accepted %s", stored, err, ladoSHA('e'))
+	}
+
+	approvals, err := s.ListLadoPlanApprovals(ctx, "lado-task-1")
+	if err != nil || len(approvals) != 2 || approvals[0].AcceptedIssueSHA256 != "" || approvals[1].AcceptedIssueSHA256 != ladoSHA('e') {
+		t.Fatalf("approvals = %+v, %v; want the plain one then the accepting one", approvals, err)
+	}
+	task, ok, err := s.LadoTask(ctx, "lado-task-1")
+	if err != nil || !ok || task.Plan.Approval.ID != "lado-approval-2" || task.Plan.Approval.AcceptedIssueSHA256 != ladoSHA('e') {
+		t.Fatalf("task plan approval = %+v (%v, %v); want the accepting approval", task.Plan.Approval, ok, err)
+	}
+	if got := task.Plan.ExpectedIssueSHA256(); got != ladoSHA('e') {
+		t.Fatalf("ExpectedIssueSHA256 = %q, want the accepted snapshot", got)
+	}
+	tasks, err := s.ListLadoTasks(ctx, task.ProjectID, false)
+	if err != nil || len(tasks) != 1 || tasks[0].Plan.Approval.AcceptedIssueSHA256 != ladoSHA('e') {
+		t.Fatalf("listed tasks = %+v, %v; want the accepting approval", tasks, err)
+	}
+}

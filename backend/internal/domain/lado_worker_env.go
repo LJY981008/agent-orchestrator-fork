@@ -5,6 +5,11 @@ package domain
 // a base branch, or a merge, before the command runs: the change has to reach
 // the base branch through a pull request and the developer's integration
 // approval.
+//
+// A LADO project's Claude Code orchestrator carries LadoOrchestratorEnv
+// (issue #134): the same hook command asks the daemon before the
+// orchestrator writes to an issue whose LADO task has a plan, because a
+// changed issue blocks that plan's approval (issue_edited).
 
 import "strings"
 
@@ -17,6 +22,11 @@ const (
 	// comma-separated (JoinLadoBaseBranches). The hook adds main, master and
 	// the remote's default branch itself.
 	LadoBaseBranchesEnv = "AO_LADO_BASE_BRANCHES"
+	// LadoOrchestratorEnv marks, with the value "1", the launch environment
+	// of a Claude Code orchestrator of a project in LADO mode
+	// (service/ladolaunch). Workers, plan workers, Codex sessions and the
+	// sessions of other projects never carry it.
+	LadoOrchestratorEnv = "AO_LADO_ORCHESTRATOR"
 )
 
 // IsLadoRunClientRequestID reports whether s names a LADO execution worker

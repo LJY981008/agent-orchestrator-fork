@@ -152,6 +152,48 @@ func TestLaunchValuesPerHarness(t *testing.T) {
 	}
 }
 
+// LADO fork (#134): only a Claude Code orchestrator of a project in LADO
+// mode carries the orchestrator mark, which turns on the hook's issue write
+// guard. A worker, a plan worker, an execution worker with an orchestrator
+// record, a plain project's orchestrator and a Codex orchestrator never do.
+func TestLaunchValuesMarkOnlyTheLadoClaudeOrchestrator(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	planWorker := domain.LadoPlanWorkerClientRequestID("lado-plan-request-1", domain.LadoPlanRoleDesigner, 1)
+	runWorker := domain.LadoClientRequestID("lado-entry-1", 1)
+	for _, tc := range []struct {
+		name    string
+		rec     domain.SessionRecord
+		harness domain.AgentHarness
+		want    bool
+	}{
+		{"LADO Claude Code orchestrator", domain.SessionRecord{ID: "o-1", ProjectID: "lado", Kind: domain.KindOrchestrator}, domain.HarnessClaudeCode, true},
+		{"LADO worker", domain.SessionRecord{ID: "w-1", ProjectID: "lado", Kind: domain.KindWorker, ClientRequestID: runWorker}, domain.HarnessClaudeCode, false},
+		{"LADO plan worker", domain.SessionRecord{ID: "p-1", ProjectID: "lado", Kind: domain.KindWorker, ClientRequestID: planWorker}, domain.HarnessClaudeCode, false},
+		{"plan worker with an orchestrator record", domain.SessionRecord{ID: "p-2", ProjectID: "lado", Kind: domain.KindOrchestrator, ClientRequestID: planWorker}, domain.HarnessClaudeCode, false},
+		{"execution worker with an orchestrator record", domain.SessionRecord{ID: "w-2", ProjectID: "lado", Kind: domain.KindOrchestrator, ClientRequestID: runWorker}, domain.HarnessClaudeCode, false},
+		{"ordinary AO worker", domain.SessionRecord{ID: "w-3", ProjectID: "lado", Kind: domain.KindWorker}, domain.HarnessClaudeCode, false},
+		{"orchestrator of a project with LADO mode off", domain.SessionRecord{ID: "o-2", ProjectID: "plain", Kind: domain.KindOrchestrator}, domain.HarnessClaudeCode, false},
+		{"LADO Codex orchestrator", domain.SessionRecord{ID: "o-3", ProjectID: "lado", Kind: domain.KindOrchestrator}, domain.HarnessCodex, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			values, err := f.svc.LaunchValues(ctx, tc.rec, tc.harness, map[string]string{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := values[domain.LadoOrchestratorEnv]
+			if ok != tc.want || (ok && got != "1") {
+				t.Fatalf("%s = %q (set %v); want set %v to \"1\"; values %v", domain.LadoOrchestratorEnv, got, ok, tc.want, values)
+			}
+		})
+	}
+	// The mark comes on top of the compact window, which stays.
+	values, _ := f.svc.LaunchValues(ctx, domain.SessionRecord{ID: "o-1", ProjectID: "lado", Kind: domain.KindOrchestrator}, domain.HarnessClaudeCode, nil)
+	if values[domain.LadoClaudeCompactWindowEnv] != "200000" || domain.LadoOrchestratorEnv != "AO_LADO_ORCHESTRATOR" {
+		t.Fatalf("orchestrator values = %v", values)
+	}
+}
+
 func TestCodexOverridesNameTheSessionsProject(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

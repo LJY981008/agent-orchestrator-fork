@@ -3146,6 +3146,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/issue-write-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask whether a LADO orchestrator may comment on an issue or edit its title or body; LADO refuses, and records the refusal, when the issue belongs to a task of the session's LADO project with a plan revision or a plan request waiting for one, because the write would keep the plan from being approved */
+        post: operations["checkLadoIssueWrite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/knowledge/garden/report": {
         parameters: {
             query?: never;
@@ -9427,6 +9444,8 @@ export interface components {
             verificationSha256?: string;
         };
         ApproveLadoPlanRequest: {
+            /** @description The task view's issueSnapshotSha256 the developer reviewed: approve while ignoring the issue's changes since the plan. LADO reads the issue again and refuses with LADO_ISSUE_CHANGED_AGAIN when it changed since. */
+            acceptIssueSnapshotSha256?: string;
             /** @description The sha256 of the rule snapshot the developer reviewed for this approval. The service requires it and refuses the approval when the rules changed since. */
             policySha256?: string;
             /** @description The revision's sha256 the developer reviewed. */
@@ -10129,6 +10148,24 @@ export interface components {
             token?: string;
             /** @description The repository's SSH URL, such as git@github.com:owner/repo.git. */
             url: string;
+        };
+        CheckLadoIssueWriteRequest: {
+            /**
+             * @description comment adds a comment; edit changes the title or the body.
+             * @enum {string}
+             */
+            action: "comment" | "edit";
+            /** @description The issue number. */
+            number: number;
+            /**
+             * @description The issue's tracker.
+             * @enum {string}
+             */
+            provider: "github" | "gitlab";
+            /** @description The issue's repository, owner/repo on GitHub or group/project on GitLab; omitted when the command names none and the folder's origin does not either, and then any repository's issue of the number counts. */
+            repo?: string;
+            /** @description The session that runs the command (AO_SESSION_ID). */
+            sessionId: string;
         };
         CheckLadoLogSourceRequest: {
             sourceId: string;
@@ -13243,6 +13280,28 @@ export interface components {
             role: "designer" | "critic" | "worker" | "part" | "merge" | "integration";
             sessions: number;
         };
+        LadoIssueChangesResponse: {
+            bodyChanged: boolean;
+            commentsAdded: components["schemas"]["LadoIssueCommentChangeResponse"][];
+            commentsEdited: components["schemas"]["LadoIssueCommentChangeResponse"][];
+            /** @description Comments the plan saw that the issue no longer has, as the plan saw them. */
+            commentsRemoved: components["schemas"]["LadoIssueCommentChangeResponse"][];
+            /** @description The body as the plan saw it, when it changed. */
+            plannedBody?: string;
+            /** @description The title as the plan saw it, when it changed. */
+            plannedTitle?: string;
+            titleChanged: boolean;
+        };
+        LadoIssueCommentChangeResponse: {
+            author: string;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            /** @description An edited comment's body as the plan saw it. */
+            plannedBody?: string;
+            url?: string;
+        };
         LadoIssueCommentResponse: {
             author: string;
             /** @description The author can work on the repository. */
@@ -13271,6 +13330,18 @@ export interface components {
             state: "open" | "in_progress" | "review" | "done" | "cancelled";
             title: string;
             url: string;
+        };
+        LadoIssueWriteCheckResponse: {
+            /** @description The issue belongs to a task of the session's LADO project with a plan revision or a plan request waiting for one: the write would keep the plan from being approved. */
+            blocked: boolean;
+            /** @description The canonical issue id, when blocked. */
+            issue?: string;
+            /** @description Why LADO refuses the write and what to do instead, when blocked. */
+            message?: string;
+            /** @description The task's latest plan revision number; omitted while its first plan is still being written. */
+            revision?: number;
+            /** @description The task whose plan pinned the issue, when blocked. */
+            taskId?: string;
         };
         LadoKnowledgeArchivedResponse: {
             /** Format: date-time */
@@ -13612,6 +13683,8 @@ export interface components {
             status: "ok" | "missing" | "unverified";
         };
         LadoPlanApprovalResponse: {
+            /** @description The issue snapshot the developer accepted with this approval, or carried over from the same revision's previous approval: the issue changed after the plan and the change did not affect it. Omitted when the approval accepted no change. */
+            acceptedIssueSnapshotSha256?: string;
             /** Format: date-time */
             approvedAt: string;
             id: string;
@@ -15077,9 +15150,13 @@ export interface components {
             history: components["schemas"]["LadoPlanHistoryResponse"];
             /** @description Missing when the tracker could not be read. */
             issue?: components["schemas"]["LadoIssueTextResponse"];
-            /** @description The issue or a comment a plan may use changed since the latest revision was planned. */
+            /** @description The issue or a comment a plan may use changed since the latest revision was planned, or since the snapshot its valid approval accepted. */
             issueChangedSincePlan: boolean;
+            /** @description What changed since the snapshot the plan must match; only while issueChangedSincePlan, and omitted when LADO could not read that snapshot. */
+            issueChanges?: components["schemas"]["LadoIssueChangesResponse"];
             issueReadError?: string;
+            /** @description The snapshot sha256 of the issue as read now; omitted when the tracker could not be read or the task has no revision. */
+            issueSnapshotSha256?: string;
             task: components["schemas"]["LadoTaskResponse"];
         };
         LadoTimingGapResponse: {
@@ -30258,6 +30335,57 @@ export interface operations {
             };
         };
     };
+    checkLadoIssueWrite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckLadoIssueWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoIssueWriteCheckResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     submitLadoKnowledgeGardenReport: {
         parameters: {
             query?: never;
@@ -30953,6 +31081,15 @@ export interface operations {
             };
             /** @description Not Implemented */
             501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

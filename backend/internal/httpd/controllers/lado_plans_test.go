@@ -205,6 +205,120 @@ func TestLadoAPI_ApprovePlanPassesThePolicySHA(t *testing.T) {
 	}
 }
 
+// An approval that ignores the issue's changes (#134) needs the same
+// presence proof: without one, or with a proof over a body without the
+// field, it is refused before the service.
+func TestLadoAPI_ApproveLadoPlanAcceptingIssueNeedsPresence(t *testing.T) {
+	path := "/api/v1/lado/plans/lado-plan-1/approve"
+	plan, rules, issue := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	ordinary := `{"sha256":"` + plan + `","policySha256":"` + rules + `"}`
+	accepting := `{"sha256":"` + plan + `","policySha256":"` + rules + `","acceptIssueSnapshotSha256":"` + issue + `"}`
+	for _, tc := range []struct {
+		name string
+		send func(t *testing.T, srv *httptest.Server) ([]byte, int)
+		code string
+	}{
+		{"without a proof", func(t *testing.T, srv *httptest.Server) ([]byte, int) {
+			body, status, _ := doRequest(t, srv, "POST", path, accepting)
+			return body, status
+		}, "LADO_PRESENCE_REQUIRED"},
+		{"a proof over the ordinary approval", func(t *testing.T, srv *httptest.Server) ([]byte, int) {
+			return signedRequest(t, srv, "POST", path, accepting, ordinary)
+		}, "LADO_PRESENCE_INVALID"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &fakeLadoTaskService{task: sampleLadoTask()}
+			srv := newLadoTestServer(t, httpd.APIDeps{LadoTasks: svc, LadoPresence: presenceVerifier()})
+			body, status := tc.send(t, srv)
+			if status != http.StatusForbidden || !strings.Contains(string(body), tc.code) {
+				t.Fatalf("status = %d, body %s; want 403 %s", status, body, tc.code)
+			}
+			if svc.calls != 0 || svc.gotAcceptIssueSHA != "" {
+				t.Fatalf("the service was called %d times (accept %q) without a valid proof", svc.calls, svc.gotAcceptIssueSHA)
+			}
+		})
+	}
+}
+
+func TestLadoAPI_ApproveLadoPlanPassesTheAcceptedIssue(t *testing.T) {
+	path := "/api/v1/lado/plans/lado-plan-1/approve"
+	plan, rules, issue := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	svc := &fakeLadoTaskService{task: sampleLadoTask(), approval: domain.LadoPlanApproval{
+		ID: "a-1", RevisionID: "lado-plan-1", TaskID: "lado-task-1", SHA256: plan, ApprovedAt: presenceNow, AcceptedIssueSHA256: issue,
+	}}
+	srv := newLadoTestServer(t, httpd.APIDeps{LadoTasks: svc, LadoPresence: presenceVerifier()})
+
+	accepting := `{"sha256":"` + plan + `","policySha256":"` + rules + `","acceptIssueSnapshotSha256":"` + issue + `"}`
+	body, status := signedRequest(t, srv, "POST", path, accepting, accepting)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body %s", status, body)
+	}
+	if svc.gotRevision != "lado-plan-1" || svc.gotSHA != plan || svc.gotPolicySHA != rules || svc.gotAcceptIssueSHA != issue {
+		t.Fatalf("service got revision %q sha %q policy %q accept %q", svc.gotRevision, svc.gotSHA, svc.gotPolicySHA, svc.gotAcceptIssueSHA)
+	}
+	if resp := decodeLadoJSON[controllers.LadoPlanApprovalResponse](t, body); resp.AcceptedIssueSnapshotSHA256 != issue {
+		t.Fatalf("approval = %+v, want the accepted snapshot", resp)
+	}
+
+	// The service's refusal of an issue that changed again reaches the app.
+	svc.err = apierr.Conflict("LADO_ISSUE_CHANGED_AGAIN", "The issue changed again.", nil)
+	body, status = signedRequest(t, srv, "POST", path, accepting, accepting)
+	if status != http.StatusConflict || !strings.Contains(string(body), "LADO_ISSUE_CHANGED_AGAIN") {
+		t.Fatalf("status = %d, body %s; want 409 LADO_ISSUE_CHANGED_AGAIN", status, body)
+	}
+
+	// An ordinary approval sends no accepted snapshot, and its response has
+	// none.
+	svc.err = nil
+	svc.approval.AcceptedIssueSHA256 = ""
+	ordinary := `{"sha256":"` + plan + `","policySha256":"` + rules + `"}`
+	body, status = signedRequest(t, srv, "POST", path, ordinary, ordinary)
+	if status != http.StatusOK || svc.gotAcceptIssueSHA != "" || strings.Contains(string(body), "acceptedIssueSnapshotSha256") {
+		t.Fatalf("ordinary approval: status %d, body %s, accept %q", status, body, svc.gotAcceptIssueSHA)
+	}
+}
+
+func TestLadoAPI_TaskViewShowsLadoIssueChanges(t *testing.T) {
+	task := sampleLadoTask()
+	task.Plan.Latest = domain.LadoPlanRevision{ID: "lado-plan-1", Number: 1, SHA256: strings.Repeat("a", 64), Source: "agent"}
+	at := ladoTaskTime.Add(time.Hour)
+	svc := &fakeLadoTaskService{task: task, view: ladotask.TaskView{
+		Task:               task,
+		Issue:              domain.Issue{Title: "Add login", Body: "New body", State: domain.IssueOpen},
+		IssueChanged:       true,
+		CurrentIssueSHA256: strings.Repeat("d", 64),
+		IssueChanges: &ladotask.IssueChanges{
+			BodyChanged: true, PlannedBody: "Old body",
+			CommentsAdded:  []ladotask.IssueCommentChange{{ID: "40", Author: "orchestrator", CreatedAt: at, Body: "Decision", URL: "https://example.com/c/40"}},
+			CommentsEdited: []ladotask.IssueCommentChange{{ID: "30", Author: "ljy", CreatedAt: at, Body: "## Plan v2", PlannedBody: "## Plan"}},
+		},
+		History: ladotask.PlanHistory{Approvals: []domain.LadoPlanApproval{{ID: "a-1", RevisionID: "lado-plan-1", AcceptedIssueSHA256: strings.Repeat("d", 64)}}},
+	}}
+	srv := newLadoTestServer(t, httpd.APIDeps{LadoTasks: svc})
+
+	body, status, _ := doRequest(t, srv, "GET", "/api/v1/lado/tasks/lado-task-1", "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body %s", status, body)
+	}
+	view := decodeLadoJSON[controllers.LadoTaskViewResponse](t, body)
+	changes := view.IssueChanges
+	if view.IssueSnapshotSHA256 != strings.Repeat("d", 64) || changes == nil || !changes.BodyChanged || changes.TitleChanged || changes.PlannedBody != "Old body" ||
+		len(changes.CommentsAdded) != 1 || changes.CommentsAdded[0].URL != "https://example.com/c/40" ||
+		len(changes.CommentsEdited) != 1 || changes.CommentsEdited[0].PlannedBody != "## Plan" || changes.CommentsRemoved == nil {
+		t.Fatalf("view = %+v, changes %+v", view, changes)
+	}
+	if len(view.History.Approvals) != 1 || view.History.Approvals[0].AcceptedIssueSnapshotSHA256 != strings.Repeat("d", 64) {
+		t.Fatalf("history approvals = %+v, want the accepted snapshot", view.History.Approvals)
+	}
+
+	// An unchanged issue has no changes in the view.
+	svc.view.IssueChanged, svc.view.IssueChanges = false, nil
+	body, _, _ = doRequest(t, srv, "GET", "/api/v1/lado/tasks/lado-task-1", "")
+	if strings.Contains(string(body), "issueChanges") {
+		t.Fatalf("view of an unchanged issue = %s, want no issueChanges", body)
+	}
+}
+
 // presenceProjectService turns LADO mode off through the presence check the
 // controller hands it, as the real service does.
 type presenceProjectService struct {

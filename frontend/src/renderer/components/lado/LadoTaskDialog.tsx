@@ -16,6 +16,8 @@
 // incident: how often and where LADO saw it, and the action that ignores it
 // (issue #87). A task or part that waits on an account usage limit offers to
 // release it, for a developer who switched accounts (issue #92).
+// When the issue changed since the plan, the Plan tab shows what changed and
+// the approval ignores those changes for this revision (issue #134).
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { Fragment, useEffect, useId, useState } from "react";
@@ -27,6 +29,7 @@ import {
 	LadoApiError,
 	ladoEffectiveQueryKey,
 	ladoIssueLabel,
+	ladoTaskViewQueryKey,
 	type LadoIssueComment,
 	type LadoPlan,
 	type LadoRepository,
@@ -62,6 +65,7 @@ import {
 } from "./lado-task-status";
 import { LadoAccountLimitRelease, ladoTaskAccountLimited } from "./LadoAccountLimitRelease";
 import { LadoTaskLogIncident } from "./LadoCardLogIncident";
+import { LadoIssueChanges } from "./LadoIssueChanges";
 import { LadoPartsProgress, LadoPlanParts } from "./LadoParts";
 import { LadoPlanReview } from "./LadoPlanReview";
 import { LadoPlanWorkerStatus } from "./LadoPlanWorkerStatus";
@@ -79,6 +83,11 @@ const runStates = new Set<LadoTask["state"]>(["running", "validating", "integrat
 /** The daemon refused an approval because the rules changed after they were read. */
 function rulesChanged(error: unknown): boolean {
 	return error instanceof LadoApiError && error.code === "LADO_RULES_CHANGED";
+}
+
+/** The daemon refused to ignore the issue's changes: the issue changed again since the view read it. */
+function issueChangedAgain(error: unknown): boolean {
+	return error instanceof LadoApiError && error.code === "LADO_ISSUE_CHANGED_AGAIN";
 }
 
 /** The task view's tabs. */
@@ -213,6 +222,11 @@ function TaskViewBody({
 	const notice = approvalNotice(task, view, t);
 	const mutationError = requestPlan.error ?? approve.error ?? rulesReadError;
 	const staleRules = rulesChanged(approve.error);
+	// The issue changed since the plan: the approval ignores the changes the
+	// developer sees here, by the hash of the issue as the view read it. The
+	// desktop app reads that hash again itself and signs it.
+	const ignoringIssueChanges = view.issueChangedSincePlan;
+	const acceptIssueSnapshotSha256 = ignoringIssueChanges ? view.issueSnapshotSha256 : undefined;
 
 	// The approval fixes the rules that apply now, so they are read again here
 	// rather than taken from the Rules tab. The desktop app's main process reads
@@ -236,12 +250,21 @@ function TaskViewBody({
 			setReadingRules(false);
 		}
 		approve.mutate(
-			{ revisionId: target.revision.id, sha256: target.revision.sha256, policySha256 },
+			{
+				revisionId: target.revision.id,
+				sha256: target.revision.sha256,
+				policySha256,
+				...(acceptIssueSnapshotSha256 ? { acceptIssueSnapshotSha256 } : {}),
+			},
 			{
 				onError: (error) => {
 					// Read the rules as they are now, for the developer to check again.
 					if (rulesChanged(error)) {
 						void queryClient.invalidateQueries({ queryKey: ladoEffectiveQueryKey(projectId, taskId), refetchType: "all" });
+					}
+					// Read the issue again, for the developer to see its new changes.
+					if (issueChangedAgain(error)) {
+						void queryClient.invalidateQueries({ queryKey: ladoTaskViewQueryKey(taskId) });
 					}
 				},
 			},
@@ -325,6 +348,7 @@ function TaskViewBody({
 							{view.issueChangedSincePlan ? (
 								<p className="text-caption leading-4 text-[var(--color-status-needs-you)]" role="status">{t("lado.view.issueChanged")}</p>
 							) : null}
+							{view.issueChangedSincePlan && view.issueChanges ? <LadoIssueChanges changes={view.issueChanges} /> : null}
 							{workerShown ? (
 								<LadoPlanWorkerStatus task={task} worker={workerShown} onClose={onClose} />
 							) : pending ? (
@@ -426,10 +450,15 @@ function TaskViewBody({
 							<Button
 								type="button"
 								variant="primary"
-								disabled={!canApprove}
+								// Without the issue's hash there is nothing to ignore the changes by.
+								disabled={!canApprove || (ignoringIssueChanges && !acceptIssueSnapshotSha256)}
 								onClick={() => shown && void approvePlan(shown)}
 							>
-								{approving ? t("lado.view.approving") : t("lado.view.approve")}
+								{approving
+									? t("lado.view.approving")
+									: ignoringIssueChanges
+										? t("lado.view.approveIgnoringIssueChanges")
+										: t("lado.view.approve")}
 							</Button>
 						)}
 					</>
@@ -742,6 +771,8 @@ function PlanContent({ plan, approvals }: { plan: LadoPlan; approvals: LadoTaskV
 			? t("lado.view.sourceIssue")
 			: null;
 	const olderApproved = plan.latest && !plan.approved && approvals.some((approval) => approval.revisionId !== revision.id);
+	// This revision was approved while ignoring the issue's changes since it was planned.
+	const ignoredIssueChanges = approvals.some((approval) => approval.revisionId === revision.id && approval.acceptedIssueSnapshotSha256);
 	const riskKey = content.risk ? riskKeys[content.risk as keyof typeof riskKeys] : undefined;
 	const risk = riskKey ? t(riskKey) : content.risk;
 	return (
@@ -752,6 +783,11 @@ function PlanContent({ plan, approvals }: { plan: LadoPlan; approvals: LadoTaskV
 				</p>
 			) : null}
 			{olderApproved ? <p className="text-caption leading-4 text-settings-muted">{t("lado.view.approvedOlder")}</p> : null}
+			{ignoredIssueChanges ? (
+				<p className="text-caption leading-4 text-settings-muted" data-testid="lado-plan-issue-changes-ignored">
+					{t("lado.view.issueChangesIgnored")}
+				</p>
+			) : null}
 			{!revision.valid ? (
 				<div className="flex flex-col gap-1.5" role="alert">
 					<h4 className="text-xs font-semibold text-[var(--color-status-needs-you)]">{t("lado.view.problems")}</h4>

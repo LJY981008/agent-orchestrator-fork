@@ -453,13 +453,17 @@ export function useRequestLadoPlan(projectId: string, taskId: string) {
  * Resolves to null when the developer cancelled the desktop confirmation.
  * policySha256 is the effective rules' snapshotSha256; the desktop app reads
  * and shows the rules itself, so only a browser needs it.
+ * acceptIssueSnapshotSha256, the task view's issueSnapshotSha256, approves
+ * while ignoring the issue's changes since the plan (#134).
  */
 export function useApproveLadoPlan(projectId: string, taskId: string) {
 	const invalidate = useInvalidateLadoTask(projectId, taskId);
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: (input: { revisionId: string; sha256: string; policySha256?: string }) =>
-			approveLadoPlan(input.revisionId, input.sha256, input.policySha256 ?? ""),
+		mutationFn: (input: { revisionId: string; sha256: string; policySha256?: string; acceptIssueSnapshotSha256?: string }) =>
+			input.acceptIssueSnapshotSha256
+				? approveLadoPlan(input.revisionId, input.sha256, input.policySha256 ?? "", input.acceptIssueSnapshotSha256)
+				: approveLadoPlan(input.revisionId, input.sha256, input.policySha256 ?? ""),
 		onSuccess: (approval) => {
 			if (!approval) return;
 			invalidate();
