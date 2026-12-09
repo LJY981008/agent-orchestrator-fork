@@ -2750,10 +2750,6 @@ func (m *Manager) createSessionWorkspaceAt(ctx context.Context, project domain.P
 		return ports.WorkspaceInfo{}, nil, err
 	}
 	childRepos := make([]ports.WorkspaceProjectRepoConfig, 0, len(repos))
-	// LADO #22's copy of non-repository folders is replaced by upstream #8701:
-	// registration records no plain folders any more, and legacy needs_init
-	// rows are skipped here like upstream does. Local files go in through
-	// .worktreeinclude (copyWorktreeInclude) instead.
 	for _, repo := range repos {
 		if repo.GitStatus == domain.GitStatusNeedsInit {
 			continue
@@ -2786,7 +2782,7 @@ func (m *Manager) createSessionWorkspaceAt(ctx context.Context, project domain.P
 
 		ReuseExistingBranch: cfg.ReuseExistingBranch, // LADO #60
 	}
-	ladoApplyWorkspaceAssets(&projectCfg, project) // LADO #22
+	ladoApplyWorkspaceAssets(&projectCfg, project, repos) // LADO #22
 	info, err := workspaceProject.CreateWorkspaceProject(ctx, projectCfg)
 	m.ladoWarnSkippedAssetLinks(id, info) // LADO #22
 	if err != nil && (cfg.TaskPreparation == "" || len(info.Worktrees) == 0) {

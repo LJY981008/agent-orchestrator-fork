@@ -594,8 +594,9 @@ func TestCancelWorkspaceProjectPreparationRemovesEachBranch(t *testing.T) {
 		t.Fatalf("prepare workspace project: %v", prep.err)
 	}
 	branch := st.sessions["mer-1"].Metadata.Branch
-	if _, err := os.Stat(filepath.Join(st.sessions["mer-1"].Metadata.WorkspacePath, "local-assets")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("expected legacy plain directory to be absent: %v", err)
+	// LADO #22: a registered plain folder is copied into the workspace.
+	if _, err := os.Stat(filepath.Join(st.sessions["mer-1"].Metadata.WorkspacePath, "local-assets", "note.txt")); err != nil {
+		t.Fatalf("expected the plain folder's file in the workspace: %v", err)
 	}
 	if err := m.CancelTaskPreparation(context.Background(), token); err != nil {
 		t.Fatal(err)
