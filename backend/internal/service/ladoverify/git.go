@@ -184,12 +184,12 @@ func (ExecGit) ChangedPaths(ctx context.Context, dir, from, to string) ([]string
 // -z, so a renamed file's new path counts as added (LADO #128).
 func (ExecGit) AddedPaths(ctx context.Context, dir, from, to string) ([]string, error) {
 	if !commitID.MatchString(from) || !commitID.MatchString(to) {
-		return nil, fmt.Errorf("list the paths added from %q to %q: not commit ids", from, to)
+		return nil, errors.Errorf("list the paths added from %q to %q: not commit ids", from, to)
 	}
 	out, err := runGit(ctx, dir, gitTimeout, "diff-tree", "-r", "--no-commit-id", "--name-only", "--no-renames",
 		"--diff-filter=A", "-z", "--end-of-options", from, to, "--")
 	if err != nil {
-		return nil, fmt.Errorf("list the paths added from %s to %s in %s: %w", from, to, dir, err)
+		return nil, errors.Errorf("list the paths added from %s to %s in %s: %w", from, to, dir, err)
 	}
 	return splitPaths(out), nil
 }
@@ -198,12 +198,12 @@ func (ExecGit) AddedPaths(ctx context.Context, dir, from, to string) ([]string, 
 // limited to the folder prefix (LADO #128).
 func (ExecGit) ListFiles(ctx context.Context, dir, rev, prefix string) ([]string, error) {
 	if !commitID.MatchString(rev) || prefix == "" {
-		return nil, fmt.Errorf("list the files of %q under %q: not a commit id and a folder", rev, prefix)
+		return nil, errors.Errorf("list the files of %q under %q: not a commit id and a folder", rev, prefix)
 	}
 	out, err := runGit(ctx, dir, gitTimeout, "ls-tree", "-r", "--full-tree", "--name-only", "-z",
 		"--end-of-options", rev, "--", strings.TrimSuffix(prefix, "/"))
 	if err != nil {
-		return nil, fmt.Errorf("list the files of %s under %s in %s: %w", rev, prefix, dir, err)
+		return nil, errors.Errorf("list the files of %s under %s in %s: %w", rev, prefix, dir, err)
 	}
 	return splitPaths(out), nil
 }

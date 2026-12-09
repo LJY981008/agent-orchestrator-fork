@@ -104,7 +104,7 @@ func (s *Service) RunInput(ctx context.Context, task domain.LadoTask) (RunInput,
 	}
 	migrations, err := s.deps.Store.ListLadoMigrationReservations(ctx, task.ProjectID, task.ID)
 	if err != nil {
-		return RunInput{}, fmt.Errorf("read the migration reservations of task %s: %w", task.ID, err)
+		return RunInput{}, errors.Errorf("read the migration reservations of task %s: %w", task.ID, err)
 	}
 	generated, err := s.planGeneratedFiles(ctx, task, plan)
 	if err != nil {
@@ -131,7 +131,7 @@ func (s *Service) RunInput(ctx context.Context, task domain.LadoTask) (RunInput,
 func (s *Service) planGeneratedFiles(ctx context.Context, task domain.LadoTask, content []byte) ([]domain.LadoGeneratedFiles, error) {
 	settings, err := s.deps.Store.LadoProjectSettings(ctx, task.ProjectID)
 	if err != nil {
-		return nil, fmt.Errorf("read the LADO settings of project %s: %w", task.ProjectID, err)
+		return nil, errors.Errorf("read the LADO settings of project %s: %w", task.ProjectID, err)
 	}
 	plan, _ := domain.ParseLadoPlan(content, domain.LadoPlanExpectations{})
 	return domain.LadoGeneratedFilesFor(settings.GeneratedFiles(), plan.AffectedPaths), nil

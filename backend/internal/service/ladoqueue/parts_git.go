@@ -234,13 +234,13 @@ func (g execPartGit) MergeKeepingGenerated(ctx context.Context, dir, head, tip, 
 	var exit *exec.ExitError
 	conflicted := errors.As(err, &exit) && exit.ExitCode() == 1
 	if err != nil && !conflicted {
-		return "", nil, fmt.Errorf("merge %s into %s: %w", tip, head, err)
+		return "", nil, errors.Errorf("merge %s into %s: %w", tip, head, err)
 	}
 	// -z ends the tree and each conflicted file with a NUL.
 	fields := strings.Split(out, "\x00")
 	tree := strings.TrimSpace(fields[0])
 	if !commitID.MatchString(tree) {
-		return "", nil, fmt.Errorf("merge %s into %s: git gave no tree", tip, head)
+		return "", nil, errors.Errorf("merge %s into %s: git gave no tree", tip, head)
 	}
 	if !conflicted {
 		sha, err := commitMerge(ctx, dir, tree, head, tip, message)
@@ -262,7 +262,7 @@ func (g execPartGit) MergeKeepingGenerated(ctx context.Context, dir, head, tip, 
 	}
 	tree, err = keepHeadSide(ctx, dir, tree, head, files)
 	if err != nil {
-		return "", nil, fmt.Errorf("merge %s into %s keeping generated files: %w", tip, head, err)
+		return "", nil, errors.Errorf("merge %s into %s keeping generated files: %w", tip, head, err)
 	}
 	sha, err := commitMerge(ctx, dir, tree, head, tip, message)
 	if err != nil {
@@ -277,37 +277,37 @@ func (g execPartGit) MergeKeepingGenerated(ctx context.Context, dir, head, tip, 
 func keepHeadSide(ctx context.Context, dir, tree, head string, files []string) (string, error) {
 	tmp, err := os.MkdirTemp("", "lado-merge-")
 	if err != nil {
-		return "", fmt.Errorf("make a temporary index: %w", err)
+		return "", errors.Errorf("make a temporary index: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	index := []string{"GIT_INDEX_FILE=" + filepath.Join(tmp, "index")}
 	if _, err := runPartGit(ctx, dir, index, "read-tree", "--end-of-options", tree); err != nil {
-		return "", fmt.Errorf("read the merged tree: %w", err)
+		return "", errors.Errorf("read the merged tree: %w", err)
 	}
 	for _, name := range files {
 		entry, err := runPartGit(ctx, dir, nil, "ls-tree", "-z", "--full-tree", "--end-of-options", head, "--", name)
 		if err != nil {
-			return "", fmt.Errorf("read %s at %s: %w", name, head, err)
+			return "", errors.Errorf("read %s at %s: %w", name, head, err)
 		}
 		// "<mode> <type> <object>\t<path>"; empty when head has no such file.
 		meta, _, found := strings.Cut(strings.TrimSuffix(entry, "\x00"), "\t")
 		if !found {
 			if _, err := runPartGit(ctx, dir, index, "update-index", "--force-remove", "--", name); err != nil {
-				return "", fmt.Errorf("leave out %s: %w", name, err)
+				return "", errors.Errorf("leave out %s: %w", name, err)
 			}
 			continue
 		}
 		parts := strings.Fields(meta)
 		if len(parts) != 3 || parts[1] != "blob" || !commitID.MatchString(parts[2]) {
-			return "", fmt.Errorf("%s at %s is not a file", name, head)
+			return "", errors.Errorf("%s at %s is not a file", name, head)
 		}
 		if _, err := runPartGit(ctx, dir, index, "update-index", "--add", "--cacheinfo", parts[0]+","+parts[2]+","+name); err != nil {
-			return "", fmt.Errorf("keep %s as %s has it: %w", name, head, err)
+			return "", errors.Errorf("keep %s as %s has it: %w", name, head, err)
 		}
 	}
 	out, err := runPartGit(ctx, dir, index, "write-tree")
 	if err != nil {
-		return "", fmt.Errorf("write the tree: %w", err)
+		return "", errors.Errorf("write the tree: %w", err)
 	}
 	if !commitID.MatchString(out) {
 		return "", errors.New("git gave no tree")

@@ -64,7 +64,7 @@ func (execGit) CountCommits(ctx context.Context, dir, from, to string) (int, err
 
 func (execGit) ListFiles(ctx context.Context, dir, rev, prefix string) ([]string, error) {
 	if !commitID.MatchString(rev) {
-		return nil, fmt.Errorf("list the files of %q: not a commit id", rev)
+		return nil, errors.Errorf("list the files of %q: not a commit id", rev)
 	}
 	args := []string{"ls-tree", "-r", "-z", "--name-only", "--full-tree", "--end-of-options", rev}
 	if prefix = strings.Trim(prefix, "/"); prefix != "" {
@@ -72,7 +72,7 @@ func (execGit) ListFiles(ctx context.Context, dir, rev, prefix string) ([]string
 	}
 	out, err := runGit(ctx, dir, args...)
 	if err != nil {
-		return nil, fmt.Errorf("list the files of %s under %q in %s: %w", rev, prefix, dir, err)
+		return nil, errors.Errorf("list the files of %s under %q in %s: %w", rev, prefix, dir, err)
 	}
 	var files []string
 	for _, name := range strings.Split(out, "\x00") {

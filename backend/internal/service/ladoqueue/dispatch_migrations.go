@@ -11,12 +11,12 @@ package ladoqueue
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // migrationRepo is a repository whose tracks a dispatch reads: its place and
@@ -72,7 +72,7 @@ func (s *Service) reserveMigrations(ctx context.Context, entry domain.LadoQueueE
 			for _, prefix := range prefixes {
 				listed, err := s.deps.Git.ListFiles(ctx, repo.place.dir, rev, prefix)
 				if err != nil {
-					return nil, fmt.Errorf("list the migration files of %s: %w", repoName(name), err)
+					return nil, errors.Errorf("list the migration files of %s: %w", repoName(name), err)
 				}
 				files = append(files, listed...)
 			}
@@ -93,7 +93,7 @@ func (s *Service) reserveMigrations(ctx context.Context, entry domain.LadoQueueE
 	}
 	reserved, err := s.deps.Store.EnsureLadoMigrations(ctx, task.ID, requests, now)
 	if err != nil {
-		return nil, fmt.Errorf("reserve the migration numbers of task %s: %w", task.ID, err)
+		return nil, errors.Errorf("reserve the migration numbers of task %s: %w", task.ID, err)
 	}
 	for _, r := range reserved {
 		s.deps.Log.Info("LADO holds a migration number for a task", "entry", entry.ID, "task", task.ID,
