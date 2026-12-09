@@ -198,8 +198,19 @@ func gitLabReviewTexts(spec LaunchSpec, hasGitHub bool) (prompt, systemPrompt st
 	// A mixed queue shows both run shapes, so a GitHub run keeps the review
 	// id from step 1 (AO names that review to the worker).
 	const mixedSubmitCommand = `    printf '%%s' '{ "reviews": [ { "runId": "<github-run-id>", "verdict": "<approved|changes_requested>", "githubReviewId": "<id-from-step-1-or-empty>", "body": "<your full review markdown>" }, { "runId": "<gitlab-run-id>", "verdict": "<approved|changes_requested>", "body": "<your full review markdown>", "comments": [ { "path": "<file>", "line": <n>, "body": "<finding>" } ] } ] }' | ao review submit --session %s --reviews -`
-	const submitRules = `   - Keep the JSON on one line and shell-escape any single quotes in review text before passing it to printf; do not use a heredoc because reviewer panes run through an interactive PTY.
+	// LADO fork (#142): the read-only reviewer policy
+	// (claudecode.ReviewerSubmitCommandAllowed) accepts this command only in
+	// the exact shape shown, so the rules spell that shape out.
+	const submitRules = `   - Keep the JSON on one line. Inside it, write every single quote (apostrophe) in review text as '\'' (close the quote, an escaped quote, reopen it); no other escape is accepted, and do not use a heredoc because reviewer panes run through an interactive PTY.
+   - Run the command as one line exactly as shown, with only the placeholders filled in: nothing before or after it (no cd, no other command, no redirection, no file), and give --reviews only - so the JSON arrives on stdin. AO refuses any other shape.
    - AO posts each GitLab run's "body" as a note and each of its "comments" as a discussion on the merge request, anchored on the reviewed head commit. State in "body" whether you are requesting changes or approving; "verdict" is the machine-readable verdict.`
+
+	// LADO fork (#142): git fetch is refused under the read-only reviewer
+	// policy, so tell the reviewer how to read a merge request without it.
+	const readRules = "You review read-only: do not run git fetch or any other command that changes the repository. " +
+		"The head commit of each queued merge request is already in this checkout. Read its changes with " +
+		"`git diff origin/HEAD...<head-commit-from-queue>` (three dots: from its merge base with the remote default branch). " +
+		"If origin/HEAD is missing or the merge request seems to target another branch, say in the summary which base you compared against."
 
 	if !hasGitHub {
 		prompt = fmt.Sprintf(`Review the requested implementation merge request(s) owned by worker session %s.
@@ -208,6 +219,8 @@ func gitLabReviewTexts(spec LaunchSpec, hasGitHub bool) (prompt, systemPrompt st
 Complete every review task in the queue autonomously. Do not ask the user whether to continue to the next merge request, and do not stop after the first merge request unless the provider or checkout is genuinely unusable for every queued task.
 
 These are GitLab merge requests. Do not post anything on GitLab yourself and do not use a provider CLI: AO posts your review on each merge request from the submit command in step 2.
+
+`+readRules+`
 
 Do these steps in order:
 1. Review each merge request in the queue in turn. For each one, write a summary (your full review markdown), choose a verdict, and collect "comments": one { "path": "<file>", "line": <n>, "body": "<finding>" } object per required change.
@@ -227,6 +240,8 @@ Do these steps in order:
 Complete every review task in the queue autonomously. Do not ask the user whether to continue to the next PR, and do not stop after the first PR unless the provider or checkout is genuinely unusable for every queued task.
 
 This queue mixes GitHub pull requests and GitLab merge requests (URLs containing /-/merge_requests/). Step 1 is for GitHub pull requests only. Do not post anything on GitLab yourself: AO posts the review of each GitLab merge request from that run's "body" and "comments" in step 2.
+
+`+readRules+`
 
 Do these steps in order:
 1. For each GitHub PR in the queue, post a separate review on that pull request and capture its id in one call. Post with `+"`gh api`"+` rather than `+"`gh pr review`"+`: it is the only way to attach inline comments, and its response carries the created review's id, so AO can tell the worker exactly which review to address. Send the review as a JSON body so the inline comments form a proper array of objects:
