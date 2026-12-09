@@ -307,7 +307,8 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		codexAccounts: &controllers.CodexAccountsController{Svc: deps.CodexAccounts},
 		agentAccounts: newAgentAccountsController(deps),
 		projects: &controllers.ProjectsController{
-			Mgr: deps.Projects,
+			Mgr:              deps.Projects,
+			LadoInstructions: ladoInstructionsGuard(deps.LadoProjects),
 		},
 		sessionForks: &controllers.SessionForksController{Svc: deps.SessionForks, HostID: deps.HostID},
 		sessions: &controllers.SessionsController{
@@ -383,6 +384,17 @@ func ladoSessionRecords(sessions controllers.SessionService) controllers.LadoSes
 		return nil
 	}
 	return sessions
+}
+
+// ladoInstructionsGuard is the LADO project service when it can refuse
+// agents' instruction changes (#138); nil otherwise, leaving the project
+// routes as upstream has them.
+func ladoInstructionsGuard(projects controllers.LadoProjectService) controllers.LadoInstructionsGuard {
+	guard, ok := projects.(controllers.LadoInstructionsGuard)
+	if !ok {
+		return nil
+	}
+	return guard
 }
 
 // projectMemoServiceFor returns the injected memo service, or the default one
