@@ -7,10 +7,10 @@ package ports
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoRepoClient reads, creates and checks issues on one repository host for

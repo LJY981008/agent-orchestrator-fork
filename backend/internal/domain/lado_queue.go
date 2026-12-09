@@ -3,12 +3,12 @@ package domain
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // LadoQueueEntryID identifies a queue entry.
@@ -559,22 +559,22 @@ const LadoDefaultMaxPlanWorkers = 2
 // and review skip settings out of range.
 func (s LadoDispatchSettings) Validate() error {
 	if s.MaxConcurrent < 1 || s.MaxConcurrent > LadoMaxConcurrent {
-		return fmt.Errorf("%w: maxConcurrent must be 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMaxConcurrent, s.MaxConcurrent)
+		return errors.Errorf("%w: maxConcurrent must be 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMaxConcurrent, s.MaxConcurrent)
 	}
 	if !slices.Contains(LadoRunMinuteChoices, s.MaxRunMinutes) {
-		return fmt.Errorf("%w: maxRunMinutes must be one of %v, got %d", ErrLadoDispatchSettingsInvalid, LadoRunMinuteChoices, s.MaxRunMinutes)
+		return errors.Errorf("%w: maxRunMinutes must be one of %v, got %d", ErrLadoDispatchSettingsInvalid, LadoRunMinuteChoices, s.MaxRunMinutes)
 	}
 	if s.MaxPlanWorkers < 1 || s.MaxPlanWorkers > LadoMaxConcurrent {
-		return fmt.Errorf("%w: maxPlanWorkers must be 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMaxConcurrent, s.MaxPlanWorkers)
+		return errors.Errorf("%w: maxPlanWorkers must be 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMaxConcurrent, s.MaxPlanWorkers)
 	}
 	if s.MaxWorkers < 1 || s.MaxWorkers > LadoMaxWorkers {
-		return fmt.Errorf("%w: maxWorkers must be 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMaxWorkers, s.MaxWorkers)
+		return errors.Errorf("%w: maxWorkers must be 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMaxWorkers, s.MaxWorkers)
 	}
 	if s.MinFreeDiskGB < 1 || s.MinFreeDiskGB > LadoMinFreeDiskGBMax {
-		return fmt.Errorf("%w: minFreeDiskGb must be 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMinFreeDiskGBMax, s.MinFreeDiskGB)
+		return errors.Errorf("%w: minFreeDiskGb must be 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMinFreeDiskGBMax, s.MinFreeDiskGB)
 	}
 	if err := s.PlanReview.Validate(); err != nil {
-		return fmt.Errorf("%w: %w", ErrLadoDispatchSettingsInvalid, err)
+		return errors.Errorf("%w: %w", ErrLadoDispatchSettingsInvalid, err)
 	}
 	return nil
 }
