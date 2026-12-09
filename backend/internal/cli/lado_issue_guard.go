@@ -27,18 +27,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
 
-// ladoOrchestratorEnv marks the launch environment of a LADO orchestrator: a
-// Claude Code orchestrator of a project in LADO mode. It has the value of
-// domain.LadoOrchestratorEnv, which the launch side sets to "1".
-const ladoOrchestratorEnv = "AO_LADO_ORCHESTRATOR"
-
 // ladoOrchestratorSession reports whether the hook runs for a LADO
-// orchestrator. A plan worker or an execution worker has its own guard, so a
-// mark that leaks into one does not matter.
+// orchestrator: a Claude Code orchestrator of a project in LADO mode, whose
+// launch sets domain.LadoOrchestratorEnv to "1" (service/ladolaunch). A plan
+// worker or an execution worker has its own guard, so a mark that leaks into
+// one does not matter.
 func ladoOrchestratorSession() bool {
-	return os.Getenv(ladoOrchestratorEnv) == "1" && !ladoPlanWorkerSession() && !ladoExecutionWorkerSession()
+	return os.Getenv(domain.LadoOrchestratorEnv) == "1" && !ladoPlanWorkerSession() && !ladoExecutionWorkerSession()
 }
 
 // ladoIssueWriteCheckTimeout bounds the daemon's decision on one issue write.

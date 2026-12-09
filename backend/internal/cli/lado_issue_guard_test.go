@@ -196,7 +196,7 @@ func issueGuardHook(t *testing.T, srv *httptest.Server, event, command, cwd stri
 	if orchestrator {
 		value = "1"
 	}
-	t.Setenv(ladoOrchestratorEnv, value)
+	t.Setenv(domain.LadoOrchestratorEnv, value)
 	cfg := setConfigEnv(t)
 	writeRunFileFor(t, cfg, srv)
 	payload, _ := json.Marshal(map[string]any{"tool_name": "Bash", "cwd": cwd, "tool_input": map[string]any{"command": command}})
@@ -295,7 +295,7 @@ func TestLadoIssueGuardIgnoresOtherSessions(t *testing.T) {
 		t.Fatalf("asked the daemon: %+v", checks)
 	}
 	t.Setenv(domain.LadoWorkerEnv, "1")
-	t.Setenv(ladoOrchestratorEnv, "1")
+	t.Setenv(domain.LadoOrchestratorEnv, "1")
 	if ladoOrchestratorSession() {
 		t.Fatal("an execution worker counts as an orchestrator")
 	}
