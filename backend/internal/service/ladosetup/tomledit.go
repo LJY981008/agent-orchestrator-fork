@@ -9,13 +9,13 @@ package ladosetup
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // splitLines splits data into lines that keep their line endings.
@@ -151,7 +151,7 @@ func tomlWithoutServer(data []byte, name string) (rest, block []byte, err error)
 		i = next - 1
 	}
 	if !found {
-		return nil, nil, fmt.Errorf("config.toml has no [%s.%s] table", codexServersKey, name)
+		return nil, nil, errors.Errorf("config.toml has no [%s.%s] table", codexServersKey, name)
 	}
 	var kept, removed bytes.Buffer
 	for i, line := range lines {
@@ -193,13 +193,13 @@ func tomlWithBlock(data, block []byte) ([]byte, error) {
 	}
 	var before, added, after map[string]any
 	if err := toml.Unmarshal(data, &before); err != nil {
-		return nil, fmt.Errorf("read config.toml: %w", err)
+		return nil, errors.Errorf("read config.toml: %w", err)
 	}
 	if err := toml.Unmarshal(block, &added); err != nil {
-		return nil, fmt.Errorf("read the server block: %w", err)
+		return nil, errors.Errorf("read the server block: %w", err)
 	}
 	if err := toml.Unmarshal(out, &after); err != nil {
-		return nil, fmt.Errorf("config.toml with the server block does not parse: %w", err)
+		return nil, errors.Errorf("config.toml with the server block does not parse: %w", err)
 	}
 	servers, _ := added[codexServersKey].(map[string]any)
 	if len(added) != 1 || len(servers) != 1 {
@@ -214,7 +214,7 @@ func tomlWithBlock(data, block []byte) ([]byte, error) {
 	}
 	for name, table := range servers {
 		if _, taken := merged[name]; taken {
-			return nil, fmt.Errorf("config.toml already has the MCP server %s", name)
+			return nil, errors.Errorf("config.toml already has the MCP server %s", name)
 		}
 		merged[name] = table
 	}
@@ -230,28 +230,28 @@ func tomlWithBlock(data, block []byte) ([]byte, error) {
 func checkServerCut(data, rest, block []byte, name string) error {
 	var before, after, cut map[string]any
 	if err := toml.Unmarshal(data, &before); err != nil {
-		return fmt.Errorf("read config.toml: %w", err)
+		return errors.Errorf("read config.toml: %w", err)
 	}
 	if err := toml.Unmarshal(rest, &after); err != nil {
-		return fmt.Errorf("config.toml without the server does not parse: %w", err)
+		return errors.Errorf("config.toml without the server does not parse: %w", err)
 	}
 	if err := toml.Unmarshal(block, &cut); err != nil {
-		return fmt.Errorf("the server's lines do not parse alone: %w", err)
+		return errors.Errorf("the server's lines do not parse alone: %w", err)
 	}
 	servers, _ := before[codexServersKey].(map[string]any)
 	table, ok := servers[name]
 	if !ok {
-		return fmt.Errorf("config.toml has no MCP server %s", name)
+		return errors.Errorf("config.toml has no MCP server %s", name)
 	}
 	cutServers, _ := cut[codexServersKey].(map[string]any)
 	if len(cut) != 1 || len(cutServers) != 1 || !reflect.DeepEqual(cutServers[name], table) {
-		return fmt.Errorf("the lines cut for %s do not hold exactly that server", name)
+		return errors.Errorf("the lines cut for %s do not hold exactly that server", name)
 	}
 	delete(servers, name)
 	dropEmptyServers(before)
 	dropEmptyServers(after)
 	if !reflect.DeepEqual(before, after) {
-		return fmt.Errorf("cutting %s out changes other values of config.toml", name)
+		return errors.Errorf("cutting %s out changes other values of config.toml", name)
 	}
 	return nil
 }

@@ -16,7 +16,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -24,6 +23,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
@@ -597,7 +598,7 @@ func (s *Service) adoptionConflicts(ctx context.Context, plan adoptionPlan, file
 	if len(plan.moved) > 0 {
 		managed, err := s.deps.Store.ListLiveLadoSetupItems(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("list the managed setup items: %w", err)
+			return nil, errors.Errorf("list the managed setup items: %w", err)
 		}
 		for _, iv := range managed {
 			c := SetupContent{ItemID: iv.Item.ID, Tool: iv.Item.Tool, Kind: iv.Item.Kind, Name: iv.Item.Name, SHA256: iv.Version.SHA256}
@@ -879,7 +880,7 @@ func (s *Service) storeContent(dir string, be backupEntry, moved []string) (doma
 	put := func(data []byte, want string) error {
 		sum, err := s.deps.Blobs.Put(data)
 		if err == nil && sum != want {
-			err = fmt.Errorf("the blob is named %s, not %s", sum, want)
+			err = errors.Errorf("the blob is named %s, not %s", sum, want)
 		}
 		return err
 	}
@@ -945,7 +946,7 @@ func (s *Service) storeContent(dir string, be backupEntry, moved []string) (doma
 		}
 		return domain.LadoSetupItemVersion{ContentKind: domain.LadoSetupContentJSON, SHA256: sum, Size: int64(len(value))}, rewrites, nil
 	}
-	return domain.LadoSetupItemVersion{}, nil, fmt.Errorf("unknown backup type %q", be.Type)
+	return domain.LadoSetupItemVersion{}, nil, errors.Errorf("unknown backup type %q", be.Type)
 }
 
 // discardManaged takes items this adoption wrote out of the managed folder
@@ -1050,7 +1051,7 @@ func (s *Service) removeOriginal(ctx context.Context, be backupEntry, written ma
 		}
 		return nil
 	}
-	return fmt.Errorf("unknown backup type %q", be.Type)
+	return errors.Errorf("unknown backup type %q", be.Type)
 }
 
 // withoutAdoptedKey takes an entry's key out of the file's bytes. The env
@@ -1414,7 +1415,7 @@ func (s *Service) lockWrite(ctx context.Context) error {
 	case s.writing <- struct{}{}:
 		return nil
 	case <-ctx.Done():
-		return fmt.Errorf("wait for another setup change: %w", ctx.Err())
+		return errors.Errorf("wait for another setup change: %w", ctx.Err())
 	}
 }
 

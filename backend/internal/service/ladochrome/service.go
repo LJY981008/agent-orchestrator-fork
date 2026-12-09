@@ -11,8 +11,6 @@ package ladochrome
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -20,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
@@ -179,7 +179,7 @@ func (s *Service) SetSettings(ctx context.Context, next domain.LadoClaudeChromeS
 func (s *Service) write(settings domain.LadoClaudeChromeSettings) error {
 	dir := filepath.Dir(s.path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create settings folder: %w", err)
+		return errors.Errorf("create settings folder: %w", err)
 	}
 	data, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
@@ -187,27 +187,27 @@ func (s *Service) write(settings domain.LadoClaudeChromeSettings) error {
 	}
 	tmp, err := os.CreateTemp(dir, ".claude-chrome-*.json")
 	if err != nil {
-		return fmt.Errorf("create temporary settings file: %w", err)
+		return errors.Errorf("create temporary settings file: %w", err)
 	}
 	tmpName := tmp.Name()
 	defer func() { _ = os.Remove(tmpName) }()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("restrict temporary settings file: %w", err)
+		return errors.Errorf("restrict temporary settings file: %w", err)
 	}
 	if _, err := tmp.Write(append(data, '\n')); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("write temporary settings file: %w", err)
+		return errors.Errorf("write temporary settings file: %w", err)
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("sync temporary settings file: %w", err)
+		return errors.Errorf("sync temporary settings file: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temporary settings file: %w", err)
+		return errors.Errorf("close temporary settings file: %w", err)
 	}
 	if err := os.Rename(tmpName, s.path); err != nil {
-		return fmt.Errorf("replace settings file: %w", err)
+		return errors.Errorf("replace settings file: %w", err)
 	}
 	return nil
 }

@@ -3,12 +3,12 @@ package ladoconnect
 import (
 	"bytes"
 	"context"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
@@ -61,13 +61,13 @@ func (execGit) LsRemote(ctx context.Context, url, sshCommand string) error {
 	cmd.Stdout, cmd.Stderr = &output, &output
 	err := cmd.Run()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("git ls-remote gave no answer within %s", lsRemoteTimeout)
+		return errors.Errorf("git ls-remote gave no answer within %s", lsRemoteTimeout)
 	}
 	if err != nil {
 		if detail := failureLine(output.String()); detail != "" {
 			return errors.New(detail)
 		}
-		return fmt.Errorf("git ls-remote: %w", err)
+		return errors.Errorf("git ls-remote: %w", err)
 	}
 	return nil
 }
@@ -77,9 +77,9 @@ func (execGit) SetSSHCommand(ctx context.Context, repoPath, sshCommand string) e
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		if detail := failureLine(string(output)); detail != "" {
-			return fmt.Errorf("set core.sshCommand: %s", detail)
+			return errors.Errorf("set core.sshCommand: %s", detail)
 		}
-		return fmt.Errorf("set core.sshCommand: %w", err)
+		return errors.Errorf("set core.sshCommand: %w", err)
 	}
 	return nil
 }

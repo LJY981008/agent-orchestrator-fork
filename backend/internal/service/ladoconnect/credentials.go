@@ -7,14 +7,14 @@ package ladoconnect
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
@@ -78,7 +78,7 @@ type gitlabStoredToken struct {
 func CredentialHost(raw string) (string, domain.TrackerProvider, error) {
 	host := strings.ToLower(strings.TrimSpace(raw))
 	if host == "" || strings.ContainsAny(host, "/:@ \t\r\n?#") {
-		return "", "", fmt.Errorf("%q is not a repository host name", raw)
+		return "", "", errors.Errorf("%q is not a repository host name", raw)
 	}
 	switch host {
 	case GitHubHost, "www.github.com":
@@ -87,7 +87,7 @@ func CredentialHost(raw string) (string, domain.TrackerProvider, error) {
 		return gitLabDotCom, domain.TrackerProviderGitLab, nil
 	}
 	if domain.RepositoryProvider(host) == "github" {
-		return "", "", fmt.Errorf("%s: LADO supports GitHub on github.com only", host)
+		return "", "", errors.Errorf("%s: LADO supports GitHub on github.com only", host)
 	}
 	return host, domain.TrackerProviderGitLab, nil
 }
@@ -104,7 +104,7 @@ func (c *Credentials) Token(ctx context.Context, host string) (string, bool, err
 		}
 		token, err := c.github.GetToken(ctx)
 		if err != nil {
-			return "", false, fmt.Errorf("read the stored github.com token: %w", err)
+			return "", false, errors.Errorf("read the stored github.com token: %w", err)
 		}
 		return token, token != "", nil
 	}
@@ -131,7 +131,7 @@ func (c *Credentials) Store(ctx context.Context, host, token string) (StoredCred
 	stored := StoredCredential{Host: host, Provider: provider}
 	if provider == domain.TrackerProviderGitHub {
 		if err := c.github.StorePAT(ctx, token); err != nil {
-			return StoredCredential{}, fmt.Errorf("store the github.com token: %w", err)
+			return StoredCredential{}, errors.Errorf("store the github.com token: %w", err)
 		}
 		return stored, nil
 	}
@@ -218,10 +218,10 @@ func (c *Credentials) readGitLab() (gitlabTokenFile, error) {
 		return file, nil
 	}
 	if err != nil {
-		return gitlabTokenFile{}, fmt.Errorf("read the GitLab token file: %w", err)
+		return gitlabTokenFile{}, errors.Errorf("read the GitLab token file: %w", err)
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
-		return gitlabTokenFile{}, fmt.Errorf("the GitLab token file %s is not valid JSON", c.gitlabPath)
+		return gitlabTokenFile{}, errors.Errorf("the GitLab token file %s is not valid JSON", c.gitlabPath)
 	}
 	if file.Hosts == nil {
 		file.Hosts = map[string]gitlabStoredToken{}
@@ -234,10 +234,10 @@ func (c *Credentials) readGitLab() (gitlabTokenFile, error) {
 func (c *Credentials) writeGitLab(file gitlabTokenFile) error {
 	dir := filepath.Dir(c.gitlabPath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create the LADO credentials directory: %w", err)
+		return errors.Errorf("create the LADO credentials directory: %w", err)
 	}
 	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory needs its execute bit; 0700 keeps it to the user.
-		return fmt.Errorf("protect the LADO credentials directory: %w", err)
+		return errors.Errorf("protect the LADO credentials directory: %w", err)
 	}
 	data, err := json.MarshalIndent(file, "", "  ") //nolint:gosec // G117: the token file holds tokens by design; it is 0600 in a 0700 directory, like AO's github-pat.json.
 	if err != nil {
@@ -245,27 +245,27 @@ func (c *Credentials) writeGitLab(file gitlabTokenFile) error {
 	}
 	tmp, err := os.CreateTemp(dir, ".gitlab-tokens-*.json")
 	if err != nil {
-		return fmt.Errorf("write the GitLab token file: %w", err)
+		return errors.Errorf("write the GitLab token file: %w", err)
 	}
 	tmpPath := tmp.Name()
 	defer func() { _ = os.Remove(tmpPath) }()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("protect the GitLab token file: %w", err)
+		return errors.Errorf("protect the GitLab token file: %w", err)
 	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("write the GitLab token file: %w", err)
+		return errors.Errorf("write the GitLab token file: %w", err)
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("write the GitLab token file: %w", err)
+		return errors.Errorf("write the GitLab token file: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("write the GitLab token file: %w", err)
+		return errors.Errorf("write the GitLab token file: %w", err)
 	}
 	if err := os.Rename(tmpPath, c.gitlabPath); err != nil {
-		return fmt.Errorf("replace the GitLab token file: %w", err)
+		return errors.Errorf("replace the GitLab token file: %w", err)
 	}
 	return nil
 }
