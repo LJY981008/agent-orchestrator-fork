@@ -252,3 +252,24 @@ func TestCompactLadoDBStopsAndTimesOut(t *testing.T) {
 		t.Fatalf("auto_vacuum = %d", got)
 	}
 }
+
+// TestCompactLadoDBRestoresAGoneTemporaryFolderToTheDefault: the temporary
+// folder setting is the process's, so another compaction in the same process
+// can leave a folder of its own as the one to put back and then remove it. The
+// compaction does not fail on that: it puts SQLite's default back.
+func TestCompactLadoDBRestoresAGoneTemporaryFolderToTheDefault(t *testing.T) {
+	f := newRetentionFixture(t)
+	f.fill(t, 10)
+	gone := t.TempDir()
+	f.exec(t, `PRAGMA temp_store_directory = '`+gone+`'`)
+	t.Cleanup(func() { _, _ = f.raw.Exec(`PRAGMA temp_store_directory = ''`) })
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.CompactLadoDB(context.Background(), t.TempDir()); err != nil {
+		t.Fatalf("compact = %v", err)
+	}
+	if dir := f.tempDir(t); dir != "" {
+		t.Fatalf("temp_store_directory = %q, want the default", dir)
+	}
+}

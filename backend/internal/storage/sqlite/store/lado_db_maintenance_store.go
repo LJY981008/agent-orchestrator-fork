@@ -292,7 +292,16 @@ func setLadoTempDir(ctx context.Context, conn *sql.Conn, dir string) (func(conte
 		return nil, fmt.Errorf("set temporary folder: %w", err)
 	}
 	return func(ctx context.Context) error {
-		if err := set(ctx, previous); err != nil {
+		// The setting is the process's: a folder another compaction set and has
+		// since removed cannot be set back (SQLite refuses a folder it cannot
+		// write), so a folder that is gone falls back to SQLite's default.
+		to := previous
+		if to != "" {
+			if info, err := os.Stat(to); err != nil || !info.IsDir() {
+				to = ""
+			}
+		}
+		if err := set(ctx, to); err != nil {
 			return fmt.Errorf("restore temporary folder: %w", err)
 		}
 		return nil
