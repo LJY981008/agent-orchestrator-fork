@@ -219,6 +219,15 @@ func normalizeLadoVerifyDetails(details any) (LadoVerifyKind, any) {
 		return LadoVerifyPaths, d
 	case LadoBaseBranchDetails:
 		d.Moved = ladoOrEmpty(d.Moved)
+		if len(d.MigrationClashes) > 0 {
+			// Copy the clashes: the caller's slice stays as it was.
+			clashes := make([]LadoMigrationClash, len(d.MigrationClashes))
+			for i, clash := range d.MigrationClashes {
+				clash.HeadFiles = ladoOrEmpty(clash.HeadFiles)
+				clashes[i] = clash
+			}
+			d.MigrationClashes = clashes
+		}
 		return LadoVerifyBaseBranch, d
 	case LadoProtectionDetails:
 		d.Missing, d.RequiredChecks = ladoOrEmpty(d.Missing), ladoOrEmpty(d.RequiredChecks)
@@ -378,6 +387,11 @@ type LadoBaseBranchDetails struct {
 	PRRepo         string            `json:"prRepo,omitempty"`
 	DefaultBranch  string            `json:"defaultBranch,omitempty"`
 	DispatchBranch string            `json:"dispatchBranch,omitempty"`
+	// MigrationClashes (#128) explain a base_overlap that is a migration
+	// number clash: the head's files on those tracks are in Overlap too. It
+	// comes last and is left out while empty, so older records keep their
+	// hashes.
+	MigrationClashes []LadoMigrationClash `json:"migrationClashes,omitempty"`
 }
 
 // LadoReflogEntry is one reflog entry of the local base branch.
