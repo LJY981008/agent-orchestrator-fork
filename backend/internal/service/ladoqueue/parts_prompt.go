@@ -4,7 +4,9 @@ package ladoqueue
 // carries the whole approved plan, so a worker knows what the other parts do,
 // and says what this worker alone does. Only the integration worker pushes
 // and opens the pull request, and it asks for the evidence the step 8 checks
-// read.
+// read. Every prompt ends with the shared files paragraph
+// (lado_shared_files.go): the task's reserved migration numbers and the
+// generated files, with what the worker's role does with them (#128).
 
 import (
 	"fmt"
@@ -74,6 +76,7 @@ func partPrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTask
 	b.WriteString("- When your part is done and committed, run `ao report --done --note \"<one paragraph: what you changed, the files, the tests you ran, anything the integration worker must know>\"`. LADO reads that report; your session then ends.\n")
 	b.WriteString("- If you cannot go on without a decision, run `ao report --needs-input --note \"<what you need>\"` and wait.\n\n")
 	b.WriteString(planSection(in))
+	b.WriteString(sharedFilesParagraph(in, rolePart))
 	return b.String()
 }
 
@@ -115,6 +118,7 @@ func mergePrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTas
 		fmt.Fprintf(&b, "The part's worker reported:\n\n> %s\n\n", oneLine(part.Summary))
 	}
 	b.WriteString(planSection(in))
+	b.WriteString(sharedFilesParagraph(in, roleMerge))
 	return b.String()
 }
 
@@ -192,6 +196,7 @@ func integrationPrompt(task domain.LadoTask, in ladotask.RunInput, checks []doma
 	b.WriteString("\n## Verification and evidence\n\n")
 	b.WriteString(verificationParagraph(in.Snapshot, checks))
 	b.WriteString("\n\n" + evidenceForm)
+	b.WriteString(sharedFilesParagraph(in, roleIntegration))
 	return b.String()
 }
 

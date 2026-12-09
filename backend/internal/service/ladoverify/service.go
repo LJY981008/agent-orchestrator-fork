@@ -107,6 +107,11 @@ type Store interface {
 	ResetLadoIntegrationStatus(ctx context.Context, id string) error
 	RevokeLadoIntegrationApproval(ctx context.Context, id, reason string, at time.Time, audit domain.LadoAuditEvent) (bool, error)
 	LadoProjectSettings(ctx context.Context, projectID domain.ProjectID) (domain.LadoProjectSettings, error)
+	// The migration numbers LADO reserves for tasks (#128): a number clash
+	// on the base takes a new one on that track, and the fix request names
+	// it.
+	RenumberLadoMigration(ctx context.Context, taskID domain.LadoTaskID, req domain.LadoMigrationRequest, at time.Time) (domain.LadoMigrationReservation, error)
+	ListLadoMigrationReservations(ctx context.Context, projectID domain.ProjectID, taskID domain.LadoTaskID) ([]domain.LadoMigrationReservation, error)
 	// The stage timings and investigation metrics (timings.go).
 	MarkLadoExecutionPRSeen(ctx context.Context, session domain.SessionID, prURL string, at time.Time) error
 	MarkLadoExecutionVerified(ctx context.Context, session domain.SessionID, at time.Time) error

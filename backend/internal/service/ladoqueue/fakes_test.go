@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -268,6 +269,35 @@ type fakeStore struct {
 	overlapOff   bool
 	// alerts are the alerts raised, once each.
 	alerts []domain.LadoAlert
+	// ensures are the requests of every EnsureLadoMigrations call;
+	// ensureErr fails it.
+	ensures   [][]domain.LadoMigrationRequest
+	ensureErr error
+}
+
+// EnsureLadoMigrations records the requests and holds the number above
+// each floor, without the store's bookkeeping.
+func (f *fakeStore) EnsureLadoMigrations(_ context.Context, taskID domain.LadoTaskID, requests []domain.LadoMigrationRequest, at time.Time) ([]domain.LadoMigrationReservation, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ensures = append(f.ensures, slices.Clone(requests))
+	if f.ensureErr != nil {
+		return nil, f.ensureErr
+	}
+	out := make([]domain.LadoMigrationReservation, 0, len(requests))
+	for _, req := range requests {
+		out = append(out, domain.LadoMigrationReservation{
+			ID: fmt.Sprintf("res-%s-%d", req.Track, req.Floor+1), ProjectID: "proj-1", TaskID: taskID,
+			Repo: req.Repo, Track: req.Track, Number: req.Floor + 1, Width: req.Width, ReservedAt: at,
+		})
+	}
+	return out, nil
+}
+
+func (f *fakeStore) ensureCalls() [][]domain.LadoMigrationRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.ensures)
 }
 
 func (f *fakeStore) AddLadoAlert(_ context.Context, a domain.LadoAlert) (domain.LadoAlertID, bool, error) {
@@ -850,6 +880,9 @@ type fakeTasks struct {
 	inputErr error
 	// onInput runs inside RunInput.
 	onInput func()
+	// migrations, when set, gives an input's Migrations, as the store holds
+	// them when RunInput reads them.
+	migrations func(domain.LadoTaskID) []domain.LadoMigrationReservation
 	// revisionPaths are the paths of revisions no input holds.
 	revisionPaths map[domain.LadoPlanRevisionID][]string
 	checks        int
@@ -908,10 +941,15 @@ func (f *fakeTasks) RunInput(_ context.Context, task domain.LadoTask) (ladotask.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.inputCalls++
-	if in, ok := f.inputs[task.ID]; ok {
-		return in, f.inputErr
+	in, ok := f.inputs[task.ID]
+	if !ok {
+		in = f.input
 	}
-	return f.input, f.inputErr
+	if f.migrations != nil {
+		// As ladotask reads them: the task's open reservations now.
+		in.Migrations = f.migrations(task.ID)
+	}
+	return in, f.inputErr
 }
 
 type fakePolicy struct {
@@ -1092,6 +1130,27 @@ type fakeGit struct {
 	ahead    int
 	revErr   error
 	countErr error
+	// files are the files each commit holds, for ListFiles; listErr fails
+	// it, and lists counts its calls.
+	files   map[string][]string
+	listErr error
+	lists   int
+}
+
+func (f *fakeGit) ListFiles(_ context.Context, _, rev, prefix string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lists++
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	var out []string
+	for _, file := range f.files[rev] {
+		if prefix == "" || strings.HasPrefix(file, strings.Trim(prefix, "/")+"/") {
+			out = append(out, file)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeGit) RevParse(_ context.Context, _, ref string) (string, error) {

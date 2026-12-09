@@ -208,6 +208,22 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 	if ctx.Err() != nil {
 		return false, s.handBack(ctx, entry)
 	}
+
+	// 9. LADO holds the numbers of the new migrations on the plan's
+	// sequential tracks, above what the worker's base has there, and the
+	// workers name their files with them (dispatch_migrations.go, #128). A
+	// write or a git read that failed starts no worker without them.
+	migrations, err := s.reserveMigrations(ctx, entry, task, plan, in.Migrations,
+		migrationRepo{place: issueRepo, dispatchSHA: dispatchSHA, localSHA: localSHA}, children, now)
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, s.handBack(ctx, entry)
+		}
+		s.deps.Log.Warn("LADO could not reserve the migration numbers of a queued task", "entry", entry.ID, "task", task.ID, "err", err)
+		return false, s.recheck(ctx, entry, domain.LadoWaitingRetry, now)
+	}
+	in.Migrations = migrations
+
 	if len(plan.Parts) > 0 {
 		issueRun := domain.LadoPartRunRepo{
 			Relative: relative, Dir: dir, BaseSHA: dispatchSHA, HeadSHA: dispatchSHA,
@@ -690,7 +706,8 @@ func (s *Service) holdFor(ctx context.Context, entry domain.LadoQueueEntry, wait
 
 // overlapping returns the issue of another task of the project that may
 // touch a file the task's plan names, while the project holds such tasks
-// back; the globs the project lets overlap do not count. Another task holds
+// back; the globs the project lets overlap and its generated files do not
+// count. Another task holds
 // the entry while its run holds paths (Store.LadoOverlapHolders: a run whose
 // PR merged or closed, that timed out or was cancelled does not, even while
 // its session runs) or while it was approved before the entry and still waits
@@ -717,7 +734,9 @@ func (s *Service) overlapping(ctx context.Context, task domain.LadoTask, entry d
 	if err != nil {
 		return "", false, err
 	}
-	ignore := settings.OverlapIgnoreOrDefault()
+	// Generated files do not count either, even where the project set its
+	// own ignore globs: the integration worker makes them again (#128).
+	ignore := settings.OverlapGlobs()
 	for _, other := range slices.Concat(holders, earlier) {
 		if other.ProjectID != task.ProjectID || other.TaskID == task.ID {
 			continue

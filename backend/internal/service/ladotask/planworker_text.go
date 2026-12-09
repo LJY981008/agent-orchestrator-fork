@@ -202,9 +202,16 @@ func (s *Service) baseText(ctx context.Context, task domain.LadoTask) string {
 	return fmt.Sprintf("The worker starts from %s. Write base_ref: %s; LADO blocks a plan whose base_ref names another branch.\n", from, base.Branch)
 }
 
-// criticPrompt is a critic's first message: the draft, and nothing of the
-// designer's conversation, the issue or the developer's note.
+// criticPrompt is a critic's first message without the project's open
+// tasks: the draft, and nothing of the designer's conversation, the issue or
+// the developer's note.
 func criticPrompt(req domain.LadoPlanRequest, draft []byte) string {
+	return criticPromptWith(req, draft, "")
+}
+
+// criticPromptWith is criticPrompt with the section on the project's open
+// tasks (Service.criticMessage) before the draft; empty leaves it out.
+func criticPromptWith(req domain.LadoPlanRequest, draft []byte, openTasks string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Review the draft plan below for LADO. Your request id is %s.\n\n", req.ID)
 	b.WriteString("Read the repository to check what the plan claims. Then submit your findings once, as JSON:\n\n")
@@ -212,6 +219,7 @@ func criticPrompt(req domain.LadoPlanRequest, draft []byte) string {
 	b.WriteString("severity is P1, major or minor. Give a failure scenario for every P1 and major finding. " +
 		"An empty findings list is a valid result when nothing would make the work fail.\n\n")
 	b.WriteString(partSizingSection(draft))
+	b.WriteString(openTasks)
 	b.WriteString("## Draft\n\n")
 	writeFenced(&b, string(draft))
 	return b.String()

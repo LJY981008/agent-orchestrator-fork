@@ -56,6 +56,34 @@ func TestPartsGuidanceStartsWithTheWorkNotToSplit(t *testing.T) {
 	}
 }
 
+// The designer and the orchestrator learn that generated files are made
+// again in the integration step and how new migrations get their numbers
+// (#128).
+func TestPartsGuidanceCoversGeneratedFilesAndMigrations(t *testing.T) {
+	message := planRequestMessage(domain.LadoTask{ID: "lado-task-1"}, domain.LadoPlanRequest{ID: "req-1"},
+		domain.LadoIssueSnapshot{ID: "github:acme/demo#1"}, "/artifacts", domain.LadoPlanRevision{})
+	for _, want := range []string{
+		"made again by the integration steps, or by the last step when the plan has no parts",
+		"part workers do not commit them",
+		"`backend/internal/storage/sqlite/gen/**`: `npm run sqlc`",
+		"`backend/internal/httpd/apispec/openapi.yaml`, `frontend/src/api/schema.ts`: `npm run api`",
+		"`frontend/src/main/tray-catalog.generated.ts`: `node frontend/scripts/sync-tray-catalog.mjs`",
+		"`backend/internal/storage/sqlite/migrations_lado/`",
+		"as `<track>/*.sql` and do not choose its number",
+		"LADO reserves the next free number when it dispatches the task",
+		"one new file per track",
+		fmt.Sprintf("numbers have %d digits or more, gets no reservation", domain.LadoMigrationTimestampWidth),
+		"`npm run migration:create`", "shippedMigrations", "burnedVersion",
+	} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("plan request lacks %q:\n%s", want, message)
+		}
+	}
+	if !strings.Contains(partsGuidance, "Generated files and migrations:") {
+		t.Fatalf("the parts guidance the designer reads lacks the shared files paragraph:\n%s", partsGuidance)
+	}
+}
+
 // Every part problem reads as a sentence for the plan worker's fix message.
 func TestPartProblemsReadAsText(t *testing.T) {
 	for _, code := range []string{

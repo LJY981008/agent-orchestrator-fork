@@ -79,7 +79,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `.github/workflows/cli-e2e.yml` | #115 | CI | 수정(+19/-11) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); #114 macOS exclude 를 upstream 의 `inputs.native` 행렬 아래에 다시 넣음 |
 | `.github/workflows/frontend.yml` | #115 | CI | 수정(+317/-50) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); #114 저장소 조건을 upstream 의 mac-update-helper·mac-dmg-layout 두 작업의 `if` 에 더함 |
 | `.github/workflows/go.yml` | #31, #100 | CI | 수정(+130/-160) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); Windows ladoverify 단계를 windows-workspace 에 다시 넣음; #99/#100 sqlite-race 6샤드는 upstream storage-race 로 대체 |
-| `AGENTS.md` | #3 | 문서(포크 줄) | 수정(+33/-13) | merge(R7) | R7: upstream 쪽 + 포크 줄; 포크의 로그인 시 시작 쓰기 예외 줄 유지 |
+| `AGENTS.md` | #3, #128 | 문서(포크 줄) | 수정(+33/-13) | merge(R7) | R7: upstream 쪽 + 포크 줄; 포크의 로그인 시 시작 쓰기 예외 줄 유지. #128(동기화 뒤): 'API contract changes' 의 함께 커밋 줄 아래 'LADO fork:' 한 줄(파트 워커는 생성 파일을 커밋하지 않고 통합 워커가 다시 만든다) — 다음 동기화도 포크 줄로 유지 |
 | `CLAUDE.md` | #3 | 문서(포크 줄) | 수정(+13/-2) | merge(R7) | R7: upstream 쪽 + 포크 줄; 포크의 로그인 시 시작 쓰기 예외 줄 유지 |
 | `DESIGN.md` | #6, #8, #11, #13, #14, #31, #37, #38, #45, #72, #88 | 문서 | 수정(+81/-20) | merge(R7) | R7: upstream 쪽 + 포크 줄; 결정 기록 행은 양쪽 모두(포크 행 뒤 upstream 행) |
 | `README.md` | #9 | 문서 | 수정(+132/-125) | merge(R7) | 자동 병합(포크 줄 + upstream 쪽) |

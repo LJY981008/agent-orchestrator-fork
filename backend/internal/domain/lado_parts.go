@@ -546,7 +546,9 @@ func ladoPathInside(glob string, plan []string) bool {
 
 // LadoDefaultOverlapIgnore are the globs whose overlap does not hold work
 // back until a project sets its own: files that many changes append to or
-// regenerate, whose conflicts resolve easily.
+// regenerate, whose conflicts resolve easily. The main migration track's
+// ledger (shippedMigrations) only grows by a line per migration, and CI's
+// TestMigrationVersionLedger catches a bad merge of it (#128).
 var LadoDefaultOverlapIgnore = []string{
 	"frontend/src/renderer/i18n/*.json",
 	"DESIGN.md",
@@ -557,6 +559,7 @@ var LadoDefaultOverlapIgnore = []string{
 	"backend/internal/httpd/apispec/openapi.yaml",
 	"backend/internal/storage/sqlite/gen/**",
 	"frontend/src/main/tray-catalog.generated.ts",
+	"backend/internal/storage/sqlite/migrate_burned_versions_test.go",
 }
 
 // LadoGlobsOverlap reports whether two globs may name the same file: the

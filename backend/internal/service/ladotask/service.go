@@ -64,6 +64,10 @@ type Store interface {
 	ListLadoPlanApprovals(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoPlanApproval, error)
 	ApproveLadoPlan(ctx context.Context, approval domain.LadoPlanApproval, proof domain.LadoPresenceProof, event domain.LadoAuditEvent, snapshot *domain.LadoPolicySnapshot, entry *domain.LadoQueueEntry) (domain.LadoPlanApproval, domain.LadoAuditEvent, error)
 	LadoPolicySnapshot(ctx context.Context, approvalID domain.LadoPlanApprovalID) (domain.LadoPolicySnapshot, bool, error)
+	// ListLadoMigrationReservations reads open migration number
+	// reservations (#128): a task's for its worker's prompt (RunInput), or
+	// every one of a project for a plan critic's open tasks.
+	ListLadoMigrationReservations(ctx context.Context, projectID domain.ProjectID, taskID domain.LadoTaskID) ([]domain.LadoMigrationReservation, error)
 
 	PlanWorkerStore
 	TimingStore
