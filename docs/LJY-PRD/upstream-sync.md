@@ -385,7 +385,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 - **#68 `ActivatedChatBranch`**: upstream 의 AgentSessionID 수정과 뜻이 같다. 포크 쪽을 남겼다.
 - **cue**: upstream 이 cues 패키지와 `ao cue` 를 지웠다. 그래서 daemon·cli 의 Cues 연결도 뺐다.
 - **`safeNativeTranscriptPath`**: upstream 이 `agent_switching.go` 와 함께 지웠다. LADO 가 쓰므로 `lado_setup_home.go` 에 사본을 두었다(TODO session → 새 전환 경로는 원본 대화 파일을 읽지 않아 session 이 사본을 지웠다).
-- **린트 예외**: `backend/.golangci.yml` 에 경로 조각이 `lado` 로 시작하는 패키지·파일을 depguard `stack-errors`·forbidigo `fmt.Errorf` 에서 빼는 규칙을 더했다(`path: (^|/)lado[\w.-]*(/|$)`, 문구 `use internal/errors`). 확인: `golangci-lint run --tests=false --enable-only depguard,forbidigo ./...` 의 남은 38건은 모두 lado 접두어 없는 포크 파일과 훅 줄이다. 아래 "internal/errors 로 바꿀 곳" 표에 있다.
+- **린트 예외**: `backend/.golangci.yml` 에 경로 조각이 `lado` 로 시작하는 패키지·파일을 depguard `stack-errors`·forbidigo `fmt.Errorf` 에서 빼는 규칙을 더했다(`path: (^|/)lado[\w.-]*(/|$)`, 문구 `use internal/errors`). 확인: `golangci-lint run --tests=false --enable-only depguard,forbidigo ./...` 의 남은 38건은 모두 lado 접두어 없는 포크 파일과 훅 줄이다. 아래 "internal/errors 로 바꿀 곳" 표에 있다. #139 가 이 예외를 지웠다: 규칙 경로 안 LADO 비테스트 파일도 `internal/errors` 로 옮겨, 예외 없이 `golangci-lint run ./...` 가 0건이다.
 
 ### 미완 훅 (`TODO(upstream-sync)`) — 모두 풀림
 
