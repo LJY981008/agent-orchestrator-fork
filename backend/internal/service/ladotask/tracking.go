@@ -2,11 +2,11 @@ package ladotask
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 const (
@@ -175,7 +175,7 @@ func (s *Service) observe(ctx context.Context, task domain.LadoTask) error {
 	defer cancel()
 	issue, err := client.Get(readCtx, id)
 	if err != nil {
-		return fmt.Errorf("read %s: %w", task.IssueRef, err)
+		return errors.Errorf("read %s: %w", task.IssueRef, err)
 	}
 	issue.ID = id
 	now := s.deps.Clock().UTC()
