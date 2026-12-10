@@ -51,8 +51,11 @@ func pathList(paths []string) string {
 // partPrompt is the task of a part's worker: its part of the plan only, on
 // its own branch, committed and not pushed, ending with a done report. In a
 // run in several repositories (#64) folders names them, as "back/": the
-// branch is in each, and the worker commits in those its paths lie in.
+// branch is in each, and the worker commits in those its paths lie in. A plan
+// with a contract section gets the contract section (#154) before the plan.
 func partPrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTaskPart, parts []domain.LadoTaskPart, branch string, folders []string) string {
+	plan, _ := domain.ParseLadoPlan([]byte(in.PlanText), domain.LadoPlanExpectations{})
+	contract := planContract(plan.Body)
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are implementing one part of a plan the developer approved in LADO for %s: %s.\n", task.IssueRef, oneLine(task.Issue.Title))
 	fmt.Fprintf(&b, "LADO split the plan into parts that separate workers do at the same time. You are part `%s` (%s).\n\n", part.PartID, oneLine(part.Title))
@@ -62,7 +65,8 @@ func partPrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTask
 	if len(part.DependsOn) > 0 {
 		fmt.Fprintf(&b, "- The parts you depend on (%s) are already merged into your branch: build on what they did.\n", strings.Join(part.DependsOn, ", "))
 	}
-	if others := runningSiblings(part, parts); others != "" {
+	// With a contract, its section says which parts run beside this one.
+	if others := runningSiblings(part, parts); others != "" && contract == "" {
 		fmt.Fprintf(&b, "- Parts %s run beside you. Do not do their steps, even when you see they are not done yet.\n", others)
 	}
 	if len(folders) > 1 {
@@ -75,6 +79,10 @@ func partPrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTask
 	b.WriteString("- Commit on that branch before you report done: a part reported done with no commit on its branch stops the whole run, unless the plan marks the part `allow_empty`.\n")
 	b.WriteString("- When your part is done and committed, run `ao report --done --note \"<one paragraph: what you changed, the files, the tests you ran, anything the integration worker must know>\"`. LADO reads that report; your session then ends.\n")
 	b.WriteString("- If you cannot go on without a decision, run `ao report --needs-input --note \"<what you need>\"` and wait.\n\n")
+	if contract != "" {
+		b.WriteString(contractSection(plan, contract, part, parts))
+		b.WriteString("\n")
+	}
 	b.WriteString(planSection(in))
 	b.WriteString(sharedFilesParagraph(in, rolePart))
 	return b.String()
