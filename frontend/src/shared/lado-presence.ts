@@ -4,8 +4,8 @@
 // project and its mode or check commands, the setup entries to adopt, the
 // adoption to restore, the setup change, the run whose integration to
 // approve, the Claude in Chrome setting, or a repository's production
-// database change settings and a pull request's SQL to apply (#97), and
-// nothing else.
+// database change settings and a pull request's SQL to apply (#97), or an
+// automation's extra allowances (#135), and nothing else.
 // Main reads the subject from the daemon, asks the human in a native dialog,
 // and signs the request itself, so the renderer never holds the key.
 import type { components } from "../api/schema";
@@ -21,6 +21,7 @@ export const LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL = "lado:presence:change
 export const LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL = "lado:presence:changeClaudeChrome";
 export const LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL = "lado:presence:changeDbChanges";
 export const LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL = "lado:presence:applyDbChanges";
+export const LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL = "lado:presence:changeAutomationAllowances";
 
 /**
  * acceptIssueChanges asks main to approve while accepting the issue's changes
@@ -208,5 +209,43 @@ export type LadoPresenceDbChangeRun = components["schemas"]["LadoDBChangeRunResp
 
 export type LadoPresenceApplyDbChangesResult =
 	| { status: "queued"; run: LadoPresenceDbChangeRun }
+	| { status: "cancelled" }
+	| LadoPresenceFailure;
+
+/** The kinds of an automation's extra allowance (#135): a command's words, an HTTP GET URL prefix, or one Claude tool. */
+export const LADO_AUTOMATION_ALLOWANCE_KINDS = ["command", "http_get", "tool"] as const;
+
+export type LadoPresenceAutomationAllowanceKind = (typeof LADO_AUTOMATION_ALLOWANCE_KINDS)[number];
+
+/** One extra allowance of a LADO mode project's read-only automation. */
+export type LadoPresenceAutomationAllowance = { kind: LadoPresenceAutomationAllowanceKind; value: string };
+
+/**
+ * An automation's extra allowances as they should be, in order (#135). Its
+ * read-only sessions run these without the fixed whitelist, so every change
+ * needs the human. Main reads the list from the daemon, names what is added
+ * and removed, and signs the list against the one it read.
+ */
+export type LadoPresenceAutomationAllowancesRequest = {
+	automationId: string;
+	allowances: LadoPresenceAutomationAllowance[];
+};
+
+/**
+ * The daemon's view of an automation's LADO access, from
+ * GET /api/v1/lado/automations/{automationId}/access.
+ */
+export type LadoPresenceAutomationAccess = {
+	automationId: string;
+	name: string;
+	projectId: string;
+	ladoMode: boolean;
+	access: "read_only" | "writes";
+	allowances: LadoPresenceAutomationAllowance[];
+	allowancesSha256: string;
+};
+
+export type LadoPresenceAutomationAllowancesResult =
+	| { status: "changed"; view: LadoPresenceAutomationAccess }
 	| { status: "cancelled" }
 	| LadoPresenceFailure;

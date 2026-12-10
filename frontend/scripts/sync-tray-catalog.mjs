@@ -182,6 +182,16 @@ const KEYS = [
 	"lado.presence.integration.nextDbChanges",
 	"lado.presence.integration.nextDbChangesMany",
 	"lado.presence.integration.nextAfterDeploy",
+	// LADO fork: changing a LADO mode project's automation's extra
+	// allowances (#135).
+	"lado.presence.automationAllowances.title",
+	"lado.presence.automationAllowances.detail",
+	"lado.presence.automationAllowances.added",
+	"lado.presence.automationAllowances.removed",
+	"lado.presence.automationAllowances.kindCommand",
+	"lado.presence.automationAllowances.kindHttpGet",
+	"lado.presence.automationAllowances.kindTool",
+	"lado.presence.automationAllowances.warning",
 ];
 
 const catalogs = {};

@@ -7,6 +7,7 @@ import {
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
+	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
@@ -18,6 +19,8 @@ import {
 	type LadoPresenceApplyDbChangesResult,
 	type LadoPresenceApproval,
 	type LadoPresenceApproveResult,
+	type LadoPresenceAutomationAccess,
+	type LadoPresenceAutomationAllowancesResult,
 	type LadoPresenceChecksResult,
 	type LadoPresenceClaudeChromeResult,
 	type LadoPresenceDbChangeRun,
@@ -592,7 +595,23 @@ type Routes = {
 	dbChanges?: Route;
 	dbFile?: (url: URL) => Response | Promise<Response>;
 	dbApply?: Route;
+	automationAccess?: Route;
+	automationAllowances?: Route;
 };
+
+// The daemon's access view of an automation (#135).
+function automationView(overrides: Partial<LadoPresenceAutomationAccess> = {}): LadoPresenceAutomationAccess {
+	return {
+		automationId: "auto-1",
+		name: "Morning report",
+		projectId: "demo",
+		ladoMode: true,
+		access: "read_only",
+		allowances: [],
+		allowancesSha256: "d".repeat(64),
+		...overrides,
+	};
+}
 
 function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 	type Handler = (event: unknown, input?: unknown) => Promise<unknown>;
@@ -611,6 +630,12 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			if (routes.dbFile) return routes.dbFile(new URL(url));
 			const blobSha = new URL(url).searchParams.get("blobSha") ?? "";
 			return json(200, { path: "x.sql", blobSha, content: `-- ${blobSha.slice(0, 4)}\n\nALTER TABLE users\n  ADD COLUMN age int;\nSELECT 1;\n`, truncated: false });
+		}
+		if (pathname.startsWith("/api/v1/lado/automations/")) {
+			if (init.method === "GET") return routes.automationAccess ? routes.automationAccess() : json(200, automationView());
+			if (routes.automationAllowances) return routes.automationAllowances();
+			const sent = JSON.parse(String(init.body)) as Pick<LadoPresenceAutomationAccess, "allowances">;
+			return json(200, automationView({ allowances: sent.allowances, allowancesSha256: "e".repeat(64) }));
 		}
 		if (pathname.endsWith("/db-changes/apply")) return routes.dbApply ? routes.dbApply() : json(200, dbRun({ state: "queued" }));
 		if (pathname.endsWith("/db-changes")) return routes.dbChanges ? routes.dbChanges() : json(200, dbExecution());
@@ -690,6 +715,7 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 	const chromeHandler = handlers.get(LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL);
 	const dbChangesHandler = handlers.get(LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL);
 	const dbApplyHandler = handlers.get(LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL);
+	const allowancesHandler = handlers.get(LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL);
 	if (
 		!approveHandler ||
 		!changeRuleHandler ||
@@ -701,7 +727,8 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 		!checksHandler ||
 		!chromeHandler ||
 		!dbChangesHandler ||
-		!dbApplyHandler
+		!dbApplyHandler ||
+		!allowancesHandler
 	) {
 		throw new Error("a presence channel is not registered");
 	}
@@ -728,6 +755,8 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			dbChangesHandler({ sender }, input) as Promise<LadoPresenceDbChangesResult>,
 		applyDbChanges: (input: unknown, sender: unknown = shell) =>
 			dbApplyHandler({ sender }, input) as Promise<LadoPresenceApplyDbChangesResult>,
+		changeAllowances: (input: unknown, sender: unknown = shell) =>
+			allowancesHandler({ sender }, input) as Promise<LadoPresenceAutomationAllowancesResult>,
 		calls,
 		dialog,
 		fetch,
@@ -3457,5 +3486,169 @@ describe("applying database changes", () => {
 			});
 			expect(dialogOptions(dialog).detail, locale).toContain(catalog["lado.presence.dbApply.nextApproval"]);
 		}
+	});
+});
+
+// LADO fork: a LADO mode project's read-only automation runs its extra
+// allowances without the fixed whitelist (#135), so only the human may change
+// them.
+describe("changing an automation's extra allowances", () => {
+	const accessPath = "/api/v1/lado/automations/auto-1/access";
+	const allowancesPath = "/api/v1/lado/automations/auto-1/allowances";
+	const psql = { kind: "command", value: "psql -X -h db.internal -U readonly app" } as const;
+	const api = { kind: "http_get", value: "https://api.example.com/v1/" } as const;
+	const readPage = { kind: "tool", value: "mcp__claude-in-chrome__read_page" } as const;
+
+	it("names the automation, what is added and removed and the warning, then signs exactly the list", async () => {
+		const saved = automationView({ allowances: [psql, api], allowancesSha256: "e".repeat(64) });
+		const { changeAllowances, calls, dialog, window } = setup({}, {
+			automationAccess: () => json(200, automationView({ allowances: [readPage] })),
+			automationAllowances: () => json(200, saved),
+		});
+		// The renderer cannot add fields to an allowance or to the request; values are trimmed as the daemon trims them.
+		const result = await changeAllowances({
+			automationId: "auto-1",
+			allowances: [{ ...psql, value: `  ${psql.value} `, note: "x" }, api],
+			access: "writes",
+		});
+
+		expect(result).toEqual({ status: "changed", view: saved });
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({ message: "Change what the automation Morning report may run?", buttons: ["Cancel", "Change"] }),
+		);
+		expect(dialogOptions(dialog).detail).toBe(
+			[
+				"Allow command: psql -X -h db.internal -U readonly app",
+				"Allow HTTP GET: https://api.example.com/v1/",
+				"No longer allow tool: mcp__claude-in-chrome__read_page",
+				"",
+				"The new list applies to sessions this automation starts from now on.",
+				"Project ID: demo",
+				"Automation ID: auto-1",
+				"",
+				trayCatalogs.en["lado.presence.automationAllowances.warning"],
+			].join("\n"),
+		);
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["GET", `${BASE}${accessPath}`],
+			["PUT", `${BASE}${allowancesPath}`],
+		]);
+		// The change names the list it compared with.
+		expectSigned(calls[1]!, "PUT", JSON.stringify({ allowances: [psql, api], allowancesBase: "d".repeat(64) }));
+	});
+
+	it("asks without the warning when allowances are only removed", async () => {
+		const { changeAllowances, calls, dialog } = setup({}, { automationAccess: () => json(200, automationView({ allowances: [psql, api] })) });
+		const result = await changeAllowances({ automationId: "auto-1", allowances: [api] });
+		expect(result).toMatchObject({ status: "changed", view: { allowances: [api] } });
+		expect(dialogOptions(dialog).detail).toBe(
+			[
+				"No longer allow command: psql -X -h db.internal -U readonly app",
+				"",
+				"The new list applies to sessions this automation starts from now on.\nProject ID: demo\nAutomation ID: auto-1",
+			].join("\n"),
+		);
+		expectSigned(calls[1]!, "PUT", JSON.stringify({ allowances: [api], allowancesBase: "d".repeat(64) }));
+	});
+
+	it("sends nothing when the human cancels or the list stays the same", async () => {
+		const cancelled = setup();
+		cancelled.dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(cancelled.changeAllowances({ automationId: "auto-1", allowances: [psql] })).resolves.toEqual({ status: "cancelled" });
+		expect(cancelled.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+
+		const current = automationView({ allowances: [psql, readPage] });
+		const same = setup({}, { automationAccess: () => json(200, current) });
+		// The same allowances in another order add and remove nothing.
+		await expect(same.changeAllowances({ automationId: "auto-1", allowances: [readPage, psql] })).resolves.toEqual({
+			status: "changed",
+			view: current,
+		});
+		expect(same.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(same.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+	});
+
+	it("refuses allowances it cannot show or the daemon would refuse, before asking", async () => {
+		const cases: [unknown, Record<string, unknown>][] = [
+			["psql", { index: 0, field: "", reason: "invalid" }],
+			[Array.from({ length: 21 }, (_, index) => ({ kind: "tool", value: `mcp__x__t${index}` })), { index: 20, field: "", reason: "too_many" }],
+			[["psql"], { index: 0, field: "", reason: "invalid" }],
+			[[{ kind: "shell", value: "psql" }], { index: 0, field: "kind", reason: "invalid" }],
+			[[{ kind: "command" }], { index: 0, field: "value", reason: "invalid" }],
+			[[{ kind: "command", value: "   " }], { index: 0, field: "value", reason: "required" }],
+			[[{ kind: "http_get", value: `https://a.example/${"x".repeat(500)}` }], { index: 0, field: "value", reason: "too_long" }],
+			[[{ kind: "command", value: "psql\nrm -rf /" }], { index: 0, field: "value", reason: "control_character" }],
+			[[{ kind: "tool", value: "read_page‮" }], { index: 0, field: "value", reason: "control_character" }],
+			[[psql, { ...psql, value: ` ${psql.value}` }], { index: 1, field: "value", reason: "duplicate" }],
+		];
+		for (const [allowances, problem] of cases) {
+			const { changeAllowances, dialog, fetch } = setup();
+			await expect(changeAllowances({ automationId: "auto-1", allowances }), JSON.stringify(problem)).resolves.toMatchObject({
+				status: "error",
+				code: "LADO_AUTOMATION_ALLOWANCES_INVALID",
+				details: { problems: [problem] },
+			});
+			expect(fetch).not.toHaveBeenCalled();
+			expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+		for (const [input, sender, code] of [
+			[{ automationId: "auto-1", allowances: [] }, { id: 99 }, "LADO_PRESENCE_UNTRUSTED_SENDER"],
+			[{ automationId: "../auto-1", allowances: [] }, undefined, "LADO_AUTOMATION_ID_INVALID"],
+			[{ automationId: "auto/1", allowances: [] }, undefined, "LADO_AUTOMATION_ID_INVALID"],
+		] as const) {
+			const { changeAllowances, fetch } = setup();
+			await expect(changeAllowances(input, sender ?? undefined), code).resolves.toMatchObject({ status: "error", code });
+			expect(fetch).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not ask when the daemon's view cannot be read, and returns its refusals", async () => {
+		for (const view of [automationView({ automationId: "auto-2" }), { ...automationView(), allowancesSha256: "" }, { ...automationView(), allowances: [{ kind: "x", value: "y" }] }]) {
+			const { changeAllowances, dialog } = setup({}, { automationAccess: () => json(200, view) });
+			await expect(changeAllowances({ automationId: "auto-1", allowances: [psql] })).resolves.toMatchObject({
+				status: "error",
+				code: "LADO_PRESENCE_ANSWER_UNREADABLE",
+			});
+			expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+
+		const missing = setup({}, {
+			automationAccess: () => json(404, { error: "not_found", code: "AUTOMATION_NOT_FOUND", message: "automation not found" }),
+		});
+		await expect(missing.changeAllowances({ automationId: "auto-1", allowances: [psql] })).resolves.toEqual({
+			status: "error",
+			code: "AUTOMATION_NOT_FOUND",
+			message: "automation not found",
+		});
+		expect(missing.dialog.showMessageBox).not.toHaveBeenCalled();
+
+		const stale = setup({}, {
+			automationAllowances: () =>
+				json(409, {
+					error: "conflict",
+					code: "LADO_AUTOMATION_ALLOWANCES_CHANGED",
+					message: "the allowances changed",
+					details: { allowancesSha256: "f".repeat(64) },
+				}),
+		});
+		await expect(stale.changeAllowances({ automationId: "auto-1", allowances: [psql] })).resolves.toEqual({
+			status: "error",
+			code: "LADO_AUTOMATION_ALLOWANCES_CHANGED",
+			message: "the allowances changed",
+			details: { allowancesSha256: "f".repeat(64) },
+		});
+	});
+
+	it("words the confirmation from main's catalog in the current language", async () => {
+		const { changeAllowances, dialog } = setup({ locale: () => "ko" });
+		await changeAllowances({ automationId: "auto-1", allowances: [psql] });
+		const options = dialogOptions(dialog);
+		expect(options.message).toBe(trayCatalogs.ko["lado.presence.automationAllowances.title"].replace("{{name}}", "Morning report"));
+		expect(options.detail?.split("\n")[0]).toBe(`${trayCatalogs.ko["lado.presence.automationAllowances.added"]
+			.replace("{{kind}}", trayCatalogs.ko["lado.presence.automationAllowances.kindCommand"])
+			.replace("{{value}}", psql.value)}`);
+		expect(options.detail).toContain(trayCatalogs.ko["lado.presence.automationAllowances.warning"]);
+		expect(options.buttons).toEqual([trayCatalogs.ko["lado.presence.cancel"], trayCatalogs.ko["lado.presence.change"]]);
 	});
 });
