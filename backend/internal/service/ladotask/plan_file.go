@@ -162,14 +162,24 @@ func regularFile(path string) bool {
 }
 
 func (r *PlanDirResolver) revision(ctx context.Context, rec domain.SessionRecord, run domain.LadoRunRequest) (domain.LadoPlanRevisionID, error) {
-	exec, found, err := r.store.LadoExecution(ctx, rec.ID)
+	return runRevision(ctx, r.store, rec, run)
+}
+
+// runRevision is the plan revision a LADO run's session works from: the one
+// on the session's execution, or before the execution is linked (the first
+// start of the session) the newest approval of the task whose queue entry
+// run names. It is "" when neither holds one. PlanDirResolver and RunPlans
+// both read it, so the plan file a session may read and the plan its recheck
+// block names are the same.
+func runRevision(ctx context.Context, store PlanDirStore, rec domain.SessionRecord, run domain.LadoRunRequest) (domain.LadoPlanRevisionID, error) {
+	exec, found, err := store.LadoExecution(ctx, rec.ID)
 	if err != nil {
 		return "", errors.Errorf("read the execution of session %s: %w", rec.ID, err)
 	}
 	if found && exec.PlanRevisionID != "" {
 		return exec.PlanRevisionID, nil
 	}
-	tasks, err := r.store.ListLadoTasks(ctx, rec.ProjectID, false)
+	tasks, err := store.ListLadoTasks(ctx, rec.ProjectID, false)
 	if err != nil {
 		return "", errors.Errorf("list the LADO tasks of project %s: %w", rec.ProjectID, err)
 	}
