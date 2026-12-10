@@ -60,6 +60,9 @@ type LadoController struct {
 	StageAgents LadoStageAgentService
 	// ChatRetention cleans the parts of chats that only pile up (issue #110).
 	ChatRetention LadoChatRetentionService
+	// UpstreamSync is each project's upstream sync setting and periodic
+	// check (issue #136).
+	UpstreamSync LadoUpstreamSyncService
 	// WorkspaceAssets lists the non-repository folders a workspace
 	// project's sessions get (issues #22, #137).
 	WorkspaceAssets LadoWorkspaceAssetsService
@@ -128,6 +131,7 @@ func (c *LadoController) Register(r chi.Router) {
 	c.registerDBChanges(r)
 	c.registerStageAgents(r)
 	c.registerChatRetention(r)
+	c.registerUpstreamSync(r)
 	c.registerWorkspaceAssets(r)
 }
 

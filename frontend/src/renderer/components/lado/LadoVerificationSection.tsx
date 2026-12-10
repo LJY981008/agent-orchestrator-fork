@@ -30,8 +30,10 @@ import type {
 	LadoVerifyOutcome,
 } from "../../lib/lado";
 import { LADO_PROTECTION_ANY_SOURCE, ladoErrorText, ladoProtectionPartText, ladoReasonText } from "../../lib/lado-errors";
+import { ladoCommitUpstream, type LadoMergeMethod, ladoMergeMethodToSend, ladoUpstreamRefText, ladoUpstreamSyncPR } from "../../lib/lado-upstream-sync";
 import { cn } from "../../lib/utils";
 import { formatDuration } from "../SessionMemoryPanel";
+import { SettingsOptionMenu, type SettingsOption } from "../settings/SettingsOptionMenu";
 import { Button } from "../ui/button";
 import { LadoDBChangePanel } from "./LadoDBChangePanel";
 import {
@@ -127,7 +129,14 @@ export function LadoVerificationSection({ execution, projectId }: { execution: L
 				{run.state === "integration_pending" ? (
 					<LadoIntegrationAction projectId={projectId} sessionId={execution.sessionId} action="approve" pr={pr} />
 				) : run.state === "integrating" && integration ? (
-					<LadoIntegrationAction projectId={projectId} sessionId={execution.sessionId} action="merge" pr={pr} headSha={integration.headSha} />
+					<LadoIntegrationAction
+						projectId={projectId}
+						sessionId={execution.sessionId}
+						action="merge"
+						pr={pr}
+						headSha={integration.headSha}
+						upstreamSync={ladoUpstreamSyncPR(verification, tracked.find((one) => one.url === pr.url)?.verification)}
+					/>
 				) : null}
 			</div>
 		</InspectorSection>
@@ -284,6 +293,7 @@ function TrackedPRVerification({
 					action="merge"
 					pr={pr}
 					headSha={pr.approval?.headSha ?? pr.headSha}
+					upstreamSync={ladoUpstreamSyncPR(record, pr.verification)}
 				/>
 			) : null}
 		</li>
@@ -386,6 +396,7 @@ function VerifyItemRow({
 			{item.kind === "protection" && (item.details.missing ?? []).includes(LADO_PROTECTION_ANY_SOURCE) ? (
 				<p className="pl-3.5 text-xs text-muted-foreground">{t("lado.protection.anySourceGuide")}</p>
 			) : null}
+			{item.kind === "commit_messages" && !quiet ? <CommitUpstream verification={verification} /> : null}
 			{item.kind === "base_branch" && item.code === "base_overlap" ? <OverlapFiles item={item} /> : null}
 			{item.kind === "commands" && item.code === "worktree_dirty" ? <DirtyFiles item={item} /> : null}
 			{runs.length > 0 ? <CommandRuns projectId={projectId} sessionId={execution.sessionId} runs={runs} canRun={canRun} /> : null}
@@ -393,6 +404,38 @@ function VerifyItemRow({
 				<EvidenceList execution={execution} verification={verification} />
 			) : null}
 		</li>
+	);
+}
+
+/**
+ * How the project's upstream shaped the commits LADO judged (issue #136): how
+ * many upstream commits it left out by which pinned commit, that it judged an
+ * upstream merge commit's subject alone, or why it left nothing out though
+ * the project names an upstream. Hidden for a pull request the upstream did
+ * not touch.
+ */
+function CommitUpstream({ verification }: { verification: LadoVerification }) {
+	const { t } = useTranslation();
+	const upstream = ladoCommitUpstream(verification);
+	if (!upstream) return null;
+	const at = ladoUpstreamRefText(upstream);
+	const text = upstream.error
+		? t(upstream.error === "remote_changed" ? "lado.verify.commits.upstreamRemoteChanged" : "lado.verify.commits.upstreamRefMissing", { at })
+		: upstream.excluded > 0
+			? t("lado.verify.commits.upstreamExcluded", { count: upstream.excluded, at })
+			: upstream.sync
+				? t("lado.verify.commits.upstreamMergeOnly", { at })
+				: "";
+	if (!text) return null;
+	return (
+		<p
+			className={cn("truncate pl-3.5 text-xs", upstream.error ? "text-[var(--color-status-needs-you)]" : "text-muted-foreground")}
+			title={upstream.sha ? `${upstream.ref} ${upstream.sha}` : upstream.ref}
+			data-testid="lado-verify-commits-upstream"
+			data-error={upstream.error || undefined}
+		>
+			{text}
+		</p>
 	);
 }
 
@@ -861,7 +904,10 @@ function EvidenceRefValue({ kind, value }: { kind: string; value: string }): Rea
  * The developer's next decision on a run's pull request head: approve its
  * integration, which the desktop app confirms, or merge the approved head
  * through AO's merge route. A cancelled confirmation changes nothing; a
- * refusal shows the daemon's reason under the control.
+ * refusal shows the daemon's reason under the control. A merge offers squash
+ * or a merge commit (issue #136): an upstream sync pull request merges with a
+ * merge commit by default and warns, without stopping it, when squash is
+ * picked, which would drop the upstream's history.
  */
 export function LadoIntegrationAction({
 	projectId,
@@ -870,6 +916,7 @@ export function LadoIntegrationAction({
 	pr,
 	headSha,
 	task = false,
+	upstreamSync = false,
 	placement = "inline",
 	className,
 }: {
@@ -880,6 +927,8 @@ export function LadoIntegrationAction({
 	headSha?: string;
 	/** The approval names every open pull request of the task together (#64). */
 	task?: boolean;
+	/** LADO verified the pull request as an upstream sync (ladoUpstreamSyncPR). */
+	upstreamSync?: boolean;
 	/** "footer" lays the action out for a dialog footer. */
 	placement?: "inline" | "footer";
 	className?: string;
@@ -887,6 +936,9 @@ export function LadoIntegrationAction({
 	const { t } = useTranslation();
 	const approve = useApproveLadoIntegration(projectId, sessionId);
 	const merge = useMergeLadoPR(projectId, sessionId);
+	// The developer's pick; until there is one the menu shows the default.
+	const [chosen, setChosen] = useState<LadoMergeMethod | null>(null);
+	const method: LadoMergeMethod = chosen ?? (upstreamSync ? "merge" : "squash");
 	// A merge that went through leaves the button off until the PR shows it
 	// merged and the action leaves (U6 of #15); AO sees the merge on its next
 	// read of the PR.
@@ -906,22 +958,51 @@ export function LadoIntegrationAction({
 					? t("lado.verify.mergeSent")
 					: t("lado.verify.merge");
 	const footer = placement === "footer";
+	const methodOptions: SettingsOption<LadoMergeMethod>[] = [
+		{ value: "merge", label: t("lado.verify.mergeMethod.merge") },
+		{ value: "squash", label: t("lado.verify.mergeMethod.squash") },
+	];
 	return (
 		<div className={cn("flex min-w-0 flex-col gap-1", footer ? "items-end" : "items-start")}>
-			<Button
-				type="button"
-				variant="primary"
-				size={footer ? "default" : "sm"}
-				className={className}
-				disabled={busy || (action === "merge" && !headSha)}
-				onClick={() => {
-					if (action === "approve") approve.mutate();
-					else if (headSha) merge.mutate({ number: pr.number, url: pr.url, headSha });
-				}}
-			>
-				{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
-				<span className={footer ? "text-sm" : "text-xs font-medium"}>{label}</span>
-			</Button>
+			<div className="flex min-w-0 items-center gap-2">
+				{action === "merge" ? (
+					<SettingsOptionMenu
+						aria-label={t("lado.verify.mergeMethod.label")}
+						value={method}
+						options={methodOptions}
+						disabled={busy}
+						triggerClassName="w-fit"
+						menuAlign={footer ? "end" : "start"}
+						onChange={setChosen}
+					/>
+				) : null}
+				<Button
+					type="button"
+					variant="primary"
+					size={footer ? "default" : "sm"}
+					className={className}
+					disabled={busy || (action === "merge" && !headSha)}
+					onClick={() => {
+						if (action === "approve") approve.mutate();
+						else if (headSha) {
+							const send = ladoMergeMethodToSend(upstreamSync, chosen);
+							merge.mutate(send ? { number: pr.number, url: pr.url, headSha, method: send } : { number: pr.number, url: pr.url, headSha });
+						}
+					}}
+				>
+					{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
+					<span className={footer ? "text-sm" : "text-xs font-medium"}>{label}</span>
+				</Button>
+			</div>
+			{action === "merge" && upstreamSync && method === "squash" ? (
+				<p
+					className={cn("max-w-md text-caption leading-4 text-[var(--color-status-needs-you)]", footer && "text-right")}
+					role="note"
+					data-testid="lado-merge-squash-warning"
+				>
+					{t("lado.verify.mergeMethod.squashWarning")}
+				</p>
+			) : null}
 			{error ? (
 				<p className="text-caption leading-4 text-error" role="alert" data-testid="lado-integration-error">
 					{ladoErrorText(t, error)}

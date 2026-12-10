@@ -3695,6 +3695,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/projects/{projectId}/upstream-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a project's upstream sync setting, the sync task a check created last and the last check's result; the defaults, off, when the project never saved one */
+        get: operations["getLadoUpstreamSync"];
+        /** Replace a project's upstream sync setting; LADO pins the remote's URL, refuses a remote with the base remote's URL and a workspace project, and keeps the sync task and the last check */
+        put: operations["updateLadoUpstreamSync"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/upstream-sync/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check the upstream now, whatever the interval: count its new commits and the overlapping files, then open a sync issue and task or tell the orchestrator as a periodic check does */
+        post: operations["checkLadoUpstreamSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/projects/{projectId}/usage": {
         parameters: {
             query?: never;
@@ -3723,23 +3758,6 @@ export interface paths {
         get: operations["getLadoProjectWatchSettings"];
         /** Replace a project's worker watch settings; null follows the global value, and a change applies from each session's next start */
         put: operations["updateLadoProjectWatchSettings"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/lado/projects/{projectId}/workspace-assets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the non-repository folders a new session of a workspace project gets, by the rule session start uses: the registered folders of a workspace that has them, otherwise the top-level non-repository folders the root repository ignores, without folders named in symlinks and common build output names. A project that is not a workspace answers applies false and no folders */
-        get: operations["getLadoWorkspaceAssets"];
-        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -15246,6 +15264,8 @@ export interface components {
             outcome: "pass" | "wait" | "fail" | "confirm";
             /** @description The code of the first item that fails, else of the first that waits, as LadoVerificationResponse's reason; omitted otherwise. */
             reason?: string;
+            /** @description The record verified an upstream sync PR (its commit_messages details have upstream.sync), which the app merges with a merge commit by default; omitted otherwise. */
+            upstreamSync?: boolean;
         };
         LadoUnseenAlertCountResponse: {
             taskId: string;
@@ -15254,6 +15274,59 @@ export interface components {
         LadoUnseenAlertCountsResponse: {
             /** @description Each task with an unseen alert, by task id; a task without one is left out. */
             tasks: components["schemas"]["LadoUnseenAlertCountResponse"][];
+        };
+        LadoUpstreamCheckResponse: {
+            /** Format: date-time */
+            at: string;
+            /** @description The fork's base branch's commit the check compared. */
+            baseSha: string;
+            /** @description Why the check failed, without credentials; omitted otherwise. */
+            error?: string;
+            /** @description The upstream commits after the merge-base. */
+            newCommits: number;
+            /**
+             * @description up_to_date: no new upstream commit; notified: under the thresholds, the orchestrator was told; issue_created: over a threshold, a sync issue and task were created; open_task: over a threshold while the sync task is still open, the orchestrator was told; error: the check failed.
+             * @enum {string}
+             */
+            outcome: "up_to_date" | "notified" | "issue_created" | "open_task" | "error";
+            /** @description How many files both the upstream and the fork's base changed after the merge-base. */
+            overlapFiles: number;
+            /** @description The upstream branch's commit the check compared; empty when it could not be read. */
+            upstreamSha: string;
+        };
+        LadoUpstreamSyncResponse: {
+            /** @description The upstream branch. */
+            branch: string;
+            /** @description The periodic check runs every intervalDays days; a check can run by hand either way. */
+            checkEnabled: boolean;
+            /** @description A check opens a sync issue and task at this many new upstream commits or more. */
+            commitThreshold: number;
+            intervalDays: number;
+            /** @description The last check's result; omitted until the first check. */
+            lastCheck?: components["schemas"]["LadoUpstreamCheckResponse"];
+            maxCommitThreshold: number;
+            maxIntervalDays: number;
+            maxOverlapThreshold: number;
+            minCommitThreshold: number;
+            minIntervalDays: number;
+            /** @description A check opens a sync issue and task at this many overlapping files or more; 0 does not look at overlaps. */
+            overlapThreshold: number;
+            projectId: string;
+            /** @description The upstream's remote-tracking ref, refs/remotes/<remote>/<branch>; empty while the setting is off. */
+            ref: string;
+            /** @description The git remote of the upstream in the project's repository; empty while the setting is off, which leaves no commit out and checks nothing. */
+            remote: string;
+            /** @description The remote's URL when the setting was saved, without credentials. commit_messages leaves upstream commits out only while the remote still has this URL. */
+            remoteUrl: string;
+            /** @description That task's issue, such as github:owner/name#12; omitted without one. */
+            syncIssueRef?: string;
+            /** @description The LADO task of the sync issue a check created last; a check creates the next one only after it closed. Omitted until a check created one. */
+            syncTaskId?: string;
+            /**
+             * Format: date-time
+             * @description When the setting was saved; omitted while it is the defaults.
+             */
+            updatedAt?: null | string;
         };
         LadoUsageTotalsResponse: {
             /** Format: int64 */
@@ -15299,6 +15372,8 @@ export interface components {
             sha256: string;
             /** @description How many review threads of the PR are unresolved now and keep it from being ready to merge. Only the execution view fills it; it is outside the record and its hash, and omitted when there are none. */
             unresolvedReviewThreads?: number;
+            /** @description The record verified an upstream sync PR: its commit_messages details have upstream.sync. The app merges such a PR with a merge commit by default. Read from the record, it adds nothing to its hash; omitted otherwise. */
+            upstreamSync?: boolean;
         };
         LadoVerifyCheckResponse: {
             name: string;
@@ -15325,6 +15400,8 @@ export interface components {
             status?: "running" | "passed" | "failed" | "timed_out" | "cancelled" | "error";
         };
         LadoVerifyCommitResponse: {
+            /** @description A merge commit that merges the project's upstream, whose subject alone is judged (issue #136); omitted for every other commit. */
+            merge?: boolean;
             /**
              * @description body_unclear: the subject is Korean and the body reads as English.
              * @enum {string}
@@ -15332,6 +15409,21 @@ export interface components {
             result: "ok" | "not_korean" | "unclear" | "body_unclear";
             sha: string;
             subject: string;
+        };
+        LadoVerifyCommitUpstreamResponse: {
+            /**
+             * @description Why no commit was left out though the project has an upstream, with sync false: remote_changed: the remote's URL is not the one the setting pinned; ref_missing: the upstream ref could not be read. Recorded only for a PR with a merge commit.
+             * @enum {string}
+             */
+            error?: "remote_changed" | "ref_missing";
+            /** @description How many commits after the merge-base were left out as upstream commits. */
+            excluded: number;
+            /** @description The upstream's remote-tracking ref, refs/remotes/<remote>/<branch>. */
+            ref: string;
+            /** @description The upstream commit LADO pinned the ref to and left the commits it reaches out by; empty when the ref could not be read. */
+            sha: string;
+            /** @description The PR is an upstream sync: excluded commits the pinned upstream commit reaches were left out, or a merge commit merges the upstream. The app merges such a PR with a merge commit by default. */
+            sync: boolean;
         };
         LadoVerifyItemDetailsResponse: {
             /** @description base_branch: the remote base branch moved past the head's merge base. */
@@ -15418,6 +15510,8 @@ export interface components {
             runId?: string;
             /** @description commands: each check command's newest run on the head. */
             runs?: components["schemas"]["LadoVerifyCommandRunResponse"][];
+            /** @description commit_messages: how the project's upstream shaped the commits; omitted for a PR it did not touch, which also keeps the record's hash. */
+            upstream?: components["schemas"]["LadoVerifyCommitUpstreamResponse"];
             /** @description review: that run's verdict, approved or changes_requested. */
             verdict?: string;
         };
@@ -15484,25 +15578,6 @@ export interface components {
             taskCostCents: null | number;
             /** @description Let LADO send its two fixed wake messages to the workers: the limit resume and the stall nudge. */
             wakeEnabled: null | boolean;
-        };
-        LadoWorkspaceAssetFolderResponse: {
-            /** @description The workspaceAssets exclude list leaves the whole folder out of the copy. */
-            excluded: boolean;
-            /** @description The folder relative to the workspace root, with forward slashes. */
-            path: string;
-            /**
-             * @description registered: a folder the workspace registered before AO stopped recording plain folders; it is copied as before. ignored: a top-level folder the root repository ignores; it is copied only when the session branch's .gitignore ignores it too.
-             * @enum {string}
-             */
-            source: "registered" | "ignored";
-        };
-        LadoWorkspaceAssetsResponse: {
-            /** @description False for a project that is not a workspace: asset folders are copied into workspace sessions only, and folders is empty. */
-            applies: boolean;
-            /** @description The folders by path, always an array. A workspace with registered folders lists those; one without lists the top-level non-repository folders its root repository ignores, leaving out folders named in symlinks and common build output names. */
-            folders: components["schemas"]["LadoWorkspaceAssetFolderResponse"][];
-            /** @description The project. */
-            projectId: string;
         };
         LaunchSessionDeviceRequest: {
             /** @description Bundle identifier (iOS) or package name (Android). */
@@ -18166,6 +18241,17 @@ export interface components {
         UpdateLadoTaskRequest: {
             agent?: null | string;
             model?: null | string;
+        };
+        UpdateLadoUpstreamSyncRequest: {
+            /** @description The upstream branch, such as main. */
+            branch: string;
+            checkEnabled: boolean;
+            commitThreshold: number;
+            intervalDays: number;
+            /** @description 0 does not look at overlaps. */
+            overlapThreshold: number;
+            /** @description The git remote of the upstream; empty turns the setting off. It must exist in the project's repository with another URL than the base remote's. */
+            remote: string;
         };
         UpdateLadoWatchSettingsRequest: {
             /** @description The token count Claude Code sessions of a project in LADO mode compact at (CLAUDE_CODE_AUTO_COMPACT_WINDOW), and Codex sessions' compact limit. */
@@ -32733,6 +32819,178 @@ export interface operations {
             };
         };
     };
+    getLadoUpstreamSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoUpstreamSyncResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    updateLadoUpstreamSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLadoUpstreamSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoUpstreamSyncResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    checkLadoUpstreamSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoUpstreamSyncResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     getLadoProjectUsage: {
         parameters: {
             query?: never;
@@ -32865,56 +33123,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    getLadoWorkspaceAssets: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Project whose LADO settings are read or changed. */
-                projectId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LadoWorkspaceAssetsResponse"];
                 };
             };
             /** @description Not Found */

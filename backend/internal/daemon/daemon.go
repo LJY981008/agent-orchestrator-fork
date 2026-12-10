@@ -1395,6 +1395,10 @@ func Run(buildVersion string) (retErr error) {
 	// when ctx ends.
 	ladoLogWatch := wireLadoLogWatch(cfg, store, ladoTasks, log)
 	ladoLogWatchDone := ladoLogWatch.Start(ctx)
+	// LADO fork: the periodic upstream sync check (issue #136) may create a
+	// sync issue and task, and tells the orchestrator otherwise.
+	ladoUpstreamSync := wireLadoUpstreamSync(cfg, store, ladoTasks, log)
+	ladoUpstreamSync.Start(ctx)
 	ladoChatRetention.Start(ctx) // LADO fork: cleans old chat events and output while on (issue #110)
 	autoReview := autoreview.New(store, reviewSvc, autoreview.Config{Logger: log})
 	lcStack.autoReviewDone = autoReview.Start(ctx)
@@ -1593,6 +1597,7 @@ func Run(buildVersion string) (retErr error) {
 		LadoDBChanges:      ladoDBChanges,
 		LadoStageAgents:    ladoStageAgents,
 		LadoChatRetention:  ladoChatRetention,
+		LadoUpstreamSync:   ladoUpstreamSync,
 		LadoPresence:       newLadoPresence(browserRuntimeToken, os.Getenv(browserruntime.RuntimeTokenStdinEnv) == "1", log),
 		AgentAuth:          agentAuthSvc,
 		AgentMCP: agentmcp.New(agentmcp.Deps{
@@ -2006,6 +2011,8 @@ func Run(buildVersion string) (retErr error) {
 	ladoDBChanges.Wait()
 	// LADO fork: the chat history clean; it writes to the store.
 	ladoChatRetention.Wait()
+	// LADO fork: the upstream sync loop; it writes to the store.
+	ladoUpstreamSync.Wait()
 	// Daemon replacement detaches providers. Desktop exit stops processes
 	// while keeping the sessions and worktrees available for resume.
 	chatStopTimeout := cfg.ShutdownTimeout

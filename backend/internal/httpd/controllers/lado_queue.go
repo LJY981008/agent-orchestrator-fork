@@ -324,7 +324,9 @@ func ladoTrackedPRResponses(exec domain.LadoExecution) []LadoExecutionTrackedPRR
 			},
 		}
 		if v := pr.Verification; v.HeadSHA != "" {
-			resp.Verification = &LadoTrackedPRVerificationResponse{HeadSHA: v.HeadSHA, Outcome: string(v.Outcome), Reason: v.Reason}
+			resp.Verification = &LadoTrackedPRVerificationResponse{
+				HeadSHA: v.HeadSHA, Outcome: string(v.Outcome), Reason: v.Reason, UpstreamSync: v.UpstreamSync,
+			}
 		}
 		resps = append(resps, resp)
 	}

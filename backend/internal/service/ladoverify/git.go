@@ -44,8 +44,12 @@ const (
 // repository.
 var ErrRefNotFound = errors.New("the ref names no commit")
 
-// Commit is one commit and its full message.
-type Commit struct{ SHA, Message string }
+// Commit is one commit and its full message. Parents are its parents, first
+// parent first; only CommitsExcluding reads them (LADO #136).
+type Commit struct {
+	SHA, Message string
+	Parents      []string
+}
 
 // ReflogEntry is one entry of a ref's reflog: the commit the ref named after
 // the update, the entry's selector with its time (as "main@{1793090100}"),
@@ -64,6 +68,12 @@ type Git interface {
 	// Commits returns the commits to has that from does not, merges left
 	// out, oldest first, each with its full message.
 	Commits(ctx context.Context, dir, from, to string) ([]Commit, error)
+	// CommitsExcluding returns the commits to has that neither from nor
+	// exclude has, merges included, oldest first, each with its parents and
+	// full message (LADO #136). The three are commit ids.
+	CommitsExcluding(ctx context.Context, dir, from, to, exclude string) ([]Commit, error)
+	// RemoteURL returns the URL git fetches remote from (LADO #136).
+	RemoteURL(ctx context.Context, dir, remote string) (string, error)
 	// ChangedPaths returns the paths that differ between from and to,
 	// relative to the repository root, each once: both sides of a rename
 	// or a copy.
@@ -160,6 +170,69 @@ func parseCommits(out string) ([]Commit, error) {
 		commits = append(commits, Commit{SHA: sha, Message: strings.TrimRight(fields[i+1], "\n")})
 	}
 	return commits, nil
+}
+
+// CommitsExcluding runs git rev-list --reverse with each commit's parents
+// and full message on from..to ^exclude, merges included (LADO #136).
+// ^exclude is --not exclude for one commit, which --end-of-options would
+// read as a revision.
+func (ExecGit) CommitsExcluding(ctx context.Context, dir, from, to, exclude string) ([]Commit, error) {
+	if !commitID.MatchString(from) || !commitID.MatchString(to) || !commitID.MatchString(exclude) {
+		return nil, errors.Errorf("list the commits from %q to %q without %q: not commit ids", from, to, exclude)
+	}
+	out, err := runGit(ctx, dir, gitTimeout, "rev-list", "--reverse", "--format=%H%x00%P%x00%B%x00",
+		"--end-of-options", from+".."+to, "^"+exclude, "--")
+	if err != nil {
+		return nil, errors.Errorf("list the commits from %s to %s without %s in %s: %w", from, to, exclude, dir, err)
+	}
+	commits, err := parseCommitsWithParents(string(out))
+	if err != nil {
+		return nil, errors.Errorf("list the commits from %s to %s without %s in %s: %w", from, to, exclude, dir, err)
+	}
+	return commits, nil
+}
+
+// parseCommitsWithParents reads the records of rev-list
+// --format=%H%x00%P%x00%B%x00: each a "commit <sha>" header line, the sha,
+// NUL, the parents separated by spaces, NUL, the full message and NUL.
+func parseCommitsWithParents(out string) ([]Commit, error) {
+	var commits []Commit
+	fields := strings.Split(out, "\x00")
+	for i := 0; i < len(fields); i += 3 {
+		head := strings.TrimLeft(fields[i], "\n")
+		if head == "" && i == len(fields)-1 {
+			break
+		}
+		sha := head[strings.LastIndexByte(head, '\n')+1:]
+		if i+2 >= len(fields) || !commitID.MatchString(sha) {
+			return nil, errors.New("git rev-list printed an unexpected record")
+		}
+		parents := strings.Fields(fields[i+1])
+		for _, parent := range parents {
+			if !commitID.MatchString(parent) {
+				return nil, errors.New("git rev-list printed an unexpected parent")
+			}
+		}
+		commits = append(commits, Commit{SHA: sha, Parents: parents, Message: strings.TrimRight(fields[i+2], "\n")})
+	}
+	return commits, nil
+}
+
+// RemoteURL runs git remote get-url, which prints the URL git fetches the
+// remote from, insteadOf rewrites applied (LADO #136).
+func (ExecGit) RemoteURL(ctx context.Context, dir, remote string) (string, error) {
+	if !refName(remote) {
+		return "", errors.Errorf("read the URL of remote %q: not a remote name", remote)
+	}
+	out, err := runGit(ctx, dir, gitTimeout, "remote", "get-url", remote)
+	if err != nil {
+		return "", errors.Errorf("read the URL of remote %s in %s: %w", remote, dir, err)
+	}
+	url := strings.TrimSpace(string(out))
+	if url == "" || strings.ContainsAny(url, "\n\r") {
+		return "", errors.Errorf("read the URL of remote %s in %s: git printed no URL", remote, dir)
+	}
+	return url, nil
 }
 
 // ChangedPaths runs git diff-tree -r --name-status -M -z, which prints what

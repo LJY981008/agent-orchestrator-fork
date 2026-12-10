@@ -115,6 +115,8 @@ type headInputs struct {
 	// baseTip is the remote-tracking target's commit right after an
 	// approval fetched it (verifyOptions.fetchBase), empty when git has none.
 	baseTip string
+	// upstream is the project's upstream for commit_messages (#136).
+	upstream upstreamInput
 }
 
 // validatorSet is what a rule snapshot's validators turn on: the Korean
@@ -189,6 +191,8 @@ func (s *Service) verifyHeadIn(ctx context.Context, exec domain.LadoExecution, o
 	case opts.loopFetch:
 		s.fetchBase(ctx, in, opts.forceFetch)
 	}
+	// #136: the upstream ref is fetched and pinned the same way.
+	s.resolveUpstream(ctx, &in, opts.fetchBase || opts.loopFetch, opts.fetchBase || opts.forceFetch)
 	in.headMissing = !s.ensureHead(ctx, in, opts.fetchBase)
 	ev := s.evaluate(ctx, in, opts)
 	if ctx.Err() != nil {
@@ -468,13 +472,7 @@ func (s *Service) evaluate(ctx context.Context, in headInputs, opts verifyOption
 			return s.commandsItem(ctx, in, runs, named, opts, &ev)
 		}},
 		{domain.LadoVerifyCommitMessages, func() (domain.LadoVerifyItem, error) {
-			if in.validators.commitLocale == nil {
-				return EvaluateCommits(nil, nil, "")
-			}
-			if branch.err != nil {
-				return domain.LadoVerifyItem{}, branch.err
-			}
-			return EvaluateCommits(in.validators.commitLocale, branch.commits, in.exec.PR.Title)
+			return s.commitMessagesItem(ctx, in, branch) // LADO #136
 		}},
 		{domain.LadoVerifyPaths, func() (domain.LadoVerifyItem, error) {
 			if branch.err != nil {

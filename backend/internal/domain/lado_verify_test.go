@@ -511,3 +511,76 @@ func TestLadoVerifyDBChangesItem(t *testing.T) {
 		}
 	}
 }
+
+// The upstream part of commit_messages (#136) is optional: without it the
+// details and the fixed record's hash stay as they were; with it the JSON
+// below is the format, sync first, and an upstream merge commit has merge.
+func TestLadoCommitMessagesUpstreamDetails(t *testing.T) {
+	plain, err := domain.NewLadoVerifyItem(domain.LadoVerifyCommitMessages, domain.LadoVerifyPass, "",
+		domain.LadoCommitMessagesDetails{Commits: []domain.LadoVerifyCommit{{SHA: "b", Subject: "feat: 추가", Result: "ok"}}})
+	if want := `{"commits":[{"sha":"b","subject":"feat: 추가","result":"ok"}],"prTitle":{"text":"","result":""}}`; err != nil || string(plain.Details) != want {
+		t.Fatalf("details without upstream = %s (%v), want %s", plain.Details, err, want)
+	}
+	const wantSHA = "13c8fd899ec18cbd14d62756d40f53903f73fa31b95f1112bb01e905b76f12d3"
+	if got := ladoVerifySHA(t, fixedLadoVerification(t, fixedLadoVerifyDetails())); got != wantSHA {
+		t.Fatalf("SHA256 of the fixed record = %s, want %s", got, wantSHA)
+	}
+
+	upstreamSHA := strings.Repeat("c", 40)
+	synced, err := domain.NewLadoVerifyItem(domain.LadoVerifyCommitMessages, domain.LadoVerifyPass, "",
+		domain.LadoCommitMessagesDetails{
+			Commits: []domain.LadoVerifyCommit{
+				{SHA: "b", Subject: "feat: 추가", Result: "ok"},
+				{SHA: "d", Subject: "chore: upstream 병합", Result: "ok", Merge: true},
+			},
+			Upstream: &domain.LadoCommitUpstream{Sync: true, Ref: domain.LadoUpstreamRef("upstream", "main"), SHA: upstreamSHA, Excluded: 42},
+		})
+	want := `{"commits":[{"sha":"b","subject":"feat: 추가","result":"ok"},{"sha":"d","subject":"chore: upstream 병합","result":"ok","merge":true}],` +
+		`"prTitle":{"text":"","result":""},"upstream":{"sync":true,"ref":"refs/remotes/upstream/main","sha":"` + upstreamSHA + `","excluded":42}}`
+	if err != nil || string(synced.Details) != want {
+		t.Fatalf("details with upstream = %s (%v), want %s", synced.Details, err, want)
+	}
+	failed, err := domain.NewLadoVerifyItem(domain.LadoVerifyCommitMessages, domain.LadoVerifyPass, "",
+		domain.LadoCommitMessagesDetails{Upstream: &domain.LadoCommitUpstream{Ref: "refs/remotes/upstream/main", Error: domain.LadoUpstreamErrorRemoteChanged}})
+	want = `{"commits":[],"prTitle":{"text":"","result":""},"upstream":{"sync":false,"ref":"refs/remotes/upstream/main","sha":"","excluded":0,"error":"remote_changed"}}`
+	if err != nil || string(failed.Details) != want {
+		t.Fatalf("details with an upstream error = %s (%v), want %s", failed.Details, err, want)
+	}
+	if domain.LadoUpstreamErrorRemoteChanged != "remote_changed" || domain.LadoUpstreamErrorRefMissing != "ref_missing" {
+		t.Fatal("the upstream error codes changed; the renderer names them")
+	}
+}
+
+func TestLadoVerificationUpstreamSync(t *testing.T) {
+	item := func(details any) domain.LadoVerifyItem {
+		t.Helper()
+		it, err := domain.NewLadoVerifyItem(domain.LadoVerifyCommitMessages, domain.LadoVerifyPass, "", details)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	for name, tc := range map[string]struct {
+		items []domain.LadoVerifyItem
+		want  bool
+	}{
+		"no items":           {nil, false},
+		"the fixed record":   {fixedLadoVerification(t, fixedLadoVerifyDetails()).Items, false},
+		"no upstream":        {[]domain.LadoVerifyItem{item(domain.LadoCommitMessagesDetails{})}, false},
+		"an upstream error":  {[]domain.LadoVerifyItem{item(domain.LadoCommitMessagesDetails{Upstream: &domain.LadoCommitUpstream{Error: domain.LadoUpstreamErrorRefMissing}})}, false},
+		"an upstream sync":   {[]domain.LadoVerifyItem{item(domain.LadoCommitMessagesDetails{Upstream: &domain.LadoCommitUpstream{Sync: true, Excluded: 3}})}, true},
+		"details left empty": {[]domain.LadoVerifyItem{{Kind: domain.LadoVerifyCommitMessages, Outcome: domain.LadoVerifyPass}}, false},
+		// A subject with the same characters is escaped in the JSON.
+		"a subject that looks like it": {[]domain.LadoVerifyItem{item(domain.LadoCommitMessagesDetails{
+			Commits: []domain.LadoVerifyCommit{{SHA: "b", Subject: `"upstream":{"sync":true`, Result: "ok"}}})}, false},
+	} {
+		got, err := domain.LadoVerification{Items: tc.items}.UpstreamSync()
+		if err != nil || got != tc.want {
+			t.Errorf("%s: UpstreamSync = %v (%v), want %v", name, got, err, tc.want)
+		}
+	}
+	broken := domain.LadoVerification{Items: []domain.LadoVerifyItem{{Kind: domain.LadoVerifyCommitMessages, Details: json.RawMessage(`{"upstream":1}`)}}}
+	if _, err := broken.UpstreamSync(); err == nil {
+		t.Fatal("UpstreamSync of broken details gave no error")
+	}
+}

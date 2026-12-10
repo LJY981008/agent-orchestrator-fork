@@ -332,13 +332,43 @@ func LadoCheckCommandSHA256(command string) string {
 type LadoCommitMessagesDetails struct {
 	Commits []LadoVerifyCommit `json:"commits"`
 	PRTitle LadoVerifyText     `json:"prTitle"`
+	// Upstream says how the project's upstream (LadoUpstreamSync) shaped
+	// Commits (issue #136). It is nil, and out of the JSON, for a PR it did
+	// not touch, so such a record keeps its hash.
+	Upstream *LadoCommitUpstream `json:"upstream,omitempty"`
 }
 
-// LadoVerifyCommit is one commit with the validator's result.
+// LadoCommitUpstream is how the upstream ref shaped the commits of
+// commit_messages. With Sync the PR is an upstream sync: Excluded commits the
+// pinned upstream commit SHA (of Ref) reaches were left out, or a merge
+// commit merges the upstream. Without Sync, Error says why no commit was
+// left out (LadoUpstreamError*). Field order is the format.
+type LadoCommitUpstream struct {
+	Sync     bool   `json:"sync"`
+	Ref      string `json:"ref"`
+	SHA      string `json:"sha"`
+	Excluded int    `json:"excluded"`
+	Error    string `json:"error,omitempty"`
+}
+
+// The reasons a commit_messages item left no upstream commit out though the
+// project has an upstream; recorded only for a PR with a merge commit.
+const (
+	// LadoUpstreamErrorRemoteChanged: the remote's URL is not the one the
+	// setting pinned.
+	LadoUpstreamErrorRemoteChanged = "remote_changed"
+	// LadoUpstreamErrorRefMissing: the upstream ref could not be read.
+	LadoUpstreamErrorRefMissing = "ref_missing"
+)
+
+// LadoVerifyCommit is one commit with the validator's result. Merge marks a
+// merge commit that merges the upstream, whose subject alone is judged; the
+// field stays out of the JSON for every other commit.
 type LadoVerifyCommit struct {
 	SHA     string `json:"sha"`
 	Subject string `json:"subject"`
 	Result  string `json:"result"`
+	Merge   bool   `json:"merge,omitempty"`
 }
 
 // LadoVerifyText is a text with the validator's result.
@@ -622,6 +652,23 @@ func (v LadoVerification) DBChanges() (LadoDBChangesDetails, bool, error) {
 		return details, true, nil
 	}
 	return LadoDBChangesDetails{}, false, nil
+}
+
+// UpstreamSync reports whether the record verified an upstream sync PR: its
+// commit_messages item has upstream.sync (issue #136). A record without the
+// item or its details is not one.
+func (v LadoVerification) UpstreamSync() (bool, error) {
+	for _, item := range v.Items {
+		if item.Kind != LadoVerifyCommitMessages || len(item.Details) == 0 {
+			continue
+		}
+		var details LadoCommitMessagesDetails
+		if err := json.Unmarshal(item.Details, &details); err != nil {
+			return false, errors.Errorf("read the commit_messages details: %w", err)
+		}
+		return details.Upstream != nil && details.Upstream.Sync, nil
+	}
+	return false, nil
 }
 
 // ConfirmCodes returns the codes of the items that need confirming, sorted

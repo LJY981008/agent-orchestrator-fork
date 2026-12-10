@@ -37,7 +37,9 @@ func (m *Manager) SetLadoSetupHome(home ports.LadoSetupHome) {
 // switch to Claude Code the stored harness still names the old agent. They do
 // not wait for a config home: a project in LADO mode gets its compact window
 // whether or not LADO manages its Claude setup. A Codex start gets its launch
-// values here too, as it has no config home.
+// values here too, as it has no config home. Every Claude Code start that
+// gets past the no-LADO-hooks return gets the account dialog switch
+// (domain.LadoClaudeFixedLaunchEnv, issue #120) over the project's value.
 func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id domain.SessionID, env map[string]string) error {
 	if env == nil {
 		return nil
@@ -50,6 +52,11 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	}
 	if m.ladoSetupHome == nil && m.ladoClaudeChrome == nil && m.ladoLaunchValues == nil {
 		return nil
+	}
+	// Issue #120: before the record is read, so a start whose record cannot
+	// be read still gets it.
+	for key, value := range domain.LadoClaudeFixedLaunchEnv(domain.HarnessClaudeCode) {
+		setProtectedEnv(env, key, value, envKeysCaseInsensitive)
 	}
 	rec, err := m.getRecord(ctx, id)
 	if err != nil {

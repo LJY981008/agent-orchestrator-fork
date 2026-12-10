@@ -278,6 +278,11 @@ func ladoVerificationResponse(v domain.LadoVerification, sum string) LadoVerific
 		if item.Kind == domain.LadoVerifyEvidence && entry.Details.Criteria != nil {
 			resp.Evidence = entry.Details.Criteria
 		}
+		if item.Kind == domain.LadoVerifyCommitMessages && entry.Details.Upstream != nil {
+			// The record is an upstream sync PR's (issue #136), as
+			// LadoVerification.UpstreamSync reads it.
+			resp.UpstreamSync = entry.Details.Upstream.Sync
+		}
 		resp.Items = append(resp.Items, entry)
 	}
 	return resp
