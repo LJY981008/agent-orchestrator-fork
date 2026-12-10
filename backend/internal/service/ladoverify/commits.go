@@ -92,22 +92,32 @@ func JudgeBody(body string) string {
 // Korean subject over an English body, needs the developer's confirmation.
 // Without a commit nothing lands on the base branch, and the item passes.
 func EvaluateCommits(cfg *domain.LadoCommitLocaleConfig, commits []Commit, prTitle string) (domain.LadoVerifyItem, error) {
+	return evaluateCommits(cfg, commits, nil, prTitle, nil)
+}
+
+// evaluateCommits is EvaluateCommits for the commits of an upstream sync PR
+// (#136): merges are the merge commits among commits that merge the
+// upstream, whose subject alone is judged and which the details mark, and
+// upstream, when not nil, goes in the details as it is.
+func evaluateCommits(cfg *domain.LadoCommitLocaleConfig, commits []Commit, merges map[string]bool, prTitle string, upstream *domain.LadoCommitUpstream) (domain.LadoVerifyItem, error) {
 	if cfg == nil {
 		return domain.NewLadoVerifyItem(domain.LadoVerifyCommitMessages, domain.LadoVerifyInfo, domain.LadoCodeNotRequired, nil)
 	}
 	if cfg.Language != "" && cfg.Language != "ko" {
 		return domain.LadoVerifyItem{}, errors.Errorf("evaluate the commit messages: LADO judges Korean only, not %q", cfg.Language)
 	}
-	details := domain.LadoCommitMessagesDetails{PRTitle: domain.LadoVerifyText{Text: prTitle, Result: JudgeSubject(*cfg, prTitle)}}
+	details := domain.LadoCommitMessagesDetails{PRTitle: domain.LadoVerifyText{Text: prTitle, Result: JudgeSubject(*cfg, prTitle)}, Upstream: upstream}
 	results := []string{details.PRTitle.Result}
 	for _, commit := range commits {
 		subject, body, _ := strings.Cut(commit.Message, "\n")
 		subject = strings.TrimSpace(subject)
+		merge := merges[commit.SHA]
 		result := JudgeSubject(*cfg, subject)
-		if result == MessageOK && JudgeBody(body) == MessageUnclear {
+		// A merge commit's body often lists conflicts in git's words.
+		if !merge && result == MessageOK && JudgeBody(body) == MessageUnclear {
 			result = MessageBodyUnclear
 		}
-		details.Commits = append(details.Commits, domain.LadoVerifyCommit{SHA: commit.SHA, Subject: subject, Result: result})
+		details.Commits = append(details.Commits, domain.LadoVerifyCommit{SHA: commit.SHA, Subject: subject, Result: result, Merge: merge})
 		results = append(results, result)
 	}
 	outcome, code := domain.LadoVerifyPass, ""
