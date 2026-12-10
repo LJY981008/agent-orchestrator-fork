@@ -60,6 +60,9 @@ type LadoController struct {
 	StageAgents LadoStageAgentService
 	// ChatRetention cleans the parts of chats that only pile up (issue #110).
 	ChatRetention LadoChatRetentionService
+	// UpstreamSync is each project's upstream sync setting and periodic
+	// check (issue #136).
+	UpstreamSync LadoUpstreamSyncService
 	// Sessions reads the model and effort a LADO worker session resolved to
 	// at spawn, for the execution reads (issue #103). Nil leaves them out.
 	Sessions LadoSessionRecordReader
@@ -125,6 +128,7 @@ func (c *LadoController) Register(r chi.Router) {
 	c.registerDBChanges(r)
 	c.registerStageAgents(r)
 	c.registerChatRetention(r)
+	c.registerUpstreamSync(r)
 }
 
 func (c *LadoController) getProjectSettings(w http.ResponseWriter, r *http.Request) {
