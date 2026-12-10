@@ -380,7 +380,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 
 - **#83 GitLab CI pending max-age 갱신**: upstream 이 GitHub 이 아닌 공급자에 max-age backstop 을 늘 거는 방식으로 바꿨다. 그래서 `observe/scm/observer.go` 의 증분 탐색은 upstream 쪽을 받았다. 포크의 `gitlabCIPending` 분기는 없어졌다. adapters 가 #83 점검표 행으로 확인한다.
 - **`claudecode.InvalidateBinaryResolution`**: upstream 이 같은 이름·같은 뜻의 메서드를 더했다. 그래서 포크 쪽(`install.go`)을 지웠다.
-- **#22 작업 공간 자산 복사**: upstream #8701 이 자산 복사를 지웠다. 포크 기능이라 `ladoCopyWorkspaceAssets` 와 `WorkspaceProjectConfig.Assets` 는 남겼다. 수집 루프에는 TODO 가 있었다(아래 표, 통합이 결정 B 로 풀었다).
+- **#22 작업 공간 자산 복사**: upstream #8701 이 자산 복사를 지웠다. 포크 기능이라 `ladoCopyWorkspaceAssets` 와 `WorkspaceProjectConfig.Assets` 는 남겼다. 수집 루프에는 TODO 가 있었다(아래 표, 통합이 결정 B 로 풀었고 새 워크스페이스는 #137 이 풀었다).
 - **#109 시작 재연결 재시도**: upstream 의 시작 채팅 재시도(#9188, #9524)와 겹친다. 컴파일을 위해 둘 다 남겼다(TODO session → session 이 포크 쪽을 지웠다).
 - **세션 사용량 요약**: upstream #8097 이 세션별 사용량 요약(usagesvc)을 지웠다. 그래서 LADO 작업 사용량(#42)이 쓰는 `domain.SessionUsageSummary`·`UsageMetricTotals` 를 `domain/lado_usage_summary.go` 로 다시 두었다. 읽는 쪽은 오류를 돌려주는 임시 구현이었다(TODO api → api 가 `newLadoSessionUsageReader` 로 바꿨다).
 - **#58 relay 보낸 이 이름**: upstream 의 `SenderName` 으로 옮겼다(`firstNonEmpty(SenderName, SenderDisplayName)`).
@@ -397,7 +397,7 @@ merge 파트가 남긴 표시는 각 파트가 풀었고, 통합 때 `grep -rn '
 |---|---|---|
 | `session_manager/lado_setup_home.go` `safeNativeTranscriptPath` 사본 | session | 지웠다. upstream 의 새 전환 경로(`provider_switch_tui.go`, `chat_cold_switch.go`)는 원본 대화 파일을 읽지 않고, `chat_handoff.go`·`legacy_switch_handoff.go` 는 세션을 시작하지 않는다. 점검표 14행의 `TestSafeNativeTranscriptPathFollowsProjectsLink` 는 함께 빠졌다 |
 | `session_manager/manager.go` 시작 재연결(`scheduleStartupReconnect`) | session | 포크 `startup_reconnect_retry.go` 를 지우고 upstream `retryStartupChatChecks` 를 남겼다. 재연결 이유·다음 시도 시각은 `setStatusRetry` 로 readiness 에 남는다(점검표 42행 "대체") |
-| `session_manager/manager.go` 작업 공간 자산 수집 루프 | adapters → 통합 | adapters 는 upstream #8701 을 받아 `needs_init` 행을 건너뛰고 복사를 멈췄다. 통합이 개발자 결정 B 로 수집을 `ladoApplyWorkspaceAssets`(`lado_workspace_assets.go`)에 되살렸다. manager.go 루프는 upstream 대로 `needs_init` 를 저장소 목록에서 뺀다("통합 검수" 6번) |
+| `session_manager/manager.go` 작업 공간 자산 수집 루프 | adapters → 통합 | adapters 는 upstream #8701 을 받아 `needs_init` 행을 건너뛰고 복사를 멈췄다. 통합이 개발자 결정 B 로 수집을 `ladoApplyWorkspaceAssets`(`lado_workspace_assets.go`)에 되살렸다. manager.go 루프는 upstream 대로 `needs_init` 를 저장소 목록에서 뺀다("통합 검수" 6번). #137 이 수집을 `ladoworkspaceassets.Folders` 로 옮겨 등록 행이 없는 워크스페이스에도 루트가 무시하는 폴더를 복사한다 |
 | `lifecycle/reactions.go` #89 묶음 전송 | adapters | 묶음이 보내기 직전 upstream 의 해결된 스레드 재확인을 거치고, 채팅 세션은 `review_comment_batch_chat.go` 로 upstream 의 대기 중 채팅 전달 규칙을 따른다 |
 | `daemon/lado_watch_wiring.go` `ladoSessionUsageUnavailable` | api | `newLadoSessionUsageReader`(`daemon/lado_session_usage.go`)로 바꿨다. 토큰은 `SumLadoSessionUsage`, 비용은 `usagesvc.SummaryReader.ListCompact` 에서 읽는다 |
 | `storage/sqlite/migrate_burned_versions_test.go` | storage | 0216 을 지우고 시각 번호 마이그레이션 `20261208081618535_drop_fork_turn_sequence_indexes.sql` 로 바꾼 뒤 표시를 지웠다 |
@@ -853,9 +853,11 @@ npm --prefix frontend test -- src/main/lado-presence.test.ts src/renderer/compon
 
 결정: #22 — 개발자가 B 를 골랐다(2026-12-09). 이미 `needs_init` 행으로 등록된 폴더는 병합 전처럼 복사된다. upstream 의 새 등록은 비저장소 폴더를 기록하지 않으므로, 병합 뒤 새로 등록하거나 다시 스캔한 워크스페이스의 비저장소 폴더는 복사되지 않는다(PR 위험 항목, 후속 작업).
 
+후속: #137 이 이 한계를 풀었다. 등록 행이 있는 워크스페이스는 위처럼 등록 행만 복사하고, 등록 행이 없는 워크스페이스(병합 뒤 새로 등록·다시 등록한 것)는 upstream `.worktreeinclude` 와 같은 "무시된 것만" 규칙으로 루트 저장소가 무시하는 최상위 비저장소 폴더를 복사한다(`service/ladoworkspaceassets` `Folders`). `symlinks` 에 든 폴더와 빌드 산출물 이름(`DiscoveredFolderSkips`)은 빠지고, 세션 브랜치의 `.gitignore` 가 무시하지 않는 폴더는 어댑터가 건너뛰어 `SkippedAssetFolders` 로 보고한다. upstream 등록 코드(`service/project/`)와 `worktree_include.go` 는 고치지 않았다. 설정 카드는 같은 함수를 부르는 `GET /api/v1/lado/projects/{projectId}/workspace-assets` 로 실제로 복사되는 폴더만 보인다.
+
 ## upstream 새 기능과 포크 다음 작업의 겹침
 
-upstream 의 다음 네 변경은 포크가 계획한 작업(#129 Ask 목록, #119 저장소 하네스 분리)과 로컬 설정 채택(#14)에 닿는다. 이 병합에서는 고치지 않았다. 그 작업을 계획할 때 먼저 본다.
+upstream 의 다음 변경은 포크가 계획한 작업(#129 Ask 목록, #119 저장소 하네스 분리, #22 작업 공간 자산)과 로컬 설정 채택(#14)에 닿는다. 이 병합에서는 고치지 않았다. 그 작업을 계획할 때 먼저 본다(풀린 행은 "지금 상태"에 적었다).
 
 | upstream | 무엇 | 겹치는 포크 작업 | 지금 상태와 볼 것 |
 |---|---|---|---|
@@ -863,6 +865,7 @@ upstream 의 다음 네 변경은 포크가 계획한 작업(#129 Ask 목록, #1
 | #9912 `f974d717c6` | 프로젝트 설정의 Instructions 화면(개발자 모드)과 MCP 도구 `project_instructions_get`·`project_instructions_update`(`PATCH /projects/{id}/instructions`) | #119 저장소 하네스 분리, LADO 규칙 | #138 에서 막았다: LADO 모드 프로젝트에서 에이전트 호출(caller 헤더, 세션·토큰 호출자)이 지시문을 바꾸면 세 라우트(`PATCH /projects/{id}/instructions`, `PUT /projects/{id}/config`, `PUT /projects/{id}`)가 403 `LADO_INSTRUCTIONS_REQUIRE_USER` 로 거절하고, 오케스트레이터 지시문이 upstream 안내보다 앞선다고 적는다(TDD §1.2). 사람(데스크톱·원격 기기)의 변경은 upstream 그대로이고, 그 변경을 LADO 규칙 버전·감사·presence 로 옮기는 일은 #119 몫이다 |
 | #9816 `51bca68404` | Connectors 탭에서 Claude Code·Codex 의 MCP 서버를 각 CLI(`claude mcp …`, `codex mcp …`)로 보고 더하고 지운다(`/agents/{agent}/mcp-servers`) | #14 로컬 설정 채택, #119 | 로컬 설정 채택은 MCP 설정을 LADO 경로 하나로 모은다(Claude 설정 홈·Codex `-c` 덧씌움). Connectors 탭은 사용자 실제 설정을 고치므로 채택한 설정과 어긋날 수 있다. #119 가 채택 범위를 다시 정할 때 이 탭을 LADO 경로에 잇거나 LADO 모드에서 읽기 전용으로 둘지 정한다 |
 | #9043 `5215016390` | "에이전트끼리 스킬 공유" 설정: 에이전트가 읽지 않는 사용자 스킬을 세션별 폴더로 복사해 붙인다(`session_manager/skill_bridge*.go`) | #14 로컬 설정 채택, #119 | 설정 기본값은 꺼짐(`app_settings.skill_sharing` DEFAULT 0)이라 지금 LADO 세션에는 변화가 없다. 켜면 채택하지 않은 사용자 스킬이 LADO 세션에 들어간다. #119 가 LADO 실행 세션에서 이 설정을 무시할지 정한다 |
+| #8701 | 워크스페이스 등록이 비저장소 폴더를 기록하지 않고 복사도 없앴다. 로컬 파일은 `.worktreeinclude`(gitignore 된 일반 파일만, 세션 쪽에서도 무시되는지 다시 봄)로 가져온다 | #22 작업 공간 자산 | #137 에서 풀었다: 등록 행이 없는 워크스페이스는 루트 저장소가 무시하는 최상위 비저장소 폴더를 복사하고 세션 루트에서도 무시되는지 다시 본다. 폴더 복사가 워크트리 생성 안에서 먼저 돌고 `symlinks`(발견에서 빠짐)·`.worktreeinclude`(이미 있는 파일은 건너뜀)가 뒤에 돈다. 기존 워크스페이스는 등록 행만 복사한다 |
 
 ### #130 뒤 LADO 게이트 밖 경로 (#138)
 
