@@ -148,26 +148,36 @@ func (g *Gate) ReadOnlyAutomation(ctx context.Context, target domain.SessionID) 
 // LaunchReadOnlyAutomation is asked as a session's launch environment is
 // built. For a read-only automation session it returns the automation's
 // current extra allowances and true, and records the launch with their
-// sha256, so the environment and the record always agree. Allowances that
-// cannot be read are none. A launch that cannot be recorded is only logged:
-// with no record, a later run does not continue the session.
-func (g *Gate) LaunchReadOnlyAutomation(ctx context.Context, target domain.SessionID) ([]domain.LadoAutomationAllowance, bool) {
+// sha256, so the environment and the record always agree. When the session
+// or its project's LADO mode cannot be read it cannot tell, and returns an
+// error: the launch then fails rather than start a LADO mode automation
+// without its read-only marks. Allowances that cannot be read are none (the
+// session is still marked read-only). A launch that cannot be recorded is
+// only logged: with no record, a later run does not continue the session.
+func (g *Gate) LaunchReadOnlyAutomation(ctx context.Context, target domain.SessionID) ([]domain.LadoAutomationAllowance, bool, error) {
 	rec, found, err := g.sessions.GetSession(ctx, target)
-	if err != nil || !found {
-		return nil, false
+	if err != nil {
+		return nil, false, errors.Errorf("LADO gate: read session %s: %w", target, err)
 	}
-	if ok, err := g.readOnlyAutomation(ctx, rec); err != nil || !ok {
-		return nil, false
+	if !found {
+		return nil, false, nil
+	}
+	ok, err := g.readOnlyAutomation(ctx, rec)
+	if err != nil {
+		return nil, false, errors.Errorf("LADO gate: session %s: %w", target, err)
+	}
+	if !ok {
+		return nil, false, nil
 	}
 	if g.automations == nil {
-		return nil, true
+		return nil, true, nil
 	}
 	log := slog.Default()
 	run, found, err := g.automations.GetAutomationRun(ctx, *rec.AutomationRunID)
 	if err != nil || !found {
 		log.Warn("LADO gate: automation of a read-only session not found; it gets no extra allowances and no launch record",
 			"session", target, "run", *rec.AutomationRunID, "error", err)
-		return nil, true
+		return nil, true, nil
 	}
 	access, err := g.automations.LadoAutomationAccess(ctx, run.AutomationID)
 	if err != nil {
@@ -183,7 +193,7 @@ func (g *Gate) LaunchReadOnlyAutomation(ctx context.Context, target domain.Sessi
 	if err := g.automations.RecordLadoAutomationLaunch(ctx, launch); err != nil {
 		log.Warn("LADO gate: launch of a read-only automation not recorded; later runs start a new session", "session", target, "error", err)
 	}
-	return access.Allowances, true
+	return access.Allowances, true, nil
 }
 
 // ContinuableAutomationSession reports whether an automation's next run may

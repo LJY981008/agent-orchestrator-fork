@@ -234,9 +234,9 @@ func TestReadOnlyAutomationContinuesOnlyRecordedLaunches(t *testing.T) {
 		t.Fatalf("spawns = %+v, want one new session for auto-lado", spawner.spawns)
 	}
 
-	allowances, readOnly := f.gate.LaunchReadOnlyAutomation(ctx, old.ID)
-	if !readOnly || len(allowances) != 0 {
-		t.Fatalf("LaunchReadOnlyAutomation = %v, %v; want no allowances, read-only", allowances, readOnly)
+	allowances, readOnly, err := f.gate.LaunchReadOnlyAutomation(ctx, old.ID)
+	if err != nil || !readOnly || len(allowances) != 0 {
+		t.Fatalf("LaunchReadOnlyAutomation = %v, %v, %v; want no allowances, read-only", allowances, readOnly, err)
 	}
 	if !f.gate.ContinuableAutomationSession(ctx, old.ID) {
 		t.Fatal("a session launched with the current allowances is not continuable")
@@ -253,8 +253,8 @@ func TestReadOnlyAutomationContinuesOnlyRecordedLaunches(t *testing.T) {
 	if f.gate.ContinuableAutomationSession(ctx, old.ID) {
 		t.Fatal("a session launched before the allowances changed is continuable")
 	}
-	allowances, readOnly = f.gate.LaunchReadOnlyAutomation(ctx, old.ID)
-	if !readOnly || len(allowances) != 1 || allowances[0] != list[0] || !f.gate.ContinuableAutomationSession(ctx, old.ID) {
+	allowances, readOnly, err = f.gate.LaunchReadOnlyAutomation(ctx, old.ID)
+	if err != nil || !readOnly || len(allowances) != 1 || allowances[0] != list[0] || !f.gate.ContinuableAutomationSession(ctx, old.ID) {
 		t.Fatalf("relaunch = %v, %v; want the new list and a continuable session", allowances, readOnly)
 	}
 }

@@ -53,8 +53,11 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 		return nil
 	}
 	// Issue #135: a read-only automation session is marked whether or not
-	// LADO manages the project's Claude setup, so before the return below.
-	m.markLadoAutomationEnvFor(ctx, id, env)
+	// LADO manages the project's Claude setup, so before the return below. A
+	// session the gate cannot tell about does not launch.
+	if err := m.markLadoAutomationEnvFor(ctx, id, env); err != nil {
+		return err
+	}
 	if m.ladoSetupHome == nil && m.ladoClaudeChrome == nil && m.ladoLaunchValues == nil {
 		return nil
 	}

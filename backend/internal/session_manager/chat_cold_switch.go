@@ -104,7 +104,9 @@ func (m *Manager) LaunchColdChatSwitch(
 	// LADO fork: the servers LADO manages for a Codex target, and a read-only
 	// session's mark on its base environment (lado_setup_codex.go).
 	markLadoReadOnlyEnv(rec, env)
-	m.markLadoAutomationEnv(ctx, rec, env) // issue #135: read-only automation marks and launch record
+	if err := m.markLadoAutomationEnv(ctx, rec, env); err != nil { // issue #135: read-only automation marks and launch record
+		return errors.Errorf("switch %s: %w", id, err)
+	}
 	mcpServers, err := m.withLadoChatServers(ctx, rec, target, m.aoMCPServers(ctx, target, env))
 	if err != nil {
 		return errors.Errorf("switch %s: %w", id, err)

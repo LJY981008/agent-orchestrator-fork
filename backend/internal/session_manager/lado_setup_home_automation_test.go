@@ -6,6 +6,7 @@ package sessionmanager
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -24,14 +25,22 @@ type launchingWorkGate struct {
 	readOnly   map[domain.SessionID]bool
 	allowances map[domain.SessionID][]domain.LadoAutomationAllowance
 	launches   []domain.SessionID
+	err        error
 }
 
-func (g *launchingWorkGate) LaunchReadOnlyAutomation(_ context.Context, id domain.SessionID) ([]domain.LadoAutomationAllowance, bool) {
+// launchingWorkGate must keep the session manager's optional launcher
+// interface, which is asserted at run time.
+var _ ladoAutomationLauncher = (*launchingWorkGate)(nil)
+
+func (g *launchingWorkGate) LaunchReadOnlyAutomation(_ context.Context, id domain.SessionID) ([]domain.LadoAutomationAllowance, bool, error) {
+	if g.err != nil {
+		return nil, false, g.err
+	}
 	if !g.readOnly[id] {
-		return nil, false
+		return nil, false, nil
 	}
 	g.launches = append(g.launches, id)
-	return g.allowances[id], true
+	return g.allowances[id], true, nil
 }
 
 var ladoAutomationMarks = []string{domain.LadoReadOnlyAutomationEnv, domain.LadoAutomationArtifactDirEnv, domain.LadoAutomationAllowancesEnv}
@@ -130,6 +139,15 @@ func TestApplyLadoSetupHomeMarksReadOnlyAutomations(t *testing.T) {
 	if len(gate.launches) != 2 || gate.launches[0] != "auto-1" || gate.launches[1] != "auto-2" {
 		t.Fatalf("launches %v, want auto-1 then auto-2", gate.launches)
 	}
+
+	// A gate that cannot tell fails the launch instead of leaving the
+	// session unmarked.
+	gate.err = errors.New("database is locked")
+	env = inherited()
+	if err := m.applyLadoSetupHome(ctx, claude, "auto-1", env); err == nil {
+		t.Fatal("applyLadoSetupHome went on although the gate could not tell whether the session is a read-only automation")
+	}
+	gate.err = nil
 
 	// Other agents never reach the marks.
 	env = map[string]string{}
