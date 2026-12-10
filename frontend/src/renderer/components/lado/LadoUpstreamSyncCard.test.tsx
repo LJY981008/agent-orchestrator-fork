@@ -143,3 +143,20 @@ test("shows a failed check's error and a refused check under the button", async 
 	await user.click(screen.getByTestId("lado-upstream-sync-check"));
 	expect(await screen.findByTestId("lado-upstream-sync-check-error")).toHaveTextContent("LADO could not read the project's remotes.");
 });
+
+test("reads the setting again after a check that failed, for the failure the daemon recorded", async () => {
+	const user = userEvent.setup();
+	vi.mocked(upstream.fetchLadoUpstreamSync)
+		.mockResolvedValueOnce(setting())
+		.mockResolvedValue(
+			setting({ lastCheck: { at: "2026-12-10T00:00:00Z", upstreamSha: "", baseSha: "", newCommits: 0, overlapFiles: 0, outcome: "error", error: "fetch upstream: exit status 128" } }),
+		);
+	vi.mocked(upstream.checkLadoUpstreamSync).mockRejectedValue(new LadoApiError("x", "LADO_UPSTREAM_SYNC_FAILED"));
+	renderCard();
+
+	expect(await screen.findByTestId("lado-upstream-sync-last-check")).toHaveTextContent("Not checked yet");
+	await user.click(screen.getByTestId("lado-upstream-sync-check"));
+	expect(await screen.findByTestId("lado-upstream-sync-check-error")).toHaveTextContent("LADO could not read the project's remotes.");
+	expect(await screen.findByTestId("lado-upstream-sync-last-error")).toHaveTextContent("fetch upstream: exit status 128");
+	expect(screen.getByTestId("lado-upstream-sync-last-check")).toHaveAttribute("data-outcome", "error");
+});

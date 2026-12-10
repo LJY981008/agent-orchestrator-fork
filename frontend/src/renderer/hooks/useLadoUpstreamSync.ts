@@ -41,12 +41,18 @@ export function useUpdateLadoUpstreamSync(projectId: string) {
 	});
 }
 
-/** Checks the upstream now, whatever the interval. */
+/**
+ * Checks the upstream now, whatever the interval. A check that failed is
+ * recorded before the daemon answers 503 LADO_UPSTREAM_SYNC_FAILED, so a
+ * refusal reads the setting again for that last check.
+ */
 export function useCheckLadoUpstreamSync(projectId: string) {
+	const queryClient = useQueryClient();
 	const store = useStoreAnswer(projectId);
 	return useMutation({
 		mutationFn: () => checkLadoUpstreamSync(projectId),
 		onSuccess: store,
+		onError: () => queryClient.invalidateQueries({ queryKey: ladoUpstreamSyncQueryKey(projectId) }),
 		retry: false,
 	});
 }
