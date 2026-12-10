@@ -600,11 +600,16 @@ export function useRunLadoChecks(projectId: string, sessionId: string) {
 	});
 }
 
-/** Merges the run's pull request at its approved head through AO's merge route. */
+/**
+ * Merges the run's pull request at its approved head through AO's merge
+ * route, with the method when one is given (issue #136).
+ */
 export function useMergeLadoPR(projectId: string, sessionId: string) {
 	const invalidate = useInvalidateLadoRun(projectId, sessionId);
 	return useMutation({
-		mutationFn: (pr: { number: number; url: string; headSha: string }) => mergeLadoPR(pr),
+		mutationFn: ({ method, ...pr }: { number: number; url: string; headSha: string; method?: "squash" | "merge" }) =>
+			// No second argument without a method, as before #136.
+			method ? mergeLadoPR(pr, method) : mergeLadoPR(pr),
 		onSuccess: () => invalidate(true),
 		// AO or LADO's gate refused: what the panel shows is out of date.
 		onError: () => invalidate(),
