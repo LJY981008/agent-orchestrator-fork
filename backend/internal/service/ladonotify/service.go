@@ -1,7 +1,8 @@
 // Package ladonotify tells each LADO project's orchestrator what happened to
 // its tasks, one line per event (docs/LJY-PRD/TDD.md §5.1): a plan request
 // taken, a revision pinned, a plan request that failed, a run that started, a
-// pull request that opened, work that completed and a run that failed. The
+// pull request that opened, work that completed, a run that failed and an
+// automation run that failed (#135). The
 // orchestrator relays them to the developer; plan text never goes with them.
 //
 // The service reads LADO's stored facts on the plan loop's timer and keeps one
@@ -49,6 +50,10 @@ type Store interface {
 	// ListLadoAlertsSince reads the watch alerts raised at or after a time,
 	// oldest first, with their tasks' projects and issues.
 	ListLadoAlertsSince(ctx context.Context, since time.Time) ([]domain.LadoAlert, error)
+	// ListLadoAutomationFailureNoticeFacts reads the failed automation runs
+	// of projects in LADO mode that finished at or after a time, oldest
+	// first, without the runs a newer occurrence superseded (#135).
+	ListLadoAutomationFailureNoticeFacts(ctx context.Context, since time.Time) ([]domain.LadoAutomationFailureNoticeFact, error)
 }
 
 // Orchestrators finds a project's live orchestrator, without starting one, and
@@ -158,7 +163,36 @@ func (s *Service) collect(ctx context.Context, since, now time.Time) error {
 	if err := s.collectAlerts(ctx, lang, since, now); err != nil {
 		problems = append(problems, err)
 	}
+	if err := s.collectAutomationFailures(ctx, lang, since, now); err != nil {
+		problems = append(problems, err)
+	}
 	return errors.Join(problems...)
+}
+
+// collectAutomationFailures adds a notice for each failed automation run of a
+// project in LADO mode since notices started and within the last
+// LadoNoticeKeep (#135): a run LADO refused, or one that failed for any other
+// reason, is told to the project's orchestrator once, with the automation's
+// name and the run's reason.
+func (s *Service) collectAutomationFailures(ctx context.Context, lang domain.LadoResponseLanguage, since, now time.Time) error {
+	if from := now.Add(-domain.LadoNoticeKeep); from.After(since) {
+		since = from
+	}
+	facts, err := s.deps.Store.ListLadoAutomationFailureNoticeFacts(ctx, since)
+	if err != nil {
+		return err
+	}
+	for _, f := range facts {
+		if f.ProjectID == "" {
+			continue
+		}
+		name := f.AutomationName
+		if strings.TrimSpace(name) == "" {
+			name = string(f.AutomationID)
+		}
+		s.add(ctx, f.ProjectID, "automation_failed:"+string(f.RunID), domain.LadoNoticeAutomationFailedIn(lang, name, f.ErrorMessage), f.FinishedAt, now)
+	}
+	return nil
 }
 
 // collectAlerts adds a notice for each watch alert raised since notices
