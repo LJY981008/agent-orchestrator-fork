@@ -7,9 +7,15 @@ package sessionmanager
 
 import (
 	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -47,7 +53,81 @@ func (m *Manager) ladoPromptSection(ctx context.Context, kind domain.SessionKind
 		return domain.LadoStandingSection{}, nil
 	}
 	harness, _ := ctx.Value(ladoPromptHarnessKey{}).(domain.AgentHarness)
-	return m.ladoPrompt(ctx, kind, projectID, sessionID, harness)
+	section, err := m.ladoPrompt(ctx, kind, projectID, sessionID, harness)
+	if err != nil {
+		return section, err
+	}
+	m.syncLadoRecheck(sessionID, section.Recheck)
+	return section, nil
+}
+
+// ladoRecheckRename replaces the recheck file; a test swaps it to fail.
+var ladoRecheckRename = os.Rename
+
+// ladoRecheckRenameRetry is the wait before the one retry of a failed rename.
+var ladoRecheckRenameRetry = 50 * time.Millisecond
+
+// syncLadoRecheck keeps the session's recheck file (#121,
+// domain.LadoRecheckPath) in step with the section's Recheck: a block is
+// written to a temporary file in the same folder and renamed over the file,
+// so the compact hook never reads a cut file; an empty block removes the
+// file. Every failure is only logged: the old file, if any, stays and the
+// spawn or restore goes on.
+func (m *Manager) syncLadoRecheck(sessionID domain.SessionID, block string) {
+	path := domain.LadoRecheckPath(m.dataDir, sessionID)
+	if path == "" {
+		return
+	}
+	if block == "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			m.logger.Warn("LADO recheck: old block not removed", "session", sessionID, "error", errors.Errorf("remove %s: %w", path, err))
+		}
+		return
+	}
+	if err := writeLadoRecheck(path, block); err != nil {
+		m.logger.Warn("LADO recheck: block not written; any older block stays", "session", sessionID, "error", err)
+	}
+}
+
+// writeLadoRecheck writes block to path through a temporary file and a
+// rename. A rename that fails, as it can on Windows while the hook holds the
+// file open, is tried once more after a short wait; then the temporary file
+// is removed.
+func writeLadoRecheck(path, block string) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return errors.Errorf("create %s: %w", dir, err)
+	}
+	tmp, err := os.CreateTemp(dir, "."+domain.LadoRecheckFileName+".*.tmp")
+	if err != nil {
+		return errors.Errorf("create temporary recheck file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil && runtime.GOOS != "windows" {
+		_ = tmp.Close()
+		return errors.Errorf("chmod %s: %w", tmpPath, err)
+	}
+	if _, err := tmp.WriteString(block); err != nil {
+		_ = tmp.Close()
+		return errors.Errorf("write %s: %w", tmpPath, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return errors.Errorf("close %s: %w", tmpPath, err)
+	}
+	if err := ladoRecheckRename(tmpPath, path); err != nil {
+		time.Sleep(ladoRecheckRenameRetry)
+		if err := ladoRecheckRename(tmpPath, path); err != nil {
+			return errors.Errorf("replace %s: %w", path, err)
+		}
+	}
+	keep = true
+	return nil
 }
 
 // ladoPromptHarnessKey carries the agent a system prompt is built for where
