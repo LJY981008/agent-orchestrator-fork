@@ -39,18 +39,22 @@ type LadoPresenceProof struct {
 // (LadoDBChangeSettingsSubject), and LadoPresenceDBChangeApply applies a PR
 // head's SQL files of one phase, or retries them, its subject
 // "<session>@<head>:<phase>" (LadoDBChangeApplySubject, #97).
+// LadoPresenceAutomationAllowances changes the extra commands and tools a
+// read-only automation session of a project in LADO mode may use, its subject
+// the automation id (#135).
 const (
-	LadoPresencePlanApprove        = "plan.approve"
-	LadoPresenceModeOff            = "project.lado_mode_off"
-	LadoPresenceRuleChange         = "rule.protected_change"
-	LadoPresenceSetupAdopt         = "setup.adopt"
-	LadoPresenceSetupRestore       = "setup.restore"
-	LadoPresenceSetupChange        = "setup.change"
-	LadoPresenceIntegrationApprove = "integration.approve"
-	LadoPresenceCheckCommands      = "project.check_commands"
-	LadoPresenceClaudeChromeOn     = "claude_chrome.on"
-	LadoPresenceDBChanges          = "project.db_changes"
-	LadoPresenceDBChangeApply      = "db_change.apply"
+	LadoPresencePlanApprove          = "plan.approve"
+	LadoPresenceModeOff              = "project.lado_mode_off"
+	LadoPresenceRuleChange           = "rule.protected_change"
+	LadoPresenceSetupAdopt           = "setup.adopt"
+	LadoPresenceSetupRestore         = "setup.restore"
+	LadoPresenceSetupChange          = "setup.change"
+	LadoPresenceIntegrationApprove   = "integration.approve"
+	LadoPresenceCheckCommands        = "project.check_commands"
+	LadoPresenceClaudeChromeOn       = "claude_chrome.on"
+	LadoPresenceDBChanges            = "project.db_changes"
+	LadoPresenceDBChangeApply        = "db_change.apply"
+	LadoPresenceAutomationAllowances = "automation.allowances"
 )
 
 // ErrLadoPresenceReplayed means the proof's nonce was already used.
