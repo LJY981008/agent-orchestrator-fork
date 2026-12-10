@@ -652,11 +652,10 @@ func (w *Workspace) CreateWorkspaceProject(ctx context.Context, cfg ports.Worksp
 			_, rootAlreadyExisted := existing[repoIndex]
 			if !rootAlreadyExisted {
 				// LADO #22: exclude list and link policy; skipped links are reported.
-				skipped, skippedCount, err := w.ladoCopyWorkspaceAssets(rootRepo, rootPath, cfg.Assets, cfg.AssetExclude, cfg.KeepAbsoluteAssetLinks)
-				if err != nil {
+				// LADO #137: folders the session root does not ignore are skipped and reported.
+				if err := w.ladoCopyWorkspaceAssets(ctx, rootRepo, rootPath, cfg, &out); err != nil {
 					return fail(err)
 				}
-				out.SkippedAssetLinks, out.SkippedAssetLinkCount = skipped, skippedCount
 			}
 		}
 	}

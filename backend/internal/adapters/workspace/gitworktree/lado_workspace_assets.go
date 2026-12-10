@@ -1,22 +1,30 @@
 package gitworktree
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
+	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
 
 // LADO #22: workspace assets are copied with an exclude list and a link
 // policy instead of failing the whole session start on the first link that
 // points outside the workspace (a virtualenv's bin/python, for example).
 //
-// The copy only touches the file system; it never runs git.
+// The copy itself only touches the file system. Before it, assets marked
+// RequireIgnored (LADO #137: folders discovered because the root repository
+// ignores them) are checked against the session root with one
+// `git check-ignore` run; a folder the session branch does not ignore is not
+// copied, so a worker's `git add -A` cannot commit it.
 
 const ladoAssetCopyFix = "exclude it in Project settings → Scripts → Workspace folders, or remove it"
 
@@ -37,26 +45,98 @@ type ladoAssetCopy struct {
 }
 
 // ladoCopyWorkspaceAssets copies assets from the canonical workspace root to
-// a session workspace root. It returns the asset links it left out (relative
-// to the workspace root, at most ports.MaxSkippedAssetLinks) and their count.
-func (w *Workspace) ladoCopyWorkspaceAssets(sourceRoot, destinationRoot string, assets []ports.WorkspaceProjectAssetConfig, exclude []string, keepOutsideLinks bool) ([]string, int, error) {
+// a session workspace root and records in out the asset links it left out
+// (relative to the workspace root, at most ports.MaxSkippedAssetLinks), their
+// count, and the RequireIgnored asset folders it left out because the session
+// root does not ignore them. Excluded assets are dropped before that check,
+// so they are never reported as skipped folders. A failing check skips the
+// RequireIgnored folders it was asked about; the session start goes on.
+func (w *Workspace) ladoCopyWorkspaceAssets(ctx context.Context, sourceRoot, destinationRoot string, cfg ports.WorkspaceProjectConfig, out *ports.WorkspaceProjectInfo) error {
 	c := &ladoAssetCopy{
 		sourceRoot:       filepath.Clean(sourceRoot),
 		destinationRoot:  filepath.Clean(destinationRoot),
 		managedRoot:      w.managedRoot,
-		exclude:          exclude,
-		keepOutsideLinks: keepOutsideLinks,
+		exclude:          cfg.AssetExclude,
+		keepOutsideLinks: cfg.KeepAbsoluteAssetLinks,
 	}
-	for _, asset := range assets {
+	defer func() {
+		out.SkippedAssetLinks, out.SkippedAssetLinkCount = c.skipped, c.skippedCount
+	}()
+	ignored := w.ladoSessionRootIgnores(ctx, c.destinationRoot, ladoRequireIgnoredAssets(cfg.Assets, c.exclude))
+	for _, asset := range cfg.Assets {
+		if asset.RequireIgnored {
+			rel, err := cleanRelativePath(asset.RelativePath)
+			if err == nil && !domain.WorkspaceAssetExcluded(rel, c.exclude) && !ignored[rel] {
+				out.SkippedAssetFolders = append(out.SkippedAssetFolders, rel)
+				continue
+			}
+		}
 		if err := c.copyAsset(asset); err != nil {
-			return c.skipped, c.skippedCount, &ports.WorkspaceSetupError{
+			return &ports.WorkspaceSetupError{
 				Summary: "could not copy workspace folder " + asset.RelativePath,
 				Fix:     ladoAssetCopyFix,
 				Err:     err,
 			}
 		}
 	}
-	return c.skipped, c.skippedCount, nil
+	return nil
+}
+
+// ladoRequireIgnoredAssets are the cleaned relative paths of the
+// RequireIgnored assets the exclude list does not drop. An unsafe path is
+// left to copyAsset, which fails on it.
+func ladoRequireIgnoredAssets(assets []ports.WorkspaceProjectAssetConfig, exclude []string) []string {
+	var rels []string
+	for _, asset := range assets {
+		if !asset.RequireIgnored {
+			continue
+		}
+		rel, err := cleanRelativePath(asset.RelativePath)
+		if err != nil || domain.WorkspaceAssetExcluded(rel, exclude) {
+			continue
+		}
+		rels = append(rels, rel)
+	}
+	return rels
+}
+
+// ladoSessionRootIgnores asks the session root's repository, in one
+// `git check-ignore` run, which of the folders rels it ignores. It runs no
+// git for an empty list. A failing git ignores nothing, so every folder is
+// skipped, and is logged.
+func (w *Workspace) ladoSessionRootIgnores(ctx context.Context, root string, rels []string) map[string]bool {
+	ignored := map[string]bool{}
+	if len(rels) == 0 {
+		return ignored
+	}
+	var stdin bytes.Buffer
+	for _, rel := range rels {
+		stdin.WriteString(rel)
+		stdin.WriteString("/\x00")
+	}
+	cmd := aoprocess.CommandContext(ctx, w.binary, "-C", root, "check-ignore", "-z", "--stdin")
+	cmd.Stdin = &stdin
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		// check-ignore exits 1 when none of the paths is ignored.
+		return ignored
+	}
+	if err != nil {
+		if w.logger != nil {
+			w.logger.Warn("gitworktree: could not check which workspace asset folders the session root ignores",
+				"root", root, "folders", rels, "error", err, "stderr", strings.TrimSpace(stderr.String()))
+		}
+		return ignored
+	}
+	for _, path := range strings.Split(string(output), "\x00") {
+		if rel := strings.TrimRight(path, "/"); rel != "" {
+			ignored[rel] = true
+		}
+	}
+	return ignored
 }
 
 func (c *ladoAssetCopy) copyAsset(asset ports.WorkspaceProjectAssetConfig) error {
