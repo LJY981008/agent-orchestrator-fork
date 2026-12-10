@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -82,6 +83,38 @@ func (m *ladoMergeGate) waive(ctx context.Context, tracked domain.PullRequest, f
 		return blocked
 	}
 	return nil
+}
+
+// defaultMethod is the merge method of a merge the gate let through (#136).
+// A method the request named stays method. Without one, the installed gate,
+// as a ports.LadoMergeMethodAdvisor, picks it for pr at headSHA; no advisor,
+// or an empty answer, keeps method, AO's squash. An advisor that cannot read
+// returns its error and the merge does not go on: better than a sync PR
+// squashed.
+func (m *ladoMergeGate) defaultMethod(ctx context.Context, pr domain.PullRequest, headSHA, requested string, method ports.SCMMergeMethod) (ports.SCMMergeMethod, error) {
+	if strings.TrimSpace(requested) != "" {
+		return method, nil
+	}
+	gate := m.gate.Load()
+	if gate == nil {
+		return method, nil
+	}
+	advisor, ok := (*gate).(ports.LadoMergeMethodAdvisor)
+	if !ok {
+		return method, nil
+	}
+	advised, err := advisor.DefaultMergeMethod(ctx, pr, headSHA)
+	if err != nil {
+		return "", err
+	}
+	switch chosen := ports.SCMMergeMethod(strings.ToLower(strings.TrimSpace(advised))); {
+	case chosen == "":
+		return method, nil
+	case !chosen.Valid():
+		return "", errors.Errorf("LADO advised an unknown merge method %q", advised)
+	default:
+		return chosen, nil
+	}
 }
 
 // LadoSCMRef is the reference AO's merge reads pr through, for LADO's read of
