@@ -132,11 +132,14 @@ func wireLadoSetup(cfg config.Config, store *sqlite.Store, blobs *ladoblob.Store
 		})
 		// This replaces wireLado's source, so it keeps the plan worker roles'
 		// rules. The setup also lists the project's skills and agents (#29),
-		// and every orchestrator and worker gets the response language (#116).
+		// and every orchestrator and worker gets the response language (#116)
+		// and the recheck block after a context summary (#121), made from the
+		// pinned plan blob and the entry's rule snapshot.
 		language := ladoResponseLanguage(cfg, log)
 		deps.sessions.SetLadoPrompt(ladotask.PromptSource{
 			Settings: store, Sessions: store, Policies: store, Rules: store, Setup: setup, Knowledge: deps.knowledge, References: setup, DBChanges: store,
 			Language: language, Log: log,
+			Plans: ladotask.RunPlans{Store: store, Blobs: blobs, DataDir: cfg.DataDir},
 		}.Standing)
 		reviewers := deps.reviewers
 		if reviewers == nil {

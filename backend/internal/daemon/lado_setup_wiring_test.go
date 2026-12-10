@@ -24,6 +24,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/ladoblob"
+	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/sqlitetest"
 )
 
@@ -297,5 +298,178 @@ func TestLadoSetupWiringCitesProjectSkills(t *testing.T) {
 	}
 	if strings.Contains(codex, exception) {
 		t.Fatalf("Codex worker: standing section has the subagent exception:\n%s", codex)
+	}
+}
+
+// ladoRecheckPlan is an approved parts plan: part a takes step 1 under
+// src/a/**, part b step 2 under web/**, and step 3 is left to integration.
+const ladoRecheckPlan = `---
+task: lado-task-1
+issue: gitlab:acme/demo#12
+base_ref: main
+steps:
+  - Add the login route
+  - Build the login screen
+  - Write the documents
+acceptance_criteria:
+  - A user can sign in
+affected_paths:
+  - src/a/**
+  - web/**
+  - docs/**
+test_commands: []
+risk: low
+permission_ceiling: auto
+review:
+  required: false
+plan_source: issue
+parts:
+  - id: a
+    title: route
+    steps: [1]
+    affected_paths:
+      - src/a/**
+    depends_on: []
+  - id: b
+    title: screen
+    steps: [2]
+    affected_paths:
+      - web/**
+    depends_on: []
+---
+
+Plan.
+`
+
+// seedLadoRecheckRun gives project mer a task whose ladoRecheckPlan is
+// pinned in the blobs under cfg's state folder and approved with a rule
+// snapshot that protects .github/** and deploy/*.yaml, and returns the
+// revision and the queue entry the approval made.
+func seedLadoRecheckRun(t *testing.T, store *sqlite.Store, cfg config.Config, at time.Time) (domain.LadoPlanRevisionID, domain.LadoQueueEntryID) {
+	t.Helper()
+	ctx := context.Background()
+	origin := "https://gitlab.com/acme/demo.git"
+	repo, err := domain.LadoTrackerRepoFromOrigin(origin)
+	if err != nil {
+		t.Fatalf("origin: %v", err)
+	}
+	if err := store.UpsertProject(ctx, domain.ProjectRecord{ID: "mer", Path: t.TempDir(), RepoOriginURL: origin, RegisteredAt: at}); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	blobs := ladoblob.New(cfg.StateDir)
+	t.Cleanup(func() { _ = blobs.Close() })
+	plan, err := blobs.Put([]byte(ladoRecheckPlan))
+	if err != nil {
+		t.Fatalf("pin the plan: %v", err)
+	}
+	issue := strings.Repeat("1", 64)
+	if _, err := store.CreateLadoTask(ctx, domain.LadoTask{
+		ID: "lado-task-1", ProjectID: "mer", Repo: repo, IssueRef: domain.LadoIssueRef(domain.TrackerID{Provider: repo.Provider, Native: repo.Native + "#12"}),
+		CreatedAt: at, UpdatedAt: at,
+		Issue: domain.LadoObservedIssue{Title: "Add login", State: domain.IssueOpen, SnapshotSHA256: issue, ObservedAt: at},
+	}); err != nil {
+		t.Fatalf("CreateLadoTask: %v", err)
+	}
+	if _, err := store.CreateLadoPlanRequest(ctx, domain.LadoPlanRequest{ID: "req-1", TaskID: "lado-task-1", SessionID: "mer-orchestrator-1", IssueSnapshotSHA256: issue, RequestedAt: at}); err != nil {
+		t.Fatalf("CreateLadoPlanRequest: %v", err)
+	}
+	rev, _, err := store.PinLadoPlanRevision(ctx, domain.LadoPlanRevision{
+		ID: "lado-plan-1", TaskID: "lado-task-1", RequestID: "req-1", SessionID: "mer-orchestrator-1", Path: domain.LadoPlanPath("lado-task-1"),
+		ArtifactVersion: 1, Source: "agent", SHA256: plan, BaseRef: "main", IssueSnapshotSHA256: issue, CreatedAt: at,
+	})
+	if err != nil {
+		t.Fatalf("PinLadoPlanRevision: %v", err)
+	}
+	content := json.RawMessage(`{"permissionCeiling":"auto","validators":[` +
+		`{"ruleId":"paths.protected","kind":"protected_paths","config":{"globs":[".github/**","deploy/*.yaml"]}}]}`)
+	snapshot := domain.LadoPolicySnapshot{ID: "lado-snapshot-1", SHA256: strings.Repeat("3", 64), Content: content}
+	proof := domain.LadoPresenceProof{Nonce: "AAAAAAAAAAAAAAAAAAAAAA", Action: domain.LadoPresencePlanApprove, SubjectID: string(rev.ID), ExpiresAt: at.Add(time.Minute), UsedAt: at}
+	event := domain.LadoAuditEvent{At: at, Actor: "human", Action: "plan.approved", SubjectKind: "plan_revision", SubjectID: string(rev.ID), Payload: []byte("{}")}
+	if _, _, err := store.ApproveLadoPlan(ctx, domain.LadoPlanApproval{ID: "approval-1", RevisionID: rev.ID, TaskID: rev.TaskID, SHA256: plan, ApprovedAt: at},
+		proof, event, &snapshot, &domain.LadoQueueEntry{ID: "lado-queue-1"}); err != nil {
+		t.Fatalf("ApproveLadoPlan: %v", err)
+	}
+	return rev.ID, "lado-queue-1"
+}
+
+// The setup's source of standing instructions makes the recheck block of a
+// LADO run worker (#121) from the pinned plan blob and the entry's rule
+// snapshot: a Claude Code part worker's Recheck names its part's steps and
+// paths, not the other part's, the snapshot's protected paths and the
+// read-only plan.md, and leaves its text alone; a Codex part worker gets the
+// block without the language line in its text, right before the response
+// language section, which stays last.
+func TestLadoSetupWiringRecheckBlock(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.Config{DataDir: t.TempDir(), StateDir: t.TempDir()}
+	store := sqlitetest.MustOpen(t)
+	at := time.Now().UTC().Truncate(time.Second)
+	rev, entry := seedLadoRecheckRun(t, store, cfg, at)
+	planFile := filepath.Join(ladotask.RunsDir(cfg.DataDir, rev), ladotask.PlanFileName)
+	writeLadoFile(t, planFile, ladoRecheckPlan)
+
+	home := t.TempDir()
+	sessions := &ladoSetupSink{}
+	wireLadoWork(ctx, cfg, store, &recordingProjectCloner{}, ladoWorkDeps{setup: ladoSetupDeps{
+		folders:   ladoToolFolders{claudeDir: filepath.Join(home, ".claude"), claudeJSON: filepath.Join(home, ".claude.json"), codexHome: filepath.Join(home, ".codex")},
+		sessions:  sessions,
+		processes: func(context.Context) ([]procmem.Process, error) { return nil, nil },
+		reviewers: func(reviewcore.LadoSystemSection) {},
+	}}, slog.New(slog.DiscardHandler))
+	if sessions.prompt == nil {
+		t.Fatal("the setup did not install its standing instructions")
+	}
+	partWorker := func(harness domain.AgentHarness) domain.SessionID {
+		t.Helper()
+		id := domain.LadoRunClientRequestID(domain.LadoRunRequest{Entry: entry, Role: domain.LadoRolePart, Part: "a", Attempt: 1})
+		rec, err := store.CreateSession(ctx, domain.SessionRecord{
+			ProjectID: "mer", Kind: domain.KindWorker, Harness: harness,
+			ClientRequestID: id, ClientRequestHash: domain.LadoPlanWorkerHash(id + string(harness)),
+			CreatedAt: at, UpdatedAt: at,
+		})
+		if err != nil {
+			t.Fatalf("CreateSession: %v", err)
+		}
+		return rec.ID
+	}
+
+	claude := partWorker(domain.HarnessClaudeCode)
+	section, err := sessions.prompt(ctx, domain.KindWorker, "mer", claude, domain.HarnessClaudeCode)
+	if err != nil {
+		t.Fatalf("standing instructions for the Claude Code part worker: %v", err)
+	}
+	language := ladotask.ResponseLanguageSection(domain.LadoResponseLanguageKorean)
+	for _, want := range []string{
+		"## LADO recheck after a context summary",
+		"Response language: write everything you say to the developer in " + domain.LadoResponseLanguageKorean.Name() + ".",
+		"part `a`", "Step 1: Add the login route", "`src/a/**`",
+		"`.github/**`", "`deploy/*.yaml`",
+		filepath.ToSlash(planFile), string(rev),
+	} {
+		if !strings.Contains(section.Recheck, want) {
+			t.Errorf("Claude Code part worker's recheck lacks %q:\n%s", want, section.Recheck)
+		}
+	}
+	for _, unwanted := range []string{"`web/**`", "Build the login screen"} {
+		if strings.Contains(section.Recheck, unwanted) {
+			t.Errorf("Claude Code part worker's recheck names part b's %q:\n%s", unwanted, section.Recheck)
+		}
+	}
+	if strings.Contains(section.Text, "## LADO recheck after a context summary") || !strings.HasSuffix(section.Text, language) {
+		t.Errorf("Claude Code part worker's text has the block or does not end with the language section:\n%s", section.Text)
+	}
+
+	codex := partWorker(domain.HarnessCodex)
+	section, err = sessions.prompt(ctx, domain.KindWorker, "mer", codex, domain.HarnessCodex)
+	if err != nil {
+		t.Fatalf("standing instructions for the Codex part worker: %v", err)
+	}
+	_, last, ok := strings.Cut(section.Text, "## LADO recheck after a context summary")
+	if !ok || !strings.HasSuffix(last, "\n\n"+language) {
+		t.Fatalf("Codex part worker's text does not hold the block right before the language section:\n%s", section.Text)
+	}
+	inText := strings.TrimSuffix(last, "\n\n"+language)
+	if strings.Contains(inText, "Response language:") || strings.Contains(inText, "\n\n## ") || !strings.Contains(inText, "`src/a/**`") || !strings.Contains(inText, "`.github/**`") {
+		t.Errorf("Codex part worker's block = %q; want the part's paths and protected paths without the language line", inText)
 	}
 }

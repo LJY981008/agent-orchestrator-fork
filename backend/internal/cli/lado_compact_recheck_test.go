@@ -23,6 +23,7 @@ type recheckHookEnv struct {
 	block     string // "" writes no recheck file
 	plan      bool   // AO_LADO_PLAN_WORKER=1
 	worker    bool   // the LADO execution worker env
+	orch      bool   // AO_LADO_ORCHESTRATOR=1 (#134's issue guard)
 }
 
 // runRecheckHook runs AO's hook with a recheck file in the session's prompt
@@ -41,6 +42,11 @@ func runRecheckHook(t *testing.T, env recheckHookEnv) string {
 	t.Setenv(domain.LadoPlanWorkerEnv, plan)
 	t.Setenv(domain.LadoWorkerEnv, worker)
 	t.Setenv(domain.LadoBaseBranchesEnv, "")
+	orch := ""
+	if env.orch {
+		orch = "1"
+	}
+	t.Setenv(domain.LadoOrchestratorEnv, orch)
 	cfg := setConfigEnv(t)
 	srv, _ := activityServer(t, http.StatusOK, `{"ok":true}`)
 	writeRunFileFor(t, cfg, srv)
@@ -82,12 +88,14 @@ func compactPayload(source string) string {
 
 // After a compact, a Claude Code session's SessionStart hook writes exactly
 // one JSON value: the recheck block as additionalContext. Plan workers and
-// execution workers get it the same way.
+// execution workers get it the same way, and so do LADO orchestrators,
+// whose issue guard (#134) writes nothing at a session start.
 func TestRecheckHookSendsTheBlockAfterACompact(t *testing.T) {
 	cases := map[string]recheckHookEnv{
-		"session":          {},
-		"plan worker":      {plan: true},
-		"execution worker": {worker: true},
+		"session":           {},
+		"plan worker":       {plan: true},
+		"execution worker":  {worker: true},
+		"LADO orchestrator": {orch: true},
 	}
 	for name, env := range cases {
 		t.Run(name, func(t *testing.T) {
