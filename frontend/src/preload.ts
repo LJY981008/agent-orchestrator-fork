@@ -9,6 +9,7 @@ import {
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
+	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
@@ -22,6 +23,8 @@ import {
 	type LadoPresenceApplyDbChangesResult,
 	type LadoPresenceApproveRequest,
 	type LadoPresenceApproveResult,
+	type LadoPresenceAutomationAllowancesRequest,
+	type LadoPresenceAutomationAllowancesResult,
 	type LadoPresenceCheckCommand,
 	type LadoPresenceChecksResult,
 	type LadoPresenceClaudeChromeRequest,
@@ -1370,6 +1373,13 @@ const api = {
 					prUrl: request.prUrl,
 					phase: request.phase,
 				} satisfies LadoPresenceApplyDbChangesRequest) as Promise<LadoPresenceApplyDbChangesResult | null>,
+			// A LADO mode automation's extra allowances (#135); only the id and
+			// the list cross, and main shows what changes before signing.
+			changeAutomationAllowances: (request: LadoPresenceAutomationAllowancesRequest) =>
+				ipcRenderer.invoke(LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL, {
+					automationId: request.automationId,
+					allowances: request.allowances.map((entry) => ({ kind: entry.kind, value: entry.value })),
+				} satisfies LadoPresenceAutomationAllowancesRequest) as Promise<LadoPresenceAutomationAllowancesResult | null>,
 		},
 	},
 };

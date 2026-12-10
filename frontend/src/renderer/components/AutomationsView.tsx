@@ -113,6 +113,10 @@ import {
 import { AUTOMATION_TEMPLATES, type AutomationTemplateID, type AutomationUseCase } from "../lib/automation-templates";
 import { automationPromptLengthBucket, captureRendererEvent } from "../lib/telemetry";
 import { cn } from "../lib/utils";
+// LADO fork: a LADO mode project's automation run mode and extra allowances (#135).
+import { LadoAutomationAccessField, useLadoAutomationAccessDraft, useSaveLadoAutomationAccess } from "./lado/LadoAutomationAccessField";
+import { LadoAutomationAllowancesSection } from "./lado/LadoAutomationAllowancesSection";
+import type { LadoAutomationAccessValue } from "../lib/lado-automations";
 
 type StatusFilter = "all" | "enabled" | "paused";
 type SortOrder = "nextRun" | "name" | "created";
@@ -248,6 +252,7 @@ export function AutomationsView() {
 	// The selected row's key: local:<id> or cloud:<id>.
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [actionError, setActionError] = useState<string | null>(null);
+	const saveLadoAccess = useSaveLadoAutomationAccess(setActionError); // LADO fork
 	const cloudItems = cloud.available ? cloud.data : undefined;
 	const automations = useMemo(() => [...(query.data ?? []).map(listLocal), ...(cloudItems ?? []).map(listCloud)], [query.data, cloudItems]);
 	// A cloud automation's project that the loaded project list lacks (deleted:
@@ -450,17 +455,18 @@ export function AutomationsView() {
 					runNowPending={runNow.isPending} onRunNow={() => void runAutomationNow(selected.local!)} />
 			) : null}
 			</main>
-			<AutomationFormDialog initialTemplateId={starter} open={createOpen} workspaces={workspaces} harnesses={harnesses} cloudOrgId={cloud.available ? cloud.orgId : undefined} cloudHarnesses={chatHarnesses} connectedCloudHarnesses={connectedCloudHarnesses} busy={create.isPending || createCloud.isPending} error={create.error?.message ?? cloudAutomationErrorMessage(createCloud.error, t, { harness: createCloud.variables?.harness, saving: true })} onOpenChange={(open) => { setCreateOpen(open); if (!open) createCloud.reset(); }} onSubmit={async (input) => {
+			<AutomationFormDialog initialTemplateId={starter} open={createOpen} workspaces={workspaces} harnesses={harnesses} cloudOrgId={cloud.available ? cloud.orgId : undefined} cloudHarnesses={chatHarnesses} connectedCloudHarnesses={connectedCloudHarnesses} busy={create.isPending || createCloud.isPending} error={create.error?.message ?? cloudAutomationErrorMessage(createCloud.error, t, { harness: createCloud.variables?.harness, saving: true })} onOpenChange={(open) => { setCreateOpen(open); if (!open) createCloud.reset(); }} onSubmit={async (input, lado) => {
 				if (input.runsOn === "cloud") {
 					// A cloud run is unattended: trusted mode, the default time limit.
 					await createCloud.mutateAsync({ projectId: input.projectId!, displayName: input.displayName!, prompt: input.prompt!, harness: input.harness!, ...(input.model ? { model: input.model } : {}), ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}), timezone: input.timezone!, rrule: input.rrule, mode: "trusted", maxRuntimeMinutes: 60, deleteSessionOnComplete: input.deleteSessionOnComplete ?? true, enabled: true });
 				} else {
 					const { runsOn: _runsOn, ...body } = input;
-					await create.mutateAsync(body as CreateAutomationInput);
+					const created = await create.mutateAsync(body as CreateAutomationInput);
+					if (lado?.access) await saveLadoAccess(created.id, lado.access);
 				}
 				setCreateOpen(false);
 			}} />
-			<AutomationFormDialog open={Boolean(editTarget)} automation={editTarget ?? undefined} workspaces={workspaces} harnesses={harnesses} busy={update.isPending} error={update.error?.message ?? null} onOpenChange={(open) => { if (!open) setEditTarget(null); }} onSubmit={async (input) => { if (!editTarget || input.runsOn !== "local") return; const { runsOn: _runsOn, ...body } = input; await update.mutateAsync({ id: editTarget.id, body }); setEditTarget(null); }} />
+			<AutomationFormDialog open={Boolean(editTarget)} automation={editTarget ?? undefined} workspaces={workspaces} harnesses={harnesses} busy={update.isPending} error={update.error?.message ?? null} onOpenChange={(open) => { if (!open) setEditTarget(null); }} onSubmit={async (input, lado) => { if (!editTarget || input.runsOn !== "local") return; const { runsOn: _runsOn, ...body } = input; await update.mutateAsync({ id: editTarget.id, body }); await saveLadoAccess(editTarget.id, lado?.access); setEditTarget(null); }} />
 			<AutomationFormDialog open={Boolean(cloudEditTarget)} cloudAutomation={cloudEditTarget ?? undefined} cloudProjectName={cloudEditTarget ? projectName(cloudEditTarget.projectId) : undefined} cloudOrgId={cloud.orgId} cloudUserId={cloud.userId} cloudHarnesses={chatHarnesses} connectedCloudHarnesses={connectedCloudHarnesses} workspaces={workspaces} harnesses={harnesses} busy={updateCloud.isPending} error={cloudAutomationErrorMessage(updateCloud.error, t, { harness: updateCloud.variables?.body.harness ?? cloudEditTarget?.harness, saving: true })} onOpenChange={(open) => { if (!open) { setCloudEditTarget(null); updateCloud.reset(); } }} onSubmit={async (input) => {
 				if (!cloudEditTarget || input.runsOn !== "cloud") return;
 				// Only what changed: any change makes the automation run as the editor, so
@@ -811,6 +817,7 @@ function AutomationDetails({ item, projectName, busy, runNowPending, onClose, on
 					<h3 className={FORM_CAPTION_CLASS}>{t("automations.field.eachRun")}</h3>
 					<p className="text-sm text-foreground">{t(item.continueSession ? "automations.eachRun.continue" : "automations.eachRun.fresh")}</p>
 				</section>
+				<LadoAutomationAllowancesSection automation={item} />
 				<section className="flex flex-col gap-1">
 					<h3 className={FORM_CAPTION_CLASS}>{t("automations.runs.title")}</h3>
 					{runs.isLoading ? (
@@ -1110,7 +1117,8 @@ type AutomationFormDialogProps = {
 	busy: boolean;
 	error: string | null;
 	onOpenChange: (open: boolean) => void;
-	onSubmit: (input: AutomationFormSubmit) => Promise<void>;
+	/** lado carries a LADO mode project's changed run mode apart from the AO body (LADO fork). */
+	onSubmit: (input: AutomationFormSubmit, lado?: { access?: LadoAutomationAccessValue }) => Promise<void>;
 };
 
 type AutomationField = "projectId" | "name" | "prompt" | "time" | "hour" | "minute" | "monthDay";
@@ -1154,6 +1162,7 @@ function AutomationFormDialog({
 	const [projectId, setProjectId] = useState("");
 	const projectDefaults = useProjectWorkerDefaults(open && !isCloud ? daemonProjectId(automation?.projectId || projectId) : "");
 	const projectDefaultWorker = projectDefaults.harness;
+	const ladoAccess = useLadoAutomationAccessDraft({ open, local: !isCloud, projectId: automation?.projectId || projectId, automationId: automation?.id }); // LADO fork
 	const [name, setName] = useState("");
 	const nameRef = useRef<HTMLInputElement>(null);
 	const projectRef = useRef<HTMLButtonElement>(null);
@@ -1442,7 +1451,7 @@ function AutomationFormDialog({
 							...(hookSecret || !hookHeader.trim() ? { hookSecret } : {}),
 						}
 					: scheduleChanged ? { rrule: nextRRule } : {}),
-			});
+			}, ladoAccess.changed ? { access: ladoAccess.changed } : undefined);
 		} catch (error) {
 			if (!funnel) throw error;
 			// The dialog already renders the mutation's error, so letting this
@@ -1817,6 +1826,7 @@ function AutomationFormDialog({
 							</Field>
 							<p className={onboardingFieldHintClass}>{t(continueSession ? "automations.eachRun.continueHint" : "automations.eachRun.freshHint")}</p>
 						</section>
+						<LadoAutomationAccessField draft={ladoAccess} disabled={busy} />
 						{rebindsToEditor && cloudHarness ? <p className={onboardingFieldHintClass}>{t("automations.cloud.rebindNotice", { agent: agentLabel(cloudHarness) })}</p> : null}
 						{error ? <p role="alert" className={onboardingFieldErrorClass}>{error}</p> : null}
 						{nextRun ? (

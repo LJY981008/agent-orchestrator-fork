@@ -1,8 +1,9 @@
 // LADO fork: query hooks for LADO's project settings, issue-backed tasks, plans,
 // approvals, rules, runs, their verification and integration, branch
 // protection, project knowledge, the dispatch settings, and the worker watch:
-// usage, alerts and their settings, the production log watch (issue #87), and
-// production database changes (issue #97).
+// usage, alerts and their settings, the production log watch (issue #87),
+// production database changes (issue #97), and how an automation runs in a
+// LADO mode project (issue #135).
 // Rule changes
 // that can reach approved tasks go through useLadoRuleChange (lib/lado-rules.ts).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -122,6 +123,12 @@ import {
 	type LadoDBChangePhase,
 	type LadoDBChangeSettingsInput,
 } from "../lib/lado-db-changes";
+import {
+	fetchLadoAutomationAccess,
+	ladoAutomationAccessQueryKey,
+	updateLadoAutomationAccess,
+	type LadoAutomationAccessValue,
+} from "../lib/lado-automations";
 import {
 	fetchLadoProjectStageAgents,
 	fetchLadoStageAgents,
@@ -1001,6 +1008,32 @@ export function useApplyLadoDBChanges(projectId: string, sessionId: string) {
 			void queryClient.invalidateQueries({ queryKey: ladoDBChangeExecutionQueryKey(sessionId) });
 			void queryClient.invalidateQueries({ queryKey: ladoDBChangeSummariesQueryKey(projectId) });
 		},
+		retry: false,
+	});
+}
+
+/**
+ * How an automation runs in a LADO mode project (#135): its access and the
+ * extra allowances of its read-only sessions. Read only where they take
+ * effect: a local automation of a project in LADO mode.
+ */
+export function useLadoAutomationAccess(automationId: string | undefined, enabled = true) {
+	return useQuery({
+		queryKey: ladoAutomationAccessQueryKey(automationId ?? ""),
+		queryFn: () => fetchLadoAutomationAccess(automationId ?? ""),
+		enabled: Boolean(automationId) && enabled,
+		staleTime: 30_000,
+		retry: false,
+	});
+}
+
+/** Changes an automation's access; writes makes LADO mode refuse to start it. */
+export function useUpdateLadoAutomationAccess() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: ({ automationId, access }: { automationId: string; access: LadoAutomationAccessValue }) =>
+			updateLadoAutomationAccess(automationId, access),
+		onSuccess: (view) => queryClient.setQueryData(ladoAutomationAccessQueryKey(view.automationId), view),
 		retry: false,
 	});
 }
