@@ -957,6 +957,8 @@ func (c *commandContext) runHook(ctx context.Context, agent, event string) error
 	if shouldEmitSessionStartContext(agent, event) {
 		c.emitSessionStartContext(agent, event, sessionID)
 	}
+	// LADO fork (#121): the recheck block after a compact (lado_compact_recheck.go).
+	c.emitLadoCompactRecheck(agent, event, sessionID, payload)
 	if domain.AgentHarness(agent) == domain.HarnessClaudeCode && ladoPlanWorkerSession() { // LADO fork: plan workers are read-only
 		if done, err := answerLadoPlanWorker(c.deps.Out, event, payload); err != nil || done {
 			return err
