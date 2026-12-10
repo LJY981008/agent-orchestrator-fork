@@ -154,6 +154,16 @@ func (s *Service) dispatch(ctx context.Context, store schedulerStore, run domain
 	if run.Prompt != "" {
 		prompt = run.Prompt
 	}
+	cfg := ports.SpawnConfig{
+		ProjectID: definition.ProjectID, Kind: definition.Kind, Harness: definition.Harness,
+		AgentConfig:    ports.AgentConfig{Model: definition.Model, Mode: definition.Mode, Effort: definition.Effort},
+		EffortOverride: definition.Model != "" || definition.Effort != "",
+		Prompt:         prompt, DisplayName: definition.DisplayName, DisplayNameExplicit: definition.DisplayName != "", AutomationRunID: &run.ID,
+		AutomationID: definition.ID, ManualStart: run.Manual,
+	}
+	if settled, err := s.ladoPreflight(ctx, store, run, cfg, now); settled { // LADO fork (#135)
+		return err
+	}
 	if id, ok := s.lastRunSession(ctx, store, definition); ok {
 		if err := s.spawner.SendWithClientMessageID(ctx, id, prompt, string(run.ID)); err != nil {
 			_, markErr := store.FailAutomationRun(context.WithoutCancel(ctx), run.ID, runError(err), now)
@@ -172,13 +182,7 @@ func (s *Service) dispatch(ctx context.Context, store schedulerStore, run domain
 			return errors.Join(err, releaseErr)
 		}
 	}
-	session, _, _, spawnErr := s.spawner.Spawn(ctx, ports.SpawnConfig{
-		ProjectID: definition.ProjectID, Kind: definition.Kind, Harness: definition.Harness,
-		AgentConfig:    ports.AgentConfig{Model: definition.Model, Mode: definition.Mode, Effort: definition.Effort},
-		EffortOverride: definition.Model != "" || definition.Effort != "",
-		Prompt:         prompt, DisplayName: definition.DisplayName, DisplayNameExplicit: definition.DisplayName != "", AutomationRunID: &run.ID,
-		AutomationID: definition.ID, ManualStart: run.Manual,
-	})
+	session, _, _, spawnErr := s.spawner.Spawn(ctx, cfg)
 	if spawnErr != nil {
 		var apiError *apierr.Error
 		if session, ok, lookupErr := store.GetSessionByAutomationRunID(context.WithoutCancel(ctx), run.ID); lookupErr != nil {
@@ -199,7 +203,7 @@ func (s *Service) dispatch(ctx context.Context, store schedulerStore, run domain
 		}
 		// A paused project fails this occurrence rather than re-queueing it: the
 		// pause holds until a person starts a session or changes its settings.
-		permanent := errors.As(spawnErr, &apiError) && (apiError.Kind == apierr.KindInvalid || apiError.Kind == apierr.KindNotFound || apiError.Code == "AUTO_SPAWN_PAUSED")
+		permanent := errors.As(spawnErr, &apiError) && (apiError.Kind == apierr.KindInvalid || apiError.Kind == apierr.KindNotFound || apiError.Code == "AUTO_SPAWN_PAUSED") || ladoRefusal(spawnErr) // LADO fork (#135)
 		// A Run now ends on its first launch error, which stays on the run: its
 		// failures never count toward the automatic-start pause and it is never
 		// superseded, so a retry would repeat every pass and hold back the
@@ -261,6 +265,9 @@ func (s *Service) closeLastRunOrchestrator(ctx context.Context, store schedulerS
 }
 
 func (s *Service) continuable(ctx context.Context, definition domain.Automation, session domain.SessionRecord) (bool, error) {
+	if !s.ladoContinuable(ctx, session.ID) { // LADO fork (#135): before lastRunSession resumes it
+		return false, nil
+	}
 	if !definition.ContinueSession || session.IsTerminated || session.Kind != definition.Kind || domain.NormalizeSessionMode(session.Mode) != domain.SessionModeChat {
 		return false, nil
 	}

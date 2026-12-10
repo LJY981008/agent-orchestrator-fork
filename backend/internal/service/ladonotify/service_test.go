@@ -27,6 +27,10 @@ type fakeStore struct {
 	alerts    []domain.LadoAlert
 	// alertsSince is the time the last alert read started from.
 	alertsSince time.Time
+	automations []domain.LadoAutomationFailureNoticeFact
+	// automationsSince is the time the last automation failure read
+	// started from.
+	automationsSince time.Time
 }
 
 func (f *fakeStore) LadoNoticeSince(context.Context) (time.Time, error) { return f.since, nil }
@@ -105,6 +109,19 @@ func (f *fakeStore) ListLadoAlertsSince(_ context.Context, since time.Time) ([]d
 	var out []domain.LadoAlert
 	for _, a := range f.alerts {
 		if !a.CreatedAt.Before(since) {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) ListLadoAutomationFailureNoticeFacts(_ context.Context, since time.Time) ([]domain.LadoAutomationFailureNoticeFact, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.automationsSince = since
+	var out []domain.LadoAutomationFailureNoticeFact
+	for _, a := range f.automations {
+		if !a.FinishedAt.Before(since) {
 			out = append(out, a)
 		}
 	}
@@ -322,5 +339,57 @@ func TestTickMovesWatchAlertsToTheOutboxOnce(t *testing.T) {
 		if n.ProjectID != "demo" || !strings.HasPrefix(n.Key, "alert:") {
 			t.Fatalf("notice %+v, want project demo and an alert key", n)
 		}
+	}
+}
+
+// A failed automation run of a project in LADO mode becomes one line to its
+// orchestrator, with the automation's name and the run's reason, once; a
+// failure older than a day is not read (#135).
+func TestTickTellsFailedAutomationRunsOnce(t *testing.T) {
+	f := newFixture()
+	f.now = t0.Add(48 * time.Hour)
+	f.store.automations = []domain.LadoAutomationFailureNoticeFact{
+		{RunID: "automation-run-1", AutomationID: "automation-1", AutomationName: "아침 점검", ProjectID: "demo",
+			ErrorMessage: "LADO_AUTOMATION_REFUSED (writes): This project is in LADO mode.", FinishedAt: f.now.Add(-time.Minute)},
+		{RunID: "automation-run-0", AutomationID: "automation-1", AutomationName: "아침 점검", ProjectID: "demo",
+			ErrorMessage: "old", FinishedAt: f.now.Add(-30 * time.Hour)},
+	}
+	f.tick(t)
+	if want := f.now.Add(-domain.LadoNoticeKeep); !f.store.automationsSince.Equal(want) {
+		t.Fatalf("automation failures read from %v, want %v", f.store.automationsSince, want)
+	}
+	adds := f.store.adds
+	f.tick(t)
+	if f.store.adds != adds {
+		t.Fatalf("the second tick queued %d automation notices again", f.store.adds-adds)
+	}
+	if len(f.store.notices) != 1 {
+		t.Fatalf("notices = %+v, want one", f.store.notices)
+	}
+	n := f.store.notices[0]
+	want := domain.LadoNoticeAutomationFailedIn(domain.LadoResponseLanguageKorean, "아침 점검", "LADO_AUTOMATION_REFUSED (writes): This project is in LADO mode.")
+	if n.ProjectID != "demo" || n.Key != "automation_failed:automation-run-1" || n.Text != want {
+		t.Fatalf("notice = %+v, want %q to demo", n, want)
+	}
+	if !strings.Contains(n.Text, "아침 점검") || !strings.Contains(n.Text, "writes") {
+		t.Fatalf("notice text %q, want the name and the reason", n.Text)
+	}
+	f.now = f.now.Add(quietFor)
+	f.tick(t)
+	if got := f.orch.sent; len(got) != 1 || got[0] != want {
+		t.Fatalf("sent = %q, want the line to the orchestrator", got)
+	}
+}
+
+// An automation without a name is told by its id.
+func TestAutomationFailureNoticeNamesUnnamedAutomationByID(t *testing.T) {
+	f := newFixture()
+	f.orch.live = false
+	f.store.automations = []domain.LadoAutomationFailureNoticeFact{
+		{RunID: "automation-run-1", AutomationID: "automation-9", ProjectID: "demo", ErrorMessage: "boom", FinishedAt: f.now.Add(-time.Minute)},
+	}
+	f.tick(t)
+	if got := f.store.texts(false); len(got) != 1 || !strings.Contains(got[0], "automation-9") {
+		t.Fatalf("notices = %q, want the automation id", got)
 	}
 }

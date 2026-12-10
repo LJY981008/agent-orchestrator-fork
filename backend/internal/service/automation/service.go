@@ -54,6 +54,7 @@ type Service struct {
 	clock     func() time.Time
 	newID     func() string
 	kick      chan struct{}
+	ladoGate  LadoGate // LADO fork (#135): lado_gate.go
 }
 
 // New constructs the daemon-owned automation service.
