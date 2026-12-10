@@ -3730,6 +3730,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/projects/{projectId}/workspace-assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the non-repository folders a new session of a workspace project gets, by the rule session start uses: the registered folders of a workspace that has them, otherwise the top-level non-repository folders the root repository ignores, without folders named in symlinks and common build output names. A project that is not a workspace answers applies false and no folders */
+        get: operations["getLadoWorkspaceAssets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/queue": {
         parameters: {
             query?: never;
@@ -15467,6 +15484,25 @@ export interface components {
             taskCostCents: null | number;
             /** @description Let LADO send its two fixed wake messages to the workers: the limit resume and the stall nudge. */
             wakeEnabled: null | boolean;
+        };
+        LadoWorkspaceAssetFolderResponse: {
+            /** @description The workspaceAssets exclude list leaves the whole folder out of the copy. */
+            excluded: boolean;
+            /** @description The folder relative to the workspace root, with forward slashes. */
+            path: string;
+            /**
+             * @description registered: a folder the workspace registered before AO stopped recording plain folders; it is copied as before. ignored: a top-level folder the root repository ignores; it is copied only when the session branch's .gitignore ignores it too.
+             * @enum {string}
+             */
+            source: "registered" | "ignored";
+        };
+        LadoWorkspaceAssetsResponse: {
+            /** @description False for a project that is not a workspace: asset folders are copied into workspace sessions only, and folders is empty. */
+            applies: boolean;
+            /** @description The folders by path, always an array. A workspace with registered folders lists those; one without lists the top-level non-repository folders its root repository ignores, leaving out folders named in symlinks and common build output names. */
+            folders: components["schemas"]["LadoWorkspaceAssetFolderResponse"][];
+            /** @description The project. */
+            projectId: string;
         };
         LaunchSessionDeviceRequest: {
             /** @description Bundle identifier (iOS) or package name (Android). */
@@ -32829,6 +32865,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoWorkspaceAssets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoWorkspaceAssetsResponse"];
                 };
             };
             /** @description Not Found */
