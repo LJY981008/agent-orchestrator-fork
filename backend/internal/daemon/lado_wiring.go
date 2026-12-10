@@ -55,6 +55,10 @@ func wireLado(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGateTarg
 	if gardens, ok := knowledge.(ladogate.Gardens); ok {
 		gate.SetGardens(gardens)
 	}
+	// Issue #135: automations of a project in LADO mode start as read-only
+	// workers, by their LADO access and the project's worker harness.
+	gate.SetAutomations(store)
+	gate.SetProjects(store)
 	sessions.SetWorkGate(gate)
 	chat.SetWorkGate(gate)
 	sessions.SetLadoPrompt(ladotask.PromptSource{Settings: store, Sessions: store, Policies: store, Rules: store, Knowledge: knowledge, DBChanges: store, Log: log}.Standing)

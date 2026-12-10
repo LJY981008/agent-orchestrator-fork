@@ -25,6 +25,12 @@ func (m *Manager) SetWorkGate(gate ports.WorkGate) {
 	m.workGate = gate
 }
 
+// LadoWorkGate returns the installed worker gate, nil when none is. The
+// daemon hands it to the automation scheduler (issue #135).
+func (m *Manager) LadoWorkGate() ports.WorkGate {
+	return m.workGate
+}
+
 // LadoPromptSection returns LADO's section of a session's standing
 // instructions, with empty Text when LADO adds none: an orchestrator's in a
 // project in LADO mode, the rules text of a worker LADO dispatched, and the

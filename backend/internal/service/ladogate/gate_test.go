@@ -163,15 +163,25 @@ func TestAuthorizeSpawnRefusesEveryWorkerPathInALadoProject(t *testing.T) {
 	}
 }
 
+// Issue #135: an automation in a LADO project starts only as a read-only
+// worker (automation_test.go); one that names no automation, and an
+// orchestrator, are still refused.
 func TestAuthorizeSpawnRefusesAutomationsInALadoProject(t *testing.T) {
 	gate := newGate(ladoProject(), fakeSessions{})
 	run := domain.AutomationRunID("run-1")
-	for _, kind := range []domain.SessionKind{domain.KindWorker, domain.KindOrchestrator} {
-		t.Run(string(kind), func(t *testing.T) {
+	for _, tc := range []struct {
+		kind   domain.SessionKind
+		reason string
+	}{
+		{domain.KindWorker, domain.LadoAutomationRefusedUnknown},
+		{domain.KindOrchestrator, domain.LadoAutomationRefusedOrchestrator},
+	} {
+		t.Run(string(tc.kind), func(t *testing.T) {
 			err := gate.AuthorizeSpawn(context.Background(), ports.SpawnConfig{
-				ProjectID: "lado", Kind: kind, Prompt: "nightly", AutomationRunID: &run,
+				ProjectID: "lado", Kind: tc.kind, Prompt: "nightly", AutomationRunID: &run,
 			})
 			requireRefusal(t, err, "LADO_AUTOMATION_REFUSED")
+			requireAutomationRefusal(t, err, tc.reason)
 		})
 	}
 }
