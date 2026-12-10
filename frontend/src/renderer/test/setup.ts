@@ -682,6 +682,7 @@ if (typeof window !== "undefined") {
 				changeClaudeChrome: async () => null,
 				changeDbChanges: async () => null,
 				applyDbChanges: async () => null,
+				changeAutomationAllowances: async () => null,
 			},
 		},
 	};
