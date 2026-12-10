@@ -401,6 +401,8 @@ func seedLadoRecheckRun(t *testing.T, store *sqlite.Store, cfg config.Config, at
 // language section, which stays last.
 func TestLadoSetupWiringRecheckBlock(t *testing.T) {
 	ctx := context.Background()
+	// wireLadoWork installs the GitLab host hub; keep it to this test.
+	useLadoStoredTokens(t, nil)
 	cfg := config.Config{DataDir: t.TempDir(), StateDir: t.TempDir()}
 	store := sqlitetest.MustOpen(t)
 	at := time.Now().UTC().Truncate(time.Second)
