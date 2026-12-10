@@ -310,6 +310,10 @@ var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, n
 	"ControllersLadoChatRetentionRunResponse":      "LadoChatRetentionRunResponse",
 	"ControllersUpdateLadoChatRetentionRequest":    "UpdateLadoChatRetentionRequest",
 	"ControllersConfirmLadoChatRetentionRequest":   "ConfirmLadoChatRetentionRequest",
+
+	// The workspace asset folder list (issues #22, #137).
+	"ControllersLadoWorkspaceAssetsResponse":      "LadoWorkspaceAssetsResponse",
+	"ControllersLadoWorkspaceAssetFolderResponse": "LadoWorkspaceAssetFolderResponse",
 }
 
 func ladoOperations() []operation {
@@ -696,7 +700,7 @@ func ladoOperations() []operation {
 			reqBody:    controllers.WriteLadoKnowledgeNoteRequest{},
 			resps:      ladoResps(http.StatusOK, controllers.LadoKnowledgeNoteResponse{}, http.StatusBadRequest, http.StatusNotFound, http.StatusConflict),
 		},
-	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations())...)
+	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoWorkspaceAssetOperations())...)
 }
 
 // ladoSetupOperations are the local setup routes (step 7 plan §13). Routes
@@ -1003,6 +1007,19 @@ func ladoChatRetentionOperations() []operation {
 			method: http.MethodDelete, path: "/api/v1/lado/chat-retention/compact", id: "cancelLadoChatRetentionCompact", tag: "lado",
 			summary: "Take back the request to make the database file smaller; nothing happens without one",
 			resps:   ladoResps(http.StatusOK, state),
+		},
+	}
+}
+
+// ladoWorkspaceAssetOperations are the routes of the workspace asset folder
+// list (issues #22, #137).
+func ladoWorkspaceAssetOperations() []operation {
+	return []operation{
+		{
+			method: http.MethodGet, path: "/api/v1/lado/projects/{projectId}/workspace-assets", id: "getLadoWorkspaceAssets", tag: "lado",
+			summary:    "List the non-repository folders a new session of a workspace project gets, by the rule session start uses: the registered folders of a workspace that has them, otherwise the top-level non-repository folders the root repository ignores, without folders named in symlinks and common build output names. A project that is not a workspace answers applies false and no folders",
+			pathParams: []any{controllers.LadoProjectIDParam{}},
+			resps:      ladoResps(http.StatusOK, controllers.LadoWorkspaceAssetsResponse{}, http.StatusNotFound),
 		},
 	}
 }
