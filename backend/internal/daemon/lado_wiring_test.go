@@ -84,6 +84,19 @@ func TestWireLadoInstallsOneGateOnEverySendAndSpawnPath(t *testing.T) {
 	if !errors.As(err, &apiErr) || apiErr.Code != "LADO_TASK_REQUIRED" {
 		t.Fatalf("worker spawn without a grant = %v, want LADO_TASK_REQUIRED", err)
 	}
+	// Issue #135: the gate reads automations' LADO access from the store, so a
+	// read-only Claude Code automation worker starts and an orchestrator
+	// automation does not.
+	run := domain.AutomationRunID("run-1")
+	automation := ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessClaudeCode, AutomationRunID: &run, AutomationID: "auto-1"}
+	if err := sessions.gate.AuthorizeSpawn(ctx, automation); err != nil {
+		t.Fatalf("read-only automation worker spawn = %v, want nil", err)
+	}
+	automation.Kind = domain.KindOrchestrator
+	err = sessions.gate.AuthorizeSpawn(ctx, automation)
+	if !errors.As(err, &apiErr) || apiErr.Code != domain.LadoAutomationRefusedCode || apiErr.Details["reason"] != domain.LadoAutomationRefusedOrchestrator {
+		t.Fatalf("orchestrator automation spawn = %v, want LADO_AUTOMATION_REFUSED (orchestrator)", err)
+	}
 }
 
 // LADO mode changes without a development flag: on at once, off only with

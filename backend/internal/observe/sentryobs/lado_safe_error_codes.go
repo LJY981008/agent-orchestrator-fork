@@ -7,6 +7,7 @@ package sentryobs
 var ladoSafeErrorCodes = map[string]struct{}{
 	"LADO_ALERTS_LOAD_FAILED":              {},
 	"LADO_ALERT_SEEN_FAILED":               {},
+	"LADO_AUTOMATION_CHECK_FAILED":         {},
 	"LADO_CLAUDE_CHROME_SAVE_FAILED":       {},
 	"LADO_CREDENTIALS_LOAD_FAILED":         {},
 	"LADO_CREDENTIAL_DELETE_FAILED":        {},
