@@ -10,6 +10,7 @@ package ladoqueue
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -230,41 +231,25 @@ func siblingStatus(state domain.LadoPartState) string {
 }
 
 // contractSection is the part prompt's contract section for part: the parts
-// of its phase in the plan, the parts of later phases, its own steps, the
-// contract and what to do with it. The phases come from the parsed plan, as
-// when the run started; the titles, steps and states from the run's parts.
-// A part the plan does not name gets the section without the parts.
+// beside it and those that start later (besideParts), its own steps, the
+// contract and what to do with it. A part the plan does not name gets the
+// section without the parts.
 func contractSection(plan domain.LadoPlan, contract string, part domain.LadoTaskPart, parts []domain.LadoTaskPart) string {
-	byID := map[string]domain.LadoTaskPart{}
-	for _, p := range parts {
-		byID[p.PartID] = p
-	}
 	var b strings.Builder
 	b.WriteString(partContractHeading + "\n\n")
-	b.WriteString("The plan below fixes a contract: what its parts agree on, such as types, APIs, schemas or messages, so that the parts of one phase can build both sides at the same time.\n\n")
+	b.WriteString("The plan below fixes a contract: what its parts agree on, such as types, APIs, schemas or messages, so that parts running at the same time can build both sides of it.\n\n")
 
 	waitBeside := false
-	if siblings, later, known := phaseParts(plan, part.PartID); known {
-		if len(siblings) == 0 {
-			b.WriteString("No other part runs in your phase.\n")
+	if beside, later, known := besideParts(plan, part, parts); known {
+		if len(beside) == 0 {
+			b.WriteString("No other part runs beside you.\n")
 		} else {
-			b.WriteString("The other parts of your phase:\n\n")
-			for _, sibling := range siblings {
-				title, steps := sibling.Title, sibling.Steps
-				state := domain.LadoPartState("")
-				if run, ok := byID[sibling.ID]; ok {
-					if run.Title != "" {
-						title = run.Title
-					}
-					if len(run.Steps) > 0 {
-						steps = run.Steps
-					}
-					state = run.State
-				}
-				if state != domain.LadoPartMerged {
+			b.WriteString("The parts beside you:\n\n")
+			for _, other := range beside {
+				if other.state != domain.LadoPartMerged {
 					waitBeside = true
 				}
-				fmt.Fprintf(&b, "- `%s` (%s): steps %s. %s\n", sibling.ID, clipBrief(title), briefStepList(steps), siblingStatus(state))
+				fmt.Fprintf(&b, "- `%s` (%s): steps %s. %s\n", other.id, clipBrief(other.title), briefStepList(other.steps), siblingStatus(other.state))
 			}
 		}
 		if len(later) > 0 {
@@ -316,25 +301,62 @@ func contractSection(plan domain.LadoPlan, contract string, part domain.LadoTask
 	return b.String()
 }
 
-// phaseParts are the plan's other parts in id's phase and the ids of the
-// parts in later phases, both in the plan's order. known is false when the
-// plan does not name id.
-func phaseParts(plan domain.LadoPlan, id string) (siblings []domain.LadoPlanPart, later []string, known bool) {
+// besidePart is another part of the run as the contract section names it.
+type besidePart struct {
+	id, title string
+	steps     []int
+	state     domain.LadoPartState
+}
+
+// besideParts sorts the plan's other parts for part's worker, in the plan's
+// order, by the run's parts as they are now. A part starts once the parts it
+// depends on are merged, whatever its phase, so beside are the parts not
+// merged and not waiting for an unmerged dependency, and the merged parts of
+// part's phase (from domain.LadoPartPhases, as when the run started); later
+// are the ids of the parts waiting for an unmerged dependency. The parts part
+// depends on are left out: they are merged into its branch. known is false
+// when the plan does not name part.
+func besideParts(plan domain.LadoPlan, part domain.LadoTaskPart, parts []domain.LadoTaskPart) (beside []besidePart, later []string, known bool) {
 	phases := domain.LadoPartPhases(plan.Parts)
-	mine, known := phases[id]
+	mine, known := phases[part.PartID]
 	if !known {
 		return nil, nil, false
 	}
-	for _, other := range plan.Parts {
-		if other.ID == id {
-			continue
-		}
-		switch phase := phases[other.ID]; {
-		case phase == mine:
-			siblings = append(siblings, other)
-		case phase > mine:
-			later = append(later, other.ID)
+	byID := map[string]domain.LadoTaskPart{}
+	for _, p := range parts {
+		byID[p.PartID] = p
+	}
+	deps := slices.Clone(part.DependsOn)
+	for _, p := range plan.Parts {
+		if p.ID == part.PartID {
+			deps = append(deps, p.DependsOn...)
 		}
 	}
-	return siblings, later, true
+	unmerged := func(id string) bool { return byID[id].State != domain.LadoPartMerged }
+	for _, other := range plan.Parts {
+		if other.ID == part.PartID || slices.Contains(deps, other.ID) {
+			continue
+		}
+		p := besidePart{id: other.ID, title: other.Title, steps: other.Steps}
+		if run, ok := byID[other.ID]; ok {
+			if run.Title != "" {
+				p.title = run.Title
+			}
+			if len(run.Steps) > 0 {
+				p.steps = run.Steps
+			}
+			p.state = run.State
+		}
+		switch {
+		case p.state == domain.LadoPartMerged:
+			if phases[other.ID] == mine {
+				beside = append(beside, p)
+			}
+		case (p.state == domain.LadoPartWaiting || p.state == "") && slices.ContainsFunc(other.DependsOn, unmerged):
+			later = append(later, other.ID)
+		default:
+			beside = append(beside, p)
+		}
+	}
+	return beside, later, true
 }

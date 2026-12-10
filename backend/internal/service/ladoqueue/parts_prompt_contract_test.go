@@ -97,13 +97,18 @@ func stepNumbers(steps []int) string {
 	return strings.Join(names, ", ")
 }
 
-// contractTestRun is the run's parts of a test plan, all running.
+// contractTestRun is the run's parts of a test plan just after it started:
+// the parts without dependencies running, the others waiting.
 func contractTestRun(parts []contractTestPart) []domain.LadoTaskPart {
 	run := make([]domain.LadoTaskPart, len(parts))
 	for i, part := range parts {
+		state := domain.LadoPartRunning
+		if len(part.dependsOn) > 0 {
+			state = domain.LadoPartWaiting
+		}
 		run[i] = domain.LadoTaskPart{
 			PartID: part.id, Title: part.title, Steps: part.steps, DependsOn: part.dependsOn,
-			AffectedPaths: []string{"backend/" + part.id + "/**"}, State: domain.LadoPartRunning, Position: i,
+			AffectedPaths: []string{"backend/" + part.id + "/**"}, State: state, Position: i,
 		}
 	}
 	return run
@@ -227,15 +232,52 @@ func TestPartPromptShowsTheContractAndSamePhaseParts(t *testing.T) {
 
 	t.Run("a later phase alone", func(t *testing.T) {
 		run := contractTestRun(parts)
+		for i := range 3 {
+			run[i].State = domain.LadoPartMerged
+		}
+		run[3].State = domain.LadoPartRunning
 		got := section(contractTestPrompt(plan, partByID(run, "wire"), run))
-		if !strings.Contains(got, "No other part runs in your phase.\n") {
-			t.Errorf("the wire part runs alone in its phase:\n%s", got)
+		if !strings.Contains(got, "No other part runs beside you.\n") {
+			t.Errorf("the wire part runs alone:\n%s", got)
 		}
 		if !strings.Contains(got, "Part `check` starts after the parts it depends on are merged; it is not running beside you, so do not wait for it.\n") {
 			t.Errorf("the check part is a later phase:\n%s", got)
 		}
-		if strings.Contains(got, "`store` (") || strings.Contains(got, "Do not wait for the parts beside you") {
-			t.Errorf("earlier phases are not beside it:\n%s", got)
+		if strings.Contains(got, "`store` (") || strings.Contains(got, "`ui` (") || strings.Contains(got, "Do not wait for the parts beside you") {
+			t.Errorf("merged parts of earlier phases are not beside it:\n%s", got)
+		}
+	})
+
+	// A part starts once the parts it depends on are merged, whatever its
+	// phase: c depends on a only, so it runs beside b once a is merged.
+	t.Run("a part of another phase running beside it", func(t *testing.T) {
+		parts := []contractTestPart{
+			{id: "a", title: "A", steps: []int{1}},
+			{id: "b", title: "B", steps: []int{2}},
+			{id: "c", title: "C", steps: []int{3}, dependsOn: []string{"a"}},
+		}
+		plan := contractTestPlan([]string{"One.", "Two.", "Three."}, parts, "## 계약\n\nX\n")
+		run := contractTestRun(parts)
+		run[0].State = domain.LadoPartMerged
+		run[2].State = domain.LadoPartRunning
+
+		got := section(contractTestPrompt(plan, partByID(run, "c"), run))
+		for _, want := range []string{
+			"- `b` (B): steps 2. It is being built beside you and is not in your branch.\n",
+			"Do not wait for the parts beside you and do not build their side",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("c's section lacks %q:\n%s", want, got)
+			}
+		}
+		if strings.Contains(got, "`a` (") || strings.Contains(got, "not running beside you") || strings.Contains(got, "No other part runs") {
+			t.Errorf("c depends on a, and b runs beside it:\n%s", got)
+		}
+
+		// b retried while c runs: c is beside b, not a part that starts later.
+		got = section(contractTestPrompt(plan, partByID(run, "b"), run))
+		if !strings.Contains(got, "- `c` (C): steps 3. It is being built beside you and is not in your branch.\n") || strings.Contains(got, "Part `c` starts after") {
+			t.Errorf("c runs beside b:\n%s", got)
 		}
 	})
 }
@@ -365,7 +407,7 @@ func TestPartContractSectionToleratesAMismatchedPlan(t *testing.T) {
 	if got == "" {
 		t.Fatal("a part the plan does not name still gets the contract")
 	}
-	for _, unwanted := range []string{"The other parts of your phase", "No other part runs", "start after", "starts after", "Step 0", "Step 99", "Step -1", "Do not wait for the parts beside you"} {
+	for _, unwanted := range []string{"The parts beside you", "No other part runs", "start after", "starts after", "Step 0", "Step 99", "Step -1", "Do not wait for the parts beside you"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("the section has %q:\n%s", unwanted, got)
 		}
