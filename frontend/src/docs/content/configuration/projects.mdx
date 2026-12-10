@@ -110,7 +110,7 @@ If you explicitly request Chat from an unsupported harness, spawning fails. An i
 
 Use `env`, `symlinks`, and `postCreate` for repeatable workspace setup. A failing `postCreate` command prevents the agent from starting, so keep setup commands deterministic. Symlink restrictions are described in [Configuration fields](#configuration-fields).
 
-Git projects also honor a `.worktreeinclude` file at the repository root, the same file Claude Code and the Codex app read. It uses `.gitignore` syntax. Each new session workspace gets its own copy of every file that matches it and that Git ignores, such as `.env`, so tracked files are never duplicated. Orchestrator reads the file from your source checkout, so it works even when `.worktreeinclude` itself is not committed. Copying runs after `symlinks` and before `postCreate`: a path listed in `symlinks` stays a link, existing workspace files are not overwritten, and symlinks in the source checkout are skipped.
+Git projects also honor a `.worktreeinclude` file at the repository root, the same file Claude Code and the Codex app read. It uses `.gitignore` syntax. Each new session workspace gets its own copy of every file that matches it and that Git ignores, such as `.env`, so tracked files are never duplicated. Orchestrator reads the file from your source checkout, so it works even when `.worktreeinclude` itself is not committed. Copying runs after `symlinks` and before `postCreate`: a path listed in `symlinks` stays a link, existing workspace files are not overwritten, and symlinks in the source checkout are skipped. Workspace projects also copy whole asset folders first; see [Workspace folders](#workspace-folders).
 
 Files that the session branch does not ignore are skipped. Add those paths to that branch's `.gitignore` if they are needed for setup. Temporary copies stay excluded from Git even if Orchestrator stops during copying.
 
@@ -188,7 +188,12 @@ Orchestrator chooses isolation from the project kind. Git projects use worktrees
 
 ### Workspace folders
 
-A workspace project copies its folders that are not Git repositories (assets) into every session workspace. Open **Project Settings → Scripts → Workspace folders** to choose what is left out of that copy and how links are handled, or set `workspaceAssets`:
+A workspace project copies some of its folders that are not Git repositories (assets) into every session workspace:
+
+- A workspace that registered plain folders in an earlier version of Orchestrator keeps copying exactly those registered folders, whether or not Git ignores them. Folders created later are not added.
+- Any other workspace, including every workspace registered or registered again now, copies the top-level folders that are not repositories and that its root repository ignores (the same "ignored only" rule as `.worktreeinclude`). When Orchestrator initializes the root itself, it already ignores every plain folder it found. Folders listed in `symlinks` stay links instead, and build output names (`dist`, `build`, `target`, `out`, `coverage`, `tmp`, `temp`, `.gradle`, `.idea`) are never discovered; list such a folder in `symlinks` to use it in sessions. The session branch's `.gitignore` must ignore a folder too: one it does not ignore is skipped and named in the daemon log, so a worker cannot commit it.
+
+The folder copy runs while the session workspace is created, before `symlinks` and `.worktreeinclude`; `.worktreeinclude` skips files that already exist. **Project Settings → Scripts → Workspace folders** lists the folders a new session gets. Choose there what is left out of that copy and how links are handled, or set `workspaceAssets`:
 
 ```json
 {
@@ -243,7 +248,7 @@ Keep the harness installed and signed in. Recovery may restore the session, work
 
 **The project does not appear in the dashboard.** Add it in the desktop app or run `ao project add --path /absolute/path/to/repo`. `ao start` opens the app; it does not register a repository. If the repository moved, remove and re-add it or relink it instead of editing `storageKey` manually.
 
-**The agent starts without environment variables.** List `.env` in the repository's `.worktreeinclude` to copy it into each session, or add it to `symlinks` to share one live file across sessions. Orchestrator copies nothing into worktrees unless one of these names the file.
+**The agent starts without environment variables.** List `.env` in the repository's `.worktreeinclude` to copy it into each session, or add it to `symlinks` to share one live file across sessions. Orchestrator copies nothing into worktrees unless one of these names the file, except that a workspace project copies its asset folders ([Workspace folders](#workspace-folders)); a folder listed in `symlinks` stays a link.
 
 **Setup fails before the agent starts.** Check `postCreate`. A failing command stops the session before the agent launches.
 

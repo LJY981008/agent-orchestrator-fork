@@ -316,6 +316,10 @@ var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, n
 	"ControllersLadoUpstreamSyncResponse":      "LadoUpstreamSyncResponse",
 	"ControllersLadoUpstreamCheckResponse":     "LadoUpstreamCheckResponse",
 	"ControllersUpdateLadoUpstreamSyncRequest": "UpdateLadoUpstreamSyncRequest",
+
+	// The workspace asset folder list (issues #22, #137).
+	"ControllersLadoWorkspaceAssetsResponse":      "LadoWorkspaceAssetsResponse",
+	"ControllersLadoWorkspaceAssetFolderResponse": "LadoWorkspaceAssetFolderResponse",
 }
 
 func ladoOperations() []operation {
@@ -702,7 +706,7 @@ func ladoOperations() []operation {
 			reqBody:    controllers.WriteLadoKnowledgeNoteRequest{},
 			resps:      ladoResps(http.StatusOK, controllers.LadoKnowledgeNoteResponse{}, http.StatusBadRequest, http.StatusNotFound, http.StatusConflict),
 		},
-	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoUpstreamSyncOperations())...)
+	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoUpstreamSyncOperations(), ladoWorkspaceAssetOperations())...)
 }
 
 // ladoSetupOperations are the local setup routes (step 7 plan §13). Routes
@@ -1037,6 +1041,19 @@ func ladoUpstreamSyncOperations() []operation {
 			summary:    "Check the upstream now, whatever the interval: count its new commits and the overlapping files, then open a sync issue and task or tell the orchestrator as a periodic check does",
 			pathParams: projectID,
 			resps:      ladoResps(http.StatusOK, state, http.StatusBadRequest, http.StatusNotFound),
+		},
+	}
+}
+
+// ladoWorkspaceAssetOperations are the routes of the workspace asset folder
+// list (issues #22, #137).
+func ladoWorkspaceAssetOperations() []operation {
+	return []operation{
+		{
+			method: http.MethodGet, path: "/api/v1/lado/projects/{projectId}/workspace-assets", id: "getLadoWorkspaceAssets", tag: "lado",
+			summary:    "List the non-repository folders a new session of a workspace project gets, by the rule session start uses: the registered folders of a workspace that has them, otherwise the top-level non-repository folders the root repository ignores, without folders named in symlinks and common build output names. A project that is not a workspace answers applies false and no folders",
+			pathParams: []any{controllers.LadoProjectIDParam{}},
+			resps:      ladoResps(http.StatusOK, controllers.LadoWorkspaceAssetsResponse{}, http.StatusNotFound),
 		},
 	}
 }

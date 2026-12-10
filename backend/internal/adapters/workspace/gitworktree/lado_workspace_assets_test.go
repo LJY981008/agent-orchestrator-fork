@@ -291,3 +291,146 @@ func TestLadoWorkspaceAssetsCopyFailureHasSummary(t *testing.T) {
 		t.Fatalf("error text changed: %v", err)
 	}
 }
+
+// LADO #137: folders discovered because the root repository ignores them
+// (RequireIgnored) are copied only when the session root ignores them too.
+
+// commitGitignore commits .gitignore to the root repository and pushes it, so
+// a session root started from origin/main has the same rules.
+func (f assetFixture) commitGitignore(t *testing.T, content string) {
+	t.Helper()
+	f.write(t, ".gitignore", content)
+	runGit(t, f.git, f.rootRepo, "add", ".gitignore")
+	runGit(t, f.git, f.rootRepo, "commit", "-m", "ignore workspace folders")
+	runGit(t, f.git, f.rootRepo, "push", "origin", "main")
+}
+
+// createAssets starts a session with the given asset configs.
+func (f assetFixture) createAssets(t *testing.T, session string, assets []ports.WorkspaceProjectAssetConfig, exclude []string) (ports.WorkspaceProjectInfo, error) {
+	t.Helper()
+	for i := range assets {
+		assets[i].SourcePath = filepath.Join(f.rootRepo, filepath.FromSlash(assets[i].RelativePath))
+	}
+	return f.ws.CreateWorkspaceProject(context.Background(), ports.WorkspaceProjectConfig{
+		ProjectID: "proj", SessionID: domain.SessionID(session), Kind: "worker", Branch: "ao/" + session,
+		RootRepoPath: f.rootRepo,
+		Assets:       assets,
+		AssetExclude: exclude,
+	})
+}
+
+func TestLadoWorkspaceAssetsRequireIgnoredSkipsFolderSessionRootDoesNotIgnore(t *testing.T) {
+	f := newAssetFixture(t)
+	f.commitGitignore(t, "notes/\n")
+	f.write(t, "notes/a.txt", "a\n")
+	f.write(t, "scratch/b.txt", "b\n")
+
+	info, err := f.createAssets(t, "require", []ports.WorkspaceProjectAssetConfig{
+		{RelativePath: "notes", RequireIgnored: true},
+		{RelativePath: "scratch", RequireIgnored: true},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	requirePresent(t, filepath.Join(info.Root.Path, "notes", "a.txt"))
+	requireAbsent(t, filepath.Join(info.Root.Path, "scratch"))
+	if !slices.Equal(info.SkippedAssetFolders, []string{"scratch"}) {
+		t.Fatalf("SkippedAssetFolders = %q, want [scratch]", info.SkippedAssetFolders)
+	}
+}
+
+func TestLadoWorkspaceAssetsRequireIgnoredUsesSessionRootRules(t *testing.T) {
+	f := newAssetFixture(t)
+	f.commitGitignore(t, "notes/\n")
+	// The canonical root ignores data/ too, but the session branch does not.
+	f.write(t, ".gitignore", "notes/\ndata/\n")
+	f.write(t, "notes/a.txt", "a\n")
+	f.write(t, "data/raw.csv", "1\n")
+
+	info, err := f.createAssets(t, "session-rules", []ports.WorkspaceProjectAssetConfig{
+		{RelativePath: "data", RequireIgnored: true},
+		{RelativePath: "notes", RequireIgnored: true},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	requirePresent(t, filepath.Join(info.Root.Path, "notes", "a.txt"))
+	requireAbsent(t, filepath.Join(info.Root.Path, "data"))
+	if !slices.Equal(info.SkippedAssetFolders, []string{"data"}) {
+		t.Fatalf("SkippedAssetFolders = %q, want [data]", info.SkippedAssetFolders)
+	}
+}
+
+func TestLadoWorkspaceAssetsExcludedRequireIgnoredFolderIsNotReported(t *testing.T) {
+	f := newAssetFixture(t)
+	f.commitGitignore(t, "notes/\n")
+	f.write(t, "notes/a.txt", "a\n")
+	f.write(t, ".venv/pyvenv.cfg", "home = /usr/bin\n")
+
+	info, err := f.createAssets(t, "excluded", []ports.WorkspaceProjectAssetConfig{
+		{RelativePath: ".venv", RequireIgnored: true},
+		{RelativePath: "notes", RequireIgnored: true},
+	}, domain.DefaultWorkspaceAssetExcludes)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	requireAbsent(t, filepath.Join(info.Root.Path, ".venv"))
+	requirePresent(t, filepath.Join(info.Root.Path, "notes", "a.txt"))
+	if len(info.SkippedAssetFolders) != 0 {
+		t.Fatalf("SkippedAssetFolders = %q, want none for an excluded folder", info.SkippedAssetFolders)
+	}
+}
+
+func TestLadoWorkspaceAssetsRegisteredFolderCopiedWhetherIgnoredOrNot(t *testing.T) {
+	f := newAssetFixture(t)
+	f.commitGitignore(t, "notes/\n")
+	f.write(t, "notes/a.txt", "a\n")
+	f.write(t, "docs/b.txt", "b\n")
+
+	info, err := f.createAssets(t, "registered", []ports.WorkspaceProjectAssetConfig{
+		{RelativePath: "docs"},
+		{RelativePath: "notes"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	requirePresent(t, filepath.Join(info.Root.Path, "docs", "b.txt"))
+	requirePresent(t, filepath.Join(info.Root.Path, "notes", "a.txt"))
+	if len(info.SkippedAssetFolders) != 0 {
+		t.Fatalf("SkippedAssetFolders = %q, want none for registered folders", info.SkippedAssetFolders)
+	}
+}
+
+func TestLadoWorkspaceAssetsLFSFolderCopiedByteForByteWithoutGitLFS(t *testing.T) {
+	f := newAssetFixture(t)
+	ws, err := New(Options{
+		Binary: f.git, ManagedRoot: filepath.Join(f.tmp, "managed-lfs"),
+		RepoResolver:    StaticRepoResolver{"proj": f.rootRepo},
+		GitLFSInstalled: func(context.Context) bool { return false },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ws = ws
+	f.commitGitignore(t, "models/\n")
+	attributes := "*.bin filter=lfs diff=lfs merge=lfs -text\n"
+	pointer := "version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 12345\n"
+	f.write(t, "models/.gitattributes", attributes)
+	f.write(t, "models/weights.bin", pointer)
+
+	info, err := f.createAssets(t, "lfs", []ports.WorkspaceProjectAssetConfig{
+		{RelativePath: "models", RequireIgnored: true},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	for rel, want := range map[string]string{".gitattributes": attributes, "weights.bin": pointer} {
+		got, err := os.ReadFile(filepath.Join(info.Root.Path, "models", rel))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		if string(got) != want {
+			t.Fatalf("%s = %q, want the source bytes %q", rel, got, want)
+		}
+	}
+}

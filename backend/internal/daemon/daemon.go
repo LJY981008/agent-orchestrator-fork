@@ -1669,6 +1669,7 @@ func Run(buildVersion string) (retErr error) {
 		Devices:                  deviceSvc,
 		SessionCapabilities:      browserAuthority,
 		ShellPreviewCapabilities: shellTermSvc,
+		LadoWorkspaceAssets:      wireLadoWorkspaceAssets(store), // LADO fork: the asset folder list (issue #137)
 	})
 	if err != nil {
 		stop()

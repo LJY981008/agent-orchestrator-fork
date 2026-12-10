@@ -2782,7 +2782,7 @@ func (m *Manager) createSessionWorkspaceAt(ctx context.Context, project domain.P
 
 		ReuseExistingBranch: cfg.ReuseExistingBranch, // LADO #60
 	}
-	ladoApplyWorkspaceAssets(&projectCfg, project, repos) // LADO #22
+	m.ladoApplyWorkspaceAssets(ctx, &projectCfg, project, repos) // LADO #22, #137
 	info, err := workspaceProject.CreateWorkspaceProject(ctx, projectCfg)
 	m.ladoWarnSkippedAssetLinks(id, info) // LADO #22
 	if err != nil && (cfg.TaskPreparation == "" || len(info.Worktrees) == 0) {

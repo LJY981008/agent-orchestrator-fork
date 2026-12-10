@@ -1,12 +1,19 @@
-// LADO fork (#22): Project settings → Scripts → Workspace folders. A local
-// workspace project copies its folders that are not Git repositories into
-// every session workspace; this card edits what is left out of that copy and
-// what happens to a symbolic link that points outside the workspace. Both save
-// at once to the project's config.workspaceAssets; the patterns are edited in
-// a dialog, one per line.
-import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
+// LADO fork (#22, #137): Project settings → Scripts → Workspace folders. A
+// local workspace project copies folders that are not Git repositories into
+// every session workspace: the folders it registered before AO stopped
+// recording them, or, when it registered none, the top-level folders its root
+// repository ignores (not the folders named in symlinks or common build output
+// names; the session branch's .gitignore must ignore them too). The card lists
+// the folders the daemon would copy, by the rule session start uses, and edits
+// what is left out of that copy and what happens to a symbolic link that
+// points outside the workspace. Both save at once to the project's
+// config.workspaceAssets; the patterns are edited in a dialog, one per line.
+// A workspace that copies no folder shows the rule alone: the settings would
+// have nothing to act on.
+import { useMutation, useQuery, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { AoError } from "../../../../packages/shared/telemetry/ao-error";
 import type { components } from "../../api/schema";
 import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useRestoreFocusOnClose } from "../hooks/useRestoreFocusOnClose";
@@ -32,6 +39,21 @@ import { CloseButton } from "./ui/close-button";
 type Project = components["schemas"]["Project"];
 type WorkspaceAssetsConfig = components["schemas"]["DomainWorkspaceAssetsConfig"];
 type AbsoluteLinks = "skip" | "keep";
+type WorkspaceAssetFolders = components["schemas"]["LadoWorkspaceAssetsResponse"];
+
+/** The query of the folders a new session of the project gets. */
+export function workspaceAssetFoldersQueryKey(projectId: string) {
+	return ["lado", "workspace-assets", projectId] as const;
+}
+
+async function fetchWorkspaceAssetFolders(projectId: string): Promise<WorkspaceAssetFolders> {
+	const { data, error } = await apiClient.GET("/api/v1/lado/projects/{projectId}/workspace-assets", {
+		params: { path: { projectId } },
+	});
+	if (error) throw apiErrorException(error);
+	if (!data) throw new AoError("LADO_WORKSPACE_ASSETS_EMPTY_RESPONSE", "empty workspace assets response");
+	return data;
+}
 
 /**
  * The patterns the daemon leaves out when a project sets none. A copy for
@@ -57,8 +79,13 @@ export const DEFAULT_WORKSPACE_ASSET_EXCLUDES: readonly string[] = [
 /** The most patterns the daemon takes (domain.WorkspaceAssetExcludeMaxItems). */
 const MAX_EXCLUDE = 100;
 
-/** How many patterns the row lists before the count speaks for the rest. */
+/** How many patterns or folders a row lists before the count speaks for the rest. */
 const LISTED = 12;
+
+/** The first LISTED names, comma separated, with an ellipsis when there are more. */
+function listedNames(names: readonly string[]): string {
+	return names.slice(0, LISTED).join(", ") + (names.length > LISTED ? ", …" : "");
+}
 
 
 /** What the card saves: exclude null keeps the daemon's defaults (no exclude key). */
@@ -103,6 +130,13 @@ export function WorkspaceAssetsSettings({ project }: { project: Project }) {
 	const client = useQueryClient();
 	// Each opening mounts the dialog again, from the saved patterns.
 	const [editing, setEditing] = useState({ key: 0, open: false });
+	const workspace = hasWorkspaceAssets(project);
+	const folders = useQuery({
+		queryKey: workspaceAssetFoldersQueryKey(project.id),
+		queryFn: () => fetchWorkspaceAssetFolders(project.id),
+		enabled: workspace,
+		retry: false,
+	});
 	const update = useMutation({
 		mutationFn: async (choice: WorkspaceAssetsChoice) => {
 			// Save over the latest settings, so a change made elsewhere since this
@@ -126,15 +160,72 @@ export function WorkspaceAssetsSettings({ project }: { project: Project }) {
 			client.setQueryData(["project", project.id], saved);
 			void client.invalidateQueries({ queryKey: ["project", project.id] });
 			void client.invalidateQueries({ queryKey: workspaceQueryKey });
+			// The exclude list decides which folders the card shows as copied.
+			void client.invalidateQueries({ queryKey: workspaceAssetFoldersQueryKey(project.id) });
 		},
 	});
-	if (!hasWorkspaceAssets(project)) return null;
+	if (!workspace || folders.data?.applies === false) return null;
+	const title = t("settings.project.workspaceAssets");
+	if (folders.isPending) {
+		// The settings rows wait for the list: they may have nothing to act on.
+		return (
+			<SettingsSection title={title} grouped testId="workspace-assets-settings">
+				<SettingsRow
+					label={t("settings.project.workspaceAssetsFolders")}
+					description={<span data-testid="workspace-assets-loading">{t("common.loading")}</span>}
+				/>
+			</SettingsSection>
+		);
+	}
+	const list = folders.data?.folders ?? [];
+	if (folders.isSuccess && list.length === 0) {
+		return (
+			<SettingsSection title={title} grouped testId="workspace-assets-settings">
+				<SettingsRow
+					label={t("settings.project.workspaceAssetsFolders")}
+					description={<span data-testid="workspace-assets-none">{t("settings.project.workspaceAssetsFoldersNone")}</span>}
+				/>
+			</SettingsSection>
+		);
+	}
+	const copied = list.filter((folder) => !folder.excluded).map((folder) => folder.path);
+	const excluded = list.filter((folder) => folder.excluded).map((folder) => folder.path);
+	const ignored = list.some((folder) => !folder.excluded && folder.source === "ignored");
 	const stored = storedChoice(project);
 	const patterns = stored.exclude ?? DEFAULT_WORKSPACE_ASSET_EXCLUDES;
 	const links = update.isPending && update.variables ? update.variables.absoluteLinks : stored.absoluteLinks;
-	const listed = patterns.slice(0, LISTED).join(", ") + (patterns.length > LISTED ? ", …" : "");
 	return (
-		<SettingsSection title={t("settings.project.workspaceAssets")} grouped testId="workspace-assets-settings">
+		<SettingsSection title={title} grouped testId="workspace-assets-settings">
+			<SettingsRow
+				label={t("settings.project.workspaceAssetsFolders")}
+				data-testid="workspace-assets-folders"
+				description={
+					folders.isError ? (
+						<span role="alert" className="block text-error">
+							{t("settings.project.workspaceAssetsFoldersError")}
+						</span>
+					) : (
+						<>
+							{copied.length > 0 ? (
+								<>
+									<span className="block tabular-nums" data-testid="workspace-assets-folders-count">
+										{t("settings.project.workspaceAssetsFoldersCount", { count: copied.length })}
+									</span>
+									<span className="block truncate font-mono" title={copied.join(", ")} data-testid="workspace-assets-folders-list">
+										{listedNames(copied)}
+									</span>
+								</>
+							) : null}
+							{excluded.length > 0 ? (
+								<span className="block" data-testid="workspace-assets-folders-excluded">
+									{t("settings.project.workspaceAssetsFoldersExcluded", { folders: listedNames(excluded) })}
+								</span>
+							) : null}
+							{ignored ? <span className="block">{t("settings.project.workspaceAssetsFoldersIgnoredHint")}</span> : null}
+						</>
+					)
+				}
+			/>
 			<SettingsRow
 				label={t("settings.project.workspaceAssetsExclude")}
 				description={
@@ -148,7 +239,7 @@ export function WorkspaceAssetsSettings({ project }: { project: Project }) {
 						</span>
 						{patterns.length > 0 ? (
 							<span className="block truncate font-mono" title={patterns.join(", ")} data-testid="workspace-assets-exclude-list">
-								{listed}
+								{listedNames(patterns)}
 							</span>
 						) : null}
 						<span className="block">{t("settings.project.workspaceAssetsExcludeHint")}</span>
