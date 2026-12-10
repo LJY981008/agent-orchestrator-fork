@@ -8240,6 +8240,8 @@
 	"lado.view.partAfter": "{{parts}} の後",
 	"lado.view.planWarning.unsplit_large_plan": "ステップが多いのにパートに分かれていない計画です。1 つのワーカーが最初から最後まで行います。",
 	"lado.view.planWarning.split_small_plan": "ステップが少ないのにパートに分けた計画です。各パートのワーカーはゼロから始め、統合ワーカーが全体を読み直すため、ワーカー1つの方が安く済みます。",
+	"lado.view.planWarning.few_parts_split": "パートが2〜3個しかない計画です。このような分割はワーカー1つとほとんど速さが変わらず(測定で約1.07倍)、ワーカーの起動と統合のコストが増えるだけなので、ワーカー1つの方が適しています。",
+	"lado.view.planWarning.chained_split": "小さなパートが3段階以上つながる連鎖型の分割です。実行時間は依存段階の数で決まるため、パート間の契約(型・API・ファイル形式)を計画に定めて同じ段階で一緒に始めるか、ワーカー1つにしてください。",
 	"lado.view.partWarning.part_many_steps": "このパートのステップは{{value}}個です(上限{{limit}}個)。パートを分けてください。",
 	"lado.view.partWarning.part_many_paths": "このパートのパスは{{value}}個です(上限{{limit}}個)。パスを絞るかパートを分けてください。",
 	"lado.view.partWarning.part_many_files": "このパートのパス配下のファイルは{{value}}個です(上限{{limit}}個)。パスを絞るかパートを分けてください。",

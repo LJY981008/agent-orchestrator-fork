@@ -8497,6 +8497,8 @@
 	"lado.view.partAfter": "Après {{parts}}",
 	"lado.view.planWarning.unsplit_large_plan": "Ce plan a beaucoup d’étapes mais aucune partie : un seul worker le fait du début à la fin.",
 	"lado.view.planWarning.split_small_plan": "Ce plan a peu d'étapes mais il est découpé en parties. Chaque worker de partie repart de zéro et le worker d'intégration relit tout, donc un seul worker coûterait moins.",
+	"lado.view.planWarning.few_parts_split": "Ce plan n'est découpé qu'en 2 ou 3 parties. Un tel découpage n'est guère plus rapide qu'un seul worker (environ 1,07 fois, d'après les mesures) et ajoute seulement des démarrages de workers et une intégration, donc un seul worker vaut mieux.",
+	"lado.view.planWarning.chained_split": "C'est un découpage en chaîne : de petites parties se suivent sur 3 phases ou plus. Le nombre de phases fixe la durée d'exécution, donc fixez dans le plan les contrats entre les parties (types, API, formats de fichier) pour qu'elles démarrent ensemble dans la même phase, ou utilisez un seul worker.",
 	"lado.view.partWarning.part_many_steps": "Cette partie a {{value}} étapes ; une partie devrait en avoir au plus {{limit}}. Découpez-la.",
 	"lado.view.partWarning.part_many_paths": "Cette partie a {{value}} chemins concernés ; une partie devrait en avoir au plus {{limit}}. Réduisez-les ou découpez la partie.",
 	"lado.view.partWarning.part_many_files": "{{value}} fichiers se trouvent sous les chemins de cette partie ; une partie devrait en couvrir au plus {{limit}}. Réduisez ses chemins ou découpez-la.",

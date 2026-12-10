@@ -84,6 +84,29 @@ describe("LadoPlanParts", () => {
 		expect(screen.queryAllByTestId("lado-plan-part-warning")).toHaveLength(0);
 	});
 
+	// #127: a split into too few parts and a chained split, above the phases.
+	it("warns above the parts about a split into too few parts", () => {
+		renderWithClient(<LadoPlanParts content={planContent({ warnings: ["few_parts_split"] })} />);
+		const warning = screen.getByTestId("lado-plan-few-parts");
+		expect(warning).toHaveAttribute("role", "note");
+		expect(warning).toHaveTextContent("only 2 to 3 parts");
+		expect(warning.compareDocumentPosition(screen.getAllByTestId("lado-plan-phase")[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(screen.queryByTestId("lado-plan-split-small")).not.toBeInTheDocument();
+		expect(screen.queryByTestId("lado-plan-chained")).not.toBeInTheDocument();
+	});
+
+	it("warns above the parts about a chained split", () => {
+		renderWithClient(<LadoPlanParts content={planContent({ warnings: ["split_small_plan", "chained_split"] })} />);
+		const warning = screen.getByTestId("lado-plan-chained");
+		expect(warning).toHaveAttribute("role", "note");
+		expect(warning).toHaveTextContent("chained split");
+		expect(warning.compareDocumentPosition(screen.getAllByTestId("lado-plan-phase")[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		// Both warnings show, in the order the plan gives them.
+		const small = screen.getByTestId("lado-plan-split-small");
+		expect(small.compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(screen.queryByTestId("lado-plan-few-parts")).not.toBeInTheDocument();
+	});
+
 	it("warns under a part about each sizing limit it is over", () => {
 		const content = planContent();
 		content.parts[0] = {

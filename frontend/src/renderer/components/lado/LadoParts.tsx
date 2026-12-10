@@ -48,8 +48,9 @@ const partWarningKeys: Record<LadoPlanPart["warnings"][number]["code"], MessageK
 /**
  * A plan's parts by phase, then the integration that follows them; or, for a
  * large plan without parts, the warning that one worker does it all. A small
- * plan split into parts, and a part over the sizing limits, are warned about
- * the same way; none of these warnings blocks the approval.
+ * plan split into parts, a split into too few parts, a chained split of small
+ * parts (#127), and a part over the sizing limits, are warned about the same
+ * way; none of these warnings blocks the approval.
  */
 export function LadoPlanParts({ content }: { content: LadoPlan["plan"] }) {
 	const { t } = useTranslation();
@@ -67,6 +68,16 @@ export function LadoPlanParts({ content }: { content: LadoPlan["plan"] }) {
 			{content.warnings.includes("split_small_plan") ? (
 				<p className={warningClass} role="note" data-testid="lado-plan-split-small">
 					{t("lado.view.planWarning.split_small_plan")}
+				</p>
+			) : null}
+			{content.warnings.includes("few_parts_split") ? (
+				<p className={warningClass} role="note" data-testid="lado-plan-few-parts">
+					{t("lado.view.planWarning.few_parts_split")}
+				</p>
+			) : null}
+			{content.warnings.includes("chained_split") ? (
+				<p className={warningClass} role="note" data-testid="lado-plan-chained">
+					{t("lado.view.planWarning.chained_split")}
 				</p>
 			) : null}
 			<ol className="flex flex-col gap-2">

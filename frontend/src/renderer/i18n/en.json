@@ -8220,6 +8220,8 @@
 	"lado.view.partAfter": "After {{parts}}",
 	"lado.view.planWarning.unsplit_large_plan": "This plan has many steps but no parts: one worker does it from start to end.",
 	"lado.view.planWarning.split_small_plan": "This plan has few steps but is split into parts. Each part's worker starts from nothing and the integration worker reads it all again, so one worker would cost less.",
+	"lado.view.planWarning.few_parts_split": "This plan is split into only 2 to 3 parts. Such a split runs hardly faster than one worker (about 1.07 times, as measured) and only adds worker starts and integration, so one worker is better.",
+	"lado.view.planWarning.chained_split": "This is a chained split: small parts follow each other in 3 or more phases. The number of phases sets the run time, so fix the contracts between the parts (types, APIs, file formats) in the plan so they start together in the same phase, or use one worker.",
 	"lado.view.partWarning.part_many_steps": "This part has {{value}} steps; a part should have at most {{limit}}. Split it.",
 	"lado.view.partWarning.part_many_paths": "This part has {{value}} affected paths; a part should have at most {{limit}}. Narrow them or split the part.",
 	"lado.view.partWarning.part_many_files": "{{value}} files sit under this part's paths; a part should cover at most {{limit}}. Narrow its paths or split it.",

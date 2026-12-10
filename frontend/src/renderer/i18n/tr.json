@@ -8220,6 +8220,8 @@
 	"lado.view.partAfter": "{{parts}} sonrasında",
 	"lado.view.planWarning.unsplit_large_plan": "Bu planın çok adımı var ama parçası yok: tek bir çalışan onu baştan sona yapar.",
 	"lado.view.planWarning.split_small_plan": "Bu planın az adımı var ama parçalara bölünmüş. Her parçanın çalışanı sıfırdan başlar ve bütünleştirme çalışanı her şeyi yeniden okur, bu yüzden tek bir çalışan daha ucuza mal olurdu.",
+	"lado.view.planWarning.few_parts_split": "Bu plan yalnızca 2-3 parçaya bölünmüş. Böyle bir bölme tek bir çalışandan neredeyse hızlı değildir (ölçüme göre yaklaşık 1,07 kat) ve yalnızca çalışan başlatma ile bütünleştirme maliyeti ekler, bu yüzden tek bir çalışan daha iyidir.",
+	"lado.view.planWarning.chained_split": "Bu zincirleme bir bölmedir: küçük parçalar 3 veya daha fazla aşamada birbirini izler. Çalışma süresini aşama sayısı belirler; bu yüzden parçalar arasındaki sözleşmeleri (türler, API'ler, dosya biçimleri) planda sabitleyip aynı aşamada birlikte başlamalarını sağlayın ya da tek bir çalışan kullanın.",
 	"lado.view.partWarning.part_many_steps": "Bu parçanın {{value}} adımı var; bir parçanın en fazla {{limit}} adımı olmalı. Onu bölün.",
 	"lado.view.partWarning.part_many_paths": "Bu parçanın {{value}} etkilenen yolu var; bir parçanın en fazla {{limit}} yolu olmalı. Onları daraltın veya parçayı bölün.",
 	"lado.view.partWarning.part_many_files": "Bu parçanın yolları altında {{value}} dosya var; bir parça en fazla {{limit}} dosyayı kapsamalı. Yollarını daraltın veya onu bölün.",

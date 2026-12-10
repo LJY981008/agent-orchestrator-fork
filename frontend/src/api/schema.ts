@@ -13764,7 +13764,7 @@ export interface components {
             risk?: string;
             steps: string[];
             testCommands: string[];
-            /** @description What the plan view warns about without blocking the approval: unsplit_large_plan for six or more steps without parts, split_small_plan for parts in a plan of four or fewer steps. */
+            /** @description What the plan view warns about without blocking the approval: unsplit_large_plan for ten or more steps without parts, split_small_plan for parts in a plan of seven or fewer steps, few_parts_split for fewer than four parts, chained_split for more than two phases with a small part. */
             warnings: string[];
         };
         LadoPlanCritiqueResponse: {

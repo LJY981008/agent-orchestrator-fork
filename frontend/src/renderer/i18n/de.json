@@ -8240,6 +8240,8 @@
 	"lado.view.partAfter": "Nach {{parts}}",
 	"lado.view.planWarning.unsplit_large_plan": "Dieser Plan hat viele Schritte, aber keine Teile: Ein Worker erledigt ihn von Anfang bis Ende.",
 	"lado.view.planWarning.split_small_plan": "Dieser Plan hat wenige Schritte, ist aber in Teile aufgeteilt. Jeder Teil-Worker beginnt bei null und der Integrations-Worker liest alles noch einmal, daher wäre ein Worker günstiger.",
+	"lado.view.planWarning.few_parts_split": "Dieser Plan ist in nur 2 bis 3 Teile aufgeteilt. Eine solche Aufteilung ist kaum schneller als ein Worker (gemessen etwa 1,07-mal) und fügt nur Worker-Starts und Integration hinzu, daher ist ein Worker besser.",
+	"lado.view.planWarning.chained_split": "Dies ist eine verkettete Aufteilung: Kleine Teile folgen in 3 oder mehr Phasen aufeinander. Die Zahl der Phasen bestimmt die Laufzeit, legen Sie also die Verträge zwischen den Teilen (Typen, APIs, Dateiformate) im Plan fest, damit sie gemeinsam in derselben Phase starten, oder nutzen Sie einen Worker.",
 	"lado.view.partWarning.part_many_steps": "Dieser Teil hat {{value}} Schritte; ein Teil sollte höchstens {{limit}} haben. Teile ihn auf.",
 	"lado.view.partWarning.part_many_paths": "Dieser Teil hat {{value}} betroffene Pfade; ein Teil sollte höchstens {{limit}} haben. Grenze sie ein oder teile den Teil auf.",
 	"lado.view.partWarning.part_many_files": "Unter den Pfaden dieses Teils liegen {{value}} Dateien; ein Teil sollte höchstens {{limit}} abdecken. Grenze die Pfade ein oder teile ihn auf.",

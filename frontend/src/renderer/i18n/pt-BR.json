@@ -8497,6 +8497,8 @@
 	"lado.view.partAfter": "Depois de {{parts}}",
 	"lado.view.planWarning.unsplit_large_plan": "Este plano tem muitas etapas, mas nenhuma parte: um único worker faz tudo do início ao fim.",
 	"lado.view.planWarning.split_small_plan": "Este plano tem poucas etapas, mas está dividido em partes. O worker de cada parte começa do zero e o worker de integração relê tudo, então um único worker custaria menos.",
+	"lado.view.planWarning.few_parts_split": "Este plano está dividido em apenas 2 ou 3 partes. Uma divisão assim quase não é mais rápida que um único worker (cerca de 1,07 vez, pelo que foi medido) e só acrescenta inícios de workers e integração, então um único worker é melhor.",
+	"lado.view.planWarning.chained_split": "Esta é uma divisão em cadeia: partes pequenas se seguem em 3 ou mais fases. O número de fases define o tempo de execução, então fixe no plano os contratos entre as partes (tipos, APIs, formatos de arquivo) para que comecem juntas na mesma fase, ou use um único worker.",
 	"lado.view.partWarning.part_many_steps": "Esta parte tem {{value}} etapas; uma parte deve ter no máximo {{limit}}. Divida-a.",
 	"lado.view.partWarning.part_many_paths": "Esta parte tem {{value}} caminhos afetados; uma parte deve ter no máximo {{limit}}. Restrinja-os ou divida a parte.",
 	"lado.view.partWarning.part_many_files": "Há {{value}} arquivos sob os caminhos desta parte; uma parte deve cobrir no máximo {{limit}}. Restrinja os caminhos ou divida-a.",

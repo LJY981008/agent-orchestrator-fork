@@ -386,16 +386,18 @@ func TestLadoAPI_PlanPartsCarryTheirSizingWarnings(t *testing.T) {
 			{ID: "store", Title: "Store", Steps: []int{1, 2, 3, 4, 5}, AffectedPaths: []string{"backend/internal/store/**"}},
 			{ID: "service", Title: "Service", Steps: []int{6, 7}, AffectedPaths: []string{"backend/internal/service/**"}},
 			{ID: "ui", Title: "UI", Steps: []int{8, 9}, AffectedPaths: []string{"frontend/src/renderer/**"}},
+			{ID: "docs", Title: "Docs", Steps: []int{10}, AffectedPaths: []string{"docs/**"}},
 		},
 	}
-	got, _ := getLadoPlanContent(t, plan, map[string]int{"store": 30, "service": 201, "ui": 200})
-	if len(got.Parts) != 3 {
+	got, _ := getLadoPlanContent(t, plan, map[string]int{"store": 30, "service": 201, "ui": 200, "docs": 3})
+	if len(got.Parts) != 4 {
 		t.Fatalf("parts = %+v", got.Parts)
 	}
 	want := map[string][]controllers.LadoPlanPartWarningResponse{
 		"store":   {{Code: domain.LadoPlanPartWarningSteps, Value: 5, Limit: domain.LadoPlanPartMaxSteps}},
 		"service": {{Code: domain.LadoPlanPartWarningFiles, Value: 201, Limit: domain.LadoPlanPartMaxFiles}},
 		"ui":      {},
+		"docs":    {},
 	}
 	for _, part := range got.Parts {
 		if part.Warnings == nil {
@@ -442,7 +444,7 @@ func TestLadoAPI_PlanWithoutPartsReadsAsBefore(t *testing.T) {
 	for _, tc := range []struct {
 		steps    int
 		warnings []string
-	}{{6, []string{domain.LadoPlanWarningUnsplit}}, {4, nil}} {
+	}{{10, []string{domain.LadoPlanWarningUnsplit}}, {9, nil}, {4, nil}} {
 		got, body := getLadoPlanContent(t, domain.LadoPlan{Steps: ladoPlanSteps(tc.steps), AffectedPaths: []string{"backend/**"}}, nil)
 		if got.Parts == nil || len(got.Parts) != 0 || got.IntegrationSteps == nil || len(got.IntegrationSteps) != 0 {
 			t.Fatalf("%d steps: parts = %+v, integration steps = %v", tc.steps, got.Parts, got.IntegrationSteps)
