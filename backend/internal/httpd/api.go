@@ -125,6 +125,9 @@ type APIDeps struct {
 	// LadoWorkspaceAssets lists the non-repository folders a workspace
 	// project's sessions get (issues #22, #137).
 	LadoWorkspaceAssets controllers.LadoWorkspaceAssetsService
+	// LadoAutomations is how an automation runs in a project in LADO mode:
+	// its access and extra allowances (issue #135).
+	LadoAutomations controllers.LadoAutomationService
 	// ProjectMemos serves the orchestrator's project memo (issue #50). Nil
 	// builds the default over Projects and the config's data dir.
 	ProjectMemos controllers.ProjectMemoService
@@ -268,6 +271,7 @@ type API struct {
 	botFolders    *controllers.BotFoldersController
 	connectors    *controllers.ConnectorsController
 	lado          *controllers.LadoController
+	ladoAutos     *controllers.LadoAutomationsController // LADO fork (issue #135)
 	projectMemos  *controllers.ProjectMemoController
 	conversations *controllers.ConversationsController
 	settings      *controllers.SettingsController
@@ -356,6 +360,7 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		botFolders:    &controllers.BotFoldersController{Svc: deps.BotFolders},
 		connectors:    &controllers.ConnectorsController{Svc: deps.Connectors},
 		lado:          &controllers.LadoController{Projects: deps.LadoProjects, Connections: deps.LadoConnections, Tasks: deps.LadoTasks, Rules: deps.LadoRules, Queue: deps.LadoQueue, Setup: deps.LadoSetup, Verify: deps.LadoVerify, Chrome: deps.LadoClaudeChrome, Usage: deps.LadoUsage, Watch: deps.LadoWatch, Compact: deps.LadoCompact, Knowledge: deps.LadoKnowledge, Presence: deps.LadoPresence, Relay: deps.LadoRelay, LogWatch: deps.LadoLogWatch, AccountLimits: deps.LadoAccountLimits, DBChanges: deps.LadoDBChanges, StageAgents: deps.LadoStageAgents, ChatRetention: deps.LadoChatRetention, UpstreamSync: deps.LadoUpstreamSync, WorkspaceAssets: deps.LadoWorkspaceAssets, Sessions: ladoSessionRecords(deps.Sessions)},
+		ladoAutos:     &controllers.LadoAutomationsController{Svc: deps.LadoAutomations, Presence: deps.LadoPresence}, // LADO fork (issue #135)
 		projectMemos:  &controllers.ProjectMemoController{Svc: projectMemoServiceFor(cfg, deps)},
 		conversations: &controllers.ConversationsController{Svc: deps.Conversations, Renders: attachmentstore.New(cfg.DataDir), Search: deps.ConversationSearch, UserMessages: userMessageRecorder(deps.Sessions), Models: deps.Agents},
 		settings:      &controllers.SettingsController{Svc: deps.Settings},
@@ -624,6 +629,7 @@ func (a *API) Register(root chi.Router) {
 			a.botFolders.Register(r)
 			a.connectors.Register(r)
 			a.lado.Register(r)
+			a.ladoAutos.Register(r) // LADO fork (issue #135)
 			a.projectMemos.Register(r)
 			a.conversations.Register(r)
 			a.settings.Register(r)
