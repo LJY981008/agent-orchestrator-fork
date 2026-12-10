@@ -239,14 +239,24 @@ func shellPipeline(command string) ([][]string, bool) {
 // answerLadoPlanWorker answers a plan worker's PreToolUse or PermissionRequest
 // hook with LadoPlanWorkerToolDecision. It reports whether the hook is done:
 // a permission prompt it answered reports no activity, since nothing waits.
-// A knowledge gardener, marked as a plan worker too, gets
-// ladoGardenerToolDecision and its own refusal instead.
+// A read-only automation session (#135), marked as a plan worker too, gets
+// ladoReadOnlyAutomationToolDecision and its own refusal; it is checked
+// before the gardener's mark, so no other mark widens it. A knowledge
+// gardener, marked as a plan worker too, gets ladoGardenerToolDecision and
+// its own refusal instead.
 func answerLadoPlanWorker(out io.Writer, event string, payload []byte) (bool, error) {
-	allow := ladoPlanWorkerToolDecision(payload)
-	denyMessage, allowReason := ladoPlanWorkerDenyMessage, "LADO plan worker: read-only call"
-	if ladoGardenerSession() {
+	var allow bool
+	var denyMessage, allowReason string
+	switch {
+	case ladoReadOnlyAutomationSession():
+		allow = ladoReadOnlyAutomationToolDecision(payload)
+		denyMessage, allowReason = ladoReadOnlyAutomationDenyMessage(), "LADO read-only automation: allowed call"
+	case ladoGardenerSession():
 		allow = ladoGardenerToolDecision(payload)
 		denyMessage, allowReason = ladoGardenerDenyMessage, "LADO knowledge gardener: read-only call"
+	default:
+		allow = ladoPlanWorkerToolDecision(payload)
+		denyMessage, allowReason = ladoPlanWorkerDenyMessage, "LADO plan worker: read-only call"
 	}
 	switch event {
 	case "pre-tool-use":
