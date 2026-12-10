@@ -8240,6 +8240,8 @@
 	"lado.view.partAfter": "다음 파트 뒤: {{parts}}",
 	"lado.view.planWarning.unsplit_large_plan": "단계가 많은데 파트로 나누지 않은 계획입니다. 워커 하나가 처음부터 끝까지 합니다.",
 	"lado.view.planWarning.split_small_plan": "단계가 적은데 파트로 나눈 계획입니다. 파트 워커마다 처음부터 시작하고 통합 워커가 전체를 다시 읽으므로, 워커 하나가 더 쌉니다.",
+	"lado.view.planWarning.few_parts_split": "파트가 2~3개뿐인 계획입니다. 이런 분할은 워커 하나보다 거의 빠르지 않고(측정 약 1.07배) 워커 시작과 통합 비용만 늘어나므로, 워커 하나가 낫습니다.",
+	"lado.view.planWarning.chained_split": "작은 파트가 3단계 이상 이어지는 사슬형 분할입니다. 실행 시간은 의존 단계 수가 정하므로, 파트 사이 계약(타입·API·파일 형식)을 계획에 정해 같은 단계에서 함께 시작하게 하거나 워커 하나로 하세요.",
 	"lado.view.partWarning.part_many_steps": "이 파트는 단계가 {{value}}개입니다(기준 {{limit}}개 이하). 파트를 나누세요.",
 	"lado.view.partWarning.part_many_paths": "이 파트는 경로가 {{value}}개입니다(기준 {{limit}}개 이하). 경로를 좁히거나 파트를 나누세요.",
 	"lado.view.partWarning.part_many_files": "이 파트의 경로 아래 파일이 {{value}}개입니다(기준 {{limit}}개 이하). 경로를 좁히거나 파트를 나누세요.",

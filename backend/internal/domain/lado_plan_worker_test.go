@@ -190,13 +190,41 @@ func TestDecideLadoPlanReviewReviewsAnOversizedSplit(t *testing.T) {
 	if d := domain.DecideLadoPlanReview(steps, settings, globMatch); d.Skip {
 		t.Fatalf("a part of five steps: %+v, want a review", d)
 	}
+	few := steps
+	few.Steps = []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}
+	few.Parts = []domain.LadoPlanPart{
+		{ID: "a", Steps: []int{1, 2, 3}, AffectedPaths: paths[:1]},
+		{ID: "b", Steps: []int{4, 5, 6}, AffectedPaths: paths[1:2]},
+		{ID: "c", Steps: []int{7, 8, 9}, AffectedPaths: paths[2:]},
+	}
+	if d := domain.DecideLadoPlanReview(few, settings, globMatch); d.Skip {
+		t.Fatalf("nine steps in three parts: %+v, want a review", d)
+	}
+	ten := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}
+	chained := steps
+	chained.Steps = ten
+	chained.Parts = []domain.LadoPlanPart{
+		{ID: "a", Steps: []int{1, 2}, AffectedPaths: paths[:1]},
+		{ID: "b", Steps: []int{3, 4}, AffectedPaths: paths[1:2], DependsOn: []string{"a"}},
+		{ID: "c", Steps: []int{5, 6}, AffectedPaths: paths[2:], DependsOn: []string{"b"}},
+		{ID: "d", Steps: []int{7, 8}, AffectedPaths: paths[2:]},
+	}
+	if d := domain.DecideLadoPlanReview(chained, settings, globMatch); d.Skip {
+		t.Fatalf("four parts in three phases: %+v, want a review", d)
+	}
 	fine := steps
+	fine.Steps = ten
 	fine.Parts = []domain.LadoPlanPart{
-		{ID: "front", Steps: []int{1, 2, 3}, AffectedPaths: paths[:2]},
-		{ID: "docs", Steps: []int{4, 5, 6}, AffectedPaths: paths[2:]},
+		{ID: "a", Steps: []int{1, 2}, AffectedPaths: paths[:1]},
+		{ID: "b", Steps: []int{3, 4}, AffectedPaths: paths[1:2]},
+		{ID: "c", Steps: []int{5, 6}, AffectedPaths: paths[2:]},
+		{ID: "d", Steps: []int{7, 8}, AffectedPaths: paths[2:], DependsOn: []string{"a", "b"}},
+	}
+	if w := fine.Warnings(); len(w) != 0 {
+		t.Fatalf("ten steps in four parts in two phases: warnings %v, want none", w)
 	}
 	if d := domain.DecideLadoPlanReview(fine, settings, globMatch); !d.Skip {
-		t.Fatalf("six steps in two parts of three: %+v, want a skip", d)
+		t.Fatalf("ten steps in four parts in two phases: %+v, want a skip", d)
 	}
 }
 

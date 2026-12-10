@@ -128,7 +128,7 @@ type LadoPlanContentResponse struct {
 	ChangeKinds        []string               `json:"changeKinds" description:"The changes the plan declares: db_schema, external_api, auth or data_deletion."`
 	Parts              []LadoPlanPartResponse `json:"parts" description:"The parts LADO runs in parallel workers, in the plan's order; empty when one worker runs the whole plan."`
 	IntegrationSteps   []int                  `json:"integrationSteps" description:"The 1-based numbers of the steps no part takes, which the integration worker does once every part is merged; empty without parts."`
-	Warnings           []string               `json:"warnings" description:"What the plan view warns about without blocking the approval: unsplit_large_plan for six or more steps without parts, split_small_plan for parts in a plan of four or fewer steps."`
+	Warnings           []string               `json:"warnings" description:"What the plan view warns about without blocking the approval: unsplit_large_plan for ten or more steps without parts, split_small_plan for parts in a plan of seven or fewer steps, few_parts_split for fewer than four parts, chained_split for more than two phases with a small part."`
 	Body               string                 `json:"body" description:"The Markdown after the front matter."`
 }
 

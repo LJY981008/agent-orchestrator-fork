@@ -432,8 +432,7 @@ type LadoPlanReviewDecision struct {
 
 // DecideLadoPlanReview applies the settings to a draft. match reports whether
 // a glob matches a path; the services pass the matcher of affected paths. A
-// draft with a sizing warning (a small plan split, a part of too many steps
-// or paths) is never skipped.
+// draft with a sizing warning (sizeWarned) is never skipped.
 func DecideLadoPlanReview(plan LadoPlan, s LadoPlanReviewSettings, match func(pattern, path string) bool) LadoPlanReviewDecision {
 	kinds := slices.Clone(plan.ChangeKinds)
 	for _, kind := range LadoChangeKinds {

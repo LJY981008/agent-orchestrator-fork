@@ -8222,6 +8222,8 @@
 	"lado.view.partAfter": "在 {{parts}} 之后",
 	"lado.view.planWarning.unsplit_large_plan": "此计划步骤很多却没有拆分为部分：一个工作者会从头做到尾。",
 	"lado.view.planWarning.split_small_plan": "此计划步骤很少却拆成了多个部分。每个部分的工作者都从头开始，集成工作者还要重新读一遍，一个工作者会更省。",
+	"lado.view.planWarning.few_parts_split": "此计划只拆成了 2 到 3 个部分。这样的拆分几乎不比一个工作者快（实测约 1.07 倍），只会增加工作者启动和集成的成本，一个工作者更好。",
+	"lado.view.planWarning.chained_split": "这是链式拆分：小的部分在 3 个或更多阶段中依次衔接。运行时间由阶段数决定，请在计划中定好部分之间的契约（类型、API、文件格式），让它们在同一阶段一起开始，或改用一个工作者。",
 	"lado.view.partWarning.part_many_steps": "此部分有 {{value}} 个步骤，一个部分最多 {{limit}} 个。请拆分它。",
 	"lado.view.partWarning.part_many_paths": "此部分有 {{value}} 个受影响路径，一个部分最多 {{limit}} 个。请收窄路径或拆分此部分。",
 	"lado.view.partWarning.part_many_files": "此部分路径下有 {{value}} 个文件，一个部分最多 {{limit}} 个。请收窄路径或拆分此部分。",

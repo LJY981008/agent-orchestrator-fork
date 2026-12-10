@@ -74,8 +74,8 @@ func TestParseLadoPlanReadsParts(t *testing.T) {
 	if got := plan.IntegrationSteps(); !slices.Equal(got, []int{5, 6}) {
 		t.Fatalf("integration steps = %v, want [5 6]", got)
 	}
-	if w := plan.Warnings(); len(w) != 0 {
-		t.Fatalf("warnings = %v, want none for a split plan", w)
+	if w := plan.Warnings(); !slices.Equal(w, []string{domain.LadoPlanWarningSmallSplit}) {
+		t.Fatalf("warnings = %v, want split_small_plan for six steps in parts", w)
 	}
 	phases := domain.LadoPartPhases(plan.Parts)
 	if phases["backend"] != 1 || phases["frontend"] != 1 || phases["docs"] != 2 {
@@ -88,12 +88,12 @@ func TestParseLadoPlanWithoutPartsStaysAsItWas(t *testing.T) {
 	if len(problems) != 0 || plan.Parts != nil || plan.IntegrationSteps() != nil {
 		t.Fatalf("plan without parts: parts %+v, problems %+v", plan.Parts, problems)
 	}
-	if w := plan.Warnings(); !slices.Equal(w, []string{domain.LadoPlanWarningUnsplit}) {
-		t.Fatalf("warnings = %v, want the unsplit warning for six steps", w)
+	if w := plan.Warnings(); len(w) != 0 {
+		t.Fatalf("warnings = %v, want none for six steps without parts", w)
 	}
-	small := strings.Replace(partsPlan(""), "  - five\n  - six\n", "", 1)
-	if plan, _ := parse(t, small); len(plan.Warnings()) != 0 {
-		t.Fatal("a four-step plan without parts was warned about")
+	large := strings.Replace(partsPlan(""), "  - six\n", "  - six\n  - seven\n  - eight\n  - nine\n  - ten\n", 1)
+	if plan, _ := parse(t, large); !slices.Equal(plan.Warnings(), []string{domain.LadoPlanWarningUnsplit}) {
+		t.Fatalf("warnings = %v, want the unsplit warning for ten steps", plan.Warnings())
 	}
 }
 
@@ -370,21 +370,106 @@ func TestLadoPlanWarnsOfASmallPlanSplit(t *testing.T) {
 	if w := split.Warnings(); !slices.Equal(w, []string{domain.LadoPlanWarningSmallSplit}) {
 		t.Fatalf("three steps in two parts: warnings = %v, want split_small_plan", w)
 	}
-	four := split
-	four.Steps = sizedPlan(domain.LadoPlanSmallSteps).Steps
-	if w := four.Warnings(); !slices.Equal(w, []string{domain.LadoPlanWarningSmallSplit}) {
-		t.Fatalf("four steps in two parts: warnings = %v, want split_small_plan", w)
+	seven := split
+	seven.Steps = sizedPlan(domain.LadoPlanSmallSteps).Steps
+	if w := seven.Warnings(); !slices.Equal(w, []string{domain.LadoPlanWarningSmallSplit}) {
+		t.Fatalf("seven steps in two parts: warnings = %v, want split_small_plan", w)
 	}
-	five := split
-	five.Steps = sizedPlan(domain.LadoPlanSmallSteps + 1).Steps
-	if w := five.Warnings(); len(w) != 0 {
-		t.Fatalf("five steps in two parts: warnings = %v, want none", w)
+	eight := split
+	eight.Steps = sizedPlan(domain.LadoPlanSmallSteps + 1).Steps
+	if w := eight.Warnings(); !slices.Equal(w, []string{domain.LadoPlanWarningFewParts}) {
+		t.Fatalf("eight steps in two parts: warnings = %v, want few_parts_split only", w)
 	}
-	if w := sizedPlan(4).Warnings(); len(w) != 0 {
-		t.Fatalf("four steps without parts: warnings = %v, want none", w)
+	if w := sizedPlan(9).Warnings(); len(w) != 0 {
+		t.Fatalf("nine steps without parts: warnings = %v, want none", w)
 	}
-	if w := sizedPlan(6).Warnings(); !slices.Equal(w, []string{domain.LadoPlanWarningUnsplit}) {
-		t.Fatalf("six steps without parts: warnings = %v, want unsplit_large_plan", w)
+	if w := sizedPlan(10).Warnings(); !slices.Equal(w, []string{domain.LadoPlanWarningUnsplit}) {
+		t.Fatalf("ten steps without parts: warnings = %v, want unsplit_large_plan", w)
+	}
+}
+
+// stepsFrom is the step numbers from first to first+n-1.
+func stepsFrom(first, n int) []int {
+	var steps []int
+	for i := range n {
+		steps = append(steps, first+i)
+	}
+	return steps
+}
+
+func TestLadoPlanWarnsOfFewPartsAndChains(t *testing.T) {
+	part := func(id string, steps []int, deps ...string) domain.LadoPlanPart {
+		return domain.LadoPlanPart{ID: id, Steps: steps, AffectedPaths: pathsOf(1), DependsOn: deps}
+	}
+	cases := []struct {
+		name string
+		plan domain.LadoPlan
+		want []string
+	}{
+		{
+			name: "seven steps in two parts",
+			plan: sizedPlan(7, part("a", stepsFrom(1, 3)), part("b", stepsFrom(4, 3))),
+			want: []string{domain.LadoPlanWarningSmallSplit},
+		},
+		{
+			name: "nine steps in three parts in one phase",
+			plan: sizedPlan(9, part("a", stepsFrom(1, 3)), part("b", stepsFrom(4, 3)), part("c", stepsFrom(7, 3))),
+			want: []string{domain.LadoPlanWarningFewParts},
+		},
+		{
+			name: "twelve steps in three large parts",
+			plan: sizedPlan(12, part("a", stepsFrom(1, 4)), part("b", stepsFrom(5, 4)), part("c", stepsFrom(9, 4))),
+			want: []string{domain.LadoPlanWarningFewParts},
+		},
+		{
+			name: "ten steps in four parts chained into three phases",
+			plan: sizedPlan(10,
+				part("a", stepsFrom(1, 2)), part("b", stepsFrom(3, 2), "a"),
+				part("c", stepsFrom(5, 2), "b"), part("d", stepsFrom(7, 2))),
+			want: []string{domain.LadoPlanWarningChain},
+		},
+		{
+			name: "store, service and ui in three phases beside an independent part",
+			plan: sizedPlan(11,
+				part("store", stepsFrom(1, 4)), part("service", stepsFrom(5, 2), "store"),
+				part("ui", stepsFrom(7, 2), "service"), part("docs", stepsFrom(9, 2))),
+			want: []string{domain.LadoPlanWarningChain},
+		},
+		{
+			name: "three chained parts in a small plan",
+			plan: sizedPlan(6, part("a", stepsFrom(1, 2)), part("b", stepsFrom(3, 2), "a"), part("c", stepsFrom(5, 2), "b")),
+			want: []string{domain.LadoPlanWarningSmallSplit, domain.LadoPlanWarningChain},
+		},
+		{
+			name: "three phases of large parts",
+			plan: sizedPlan(16,
+				part("a", stepsFrom(1, 4)), part("b", stepsFrom(5, 4), "a"),
+				part("c", stepsFrom(9, 4), "b"), part("d", stepsFrom(13, 4))),
+			want: nil,
+		},
+		{
+			name: "ten steps in four parts in two phases",
+			plan: sizedPlan(10,
+				part("a", stepsFrom(1, 2)), part("b", stepsFrom(3, 2)),
+				part("c", stepsFrom(5, 2)), part("d", stepsFrom(7, 2), "a", "b")),
+			want: nil,
+		},
+		{name: "nine steps without parts", plan: sizedPlan(9), want: nil},
+		{name: "ten steps without parts", plan: sizedPlan(10), want: []string{domain.LadoPlanWarningUnsplit}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.plan.Warnings(); !slices.Equal(got, tc.want) {
+				t.Fatalf("warnings = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	chain := cases[3].plan
+	if n := domain.LadoPlanPhaseCount(chain.Parts); n != 3 {
+		t.Fatalf("phase count = %d, want 3", n)
+	}
+	if n := domain.LadoPlanPhaseCount(nil); n != 0 {
+		t.Fatalf("phase count without parts = %d, want 0", n)
 	}
 }
 

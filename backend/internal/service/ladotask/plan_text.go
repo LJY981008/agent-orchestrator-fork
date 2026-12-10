@@ -99,14 +99,31 @@ parts:
 
 // partsGuidance says when to split a plan into parallel parts and how
 // (docs/LJY-PRD/TDD.md §5.4). It starts with the work that stays in one
-// worker, and its sizes are the domain's part sizing limits (#69).
+// worker and the measurements behind it, then says when to split, how
+// contracts let dependent parts start together and why layers do not chain
+// (#127). Its sizes are the domain's part sizing limits (#69, #127).
 var partsGuidance = fmt.Sprintf(`Leave parts out when the work has at most %[1]d steps or changes about %[2]d files: `+
-	`each worker starts with 80,000 to 110,000 tokens of context and the integration worker reads the whole work again, so one worker costs less than parts. `+
-	`Plan for parallel parts by default when the work has more than %[1]d steps. LADO runs each part in its own worker at the same time, merges the parts into one integration branch as they finish, `+
+	`leave parts out and say why in one line of the plan's prose; one worker then does the whole plan. `+
+	`Measured runs with parts showed that the number of phases, not the number of parts, sets the time `+
+	`(1 phase about 12 minutes, 2 phases 24, 3 phases 52, 4 phases 87), and that plans of 2 to 3 parts ran only about 1.07 times faster than one worker. `+
+	`Each worker still starts with 80,000 to 110,000 tokens of context and the integration worker reads the whole work again, so one worker costs less than a small split.
+
+Split the work only when it has more than %[1]d steps and splits into at least %[8]d independent parts that run in at most %[9]d phases. `+
+	`When the work has %[10]d steps or more but does not split that way, leave parts out and say in one line of the prose why it cannot be split into at least %[8]d parts in at most %[9]d phases. `+
+	`For a split, LADO runs each part in its own worker at the same time, merges the parts into one integration branch as they finish, `+
 	`and then starts one integration worker that reviews the merged parts against each other, does the steps no part took, runs every check and opens the pull request.
 
+- When you split, use %[8]d to %[11]d parts.
+- Contracts first: when parts depend on each other only through a contract (a type, an API request or response, a file format, a warning code), `+
+	`write the contract with its exact names, fields and paths in a `+"`## 계약`"+` section of the plan's prose and put those parts in the same phase. `+
+	`Each part tests against a fake implementation of the contract (a stub, a fake response), and the integration steps join them. `+
+	`In the steps of a part that uses a contract, say which fake or stub it tests against.
+- Use depends_on only when a part's code cannot build or run without an earlier part's code, such as a type an earlier part adds in the same Go module. `+
+	`Keep such layers in one part instead of a chain of parts.
+- Do not chain parts by layer (store, then service, then API, then UI): each layer adds a phase, and more than %[9]d phases with a small part is warned about as a chained split. `+
+	`Work that can only be done in order stays in one part, or in one worker without parts.
 - Steps that do not touch the same files go into different parts of the same phase, which run at once.
-- A step that needs another part's result goes into a later phase: name that part in depends_on.
+- A step that needs another part's code to build or run goes into a later phase: name that part in depends_on.
 - Give each part 2 to %[3]d steps in one package or one area (store, service, API, UI). Split a part of more than %[4]d steps or more than %[5]d affected_paths: a part keeps at most %[4]d steps and %[5]d paths.
 - Count the files under a part's paths with `+"`git -C <repository folder> ls-files -- <the fixed folder of the glob> | wc -l`"+`. `+
 	`Give the repository folder with -C, since a workspace root may not be a git repository, and put a glob in single quotes when you need one. `+
@@ -115,12 +132,12 @@ var partsGuidance = fmt.Sprintf(`Leave parts out when the work has at most %[1]d
 - Give each part narrow affected_paths. Parts whose paths overlap do not run at once.
 - Keep a part's own tests, and documents only that part changes, in the part. Leave to the integration steps only what joins the parts: `+
 	`checking the parts against each other and wiring them together, files several parts change together, the full checks and the pull request.
-- Use 2 to 8 parts. When the work is small or can only be done in order, leave parts out and say why in one line of the plan's prose; one worker then does the whole plan.
 - In a workspace project, a plan whose paths lie in more than one child repository lists their folders in repos, in the order their pull requests merge (the database or API repository first): LADO keeps an integration branch in each of them, and the work opens one pull request per repository that changed. A plan with parts or a repos list keeps its affected_paths and every part's inside those repositories; without repos, a plan with parts stays inside the one repository its paths lie in, or the repository that holds the issue.
 - A part whose worker reports done without a commit stops the run, unless the part sets allow_empty: true.
 
 `, domain.LadoPlanSmallSteps, domain.LadoPlanSmallFiles, domain.LadoPlanPartTargetSteps, domain.LadoPlanPartMaxSteps,
-	domain.LadoPlanPartMaxPaths, domain.LadoPlanPartMaxFiles, domain.LadoPlanLargeRepoFiles) + sharedFilesGuidance()
+	domain.LadoPlanPartMaxPaths, domain.LadoPlanPartMaxFiles, domain.LadoPlanLargeRepoFiles,
+	domain.LadoPlanSplitMinParts, domain.LadoPlanMaxPhases, domain.LadoPlanLargeSteps, domain.LadoPlanMaxParts) + sharedFilesGuidance()
 
 // sharedFilesGuidance says how a plan treats the files parallel work clashes
 // on (#128): the project's generated files, which the integration step makes

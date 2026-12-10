@@ -231,15 +231,30 @@ func criticPromptWith(req domain.LadoPlanRequest, draft []byte, openTasks string
 func partSizingSection(draft []byte) string {
 	var b strings.Builder
 	b.WriteString("## Part sizing\n\n")
-	fmt.Fprintf(&b, "Check the plan's parts against LADO's sizing limits. A plan of at most %d steps, or one that changes about %d files, names no parts: "+
+	fmt.Fprintf(&b, "Check the plan's parts against LADO's sizing and split rules. A plan of at most %d steps, or one that changes about %d files, names no parts: "+
 		"each worker starts with 80,000 to 110,000 tokens of context and the integration worker reads the whole work again. "+
+		"Measured runs with parts showed that the number of phases, not the number of parts, sets the time, and that plans of 2 to 3 parts ran only about 1.07 times faster than one worker. "+
+		"So a split names at least %d parts that run in at most %d phases; depends_on sets the phases. "+
+		"When parts depend on each other only through a contract (a type, an API request or response, a file format, a warning code), "+
+		"the plan writes the contract in a `## 계약` section and runs those parts in the same phase, each tested against a fake or stub of the contract; "+
+		"depends_on is only for a part whose code cannot build or run without an earlier part's code. "+
+		"%s is acceptable, and not a major finding, when the prose says in one line why the work cannot be split into at least %d parts in at most %d phases. "+
 		"A part has 2 to %d steps in one package or one area (store, service, API, UI); a part of more than %d steps or more than %d affected_paths is too large, "+
 		"and so is one whose paths hold more than %d files (count them with `git -C <repository folder> ls-files -- <the fixed folder of the glob> | wc -l`). "+
 		"In a repository of more than %d files, parts aim for 2 steps.\n\n",
-		domain.LadoPlanSmallSteps, domain.LadoPlanSmallFiles, domain.LadoPlanPartTargetSteps, domain.LadoPlanPartMaxSteps,
+		domain.LadoPlanSmallSteps, domain.LadoPlanSmallFiles, domain.LadoPlanSplitMinParts, domain.LadoPlanMaxPhases,
+		domain.LadoPlanWarningUnsplit, domain.LadoPlanSplitMinParts, domain.LadoPlanMaxPhases,
+		domain.LadoPlanPartTargetSteps, domain.LadoPlanPartMaxSteps,
 		domain.LadoPlanPartMaxPaths, domain.LadoPlanPartMaxFiles, domain.LadoPlanLargeRepoFiles)
-	b.WriteString("Report each of these as a major finding, with the failure scenario that a worker compacts again and again or that starting workers costs more than the work:\n\n" +
-		"- a small plan split into parts that one worker should do;\n" +
+	b.WriteString("Report each of these as a major finding, with the failure scenario that a worker compacts again and again, that starting workers costs more than the work, " +
+		"or that the phases make the run slower than one worker:\n\n" +
+		"- a small plan split into parts that one worker should do;\n")
+	fmt.Fprintf(&b, "- %s, a split into fewer than %d parts: suggest one worker instead. Accept it only when the plan says why each part is large enough to be worth a worker of its own;\n",
+		domain.LadoPlanWarningFewParts, domain.LadoPlanSplitMinParts)
+	fmt.Fprintf(&b, "- %s, parts chained into more than %d phases with a small part among them: suggest writing the contracts between them in the plan's `## 계약` section so they start in the same phase, or one worker;\n",
+		domain.LadoPlanWarningChain, domain.LadoPlanMaxPhases)
+	b.WriteString("- a part that names another part in depends_on although it only needs a contract from it;\n" +
+		"- a part run in the same phase as a part it depends on, without the contract between them written in the plan's `## 계약` section;\n" +
 		"- a part of too many steps;\n" +
 		"- a part whose paths or files are too wide;\n" +
 		"- a plan of several one-step parts.\n\n")
@@ -264,6 +279,18 @@ func draftSizeWarnings(draft []byte) []string {
 			lines = append(lines, fmt.Sprintf("%s: the plan has %d steps, at most %d, and names %d parts", code, len(plan.Steps), domain.LadoPlanSmallSteps, len(plan.Parts)))
 		case domain.LadoPlanWarningUnsplit:
 			lines = append(lines, fmt.Sprintf("%s: the plan has %d steps and names no parts", code, len(plan.Steps)))
+		case domain.LadoPlanWarningFewParts:
+			lines = append(lines, fmt.Sprintf("%s: the plan names %d parts, fewer than %d", code, len(plan.Parts), domain.LadoPlanSplitMinParts))
+		case domain.LadoPlanWarningChain:
+			small := ""
+			for _, part := range plan.Parts {
+				if len(part.Steps) <= domain.LadoPlanPartTargetSteps {
+					small = part.ID
+					break
+				}
+			}
+			lines = append(lines, fmt.Sprintf("%s: the parts run in %d phases, more than %d, and part %s has at most %d steps",
+				code, domain.LadoPlanPhaseCount(plan.Parts), domain.LadoPlanMaxPhases, small, domain.LadoPlanPartTargetSteps))
 		default:
 			lines = append(lines, code)
 		}

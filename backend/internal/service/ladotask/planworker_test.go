@@ -101,18 +101,22 @@ func TestRequestPlanStartsAPlanWorkerWithoutTheOrchestrator(t *testing.T) {
 		string(req.ID), "If a comment already holds a plan", "Commit messages in Korean: Write commits in Korean.", "permission mode at most",
 		".github/**", "The worker starts from origin/main. Write base_ref: main", "plan_source:", "change_kinds:",
 		"ao lado plan submit --request " + string(req.ID) + " --draft <<'LADO_PLAN_EOF'", "## 계획 검수",
-		// Parallel parts are the default, with how to split them.
-		"Plan for parallel parts by default", "go into different parts of the same phase", "name that part in depends_on",
+		// When to split into parallel parts, and how (#127).
+		"Split the work only when", "go into different parts of the same phase", "name that part in depends_on",
+		"## 계약", "depends_on only when", "4 to 8 parts", "fake",
 		"locale JSON files", "parts:\n  - id:", "depends_on:", "leave parts out and say why",
 		// The sizing limits, and how to count the files under a part's paths.
-		"Leave parts out when the work has at most 4 steps", "at most 4 steps and 8 paths",
+		"Leave parts out when the work has at most 7 steps", "at most 4 steps and 8 paths",
 		"git -C <repository folder> ls-files -- <the fixed folder of the glob> | wc -l",
 	} {
 		if !strings.Contains(cfg.Prompt, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, cfg.Prompt)
 		}
 	}
-	if strings.Index(cfg.Prompt, "Leave parts out when") > strings.Index(cfg.Prompt, "Plan for parallel parts by default") {
+	if strings.Contains(cfg.Prompt, "Plan for parallel parts by default") || strings.Contains(cfg.Prompt, "2 to 8 parts") {
+		t.Fatalf("the prompt still asks for parts by default:\n%s", cfg.Prompt)
+	}
+	if strings.Index(cfg.Prompt, "Leave parts out when") > strings.Index(cfg.Prompt, "Split the work only when") {
 		t.Fatalf("the prompt asks for parts before it says which work not to split:\n%s", cfg.Prompt)
 	}
 	issueFile := filepath.Join(pf.dataDir, "lado", "plan-requests", string(req.ID), "issue.md")

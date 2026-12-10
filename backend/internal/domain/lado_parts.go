@@ -41,17 +41,30 @@ const (
 )
 
 // LadoPlanLargeSteps is how many steps make a plan large enough that the plan
-// view warns when it names no parts.
-const LadoPlanLargeSteps = 6
+// view warns when it names no parts (#127: from 6 to 10; work of 8 or 9 steps
+// that does not split into LadoPlanSplitMinParts parts suits one worker).
+const LadoPlanLargeSteps = 10
 
 // Part sizing (#69). The values come from measured part runs: parts of 2 to 3
 // steps in one area ran without compaction, parts of 5 or more steps over 13
 // or more paths compacted 6 to 16 times, and parts of one step cost more to
 // start than their work.
+//
+// Split rules (#127). Measured runs with parts showed that the number of
+// phases, not the number of parts, sets the time (1 phase 12 minutes, 2
+// phases 24, 3 phases 52, 4 phases 87) and that plans of 2 to 3 parts ran
+// only about 1.07 times faster than one worker.
 const (
 	// LadoPlanSmallSteps: a plan of at most this many steps names no parts;
-	// one worker is cheaper than parts plus an integration worker.
-	LadoPlanSmallSteps = 4
+	// one worker is cheaper than parts plus an integration worker (#127:
+	// from 4 to 7).
+	LadoPlanSmallSteps = 7
+	// LadoPlanSplitMinParts: a split names at least this many parts; fewer
+	// parts are warned about (few_parts_split).
+	LadoPlanSplitMinParts = 4
+	// LadoPlanMaxPhases: a split whose parts run in more phases, with a small
+	// part among them, is warned about (chained_split).
+	LadoPlanMaxPhases = 2
 	// LadoPlanSmallFiles: a plan changing about this many files names no
 	// parts either.
 	LadoPlanSmallFiles = 5
@@ -113,6 +126,17 @@ const LadoPlanWarningUnsplit = "unsplit_large_plan"
 // workers' start and the integration worker cost more than the work.
 const LadoPlanWarningSmallSplit = "split_small_plan"
 
+// LadoPlanWarningFewParts warns of a split into fewer than
+// LadoPlanSplitMinParts parts in a plan larger than LadoPlanSmallSteps: such
+// a split runs hardly faster than one worker (#127).
+const LadoPlanWarningFewParts = "few_parts_split"
+
+// LadoPlanWarningChain warns of a chained split: the parts run in more than
+// LadoPlanMaxPhases phases and one of them has at most
+// LadoPlanPartTargetSteps steps (#127). The phases set the time; contracts in
+// the plan let dependent parts start together.
+const LadoPlanWarningChain = "chained_split"
+
 // Part warning codes (#69): a part larger than the sizing limits. Like the
 // plan warnings they never block the approval.
 const (
@@ -145,15 +169,47 @@ func ValidLadoPartID(id string) bool {
 }
 
 // Warnings lists what the plan view warns about, without blocking the
-// approval: a large plan without parts, or a small plan with them.
+// approval: a large plan without parts, or, for a plan with parts, a small
+// plan split, a split into too few parts and a chained split, in that order
+// (#69, #127). A small plan split and a split into too few parts never come
+// together.
 func (p LadoPlan) Warnings() []string {
-	if len(p.Parts) == 0 && len(p.Steps) >= LadoPlanLargeSteps {
-		return []string{LadoPlanWarningUnsplit}
+	if len(p.Parts) == 0 {
+		if len(p.Steps) >= LadoPlanLargeSteps {
+			return []string{LadoPlanWarningUnsplit}
+		}
+		return nil
 	}
-	if len(p.Parts) > 0 && len(p.Steps) <= LadoPlanSmallSteps {
-		return []string{LadoPlanWarningSmallSplit}
+	var out []string
+	switch {
+	case len(p.Steps) <= LadoPlanSmallSteps:
+		out = append(out, LadoPlanWarningSmallSplit)
+	case len(p.Parts) < LadoPlanSplitMinParts:
+		out = append(out, LadoPlanWarningFewParts)
 	}
-	return nil
+	if p.chained() {
+		out = append(out, LadoPlanWarningChain)
+	}
+	return out
+}
+
+// chained reports whether the parts run in more than LadoPlanMaxPhases
+// phases with a part of at most LadoPlanPartTargetSteps steps among them.
+func (p LadoPlan) chained() bool {
+	if LadoPlanPhaseCount(p.Parts) <= LadoPlanMaxPhases {
+		return false
+	}
+	return slices.ContainsFunc(p.Parts, func(part LadoPlanPart) bool { return len(part.Steps) <= LadoPlanPartTargetSteps })
+}
+
+// LadoPlanPhaseCount is the number of phases the parts run in: the highest
+// phase LadoPartPhases gives them.
+func LadoPlanPhaseCount(parts []LadoPlanPart) int {
+	n := 0
+	for _, phase := range LadoPartPhases(parts) {
+		n = max(n, phase)
+	}
+	return n
 }
 
 // PartWarnings lists, by part id, the parts larger than the sizing limits.
@@ -185,10 +241,13 @@ func (p LadoPlan) PartWarnings(files map[string]int) map[string][]LadoPlanPartWa
 }
 
 // sizeWarned reports whether the plan's parts break a sizing limit LADO can
-// see in a draft: a small plan split, or a part of too many steps or paths.
-// File counts need the repository and are left out.
+// see in a draft: a small plan split, a split into too few parts, a chained
+// split, or a part of too many steps or paths. File counts need the
+// repository and are left out. A large plan without parts is not a sizing
+// warning here.
 func (p LadoPlan) sizeWarned() bool {
-	return slices.Contains(p.Warnings(), LadoPlanWarningSmallSplit) || len(p.PartWarnings(nil)) > 0
+	warnings := p.Warnings()
+	return slices.ContainsFunc(warnings, func(w string) bool { return w != LadoPlanWarningUnsplit }) || len(p.PartWarnings(nil)) > 0
 }
 
 // IntegrationSteps returns the 1-based numbers of the steps no part takes:
