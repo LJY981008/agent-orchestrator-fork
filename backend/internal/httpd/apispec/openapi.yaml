@@ -11171,6 +11171,49 @@ paths:
         value, and a change applies from each session's next start
       tags:
       - lado
+  /api/v1/lado/projects/{projectId}/workspace-assets:
+    get:
+      operationId: getLadoWorkspaceAssets
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoWorkspaceAssetsResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'List the non-repository folders a new session of a workspace project
+        gets, by the rule session start uses: the registered folders of a workspace
+        that has them, otherwise the top-level non-repository folders the root repository
+        ignores, without folders named in symlinks and common build output names.
+        A project that is not a workspace answers applies false and no folders'
+      tags:
+      - lado
   /api/v1/lado/queue:
     get:
       operationId: listLadoQueue
@@ -44321,6 +44364,51 @@ components:
       - sessionCompactions
       - stallMinutes
       - wakeEnabled
+      type: object
+    LadoWorkspaceAssetFolderResponse:
+      properties:
+        excluded:
+          description: The workspaceAssets exclude list leaves the whole folder out
+            of the copy.
+          type: boolean
+        path:
+          description: The folder relative to the workspace root, with forward slashes.
+          type: string
+        source:
+          description: 'registered: a folder the workspace registered before AO stopped
+            recording plain folders; it is copied as before. ignored: a top-level
+            folder the root repository ignores; it is copied only when the session
+            branch''s .gitignore ignores it too.'
+          enum:
+          - registered
+          - ignored
+          type: string
+      required:
+      - path
+      - source
+      - excluded
+      type: object
+    LadoWorkspaceAssetsResponse:
+      properties:
+        applies:
+          description: 'False for a project that is not a workspace: asset folders
+            are copied into workspace sessions only, and folders is empty.'
+          type: boolean
+        folders:
+          description: The folders by path, always an array. A workspace with registered
+            folders lists those; one without lists the top-level non-repository folders
+            its root repository ignores, leaving out folders named in symlinks and
+            common build output names.
+          items:
+            $ref: '#/components/schemas/LadoWorkspaceAssetFolderResponse'
+          type: array
+        projectId:
+          description: The project.
+          type: string
+      required:
+      - projectId
+      - applies
+      - folders
       type: object
     LaunchSessionDeviceRequest:
       properties:
