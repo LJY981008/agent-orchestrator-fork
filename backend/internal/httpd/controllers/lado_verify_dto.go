@@ -40,6 +40,17 @@ type LadoVerifyCommitResponse struct {
 	SHA     string `json:"sha"`
 	Subject string `json:"subject"`
 	Result  string `json:"result" enum:"ok,not_korean,unclear,body_unclear" description:"body_unclear: the subject is Korean and the body reads as English."`
+	Merge   bool   `json:"merge,omitempty" description:"A merge commit that merges the project's upstream, whose subject alone is judged (issue #136); omitted for every other commit."`
+}
+
+// LadoVerifyCommitUpstreamResponse is how the project's upstream shaped the
+// commits commit_messages judged (issue #136).
+type LadoVerifyCommitUpstreamResponse struct {
+	Sync     bool   `json:"sync" description:"The PR is an upstream sync: excluded commits the pinned upstream commit reaches were left out, or a merge commit merges the upstream. The app merges such a PR with a merge commit by default."`
+	Ref      string `json:"ref" description:"The upstream's remote-tracking ref, refs/remotes/<remote>/<branch>."`
+	SHA      string `json:"sha" description:"The upstream commit LADO pinned the ref to and left the commits it reaches out by; empty when the ref could not be read."`
+	Excluded int    `json:"excluded" description:"How many commits after the merge-base were left out as upstream commits."`
+	Error    string `json:"error,omitempty" enum:"remote_changed,ref_missing" description:"Why no commit was left out though the project has an upstream, with sync false: remote_changed: the remote's URL is not the one the setting pinned; ref_missing: the upstream ref could not be read. Recorded only for a PR with a merge commit."`
 }
 
 // LadoVerifyTextResponse is the PR title, judged like a commit subject: it
@@ -86,6 +97,8 @@ type LadoVerifyItemDetailsResponse struct {
 	// commit_messages
 	Commits []LadoVerifyCommitResponse `json:"commits,omitempty" description:"commit_messages: the commits after the merge-base."`
 	PRTitle *LadoVerifyTextResponse    `json:"prTitle,omitempty" description:"commit_messages: the PR title."`
+	// Upstream is the commit_messages details' upstream (issue #136).
+	Upstream *LadoVerifyCommitUpstreamResponse `json:"upstream,omitempty" description:"commit_messages: how the project's upstream shaped the commits; omitted for a PR it did not touch, which also keeps the record's hash."`
 	// paths
 	Protected    []string `json:"protected,omitempty" description:"paths: changed paths a protected glob matches that the plan does not name."`
 	OutsidePlan  []string `json:"outsidePlan,omitempty" description:"paths: the first 50 changed paths no affected_paths entry matches."`
@@ -155,6 +168,8 @@ type LadoVerificationResponse struct {
 	// UnresolvedReviewThreads is read for the execution view only, outside
 	// the record and its hash (LADO #85).
 	UnresolvedReviewThreads int `json:"unresolvedReviewThreads,omitempty" description:"How many review threads of the PR are unresolved now and keep it from being ready to merge. Only the execution view fills it; it is outside the record and its hash, and omitted when there are none."`
+	// UpstreamSync is read from the commit_messages item (issue #136).
+	UpstreamSync bool `json:"upstreamSync,omitempty" description:"The record verified an upstream sync PR: its commit_messages details have upstream.sync. The app merges such a PR with a merge commit by default. Read from the record, it adds nothing to its hash; omitted otherwise."`
 }
 
 // LadoIntegrationApprovalResponse is the developer's integration approval of

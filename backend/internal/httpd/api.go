@@ -119,6 +119,9 @@ type APIDeps struct {
 	// LadoChatRetention cleans the parts of chats that only pile up (issue
 	// #110).
 	LadoChatRetention controllers.LadoChatRetentionService
+	// LadoUpstreamSync is each LADO project's upstream sync setting and
+	// periodic check (issue #136).
+	LadoUpstreamSync controllers.LadoUpstreamSyncService
 	// ProjectMemos serves the orchestrator's project memo (issue #50). Nil
 	// builds the default over Projects and the config's data dir.
 	ProjectMemos controllers.ProjectMemoService
@@ -349,7 +352,7 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		bots:          &controllers.BotsController{Svc: deps.Bots},
 		botFolders:    &controllers.BotFoldersController{Svc: deps.BotFolders},
 		connectors:    &controllers.ConnectorsController{Svc: deps.Connectors},
-		lado:          &controllers.LadoController{Projects: deps.LadoProjects, Connections: deps.LadoConnections, Tasks: deps.LadoTasks, Rules: deps.LadoRules, Queue: deps.LadoQueue, Setup: deps.LadoSetup, Verify: deps.LadoVerify, Chrome: deps.LadoClaudeChrome, Usage: deps.LadoUsage, Watch: deps.LadoWatch, Compact: deps.LadoCompact, Knowledge: deps.LadoKnowledge, Presence: deps.LadoPresence, Relay: deps.LadoRelay, LogWatch: deps.LadoLogWatch, AccountLimits: deps.LadoAccountLimits, DBChanges: deps.LadoDBChanges, StageAgents: deps.LadoStageAgents, ChatRetention: deps.LadoChatRetention, Sessions: ladoSessionRecords(deps.Sessions)},
+		lado:          &controllers.LadoController{Projects: deps.LadoProjects, Connections: deps.LadoConnections, Tasks: deps.LadoTasks, Rules: deps.LadoRules, Queue: deps.LadoQueue, Setup: deps.LadoSetup, Verify: deps.LadoVerify, Chrome: deps.LadoClaudeChrome, Usage: deps.LadoUsage, Watch: deps.LadoWatch, Compact: deps.LadoCompact, Knowledge: deps.LadoKnowledge, Presence: deps.LadoPresence, Relay: deps.LadoRelay, LogWatch: deps.LadoLogWatch, AccountLimits: deps.LadoAccountLimits, DBChanges: deps.LadoDBChanges, StageAgents: deps.LadoStageAgents, ChatRetention: deps.LadoChatRetention, UpstreamSync: deps.LadoUpstreamSync, Sessions: ladoSessionRecords(deps.Sessions)},
 		projectMemos:  &controllers.ProjectMemoController{Svc: projectMemoServiceFor(cfg, deps)},
 		conversations: &controllers.ConversationsController{Svc: deps.Conversations, Renders: attachmentstore.New(cfg.DataDir), Search: deps.ConversationSearch, UserMessages: userMessageRecorder(deps.Sessions), Models: deps.Agents},
 		settings:      &controllers.SettingsController{Svc: deps.Settings},

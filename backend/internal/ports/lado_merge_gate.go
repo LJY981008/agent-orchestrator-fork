@@ -30,3 +30,15 @@ type LadoCIWaiver interface {
 	// and the merge does not go on.
 	WaivesMissingPipeline(ctx context.Context, pr domain.PullRequest, headSHA string) (bool, error)
 }
+
+// LadoMergeMethodAdvisor is an optional interface of a LadoMergeGate (#136).
+// AO's merge asks it, once the gate let the merge through, when the request
+// names no merge method: the app's task dialog, LADO's own merge after its
+// database changes and the mobile app send none.
+type LadoMergeMethodAdvisor interface {
+	// DefaultMergeMethod returns the merge method pr merges with at headSHA
+	// when none was asked for: "merge" for the PR of an upstream sync whose
+	// approved record says so, else empty, which keeps AO's squash. A read
+	// that fails returns its error and the merge does not go on.
+	DefaultMergeMethod(ctx context.Context, pr domain.PullRequest, headSHA string) (string, error)
+}

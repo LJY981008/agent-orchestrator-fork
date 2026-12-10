@@ -464,6 +464,11 @@ type LadoExecutionVerification struct {
 	// base moved under the head with a change to the same paths. Another
 	// failing item may come first in Reason.
 	BaseOverlap bool
+	// UpstreamSync says the record verified an upstream sync PR: its
+	// commit_messages details have upstream.sync (issue #136,
+	// LadoVerification.UpstreamSync). The app merges such a PR with a merge
+	// commit by default.
+	UpstreamSync bool
 }
 
 // LadoExecutionIntegration is what an execution's integration approvals say:

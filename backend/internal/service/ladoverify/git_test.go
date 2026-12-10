@@ -220,3 +220,50 @@ func TestFetchPullHeadBringsAHeadMadeOnTheHost(t *testing.T) {
 		}
 	}
 }
+
+// LADO #136: CommitsExcluding keeps merges with their parents and leaves out
+// what exclude reaches; RemoteURL reads a remote's fetch URL.
+func TestGitCommitsExcludingAndRemoteURL(t *testing.T) {
+	ctx := context.Background()
+	git := ExecGit{}
+	r := newTestRepo(t, t0.Add(-time.Hour))
+	base := r.git(t0, r.dir, "rev-parse", "HEAD")
+	work := r.worktree(t0.Add(time.Minute), "lado/work")
+	r.write(work, "a.txt", "a\n")
+	first := r.commit(t0.Add(2*time.Minute), work, "첫 커밋\n\n본문 \x1f 한 줄")
+	r.git(t0, work, "switch", "-q", "-c", "lado/side", base)
+	r.write(work, "b.txt", "b\n")
+	side := r.commit(t0.Add(3*time.Minute), work, "Add the side")
+	r.git(t0, work, "switch", "-q", "lado/work")
+	r.git(t0.Add(4*time.Minute), work, "merge", "-q", "--no-ff", "--no-verify", "-m", "Merge the side", "lado/side")
+	head := r.git(t0, work, "rev-parse", "HEAD")
+
+	all, err := git.CommitsExcluding(ctx, r.dir, base, head, base)
+	if err != nil || len(all) != 3 {
+		t.Fatalf("CommitsExcluding(base) = (%q, %v), want three commits", all, err)
+	}
+	if all[2].SHA != head || !slices.Equal(all[2].Parents, []string{first, side}) || all[2].Message != "Merge the side" {
+		t.Fatalf("the merge = %+v, want %s with parents %s %s", all[2], head, first, side)
+	}
+	got, err := git.CommitsExcluding(ctx, r.dir, base, head, side)
+	want := []Commit{
+		{SHA: first, Parents: []string{base}, Message: "첫 커밋\n\n본문 \x1f 한 줄"},
+		{SHA: head, Parents: []string{first, side}, Message: "Merge the side"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("CommitsExcluding(side) = (%q, %v), want %q", got, err, want)
+	}
+	if _, err := git.CommitsExcluding(ctx, r.dir, base, head, "refs/heads/lado/side"); err == nil {
+		t.Fatal("CommitsExcluding took a ref for a commit id")
+	}
+
+	if url, err := git.RemoteURL(ctx, r.dir, "origin"); err != nil || url != r.origin {
+		t.Fatalf("RemoteURL(origin) = (%q, %v), want %s", url, err, r.origin)
+	}
+	if _, err := git.RemoteURL(ctx, r.dir, "upstream"); err == nil {
+		t.Fatal("RemoteURL read a remote that is not there")
+	}
+	if _, err := git.RemoteURL(ctx, r.dir, "--help"); err == nil {
+		t.Fatal("RemoteURL took an option for a remote")
+	}
+}

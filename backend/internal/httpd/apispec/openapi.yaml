@@ -10901,6 +10901,146 @@ paths:
         or resolve value sends the project's approved waiting tasks back for approval
       tags:
       - lado
+  /api/v1/lado/projects/{projectId}/upstream-sync:
+    get:
+      operationId: getLadoUpstreamSync
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoUpstreamSyncResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Get a project's upstream sync setting, the sync task a check created
+        last and the last check's result; the defaults, off, when the project never
+        saved one
+      tags:
+      - lado
+    put:
+      operationId: updateLadoUpstreamSync
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLadoUpstreamSyncRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoUpstreamSyncResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Replace a project's upstream sync setting; LADO pins the remote's URL,
+        refuses a remote with the base remote's URL and a workspace project, and keeps
+        the sync task and the last check
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/upstream-sync/check:
+    post:
+      operationId: checkLadoUpstreamSync
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoUpstreamSyncResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Check the upstream now, whatever the interval: count its new commits
+        and the overlapping files, then open a sync issue and task or tell the orchestrator
+        as a periodic check does'
+      tags:
+      - lado
   /api/v1/lado/projects/{projectId}/usage:
     get:
       operationId: getLadoProjectUsage
@@ -43401,6 +43541,11 @@ components:
           description: The code of the first item that fails, else of the first that
             waits, as LadoVerificationResponse's reason; omitted otherwise.
           type: string
+        upstreamSync:
+          description: The record verified an upstream sync PR (its commit_messages
+            details have upstream.sync), which the app merges with a merge commit
+            by default; omitted otherwise.
+          type: boolean
       required:
       - headSha
       - outcome
@@ -43426,6 +43571,127 @@ components:
           type: array
       required:
       - tasks
+      type: object
+    LadoUpstreamCheckResponse:
+      properties:
+        at:
+          format: date-time
+          type: string
+        baseSha:
+          description: The fork's base branch's commit the check compared.
+          type: string
+        error:
+          description: Why the check failed, without credentials; omitted otherwise.
+          type: string
+        newCommits:
+          description: The upstream commits after the merge-base.
+          type: integer
+        outcome:
+          description: 'up_to_date: no new upstream commit; notified: under the thresholds,
+            the orchestrator was told; issue_created: over a threshold, a sync issue
+            and task were created; open_task: over a threshold while the sync task
+            is still open, the orchestrator was told; error: the check failed.'
+          enum:
+          - up_to_date
+          - notified
+          - issue_created
+          - open_task
+          - error
+          type: string
+        overlapFiles:
+          description: How many files both the upstream and the fork's base changed
+            after the merge-base.
+          type: integer
+        upstreamSha:
+          description: The upstream branch's commit the check compared; empty when
+            it could not be read.
+          type: string
+      required:
+      - at
+      - upstreamSha
+      - baseSha
+      - newCommits
+      - overlapFiles
+      - outcome
+      type: object
+    LadoUpstreamSyncResponse:
+      properties:
+        branch:
+          description: The upstream branch.
+          type: string
+        checkEnabled:
+          description: The periodic check runs every intervalDays days; a check can
+            run by hand either way.
+          type: boolean
+        commitThreshold:
+          description: A check opens a sync issue and task at this many new upstream
+            commits or more.
+          type: integer
+        intervalDays:
+          type: integer
+        lastCheck:
+          $ref: '#/components/schemas/LadoUpstreamCheckResponse'
+          description: The last check's result; omitted until the first check.
+        maxCommitThreshold:
+          type: integer
+        maxIntervalDays:
+          type: integer
+        maxOverlapThreshold:
+          type: integer
+        minCommitThreshold:
+          type: integer
+        minIntervalDays:
+          type: integer
+        overlapThreshold:
+          description: A check opens a sync issue and task at this many overlapping
+            files or more; 0 does not look at overlaps.
+          type: integer
+        projectId:
+          type: string
+        ref:
+          description: The upstream's remote-tracking ref, refs/remotes/<remote>/<branch>;
+            empty while the setting is off.
+          type: string
+        remote:
+          description: The git remote of the upstream in the project's repository;
+            empty while the setting is off, which leaves no commit out and checks
+            nothing.
+          type: string
+        remoteUrl:
+          description: The remote's URL when the setting was saved, without credentials.
+            commit_messages leaves upstream commits out only while the remote still
+            has this URL.
+          type: string
+        syncIssueRef:
+          description: That task's issue, such as github:owner/name#12; omitted without
+            one.
+          type: string
+        syncTaskId:
+          description: The LADO task of the sync issue a check created last; a check
+            creates the next one only after it closed. Omitted until a check created
+            one.
+          type: string
+        updatedAt:
+          description: When the setting was saved; omitted while it is the defaults.
+          format: date-time
+          type:
+          - "null"
+          - string
+      required:
+      - projectId
+      - remote
+      - remoteUrl
+      - branch
+      - ref
+      - checkEnabled
+      - intervalDays
+      - commitThreshold
+      - overlapThreshold
+      - minIntervalDays
+      - maxIntervalDays
+      - minCommitThreshold
+      - maxCommitThreshold
+      - maxOverlapThreshold
       type: object
     LadoUsageTotalsResponse:
       properties:
@@ -43520,6 +43786,12 @@ components:
             it from being ready to merge. Only the execution view fills it; it is
             outside the record and its hash, and omitted when there are none.
           type: integer
+        upstreamSync:
+          description: 'The record verified an upstream sync PR: its commit_messages
+            details have upstream.sync. The app merges such a PR with a merge commit
+            by default. Read from the record, it adds nothing to its hash; omitted
+            otherwise.'
+          type: boolean
       required:
       - headSha
       - prUrl
@@ -43581,6 +43853,10 @@ components:
       type: object
     LadoVerifyCommitResponse:
       properties:
+        merge:
+          description: 'A merge commit that merges the project''s upstream, whose
+            subject alone is judged (issue #136); omitted for every other commit.'
+          type: boolean
         result:
           description: 'body_unclear: the subject is Korean and the body reads as
             English.'
@@ -43598,6 +43874,39 @@ components:
       - sha
       - subject
       - result
+      type: object
+    LadoVerifyCommitUpstreamResponse:
+      properties:
+        error:
+          description: 'Why no commit was left out though the project has an upstream,
+            with sync false: remote_changed: the remote''s URL is not the one the
+            setting pinned; ref_missing: the upstream ref could not be read. Recorded
+            only for a PR with a merge commit.'
+          enum:
+          - remote_changed
+          - ref_missing
+          type: string
+        excluded:
+          description: How many commits after the merge-base were left out as upstream
+            commits.
+          type: integer
+        ref:
+          description: The upstream's remote-tracking ref, refs/remotes/<remote>/<branch>.
+          type: string
+        sha:
+          description: The upstream commit LADO pinned the ref to and left the commits
+            it reaches out by; empty when the ref could not be read.
+          type: string
+        sync:
+          description: 'The PR is an upstream sync: excluded commits the pinned upstream
+            commit reaches were left out, or a merge commit merges the upstream. The
+            app merges such a PR with a merge commit by default.'
+          type: boolean
+      required:
+      - sync
+      - ref
+      - sha
+      - excluded
       type: object
     LadoVerifyItemDetailsResponse:
       properties:
@@ -43787,6 +44096,10 @@ components:
           items:
             $ref: '#/components/schemas/LadoVerifyCommandRunResponse'
           type: array
+        upstream:
+          $ref: '#/components/schemas/LadoVerifyCommitUpstreamResponse'
+          description: 'commit_messages: how the project''s upstream shaped the commits;
+            omitted for a PR it did not touch, which also keeps the record''s hash.'
         verdict:
           description: 'review: that run''s verdict, approved or changes_requested.'
           type: string
@@ -50858,6 +51171,42 @@ components:
           type:
           - "null"
           - string
+      type: object
+    UpdateLadoUpstreamSyncRequest:
+      properties:
+        branch:
+          description: The upstream branch, such as main.
+          maxLength: 200
+          minLength: 1
+          type: string
+        checkEnabled:
+          type: boolean
+        commitThreshold:
+          maximum: 100000
+          minimum: 1
+          type: integer
+        intervalDays:
+          maximum: 30
+          minimum: 1
+          type: integer
+        overlapThreshold:
+          description: 0 does not look at overlaps.
+          maximum: 10000
+          minimum: 0
+          type: integer
+        remote:
+          description: The git remote of the upstream; empty turns the setting off.
+            It must exist in the project's repository with another URL than the base
+            remote's.
+          maxLength: 200
+          type: string
+      required:
+      - remote
+      - branch
+      - checkEnabled
+      - intervalDays
+      - commitThreshold
+      - overlapThreshold
       type: object
     UpdateLadoWatchSettingsRequest:
       properties:

@@ -37,6 +37,7 @@ import {
 	type LadoTaskView,
 } from "../../lib/lado";
 import { ladoChangeKindLabel, ladoErrorText, ladoPlanProblemText, ladoQueueErrorText, ladoReasonText } from "../../lib/lado-errors";
+import { ladoUpstreamSyncPR } from "../../lib/lado-upstream-sync";
 import { useNavigateToSession } from "../../lib/navigate-to-session";
 import { cn } from "../../lib/utils";
 import { ChatMarkdown } from "../chat/ChatMarkdown";
@@ -542,6 +543,9 @@ function RunStatus({ task, onClose }: { task: LadoTask; onClose: () => void }) {
 			? execution.pr
 			: undefined;
 	const action = !pr ? null : task.state === "integration_pending" ? "approve" : task.state === "integrating" ? "merge" : null;
+	// The task carries the tracked PRs' short summaries only; a PR LADO tracks
+	// alone is among them too (issue #136).
+	const upstreamSync = pr ? ladoUpstreamSyncPR(tracked.find((one) => one.url === pr.url)?.verification) : false;
 	// The open PR whose approved head's status LADO could not post.
 	const notPostedPR = tracked.find((one) => !one.merged && !one.closed && one.integration.statusState === "failed");
 	// Spaces for the text read aloud; the flex gap lays the row out.
@@ -614,6 +618,7 @@ function RunStatus({ task, onClose }: { task: LadoTask; onClose: () => void }) {
 							pr={pr}
 							headSha={pr.headSha}
 							task={many && action === "approve"}
+							upstreamSync={upstreamSync}
 							placement="footer"
 						/>
 					</span>
