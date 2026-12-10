@@ -13,6 +13,7 @@
 import { useMutation, useQuery, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { AoError } from "../../../../packages/shared/telemetry/ao-error";
 import type { components } from "../../api/schema";
 import { workspaceQueryKey } from "../hooks/useWorkspaceQuery";
 import { useRestoreFocusOnClose } from "../hooks/useRestoreFocusOnClose";
@@ -50,7 +51,7 @@ async function fetchWorkspaceAssetFolders(projectId: string): Promise<WorkspaceA
 		params: { path: { projectId } },
 	});
 	if (error) throw apiErrorException(error);
-	if (!data) throw new Error("empty workspace assets response");
+	if (!data) throw new AoError("LADO_WORKSPACE_ASSETS_EMPTY_RESPONSE", "empty workspace assets response");
 	return data;
 }
 
