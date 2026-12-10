@@ -130,6 +130,7 @@ type sideManager struct {
 	subscribers map[string]map[chan struct{}]struct{}
 	wake        chan struct{}
 	cleanupWork map[string]*sideCleanupWork
+	ladoCleanup ladoForkCleanupBackoff
 }
 
 type sideCleanupWork struct {
@@ -2269,14 +2270,19 @@ func (m *sideManager) deleteRegisteredForkOnce(ctx context.Context, side domain.
 		_ = m.completeForkCleanup(ctx, side, id)
 		return
 	}
+	if !m.ladoCleanup.due(id, m.service.now()) {
+		return
+	}
 	if err := deleter.DeleteFork(ctx, id); err != nil {
 		if errors.Is(err, ports.ErrChatCapabilityUnavailable) {
+			m.ladoCleanup.done(id)
 			_ = m.completeForkCleanup(ctx, side, id)
 			return
 		}
-		m.service.log.Warn("side provider cleanup deferred", "side", side.ID, "error", err)
+		m.ladoForkCleanupDeferred(side, id, err)
 		return
 	}
+	m.ladoCleanup.done(id)
 	if err := m.completeForkCleanup(ctx, side, id); err != nil {
 		m.service.log.Warn("side fork cleanup record removal failed", "side", side.ID, "error", err)
 		return
