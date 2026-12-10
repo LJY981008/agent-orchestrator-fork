@@ -718,10 +718,14 @@ type WorkspaceProjectConfig struct {
 	// import sets it; child repositories already start from their BaseRef.
 	StartRef string
 	Repos    []WorkspaceProjectRepoConfig
-	// Assets (LADO #22) lists the non-repository child directories copied
-	// from the canonical workspace into each session workspace. Upstream
-	// stopped copying them (#8701); LADO keeps the copy behind its
-	// workspaceAssets setting.
+	// Assets (LADO #22, #137) lists the non-repository child directories
+	// copied from the canonical workspace into each session workspace.
+	// Upstream stopped copying them (#8701); LADO keeps the copy behind its
+	// workspaceAssets setting. A workspace that registered plain folders
+	// (needs_init rows without a .git) copies those rows; a workspace without
+	// such rows copies the top-level non-repository folders its root
+	// repository ignores (ladoworkspaceassets.Folders), each marked
+	// RequireIgnored.
 	Assets []WorkspaceProjectAssetConfig
 
 	// ReuseExistingBranch (LADO #60) uses Branch as the caller already created
@@ -744,6 +748,11 @@ type WorkspaceProjectConfig struct {
 type WorkspaceProjectAssetConfig struct {
 	RelativePath string
 	SourcePath   string
+	// RequireIgnored (LADO #137) copies the folder only when the session root
+	// ignores it too; otherwise the adapter skips it and reports it in
+	// WorkspaceProjectInfo.SkippedAssetFolders. Registered folders leave it
+	// false and are copied as before.
+	RequireIgnored bool
 }
 
 // WorkspaceProjectRepoConfig describes one registered child repo in a
@@ -769,6 +778,10 @@ type WorkspaceProjectInfo struct {
 	// MaxSkippedAssetLinks). SkippedAssetLinkCount is the full count.
 	SkippedAssetLinks     []string
 	SkippedAssetLinkCount int
+	// SkippedAssetFolders (LADO #137) are RequireIgnored asset folders left
+	// out because the session root does not ignore them, as paths relative to
+	// the workspace root.
+	SkippedAssetFolders []string
 }
 
 // MaxSkippedAssetLinks caps WorkspaceProjectInfo.SkippedAssetLinks (LADO #22).
