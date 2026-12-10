@@ -259,6 +259,18 @@ describe("protection and merge", () => {
 		]);
 	});
 
+	it("sends the merge method only when one is given (issue #136)", async () => {
+		post.mockResolvedValue({ data: { ok: true, method: "merge", prNumber: 7 }, error: undefined });
+		await mergeLadoPR({ number: 7, url: PR_URL, headSha: HEAD }, "merge");
+		await mergeLadoPR({ number: 7, url: PR_URL, headSha: HEAD }, "squash");
+		await mergeLadoPR({ number: 7, url: PR_URL, headSha: HEAD });
+		expect(post.mock.calls.map((call) => call[1].body)).toEqual([
+			{ prUrl: PR_URL, expectedHeadSha: HEAD, method: "merge" },
+			{ prUrl: PR_URL, expectedHeadSha: HEAD, method: "squash" },
+			{ prUrl: PR_URL, expectedHeadSha: HEAD },
+		]);
+	});
+
 	it("merges through AO's merge route at the approved head and keeps the gate's refusal", async () => {
 		post.mockResolvedValue({ data: { ok: true, method: "squash", prNumber: 7 }, error: undefined });
 		await mergeLadoPR({ number: 7, url: PR_URL, headSha: HEAD });

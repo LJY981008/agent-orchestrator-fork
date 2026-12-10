@@ -1088,3 +1088,59 @@ test("a queued task that waits for a slot offers no limit release", async () => 
 	expect(within(dialog).queryByTestId("lado-account-limit-release")).not.toBeInTheDocument();
 	expect(lado.fetchLadoAccountLimits).not.toHaveBeenCalled();
 });
+
+// #136: the task carries its tracked PRs' short summaries; one LADO verified
+// as an upstream sync merges with a merge commit from the footer too.
+test("an upstream sync PR merges from the footer with a merge commit, and warns when squash is picked", async () => {
+	vi.mocked(lado.mergeLadoPR).mockResolvedValue(undefined as never);
+	const syncPR = trackedPR({
+		url: openPR.url,
+		repo: "",
+		position: 0,
+		number: 45,
+		headSha: prHead,
+		state: "integrating",
+		integration: { headApproved: true, statusState: "posted" },
+		verification: { headSha: prHead, outcome: "pass", upstreamSync: true },
+	});
+	mockApproved(approvedTask({ state: "integrating", execution: { ...execution, sessionEnded: true, pr: openPR, trackedPrs: [syncPR] } }));
+	renderDialog();
+	const run = await within(await screen.findByTestId("lado-task-dialog")).findByTestId("lado-run-status");
+
+	expect(within(run).getByRole("button", { name: "Merge method" })).toHaveTextContent("Merge commit");
+	expect(within(run).queryByTestId("lado-merge-squash-warning")).not.toBeInTheDocument();
+	fireEvent.click(within(run).getByRole("button", { name: "Merge" }));
+	await waitFor(() => expect(lado.mergeLadoPR).toHaveBeenCalledWith({ number: 45, url: openPR.url, headSha: prHead }, "merge"));
+	cleanup();
+
+	vi.mocked(lado.mergeLadoPR).mockClear();
+	const user = userEvent.setup();
+	renderDialog();
+	const again = await within(await screen.findByTestId("lado-task-dialog")).findByTestId("lado-run-status");
+	await user.click(within(again).getByRole("button", { name: "Merge method" }));
+	await user.click(await screen.findByRole("menuitem", { name: "Squash" }));
+	expect(within(again).getByTestId("lado-merge-squash-warning")).toBeInTheDocument();
+	await user.click(within(again).getByRole("button", { name: "Merge" }));
+	await waitFor(() => expect(lado.mergeLadoPR).toHaveBeenCalledWith({ number: 45, url: openPR.url, headSha: prHead }, "squash"));
+});
+
+test("a PR that is no upstream sync squashes from the footer, without a warning", async () => {
+	vi.mocked(lado.mergeLadoPR).mockResolvedValue(undefined as never);
+	const plainPR = trackedPR({
+		url: openPR.url,
+		repo: "",
+		position: 0,
+		number: 45,
+		headSha: prHead,
+		state: "integrating",
+		integration: { headApproved: true, statusState: "posted" },
+		verification: { headSha: prHead, outcome: "pass" },
+	});
+	mockApproved(approvedTask({ state: "integrating", execution: { ...execution, sessionEnded: true, pr: openPR, trackedPrs: [plainPR] } }));
+	renderDialog();
+	const run = await within(await screen.findByTestId("lado-task-dialog")).findByTestId("lado-run-status");
+	expect(within(run).getByRole("button", { name: "Merge method" })).toHaveTextContent("Squash");
+	expect(within(run).queryByTestId("lado-merge-squash-warning")).not.toBeInTheDocument();
+	fireEvent.click(within(run).getByRole("button", { name: "Merge" }));
+	await waitFor(() => expect(lado.mergeLadoPR).toHaveBeenCalledWith({ number: 45, url: openPR.url, headSha: prHead }));
+});

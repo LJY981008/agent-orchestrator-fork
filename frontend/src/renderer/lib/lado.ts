@@ -872,12 +872,14 @@ export async function requestLadoKnowledgeGardenRun(projectId: string): Promise<
 /**
  * Merges a run's pull request at its approved head through AO's merge route;
  * LADO's merge gate lets it through only with an integration approval of that
- * head (docs/LJY-PRD/TDD.md §7.2).
+ * head (docs/LJY-PRD/TDD.md §7.2). The method is sent only when given: without
+ * one the daemon squashes, or makes a merge commit for a head LADO verified
+ * as an upstream sync (issue #136).
  */
-export async function mergeLadoPR(pr: { number: number; url: string; headSha: string }): Promise<void> {
+export async function mergeLadoPR(pr: { number: number; url: string; headSha: string }, method?: "squash" | "merge"): Promise<void> {
 	const { error } = await apiClient.POST("/api/v1/prs/{id}/merge", {
 		params: { path: { id: String(pr.number) } },
-		body: { prUrl: pr.url, expectedHeadSha: pr.headSha },
+		body: { prUrl: pr.url, expectedHeadSha: pr.headSha, ...(method ? { method } : {}) },
 	});
 	if (error) throw ladoError(error, "Could not merge the pull request");
 }
