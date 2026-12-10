@@ -7803,6 +7803,170 @@ paths:
       summary: Mark an alert seen; an alert seen before keeps its first time
       tags:
       - lado
+  /api/v1/lado/automations/{automationId}/access:
+    get:
+      operationId: getLadoAutomationAccess
+      parameters:
+      - description: Automation identifier.
+        in: path
+        name: automationId
+        required: true
+        schema:
+          description: Automation identifier.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoAutomationAccessResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Get how an automation runs in a project in LADO mode: its access (read_only
+        by default) and the extra allowances of its read-only sessions (none by default)'
+      tags:
+      - lado
+    put:
+      operationId: updateLadoAutomationAccess
+      parameters:
+      - description: Automation identifier.
+        in: path
+        name: automationId
+        required: true
+        schema:
+          description: Automation identifier.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLadoAutomationAccessRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoAutomationAccessResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Change an automation's access; writes makes LADO mode refuse to start
+        it. It needs no human-presence proof
+      tags:
+      - lado
+  /api/v1/lado/automations/{automationId}/allowances:
+    put:
+      operationId: updateLadoAutomationAllowances
+      parameters:
+      - description: Automation identifier.
+        in: path
+        name: automationId
+        required: true
+        schema:
+          description: Automation identifier.
+          type: string
+      - description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the
+          AO desktop app over the method, path and body.
+        in: header
+        name: X-LADO-Presence
+        schema:
+          description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by
+            the AO desktop app over the method, path and body.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLadoAutomationAllowancesRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoAutomationAccessResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Replace the extra commands, URL prefixes and tools of an automation's
+        read-only sessions; a change needs a human-presence proof for automation.allowances
+        on the automation id, and the same list as stored answers without one
+      tags:
+      - lado
   /api/v1/lado/bindings:
     put:
       operationId: setLadoBinding
@@ -36894,6 +37058,70 @@ components:
       - aoSystemSha256
       - accepted
       type: object
+    LadoAutomationAccessResponse:
+      properties:
+        access:
+          description: 'read_only, the default: in LADO mode the automation starts
+            as a read-only Claude Code worker session. writes: the automation changes
+            code, so LADO mode refuses to start it.'
+          enum:
+          - read_only
+          - writes
+          type: string
+        allowances:
+          description: The extra allowances of the automation's read-only sessions,
+            always an array; empty by default.
+          items:
+            $ref: '#/components/schemas/LadoAutomationAllowanceBody'
+          type: array
+        allowancesSha256:
+          description: The sha256 of the allowances' canonical JSON; a change sends
+            it back as allowancesBase.
+          type: string
+        automationId:
+          type: string
+        ladoMode:
+          description: Whether the automation's project is in LADO mode, the only
+            place these settings take effect.
+          type: boolean
+        name:
+          description: The automation's display name.
+          type: string
+        projectId:
+          type: string
+      required:
+      - automationId
+      - name
+      - projectId
+      - ladoMode
+      - access
+      - allowances
+      - allowancesSha256
+      type: object
+    LadoAutomationAllowanceBody:
+      properties:
+        kind:
+          description: 'command: a command word prefix; a Bash command whose words
+            start with these words exactly runs with any further arguments, optionally
+            piped into head, tail, wc or grep. http_get: an http or https URL prefix
+            a curl -q GET may fetch under. tool: one Claude tool''s exact name.'
+          enum:
+          - command
+          - http_get
+          - tool
+          type: string
+        value:
+          description: The prefix or tool name. A command has at most 256 characters
+            and 16 words of [A-Za-z0-9._/:=@%+,-], and no shell, wrapper, git, gh,
+            ao, curl or file-changing command first; a URL has at most 512 characters,
+            no user info, query, fragment, dot segment or encoded dot or slash; a
+            tool is [A-Za-z0-9_-]{1,128}, not Bash, a writing tool, Task, Agent or
+            an mcp__ao__ tool.
+          type: string
+      required:
+      - kind
+      - value
+      type: object
     LadoBranchProtectionResponse:
       properties:
         branch:
@@ -50863,6 +51091,35 @@ components:
           - array
       required:
       - disabledModels
+      type: object
+    UpdateLadoAutomationAccessRequest:
+      properties:
+        access:
+          description: Another value refuses with 400 LADO_AUTOMATION_ACCESS_INVALID.
+          enum:
+          - read_only
+          - writes
+          type: string
+      required:
+      - access
+      type: object
+    UpdateLadoAutomationAllowancesRequest:
+      properties:
+        allowances:
+          description: The whole list, at most 20 items, none twice; values are trimmed.
+            An invalid list refuses with 400 LADO_AUTOMATION_ALLOWANCES_INVALID and
+            details.problems, each with its index (-1 for the list), field and reason.
+          items:
+            $ref: '#/components/schemas/LadoAutomationAllowanceBody'
+          type: array
+        allowancesBase:
+          description: The allowancesSha256 of the list the change was made against.
+            Another list refuses with 409 LADO_AUTOMATION_ALLOWANCES_CHANGED and the
+            current details.allowancesSha256.
+          type: string
+      required:
+      - allowances
+      - allowancesBase
       type: object
     UpdateLadoChatRetentionRequest:
       properties:

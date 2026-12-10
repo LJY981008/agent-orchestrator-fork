@@ -2784,6 +2784,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/automations/{automationId}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get how an automation runs in a project in LADO mode: its access (read_only by default) and the extra allowances of its read-only sessions (none by default) */
+        get: operations["getLadoAutomationAccess"];
+        /** Change an automation's access; writes makes LADO mode refuse to start it. It needs no human-presence proof */
+        put: operations["updateLadoAutomationAccess"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/automations/{automationId}/allowances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the extra commands, URL prefixes and tools of an automation's read-only sessions; a change needs a human-presence proof for automation.allowances on the automation id, and the same list as stored answers without one */
+        put: operations["updateLadoAutomationAllowances"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/bindings": {
         parameters: {
             query?: never;
@@ -12552,6 +12587,32 @@ export interface components {
             /** @description Hash of the rule snapshot fixed in the approval. */
             snapshotSha256: string;
         };
+        LadoAutomationAccessResponse: {
+            /**
+             * @description read_only, the default: in LADO mode the automation starts as a read-only Claude Code worker session. writes: the automation changes code, so LADO mode refuses to start it.
+             * @enum {string}
+             */
+            access: "read_only" | "writes";
+            /** @description The extra allowances of the automation's read-only sessions, always an array; empty by default. */
+            allowances: components["schemas"]["LadoAutomationAllowanceBody"][];
+            /** @description The sha256 of the allowances' canonical JSON; a change sends it back as allowancesBase. */
+            allowancesSha256: string;
+            automationId: string;
+            /** @description Whether the automation's project is in LADO mode, the only place these settings take effect. */
+            ladoMode: boolean;
+            /** @description The automation's display name. */
+            name: string;
+            projectId: string;
+        };
+        LadoAutomationAllowanceBody: {
+            /**
+             * @description command: a command word prefix; a Bash command whose words start with these words exactly runs with any further arguments, optionally piped into head, tail, wc or grep. http_get: an http or https URL prefix a curl -q GET may fetch under. tool: one Claude tool's exact name.
+             * @enum {string}
+             */
+            kind: "command" | "http_get" | "tool";
+            /** @description The prefix or tool name. A command has at most 256 characters and 16 words of [A-Za-z0-9._/:=@%+,-], and no shell, wrapper, git, gh, ao, curl or file-changing command first; a URL has at most 512 characters, no user info, query, fragment, dot segment or encoded dot or slash; a tool is [A-Za-z0-9_-]{1,128}, not Bash, a writing tool, Task, Agent or an mcp__ao__ tool. */
+            value: string;
+        };
         LadoBranchProtectionResponse: {
             /** @description The base branch workers start from; empty when LADO could not tell it. */
             branch: string;
@@ -18140,6 +18201,19 @@ export interface components {
         };
         UpdateHarnessDefaultRequest: {
             disabledModels: null | string[];
+        };
+        UpdateLadoAutomationAccessRequest: {
+            /**
+             * @description Another value refuses with 400 LADO_AUTOMATION_ACCESS_INVALID.
+             * @enum {string}
+             */
+            access: "read_only" | "writes";
+        };
+        UpdateLadoAutomationAllowancesRequest: {
+            /** @description The whole list, at most 20 items, none twice; values are trimmed. An invalid list refuses with 400 LADO_AUTOMATION_ALLOWANCES_INVALID and details.problems, each with its index (-1 for the list), field and reason. */
+            allowances: components["schemas"]["LadoAutomationAllowanceBody"][];
+            /** @description The allowancesSha256 of the list the change was made against. Another list refuses with 409 LADO_AUTOMATION_ALLOWANCES_CHANGED and the current details.allowancesSha256. */
+            allowancesBase: string;
         };
         UpdateLadoChatRetentionRequest: {
             /** @description The developer confirmed that chat history will be deleted for good. Turning the automatic clean on needs it, and so does a shorter period while it is on. */
@@ -28995,6 +29069,203 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoAutomationAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Automation identifier. */
+                automationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoAutomationAccessResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    updateLadoAutomationAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Automation identifier. */
+                automationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLadoAutomationAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoAutomationAccessResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    updateLadoAutomationAllowances: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the AO desktop app over the method, path and body. */
+                "X-LADO-Presence"?: string;
+            };
+            path: {
+                /** @description Automation identifier. */
+                automationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLadoAutomationAllowancesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoAutomationAccessResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
