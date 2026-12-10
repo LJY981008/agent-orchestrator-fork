@@ -22,6 +22,7 @@ import (
 // daemon readiness.
 func startAutomations(ctx context.Context, store *sqlite.Store, sessions *sessionsvc.Service, manager sessionLifecycle, telemetry ports.EventSink, logger *slog.Logger) (*automationsvc.Service, <-chan struct{}) {
 	service := automationsvc.New(automationsvc.Deps{Store: store, Spawner: automationSessions{sessions, manager}, Telemetry: telemetry, Logger: logger})
+	wireLadoAutomationGate(service, manager) // LADO fork (#135): lado_automation_gate_wiring.go
 	observer := automationobserver.New(service, automationobserver.Config{Logger: logger, Trigger: service.Kicks()})
 	return service, runAutomations(ctx, service.Reconcile, observer.Start, logger)
 }
