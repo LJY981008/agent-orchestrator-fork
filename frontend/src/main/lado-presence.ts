@@ -3,7 +3,8 @@
 // restoring and changing local setup, approving a run's integration,
 // turning Claude in Chrome on, and changing a repository's production
 // database change settings or applying a pull request's SQL by hand (#97),
-// through the human at the desktop app
+// or changing an automation's extra allowances (#135), through the human at
+// the desktop app
 // (docs/LJY-PRD/adr/0002-human-presence-approval-channel.md).
 // Any local process can call the daemon's loopback API, so these must come
 // from here. The renderer names a plan revision, the ceiling and a mode or the
@@ -19,11 +20,13 @@
 import { createHash, createHmac, randomBytes as cryptoRandomBytes } from "node:crypto";
 import type { BaseWindow, Dialog, IpcMain, IpcMainInvokeEvent, MessageBoxOptions, WebContents } from "electron";
 import {
+	LADO_AUTOMATION_ALLOWANCE_KINDS,
 	LADO_CEILING_MODES,
 	LADO_PRESENCE_ADOPT_SETUP_CHANNEL,
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
+	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
@@ -36,6 +39,10 @@ import {
 	type LadoPresenceApplyDbChangesResult,
 	type LadoPresenceApproval,
 	type LadoPresenceApproveResult,
+	type LadoPresenceAutomationAccess,
+	type LadoPresenceAutomationAllowance,
+	type LadoPresenceAutomationAllowanceKind,
+	type LadoPresenceAutomationAllowancesResult,
 	type LadoPresenceCheckCommand,
 	type LadoPresenceChecksResult,
 	type LadoPresenceClaudeChromeResult,
@@ -154,6 +161,10 @@ const MAX_DB_EXCERPT_FILES = 5;
 const MAX_DB_EXCERPT_LINES = 3;
 // A project's or task's binding: it follows the wider scope, or forces the item.
 const SCOPED_BINDING_STATES: readonly unknown[] = ["inherit", "force_on", "force_off"];
+// An automation's extra allowances (#135), as the daemon bounds them.
+const MAX_AUTOMATION_ALLOWANCES = 20;
+const MAX_AUTOMATION_ALLOWANCE_VALUE = 512;
+const MAX_AUTOMATION_NAME = 120;
 const SETUP_TOOLS = ["claude-code", "codex"] as const;
 const SETUP_KINDS = [
 	"instructions",
@@ -302,6 +313,12 @@ const MODE_KEYS: Record<LadoCeilingMode, PresenceMessageKey> = {
 // Product names stay as they are in every language.
 const SETUP_TOOL_NAMES: Record<SetupTool, string> = { "claude-code": "Claude Code", codex: "Codex" };
 
+const ALLOWANCE_KIND_KEYS: Record<LadoPresenceAutomationAllowanceKind, PresenceMessageKey> = {
+	command: "lado.presence.automationAllowances.kindCommand",
+	http_get: "lado.presence.automationAllowances.kindHttpGet",
+	tool: "lado.presence.automationAllowances.kindTool",
+};
+
 const SETUP_KIND_KEYS: Record<SetupKind, PresenceMessageKey> = {
 	instructions: "lado.setup.kind.instructions",
 	setting: "lado.setup.kind.setting",
@@ -384,6 +401,7 @@ export function registerLadoPresenceIpc(deps: LadoPresenceDeps): void {
 	handle(LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL, changeClaudeChrome, "Turning on Claude in Chrome failed.");
 	handle(LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL, changeDbChanges, "The database change settings change failed.");
 	handle(LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL, applyDbChanges, "Applying the database changes failed.");
+	handle(LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL, changeAutomationAllowances, "The automation's allowances change failed.");
 }
 
 async function approvePlan(
@@ -1213,6 +1231,77 @@ async function applyDbChanges(
 		return failure(ANSWER_UNREADABLE, "The request was sent, but the AO daemon's answer could not be read.");
 	}
 	return { status: "queued", run: queued as LadoPresenceDbChangeRun };
+}
+
+// A LADO mode project's read-only automation runs its extra allowances
+// without the fixed whitelist (#135), and any local process can call the
+// daemon, so only the human may change them. Main reads the automation's
+// list from the daemon, names each allowance added and removed with a
+// warning about what an allowance allows, then signs the list against the
+// one it read. Removing allowances asks too: one way to change the list.
+async function changeAutomationAllowances(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceAutomationAllowancesResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can change an automation's allowances.");
+	}
+	// The automation and its allowances are all the renderer gives; anything
+	// else it sends, in the request or in an allowance, is ignored.
+	const request = record(input);
+	const automationId = request?.automationId;
+	if (typeof automationId !== "string" || !PROJECT_ID.test(automationId) || automationId.includes("..")) {
+		return failure("LADO_AUTOMATION_ID_INVALID", "Invalid automation id.");
+	}
+	const allowances = automationAllowances(request?.allowances);
+	if (!allowances.ok) {
+		return failure(
+			"LADO_AUTOMATION_ALLOWANCES_INVALID",
+			"Give at most 20 allowances, each a command, http_get or tool with a value of at most 512 characters.",
+			{ problems: [allowances.problem] },
+		);
+	}
+	const automationPath = `/api/v1/lado/automations/${encodeURIComponent(automationId)}`;
+	const accessPath = `${automationPath}/access`;
+	const read = await callDaemon(deps, accessPath, { method: "GET", headers: { accept: "application/json" } });
+	if (!read.ok) return read.failure;
+	const view = automationAccess(read.body, automationId);
+	if (!view) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this automation could not be read.");
+	const key = (allowance: LadoPresenceAutomationAllowance) => `${allowance.kind}\0${allowance.value}`;
+	const before = new Set(view.allowances.map(key));
+	const after = new Set(allowances.allowances.map(key));
+	const added = allowances.allowances.filter((allowance) => !before.has(key(allowance)));
+	const removed = view.allowances.filter((allowance) => !after.has(key(allowance)));
+	// Nothing is added or removed, so there is nothing to confirm.
+	if (added.length === 0 && removed.length === 0) return { status: "changed", view };
+	const t = await translator(deps);
+	const line = (template: PresenceMessageKey, allowance: LadoPresenceAutomationAllowance) =>
+		t(template, { kind: t(ALLOWANCE_KIND_KEYS[allowance.kind]), value: excerpt(allowance.value, MAX_AUTOMATION_ALLOWANCE_VALUE) });
+	const lines = [
+		...added.map((allowance) => line("lado.presence.automationAllowances.added", allowance)),
+		...removed.map((allowance) => line("lado.presence.automationAllowances.removed", allowance)),
+	];
+	const blocks = [
+		lines.join("\n"),
+		t("lado.presence.automationAllowances.detail", { project: excerpt(view.projectId, MAX_AUTOMATION_NAME), id: automationId }),
+		// What an allowance lets the sessions do needs saying only when one is added.
+		...(added.length > 0 ? [t("lado.presence.automationAllowances.warning")] : []),
+	];
+	const title = t("lado.presence.automationAllowances.title", { name: excerpt(view.name, MAX_AUTOMATION_NAME) || automationId });
+	if (!(await confirm(deps, t, title, blocks.join("\n\n"), t("lado.presence.change")))) {
+		return { status: "cancelled" };
+	}
+
+	// The daemon checks the proof against exactly these bytes, and refuses the
+	// change when the list is no longer the one this dialog compared with.
+	const allowancesPath = `${automationPath}/allowances`;
+	const body = JSON.stringify({ allowances: allowances.allowances, allowancesBase: view.allowancesSha256 });
+	const sent = await callDaemon(deps, allowancesPath, signed(deps, "PUT", allowancesPath, body));
+	if (!sent.ok) return sent.failure;
+	const changed = automationAccess(sent.body, automationId);
+	if (!changed) return failure(ANSWER_UNREADABLE, "The allowances were changed, but the AO daemon's answer could not be read.");
+	return { status: "changed", view: changed };
 }
 
 // A request carrying a fresh proof. Signed after the confirmation, which can
@@ -2302,6 +2391,70 @@ function dbExecutionPRs(body: unknown, sessionId: string): DbPRView[] | null {
 		prs.push({ prUrl, headSha: headSha.toLowerCase(), repo: oneLine(repo), files: fileViews, runs: runViews });
 	}
 	return prs;
+}
+
+// The allowances the renderer asks for, checked where the dialog depends on
+// them: the list's size, each kind, and each value as one line of at most 512
+// characters, trimmed as the daemon trims it and not repeated. The daemon
+// checks each value's form itself.
+function automationAllowances(
+	value: unknown,
+): { ok: true; allowances: LadoPresenceAutomationAllowance[] } | { ok: false; problem: { index: number; field: string; reason: string } } {
+	if (!Array.isArray(value)) return { ok: false, problem: { index: 0, field: "", reason: "invalid" } };
+	if (value.length > MAX_AUTOMATION_ALLOWANCES) {
+		return { ok: false, problem: { index: MAX_AUTOMATION_ALLOWANCES, field: "", reason: "too_many" } };
+	}
+	const allowances: LadoPresenceAutomationAllowance[] = [];
+	for (const [index, item] of value.entries()) {
+		const problem = (field: string, reason: string) => ({ ok: false as const, problem: { index, field, reason } });
+		const entry = record(item);
+		if (!entry) return problem("", "invalid");
+		if (!isAllowanceKind(entry.kind)) return problem("kind", "invalid");
+		if (typeof entry.value !== "string") return problem("value", "invalid");
+		const text = entry.value.trim();
+		if (text === "") return problem("value", "required");
+		if (Array.from(text).length > MAX_AUTOMATION_ALLOWANCE_VALUE) return problem("value", "too_long");
+		if (UNSAFE_CHAR.test(text)) return problem("value", "control_character");
+		if (allowances.some((earlier) => earlier.kind === entry.kind && earlier.value === text)) return problem("value", "duplicate");
+		allowances.push({ kind: entry.kind, value: text });
+	}
+	return { ok: true, allowances };
+}
+
+// An automation's LADO access, from the daemon's access view.
+function automationAccess(body: unknown, automationId: string): LadoPresenceAutomationAccess | null {
+	const view = record(body);
+	if (
+		view?.automationId !== automationId ||
+		typeof view.name !== "string" ||
+		typeof view.projectId !== "string" ||
+		typeof view.ladoMode !== "boolean" ||
+		(view.access !== "read_only" && view.access !== "writes") ||
+		typeof view.allowancesSha256 !== "string" ||
+		!SHA256_HEX.test(view.allowancesSha256) ||
+		!Array.isArray(view.allowances)
+	) {
+		return null;
+	}
+	const allowances: LadoPresenceAutomationAllowance[] = [];
+	for (const item of view.allowances) {
+		const entry = record(item);
+		if (!isAllowanceKind(entry?.kind) || typeof entry?.value !== "string") return null;
+		allowances.push({ kind: entry.kind, value: entry.value });
+	}
+	return {
+		automationId,
+		name: view.name,
+		projectId: view.projectId,
+		ladoMode: view.ladoMode,
+		access: view.access,
+		allowances,
+		allowancesSha256: view.allowancesSha256,
+	};
+}
+
+function isAllowanceKind(value: unknown): value is LadoPresenceAutomationAllowanceKind {
+	return typeof value === "string" && (LADO_AUTOMATION_ALLOWANCE_KINDS as readonly string[]).includes(value);
 }
 
 function isDbPhase(value: unknown): value is LadoPresenceDbChangePhase {
