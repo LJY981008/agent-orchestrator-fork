@@ -7460,6 +7460,7 @@
 	"lado.error.taskRunning": "此任务的 worker 仍在运行、LADO 正在验证或集成其工作，或其工作已合并。LADO 每个任务只运行一个 worker，因此现在无法批准计划。",
 	"lado.error.approvalAboveCeiling": "此 worker 运行的是已批准的任务：其权限模式不能超过权限上限（{{ceiling}}）。",
 	"lado.error.executionFixed": "此 worker 运行的是已批准的任务：其智能体和界面保持批准时的设置。",
+	"lado.error.modelFixed": "此 worker 运行的是已批准的任务，因此无法更改模型：它会继续使用任务开始时的模型。effort 等其他设置仍可更改。",
 	"lado.error.executionNotFound": "此会话不是 LADO 运行。",
 	"lado.error.dispatchSettingsInvalid": "请将并发运行数设为 {{min}} 到 {{max}}，并从列表中选择最长运行时间。",
 	"lado.error.settingsEmpty": "没有要更改的内容。请设置 LADO 模式或并发运行数。",

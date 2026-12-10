@@ -316,9 +316,33 @@ func ladoExecutionFixed() error {
 		"This session runs an approved LADO task: its agent and interface stay as approved.", nil)
 }
 
-func isLadoExecutionFixed(err error) bool {
+// ladoExecutionFixedFor is the gate's refusal with the details it carries.
+func ladoExecutionFixedFor(id domain.SessionID) error {
+	return apierr.Conflict("LADO_EXECUTION_FIXED",
+		"This session runs an approved LADO task: its agent and interface stay as approved.",
+		map[string]any{"sessionId": string(id)})
+}
+
+// assertLadoModelRefusal checks that a refused model change names the model
+// (#155): the gate's code and kind, change "model", and the gate's sessionId.
+func assertLadoModelRefusal(t *testing.T, err error, id domain.SessionID) {
+	t.Helper()
 	var apiErr *apierr.Error
-	return errors.As(err, &apiErr) && apiErr.Code == "LADO_EXECUTION_FIXED"
+	if !errors.As(err, &apiErr) || apiErr.Code != "LADO_EXECUTION_FIXED" {
+		t.Fatalf("error = %v, want LADO_EXECUTION_FIXED", err)
+	}
+	if apiErr.Kind != apierr.KindConflict {
+		t.Fatalf("kind = %v, want conflict", apiErr.Kind)
+	}
+	if got := apiErr.Details["change"]; got != "model" {
+		t.Fatalf("details change = %v, want model (details %v)", got, apiErr.Details)
+	}
+	if got := apiErr.Details["sessionId"]; got != string(id) {
+		t.Fatalf("details sessionId = %v, want %s", got, id)
+	}
+	if apiErr.Message == "" || apiErr.Message == ladoExecutionFixedFor(id).Error() {
+		t.Fatalf("message = %q, want the model's message", apiErr.Message)
+	}
 }
 
 // ladoApprovedModelHarness is a running session whose turns use approved,
@@ -342,16 +366,14 @@ func TestLadoModelGateRefusesAnExecutionsTurnModel(t *testing.T) {
 	for _, requested := range []string{"gpt-5.4", ""} {
 		h := ladoApprovedModelHarness(t, "gpt-5.5")
 		ctx := context.Background()
-		gate := &ladoRecordingGate{changeErr: ladoExecutionFixed()}
+		gate := &ladoRecordingGate{changeErr: ladoExecutionFixedFor(testSession)}
 		h.svc.SetWorkGate(gate)
 		before := h.ctrl.Settings()
 
 		_, err := h.svc.SetTurnSettings(ctx, testSession, domain.ConversationSettings{
 			Model: requested, ReasoningEffort: "low",
 		})
-		if !isLadoExecutionFixed(err) {
-			t.Fatalf("model %q: SetTurnSettings error = %v, want LADO_EXECUTION_FIXED", requested, err)
-		}
+		assertLadoModelRefusal(t, err, testSession)
 		if want := []domain.SessionID{testSession}; !reflect.DeepEqual(gate.changes, want) {
 			t.Fatalf("model %q: gate saw execution changes %v, want %v", requested, gate.changes, want)
 		}
@@ -420,11 +442,16 @@ type ladoModelConversation struct {
 	model   string
 	effort  string
 	applied []string
+	// listErr, when set, fails every catalog read.
+	listErr error
 }
 
 func (c *ladoModelConversation) ListConfigOptions(context.Context) ([]ports.ChatConfigOption, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.listErr != nil {
+		return nil, c.listErr
+	}
 	return []ports.ChatConfigOption{
 		{
 			ID: "model", Category: "model", Type: ports.ChatConfigOptionSelect,
@@ -499,12 +526,11 @@ func TestLadoModelGateRefusesAnExecutionsConfigModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := controller.Settings()
-	gate := &ladoRecordingGate{changeErr: ladoExecutionFixed()}
+	gate := &ladoRecordingGate{changeErr: ladoExecutionFixedFor(worker)}
 	svc.SetWorkGate(gate)
 
-	if _, err := svc.SetConfigOption(ctx, worker, "model", ports.ChatConfigOptionValue{Select: "sonnet"}); !isLadoExecutionFixed(err) {
-		t.Fatalf("SetConfigOption error = %v, want LADO_EXECUTION_FIXED", err)
-	}
+	_, err = svc.SetConfigOption(ctx, worker, "model", ports.ChatConfigOptionValue{Select: "sonnet"})
+	assertLadoModelRefusal(t, err, worker)
 	if want := []domain.SessionID{worker}; !reflect.DeepEqual(gate.changes, want) {
 		t.Fatalf("gate saw execution changes %v, want %v", gate.changes, want)
 	}
@@ -568,5 +594,55 @@ func TestLadoModelGateLetsOtherSessionsPickConfigModels(t *testing.T) {
 		if len(gate.changes) != wantAsked {
 			t.Fatalf("gate %v: execution questions %v, want %d", withGate, gate.changes, wantAsked)
 		}
+	}
+}
+
+// When the catalog cannot be read, the gate's refusal of a "model" option
+// still names the model (#155), as the other model refusals do.
+func TestLadoModelGateNamesTheModelWhenTheCatalogFails(t *testing.T) {
+	svc, conv, worker := startLadoModelWorker(t)
+	ctx := context.Background()
+	started := len(conv.appliedOptions())
+	conv.mu.Lock()
+	conv.listErr = errors.New("catalog unavailable")
+	conv.mu.Unlock()
+	gate := &ladoRecordingGate{changeErr: ladoExecutionFixedFor(worker)}
+	svc.SetWorkGate(gate)
+
+	_, err := svc.SetConfigOption(ctx, worker, "model", ports.ChatConfigOptionValue{Select: "sonnet"})
+	assertLadoModelRefusal(t, err, worker)
+	if want := []domain.SessionID{worker}; !reflect.DeepEqual(gate.changes, want) {
+		t.Fatalf("gate saw execution changes %v, want %v", gate.changes, want)
+	}
+	if applied := conv.appliedOptions()[started:]; len(applied) != 0 {
+		t.Fatalf("provider received %v after a refusal, want nothing", applied)
+	}
+}
+
+// A gate error that is no LADO_EXECUTION_FIXED refusal, a read failure or
+// another code, reaches the caller as the gate gave it (#155). A refusal
+// without details still gains change "model".
+func TestLadoModelGatePassesOtherGateErrors(t *testing.T) {
+	others := []error{
+		errors.New("LADO gate: database is locked"),
+		apierr.Conflict("LADO_APPROVAL_ABOVE_CEILING", "above the ceiling", map[string]any{"sessionId": string(testSession)}),
+	}
+	for _, gateErr := range others {
+		h := ladoApprovedModelHarness(t, "gpt-5.5")
+		h.svc.SetWorkGate(&ladoRecordingGate{changeErr: gateErr})
+		_, err := h.svc.SetTurnSettings(context.Background(), testSession, domain.ConversationSettings{Model: "gpt-5.4"})
+		var apiErr *apierr.Error
+		if !errors.Is(err, gateErr) || err.Error() != gateErr.Error() ||
+			(errors.As(err, &apiErr) && apiErr.Details["change"] != nil) {
+			t.Fatalf("SetTurnSettings error = %#v, want the gate's %#v as it is", err, gateErr)
+		}
+	}
+
+	h := ladoApprovedModelHarness(t, "gpt-5.5")
+	h.svc.SetWorkGate(&ladoRecordingGate{changeErr: ladoExecutionFixed()})
+	_, err := h.svc.SetTurnSettings(context.Background(), testSession, domain.ConversationSettings{Model: "gpt-5.4"})
+	var apiErr *apierr.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != "LADO_EXECUTION_FIXED" || apiErr.Details["change"] != "model" {
+		t.Fatalf("refusal without details = %#v, want LADO_EXECUTION_FIXED with change model", err)
 	}
 }

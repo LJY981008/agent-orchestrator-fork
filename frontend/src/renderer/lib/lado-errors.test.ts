@@ -6,6 +6,7 @@ import {
 	ladoCheckCommandProblemText,
 	ladoErrorText,
 	ladoMergeBlockerText,
+	ladoModelRefusalText,
 	ladoPlanProblemText,
 	ladoPlanWaitingText,
 	ladoPolicyProblemText,
@@ -19,6 +20,7 @@ import {
 	ladoSetupRestoreNoteText,
 	ladoSetupRestoreStatusText,
 	ladoSetupWarningText,
+	ladoSettingsRefusalText,
 } from "./lado-errors";
 
 // Every code the rules routes and the approval send (backend/internal/service/ladopolicy,
@@ -289,6 +291,42 @@ describe("LADO queue errors and reasons", () => {
 				expect(text, `${locale} ${reason}`).not.toMatch(/^lado\./);
 				expect(text, `${locale} ${reason}`).not.toBe(ladoErrorText(t, restore()));
 			}
+		}
+	});
+
+	// A refused model change of an approved run names the model (#155,
+	// backend/internal/service/chat lado_gate.go ladoModelRefusal).
+	it("says a model change of an approved run is refused", () => {
+		const daemon = "The daemon's English text";
+		const fixed = (details: Record<string, unknown>) => new LadoApiError(daemon, "LADO_EXECUTION_FIXED", { sessionId: "demo-7", ...details });
+		const en = createFullAppI18n("en").t;
+		expect(ladoErrorText(en, fixed({ change: "model" }))).toBe(en("lado.error.modelFixed"));
+		expect(ladoErrorText(en, fixed({}))).toBe(en("lado.error.executionFixed"));
+		// A restore refusal keeps its own words.
+		expect(ladoErrorText(en, fixed({ reason: "timed_out" }))).toBe(en("lado.error.restoreTimedOut"));
+		expect(ladoErrorText(en, fixed({ reason: "task_cancelled" }))).toBe(en("lado.error.restoreCancelled"));
+		for (const locale of APP_LOCALES) {
+			const t = createFullAppI18n(locale).t;
+			const text = ladoErrorText(t, fixed({ change: "model" }));
+			expect(text, locale).not.toBe(daemon);
+			expect(text, locale).not.toMatch(/^lado\./);
+			expect(text, locale).not.toBe(ladoErrorText(t, fixed({})));
+		}
+
+		// The chat's helpers read the daemon's error envelope as it arrives.
+		const envelope = (code: string, details?: Record<string, unknown>) => ({ code, message: daemon, details });
+		const model = envelope("LADO_EXECUTION_FIXED", { sessionId: "demo-7", change: "model" });
+		expect(ladoModelRefusalText(en, model)).toBe(en("lado.error.modelFixed"));
+		expect(ladoSettingsRefusalText(en, model)).toBe(en("lado.error.modelFixed"));
+		expect(ladoModelRefusalText(en, envelope("LADO_EXECUTION_FIXED", { sessionId: "demo-7" }))).toBeUndefined();
+		expect(ladoModelRefusalText(en, envelope("LADO_APPROVAL_ABOVE_CEILING", { change: "model" }))).toBeUndefined();
+		expect(ladoSettingsRefusalText(en, envelope("LADO_APPROVAL_ABOVE_CEILING", { sessionId: "demo-7", mode: "default", ceiling: "auto" }))).toBe(
+			"This worker runs an approved task: its permission mode cannot go above the permission ceiling, Auto.",
+		);
+		// Errors that are not LADO's are left to the chat.
+		for (const other of [envelope("CHAT_CONFIG_OPTION_FAILED"), new Error("boom"), "boom", undefined, null]) {
+			expect(ladoSettingsRefusalText(en, other)).toBeUndefined();
+			expect(ladoModelRefusalText(en, other)).toBeUndefined();
 		}
 	});
 

@@ -7713,6 +7713,7 @@
 	"lado.error.taskRunning": "Le worker de cette tâche tourne encore, LADO vérifie ou intègre son travail, ou son travail a été fusionné. LADO exécute un worker par tâche : aucun plan ne peut être approuvé maintenant.",
 	"lado.error.approvalAboveCeiling": "Ce worker exécute une tâche approuvée : son mode de permission ne peut pas dépasser l'autorisation maximale, {{ceiling}}.",
 	"lado.error.executionFixed": "Ce worker exécute une tâche approuvée : son agent et son interface restent tels qu'approuvés.",
+	"lado.error.modelFixed": "Ce worker exécute une tâche approuvée, son modèle ne peut donc pas changer : il garde le modèle avec lequel la tâche a démarré. Les autres réglages, comme l'effort, peuvent encore changer.",
 	"lado.error.executionNotFound": "Cette session n'est pas une exécution LADO.",
 	"lado.error.dispatchSettingsInvalid": "Choisissez de {{min}} à {{max}} exécutions simultanées et une durée maximale d'exécution dans la liste.",
 	"lado.error.settingsEmpty": "Rien à modifier. Indiquez le mode LADO ou les exécutions simultanées.",

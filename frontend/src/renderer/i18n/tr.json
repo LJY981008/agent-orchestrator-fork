@@ -7458,6 +7458,7 @@
 	"lado.error.taskRunning": "Bu görevin çalışanı hâlâ çalışıyor, LADO işini doğruluyor veya bütünleştiriyor ya da işi birleştirildi. LADO görev başına bir çalışan çalıştırır, bu yüzden şimdi hiçbir plan onaylanamaz.",
 	"lado.error.approvalAboveCeiling": "Bu çalışan onaylanmış bir görevi yürütüyor: izin modu {{ceiling}} izin tavanının üstüne çıkamaz.",
 	"lado.error.executionFixed": "Bu çalışan onaylanmış bir görevi yürütüyor: ajanı ve arayüzü onaylandığı gibi kalır.",
+	"lado.error.modelFixed": "Bu çalışan onaylanmış bir görevi yürütüyor, bu yüzden modeli değiştirilemez: görevin başladığı modeli korur. Effort gibi diğer ayarlar yine de değiştirilebilir.",
 	"lado.error.executionNotFound": "Bu oturum bir LADO çalıştırması değil.",
 	"lado.error.dispatchSettingsInvalid": "{{min}} ile {{max}} arasında eş zamanlı çalıştırma ve listeden bir en uzun çalışma süresi seçin.",
 	"lado.error.settingsEmpty": "Değiştirilecek bir şey yok. LADO modunu veya eş zamanlı çalıştırmaları ayarlayın.",

@@ -7713,6 +7713,7 @@
 	"lado.error.taskRunning": "O worker desta tarefa ainda está rodando, o LADO está verificando ou integrando o trabalho, ou o trabalho já foi mesclado. O LADO roda um worker por tarefa, então nenhum plano pode ser aprovado agora.",
 	"lado.error.approvalAboveCeiling": "Este worker executa uma tarefa aprovada: o modo de permissão não pode passar da permissão máxima, {{ceiling}}.",
 	"lado.error.executionFixed": "Este worker executa uma tarefa aprovada: o agente e a interface ficam como foram aprovados.",
+	"lado.error.modelFixed": "Este worker executa uma tarefa aprovada, então o modelo não pode mudar: ele mantém o modelo com que a tarefa começou. Outras configurações, como o esforço (effort), ainda podem mudar.",
 	"lado.error.executionNotFound": "Esta sessão não é uma execução do LADO.",
 	"lado.error.dispatchSettingsInvalid": "Escolha de {{min}} a {{max}} execuções simultâneas e um tempo máximo de execução da lista.",
 	"lado.error.settingsEmpty": "Não há nada para alterar. Defina o modo LADO ou as execuções simultâneas.",
