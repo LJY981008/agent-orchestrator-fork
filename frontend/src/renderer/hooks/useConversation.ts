@@ -36,6 +36,8 @@ import { isMissingWorkspaceError, knownMissingWorkspace, recordWorkspaceResult, 
 import { workspaceQueryKeyForHost, workspaceQueryOptions } from "./useWorkspaceQuery";
 import type { WorkspaceSummary } from "../types/workspace";
 import { ladoClaudeChromeSessionQueryKey } from "../lib/lado-chrome";
+import { ladoSettingsRefusalText } from "../lib/lado-errors"; // LADO fork (#155)
+import { useLadoModelRefusal } from "./useLadoModelRefusal"; // LADO fork (#155)
 import { projectMemoQueryRoot } from "./useProjectMemo";
 import { resumeAgentError, resumeOpenElsewhere } from "./useCanResumeAgent";
 import { useRestoreSession } from "./useRestoreSession";
@@ -1787,6 +1789,7 @@ export function useConversationCommands(
 	// The picker stays usable while a pick is being saved, so picks can overlap. Each is
 	// written after the one before it, and only the newest one's answer is kept.
 	const settingsWrites = useRef({ queue: Promise.resolve() as Promise<unknown>, latest: 0 });
+	const ladoRefusal = useLadoModelRefusal(sessionId); // LADO fork (#155)
 	const setSnapshotSettings = (targetSessionId: string, settings: TurnSettings) =>
 		queryClient.setQueryData<InfiniteData<ConversationSnapshot>>(conversationQueryKey(targetSessionId, hostId), (current) =>
 			current ? {
@@ -1800,6 +1803,8 @@ export function useConversationCommands(
 		// Shown at once, so the next pick builds on this one rather than on the saved settings.
 		onMutate: async ({ targetSessionId, settings }: { targetSessionId: string; settings: TurnSettings }) => {
 			await queryClient.cancelQueries({ queryKey: conversationQueryKey(targetSessionId, hostId) });
+			// LADO fork (#155): a new model pick drops the last model refusal.
+			if (queryClient.getQueryData<InfiniteData<ConversationSnapshot>>(conversationQueryKey(targetSessionId, hostId))?.pages[0]?.settings?.model !== settings.model) ladoRefusal.clearOnModelPick();
 			setSnapshotSettings(targetSessionId, settings);
 			return { write: ++settingsWrites.current.latest };
 		},
@@ -1820,7 +1825,8 @@ export function useConversationCommands(
 			settingsWrites.current.queue = write.catch(() => undefined);
 			return write;
 		},
-		onError: (_error, { targetSessionId }, context) => {
+		onError: (error, { targetSessionId }, context) => {
+			ladoRefusal.record(error, targetSessionId); // LADO fork (#155)
 			if (context?.write === settingsWrites.current.latest) refreshSessionInBackground(targetSessionId);
 		},
 		// Confirm from the daemon's response before enabling Remember. A background
@@ -2145,6 +2151,8 @@ export function useConversationCommands(
 	// A failed Stop is only news while the turn it was aimed at is still running.
 	const interruptTargetsCurrentSession = interrupt.variables?.targetSessionId === sessionId &&
 		(!interrupt.variables?.turnId || interrupt.variables.turnId === activeTurnId);
+	// LADO fork (#155): send, resolve and interrupt errors lead the composer's error.
+	const commandError = sendError ?? resolve.error ?? (interruptTargetsCurrentSession ? interrupt.error : undefined);
 	const retryTargetsCurrentSession = retryTurn.variables?.targetSessionId === sessionId;
 	const autoResumeTargetsCurrentSession = autoResume.variables?.targetSessionId === sessionId;
 	const editTargetsCurrentSession = editMessage.variables?.targetSessionId === sessionId;
@@ -2412,18 +2420,13 @@ export function useConversationCommands(
 			resolve.isPending ||
 			resolveInput.isPending ||
 			(interrupt.isPending && interruptTargetsCurrentSession),
-		error:
-			sendError ||
-			resolve.error ||
-			(interruptTargetsCurrentSession && interrupt.error) ||
-			chooseSettings.error
-				? apiErrorMessage(
-							sendError ??
-							resolve.error ??
-							(interruptTargetsCurrentSession ? interrupt.error : undefined) ??
-							chooseSettings.error,
-					)
-				: undefined,
+		// LADO fork (#155): a LADO refusal reads in the app's language, and a
+		// model refusal stays until the next model pick; other errors come first.
+		error: commandError
+			? apiErrorMessage(commandError)
+			: chooseSettings.error
+				? (ladoSettingsRefusalText(appI18n.t, chooseSettings.error) ?? apiErrorMessage(chooseSettings.error))
+				: ladoRefusal.text,
 	};
 }
 
@@ -2579,6 +2582,7 @@ export function useConversationConfigOptions(sessionId: string | undefined, enab
 	// Set once a "not running" answer has asked for a fresh snapshot, so a poll that
 	// keeps getting it does not reload the conversation every time.
 	const snapshotRefreshed = useRef(false);
+	const ladoRefusal = useLadoModelRefusal(sessionId); // LADO fork (#155)
 	const readEnabled = Boolean(sessionId) && enabled;
 	// Turned off means the snapshot caught up, so each enabled period starts fresh.
 	// Reset on turning on too: a read still in flight when it turned off can answer
@@ -2627,11 +2631,14 @@ export function useConversationConfigOptions(sessionId: string | undefined, enab
 			setWriting(true);
 			await queryClient.cancelQueries({ queryKey });
 			const previous = queryClient.getQueryData<ChatConfigOption[]>(queryKey);
+			// LADO fork (#155): a new model pick drops the last model refusal.
+			if (previous?.some((option) => option.id === optionId && (option.id === "model" || option.category === "model"))) ladoRefusal.clearOnModelPick();
 			queryClient.setQueryData<ChatConfigOption[]>(queryKey, previous?.map((option) => option.id !== optionId ? option
 				: "value" in value ? { ...option, currentValue: value.value } : { ...option, currentBoolean: value.enabled }));
-			return { previous, write: ++writes.current.latest, controllerEpoch: conversationProviderCatalogEpoch(queryClient, sessionUiKey(sessionId as string, hostId)) };
+			return { previous, write: ++writes.current.latest, controllerEpoch: conversationProviderCatalogEpoch(queryClient, sessionUiKey(sessionId as string, hostId)), sessionId };
 		},
-		onError: (_error, { optionId }, context) => {
+		onError: (error, { optionId }, context) => {
+			ladoRefusal.record(error, context?.sessionId); // LADO fork (#155)
 			// A switch since the pick replaced the list; the old agent's must not come back.
 			if (!context?.previous || context.controllerEpoch !== conversationProviderCatalogEpoch(queryClient, sessionUiKey(sessionId as string, hostId))) return;
 			if (context.write === writes.current.latest) {
@@ -2724,7 +2731,11 @@ export function useConversationConfigOptions(sessionId: string | undefined, enab
 		setOption: async (optionId: string, value: ChatConfigOptionValue) =>
 			(await mutation.mutateAsync({ optionId, value })).options,
 		pending: mutation.isPending,
-		error: mutation.error || readError ? apiErrorMessage(mutation.error ?? readError) : undefined,
+		// LADO fork (#155): a LADO refusal reads in the app's language, and a
+		// model refusal stays past the effort write that may follow it.
+		error: mutation.error
+			? (ladoSettingsRefusalText(appI18n.t, mutation.error) ?? apiErrorMessage(mutation.error))
+			: ladoRefusal.text ?? (readError ? apiErrorMessage(readError) : undefined),
 	};
 }
 

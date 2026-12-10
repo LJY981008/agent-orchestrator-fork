@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
+	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -119,7 +121,32 @@ func (s *Service) authorizeLadoModelChange(ctx context.Context, id domain.Sessio
 	if s.workGate == nil || current == requested {
 		return nil
 	}
-	return s.workGate.AuthorizeExecutionChange(ctx, id)
+	return ladoModelRefusal(s.workGate.AuthorizeExecutionChange(ctx, id))
+}
+
+// ladoModelRefusalMessage is the message a refused model change carries in
+// place of the gate's, which speaks of the agent and interface (#155).
+const ladoModelRefusalMessage = "This session runs an approved LADO task: its model stays as LADO started it."
+
+// ladoModelRefusal names a model change in the gate's LADO_EXECUTION_FIXED
+// refusal (#155): the same code and kind, a message about the model, and the
+// gate's details with change "model", so the app can say why the picker
+// snapped back. Any other error, a read failure or another code, passes as
+// it is.
+func ladoModelRefusal(err error) error {
+	var refusal *apierr.Error
+	if err == nil || !errors.As(err, &refusal) || refusal.Code != "LADO_EXECUTION_FIXED" {
+		return err
+	}
+	details := make(map[string]any, len(refusal.Details)+1)
+	for key, value := range refusal.Details {
+		details[key] = value
+	}
+	details["change"] = "model"
+	return &apierr.Error{
+		Kind: refusal.Kind, Code: refusal.Code, Message: ladoModelRefusalMessage,
+		Details: details, Cause: err,
+	}
 }
 
 // authorizeLadoConfigModel asks the gate about a config option that picks a
@@ -136,7 +163,7 @@ func (s *Service) authorizeLadoConfigModel(ctx context.Context, id domain.Sessio
 	options, err := configurer.ListConfigOptions(ctx)
 	if err != nil {
 		if configID == "model" {
-			return s.workGate.AuthorizeExecutionChange(ctx, id)
+			return ladoModelRefusal(s.workGate.AuthorizeExecutionChange(ctx, id))
 		}
 		return nil
 	}

@@ -7478,6 +7478,7 @@
 	"lado.error.taskRunning": "Der Worker dieser Aufgabe läuft noch, LADO prüft oder integriert seine Arbeit, oder die Arbeit wurde gemergt. LADO führt pro Aufgabe einen Worker aus, daher kann jetzt kein Plan freigegeben werden.",
 	"lado.error.approvalAboveCeiling": "Dieser Worker führt eine freigegebene Aufgabe aus: Sein Berechtigungsmodus darf nicht über die höchste Berechtigung ({{ceiling}}) hinausgehen.",
 	"lado.error.executionFixed": "Dieser Worker führt eine freigegebene Aufgabe aus: Agent und Oberfläche bleiben wie freigegeben.",
+	"lado.error.modelFixed": "Dieser Worker führt eine freigegebene Aufgabe aus, daher kann sein Modell nicht geändert werden: Er behält das Modell, mit dem die Aufgabe gestartet wurde. Andere Einstellungen wie der Aufwand (Effort) lassen sich weiterhin ändern.",
 	"lado.error.executionNotFound": "Diese Sitzung ist kein LADO-Lauf.",
 	"lado.error.dispatchSettingsInvalid": "Wähle {{min}} bis {{max}} gleichzeitige Läufe und eine maximale Laufzeit aus der Liste.",
 	"lado.error.settingsEmpty": "Es gibt nichts zu ändern. Lege den LADO-Modus oder die gleichzeitigen Läufe fest.",

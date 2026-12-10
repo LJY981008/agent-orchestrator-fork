@@ -7458,6 +7458,7 @@
 	"lado.error.taskRunning": "This task's worker still runs, LADO is verifying or integrating its work, or its work merged. LADO runs one worker per task, so no plan can be approved now.",
 	"lado.error.approvalAboveCeiling": "This worker runs an approved task: its permission mode cannot go above the permission ceiling, {{ceiling}}.",
 	"lado.error.executionFixed": "This worker runs an approved task: its agent and interface stay as approved.",
+	"lado.error.modelFixed": "This worker runs an approved task, so its model can't change: it keeps the model the task started with. Other settings, such as effort, can still change.",
 	"lado.error.executionNotFound": "This session is not a LADO run.",
 	"lado.error.dispatchSettingsInvalid": "Choose {{min}} to {{max}} concurrent runs and a maximum run time from the list.",
 	"lado.error.settingsEmpty": "There is nothing to change. Set LADO mode or the concurrent runs.",

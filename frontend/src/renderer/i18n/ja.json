@@ -7478,6 +7478,7 @@
 	"lado.error.taskRunning": "このタスクのワーカーがまだ実行中か、LADO が作業を検証・統合中か、作業がすでにマージされています。LADO はタスクごとにワーカーを 1 つだけ実行するため、今は計画を承認できません。",
 	"lado.error.approvalAboveCeiling": "承認済みのタスクを実行するワーカーです。権限モードは権限の上限 ({{ceiling}}) を超えられません。",
 	"lado.error.executionFixed": "承認済みのタスクを実行するワーカーです。エージェントとインターフェースは承認したまま変わりません。",
+	"lado.error.modelFixed": "承認済みのタスクを実行するワーカーのため、モデルは変更できません。タスク開始時のモデルをそのまま使います。effort などの他の設定は変更できます。",
 	"lado.error.executionNotFound": "このセッションは LADO の実行ではありません。",
 	"lado.error.dispatchSettingsInvalid": "同時実行数は {{min}}〜{{max}} から、最大実行時間は一覧から選んでください。",
 	"lado.error.settingsEmpty": "変更する内容がありません。LADO モードか同時実行数を指定してください。",

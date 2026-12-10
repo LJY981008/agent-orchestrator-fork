@@ -883,7 +883,7 @@ upstream 의 다음 변경은 포크가 계획한 작업(#129 Ask 목록, #119 �
 
 ### #130 뒤 LADO 게이트 밖 경로 (#138)
 
-- **채팅 턴 설정의 모델 변경**: LADO 실행(계획 워커·정원사 포함)에서 `SetTurnSettings` 와 모델 config option 은 다른 모델을 409 `LADO_EXECUTION_FIXED` 로 거절한다. effort·승인 모드는 지금 규칙대로다(TDD §6.4). 화면이 거절 이유를 보이지 않아 모델 선택이 조용히 되돌아가는 것은 후속 작업 후보다.
+- **채팅 턴 설정의 모델 변경**: LADO 실행(계획 워커·정원사 포함)에서 `SetTurnSettings` 와 모델 config option 은 다른 모델을 409 `LADO_EXECUTION_FIXED` 로 거절한다. effort·승인 모드는 지금 규칙대로다(TDD §6.4). 화면이 거절 이유를 보이지 않아 모델 선택이 조용히 되돌아가던 문제는 #155 에서 고쳤다: 거절은 `details.change: "model"` 을 싣고, 화면은 설정 바·작성창 오류 줄에 `lado.error.modelFixed` 를 다음 모델 선택이나 세션 이동까지 보인다(TDD §6.4, §1.2 `useConversation.ts` 줄).
 - **세션 포크**: LADO 설정 홈을 거쳐도 원본 기록을 찾는다(회귀 테스트만 더함, 코드 변경 없음). 사본 정리(`forkNativeSessionFile`)는 base 설정 폴더로 찾아 upstream 계정 홈 동작과 같다(범위 밖). LADO 모드 프로젝트의 포크는 `LADO_TASK_REQUIRED` 로 거절된다.
 - **지시 MCP·`ao project set-config`**: 에이전트 호출은 LADO 모드에서 `LADO_INSTRUCTIONS_REQUIRE_USER` 로 거절한다. 사람의 변경·감사 기록은 #119 몫이다.
 
