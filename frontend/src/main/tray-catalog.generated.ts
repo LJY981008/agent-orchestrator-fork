@@ -155,7 +155,15 @@ export const TRAY_MESSAGE_KEYS = [
 	"lado.presence.integration.dbUnplanned",
 	"lado.presence.integration.nextDbChanges",
 	"lado.presence.integration.nextDbChangesMany",
-	"lado.presence.integration.nextAfterDeploy"
+	"lado.presence.integration.nextAfterDeploy",
+	"lado.presence.automationAllowances.title",
+	"lado.presence.automationAllowances.detail",
+	"lado.presence.automationAllowances.added",
+	"lado.presence.automationAllowances.removed",
+	"lado.presence.automationAllowances.kindCommand",
+	"lado.presence.automationAllowances.kindHttpGet",
+	"lado.presence.automationAllowances.kindTool",
+	"lado.presence.automationAllowances.warning"
 ] as const;
 
 export type TrayMessageKey = (typeof TRAY_MESSAGE_KEYS)[number];
@@ -315,7 +323,15 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.integration.dbUnplanned": "Adds SQL files, but the plan's change kinds do not name db_schema.",
 		"lado.presence.integration.nextDbChanges": "On approval, LADO checks that the pull request can merge, applies the pre-merge SQL in path order, posts lado/integration, and then merges it itself. If a file fails, LADO does not merge.",
 		"lado.presence.integration.nextDbChangesMany": "On approval, LADO checks that each pull request can merge, applies its pre-merge SQL in path order, posts lado/integration, and then merges them itself in the order listed. If a file fails, LADO does not merge.",
-		"lado.presence.integration.nextAfterDeploy": "After-deploy SQL waits after the merge until you apply it from the app."
+		"lado.presence.integration.nextAfterDeploy": "After-deploy SQL waits after the merge until you apply it from the app.",
+		"lado.presence.automationAllowances.title": "Change what the automation {{name}} may run?",
+		"lado.presence.automationAllowances.detail": "The new list applies to sessions this automation starts from now on.\nProject ID: {{project}}\nAutomation ID: {{id}}",
+		"lado.presence.automationAllowances.added": "Allow {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.removed": "No longer allow {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.kindCommand": "command",
+		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
+		"lado.presence.automationAllowances.kindTool": "tool",
+		"lado.presence.automationAllowances.warning": "This automation's read-only sessions run an allowance without asking. A command allowance allows any arguments after its words, so do not add commands that write to a repository or database or open a shell. Use a read-only wrapper script or a read-only database account."
 	},
 	"zh-CN": {
 		"tray.awakeActive": "保持唤醒：正在使此 Mac 保持唤醒",
@@ -471,7 +487,15 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.integration.dbUnplanned": "添加了 SQL 文件，但计划的 change_kinds 中没有 db_schema。",
 		"lado.presence.integration.nextDbChanges": "批准后，LADO 会检查拉取请求能否合并，按路径顺序应用合并前 SQL，发布 lado/integration，然后自行合并。任一文件失败，LADO 就不合并。",
 		"lado.presence.integration.nextDbChangesMany": "批准后，LADO 会检查每个拉取请求能否合并，按路径顺序应用其合并前 SQL，发布 lado/integration，然后按列出的顺序自行合并。任一文件失败，LADO 就不合并。",
-		"lado.presence.integration.nextAfterDeploy": "部署后 SQL 会在合并后等待，直到你在应用中应用它。"
+		"lado.presence.integration.nextAfterDeploy": "部署后 SQL 会在合并后等待，直到你在应用中应用它。",
+		"lado.presence.automationAllowances.title": "要更改自动化 {{name}} 可以运行的内容吗?",
+		"lado.presence.automationAllowances.detail": "新列表适用于此自动化从现在起启动的会话。\n项目 ID: {{project}}\n自动化 ID: {{id}}",
+		"lado.presence.automationAllowances.added": "允许 {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.removed": "不再允许 {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.kindCommand": "命令",
+		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
+		"lado.presence.automationAllowances.kindTool": "工具",
+		"lado.presence.automationAllowances.warning": "此自动化的只读会话会不经询问运行允许项。命令允许项会允许其词语之后的任何参数,因此不要添加会写入仓库或数据库、或打开 shell 的命令。请使用只读包装脚本或只读数据库账号。"
 	},
 	"ja": {
 		"tray.awakeActive": "スリープ防止：この Mac を起動状態に維持しています",
@@ -627,7 +651,15 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.integration.dbUnplanned": "SQL ファイルを追加していますが、計画の change_kinds に db_schema がありません。",
 		"lado.presence.integration.nextDbChanges": "承認すると、LADO はプルリクエストをマージできるか確認し、マージ前の SQL をパス順に適用して lado/integration を投稿し、自らマージします。ファイルが 1 つでも失敗するとマージしません。",
 		"lado.presence.integration.nextDbChangesMany": "承認すると、LADO は各プルリクエストをマージできるか確認し、マージ前の SQL をパス順に適用して lado/integration を投稿し、記載順に自らマージします。ファイルが 1 つでも失敗するとマージしません。",
-		"lado.presence.integration.nextAfterDeploy": "デプロイ後の SQL は、マージ後にアプリから適用するまで待機します。"
+		"lado.presence.integration.nextAfterDeploy": "デプロイ後の SQL は、マージ後にアプリから適用するまで待機します。",
+		"lado.presence.automationAllowances.title": "自動化 {{name}} が実行できるものを変更しますか?",
+		"lado.presence.automationAllowances.detail": "新しいリストは、この自動化がこれから開始するセッションに適用されます。\nプロジェクト ID: {{project}}\n自動化 ID: {{id}}",
+		"lado.presence.automationAllowances.added": "許可を追加 {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.removed": "許可を解除 {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.kindCommand": "コマンド",
+		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
+		"lado.presence.automationAllowances.kindTool": "ツール",
+		"lado.presence.automationAllowances.warning": "この自動化の読み取り専用セッションは、許可項目を確認なしで実行します。コマンドの許可はその単語に続くすべての引数を許可するため、リポジトリや DB に書き込むコマンドやシェルを開くコマンドは追加しないでください。読み取り専用のラッパースクリプトか読み取り専用の DB アカウントを使ってください。"
 	},
 	"ko": {
 		"tray.awakeActive": "잠자기 방지: 이 Mac을 깨어 있게 유지하는 중",
@@ -783,7 +815,15 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.integration.dbUnplanned": "SQL 파일을 더하지만 계획의 change_kinds에 db_schema가 없습니다.",
 		"lado.presence.integration.nextDbChanges": "승인하면 LADO가 PR을 병합할 수 있는지 확인하고, 병합 전 SQL을 경로 순서로 적용한 뒤 lado/integration을 게시하고 직접 병합합니다. 파일 하나라도 실패하면 병합하지 않습니다.",
 		"lado.presence.integration.nextDbChangesMany": "승인하면 LADO가 각 PR을 병합할 수 있는지 확인하고, 병합 전 SQL을 경로 순서로 적용한 뒤 lado/integration을 게시하고 적힌 순서대로 직접 병합합니다. 파일 하나라도 실패하면 병합하지 않습니다.",
-		"lado.presence.integration.nextAfterDeploy": "배포 뒤 SQL은 병합 뒤 앱에서 적용할 때까지 기다립니다."
+		"lado.presence.integration.nextAfterDeploy": "배포 뒤 SQL은 병합 뒤 앱에서 적용할 때까지 기다립니다.",
+		"lado.presence.automationAllowances.title": "자동화 {{name}} 가 실행할 수 있는 것을 바꿀까요?",
+		"lado.presence.automationAllowances.detail": "새 목록은 이 자동화가 지금부터 시작하는 세션에 적용됩니다.\n프로젝트 ID: {{project}}\n자동화 ID: {{id}}",
+		"lado.presence.automationAllowances.added": "허용 추가 {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.removed": "허용 해제 {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.kindCommand": "명령",
+		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
+		"lado.presence.automationAllowances.kindTool": "도구",
+		"lado.presence.automationAllowances.warning": "이 자동화의 읽기 전용 세션은 허용 항목을 묻지 않고 실행합니다. 명령 허용은 그 단어로 시작하는 모든 인자를 허용하니, 저장소·DB 에 쓰거나 셸을 여는 명령은 넣지 마세요. 읽기 전용 래퍼 스크립트나 읽기 전용 DB 계정을 쓰세요."
 	},
 	"es": {
 		"tray.awakeActive": "Mantener despierto: este Mac se mantiene activo",
@@ -940,6 +980,14 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.integration.nextDbChanges": "Al aprobar, LADO comprueba que la pull request se pueda fusionar, aplica el SQL previo a la fusión en orden de ruta, publica lado/integration y luego la fusiona por sí mismo. Si un archivo falla, LADO no fusiona.",
 		"lado.presence.integration.nextDbChangesMany": "Al aprobar, LADO comprueba que cada pull request se pueda fusionar, aplica su SQL previo a la fusión en orden de ruta, publica lado/integration y luego las fusiona por sí mismo en el orden indicado. Si un archivo falla, LADO no fusiona.",
 		"lado.presence.integration.nextAfterDeploy": "El SQL posterior al despliegue espera tras la fusión hasta que lo apliques desde la app.",
+		"lado.presence.automationAllowances.title": "¿Cambiar lo que puede ejecutar la automatización {{name}}?",
+		"lado.presence.automationAllowances.detail": "La nueva lista se aplica a las sesiones que esta automatización inicie a partir de ahora.\nID del proyecto: {{project}}\nID de la automatización: {{id}}",
+		"lado.presence.automationAllowances.added": "Permitir {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.removed": "Dejar de permitir {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.kindCommand": "comando",
+		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
+		"lado.presence.automationAllowances.kindTool": "herramienta",
+		"lado.presence.automationAllowances.warning": "Las sesiones de solo lectura de esta automatización ejecutan un permiso sin preguntar. Un permiso de comando admite cualquier argumento tras sus palabras, así que no añadas comandos que escriban en un repositorio o una base de datos ni que abran un shell. Usa un script envoltorio de solo lectura o una cuenta de base de datos de solo lectura.",
 		"tray.attentionTooltip_many": "{{count}} sesiones requieren atención"
 	},
 	"fr": {
@@ -1097,6 +1145,14 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.integration.nextDbChanges": "À l'approbation, LADO vérifie que la pull request peut être fusionnée, applique le SQL d'avant fusion dans l'ordre des chemins, publie lado/integration, puis la fusionne lui-même. Si un fichier échoue, LADO ne fusionne pas.",
 		"lado.presence.integration.nextDbChangesMany": "À l'approbation, LADO vérifie que chaque pull request peut être fusionnée, applique son SQL d'avant fusion dans l'ordre des chemins, publie lado/integration, puis les fusionne lui-même dans l'ordre indiqué. Si un fichier échoue, LADO ne fusionne pas.",
 		"lado.presence.integration.nextAfterDeploy": "Le SQL d'après déploiement attend après la fusion jusqu'à ce que vous l'appliquiez depuis l'app.",
+		"lado.presence.automationAllowances.title": "Modifier ce que l'automatisation {{name}} peut exécuter ?",
+		"lado.presence.automationAllowances.detail": "La nouvelle liste s'applique aux sessions que cette automatisation démarre à partir de maintenant.\nID du projet : {{project}}\nID de l'automatisation : {{id}}",
+		"lado.presence.automationAllowances.added": "Autoriser {{kind}} : {{value}}",
+		"lado.presence.automationAllowances.removed": "Ne plus autoriser {{kind}} : {{value}}",
+		"lado.presence.automationAllowances.kindCommand": "commande",
+		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
+		"lado.presence.automationAllowances.kindTool": "outil",
+		"lado.presence.automationAllowances.warning": "Les sessions en lecture seule de cette automatisation exécutent une autorisation sans demander. Une autorisation de commande admet tous les arguments après ses mots : n'ajoutez pas de commandes qui écrivent dans un dépôt ou une base de données ou qui ouvrent un shell. Utilisez un script enveloppe en lecture seule ou un compte de base de données en lecture seule.",
 		"tray.attentionTooltip_many": "{{count}} sessions nécessitent votre attention"
 	},
 	"de": {
@@ -1253,7 +1309,15 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.integration.dbUnplanned": "Fügt SQL-Dateien hinzu, aber die change_kinds des Plans nennen db_schema nicht.",
 		"lado.presence.integration.nextDbChanges": "Nach der Genehmigung prüft LADO, ob der Pull Request gemergt werden kann, wendet das SQL vor dem Merge in Pfadreihenfolge an, veröffentlicht lado/integration und merged ihn dann selbst. Schlägt eine Datei fehl, merged LADO nicht.",
 		"lado.presence.integration.nextDbChangesMany": "Nach der Genehmigung prüft LADO, ob jeder Pull Request gemergt werden kann, wendet sein SQL vor dem Merge in Pfadreihenfolge an, veröffentlicht lado/integration und merged sie dann selbst in der aufgeführten Reihenfolge. Schlägt eine Datei fehl, merged LADO nicht.",
-		"lado.presence.integration.nextAfterDeploy": "SQL nach dem Deployment wartet nach dem Merge, bis du es in der App anwendest."
+		"lado.presence.integration.nextAfterDeploy": "SQL nach dem Deployment wartet nach dem Merge, bis du es in der App anwendest.",
+		"lado.presence.automationAllowances.title": "Ändern, was die Automatisierung {{name}} ausführen darf?",
+		"lado.presence.automationAllowances.detail": "Die neue Liste gilt für Sitzungen, die diese Automatisierung ab jetzt startet.\nProjekt-ID: {{project}}\nAutomatisierungs-ID: {{id}}",
+		"lado.presence.automationAllowances.added": "Erlauben {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.removed": "Nicht mehr erlauben {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.kindCommand": "Befehl",
+		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
+		"lado.presence.automationAllowances.kindTool": "Tool",
+		"lado.presence.automationAllowances.warning": "Die schreibgeschützten Sitzungen dieser Automatisierung führen eine Erlaubnis ohne Rückfrage aus. Eine Befehlserlaubnis erlaubt beliebige Argumente nach ihren Wörtern. Füge daher keine Befehle hinzu, die in ein Repository oder eine Datenbank schreiben oder eine Shell öffnen. Verwende ein schreibgeschütztes Wrapper-Skript oder ein schreibgeschütztes Datenbankkonto."
 	},
 	"pt-BR": {
 		"tray.awakeActive": "Manter acordado: este Mac está sendo mantido acordado",
@@ -1410,6 +1474,14 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.integration.nextDbChanges": "Ao aprovar, o LADO verifica se o pull request pode ser mesclado, aplica o SQL pré-merge na ordem dos caminhos, publica lado/integration e então faz o merge ele mesmo. Se um arquivo falhar, o LADO não faz o merge.",
 		"lado.presence.integration.nextDbChangesMany": "Ao aprovar, o LADO verifica se cada pull request pode ser mesclado, aplica o SQL pré-merge na ordem dos caminhos, publica lado/integration e então faz o merge deles ele mesmo na ordem listada. Se um arquivo falhar, o LADO não faz o merge.",
 		"lado.presence.integration.nextAfterDeploy": "O SQL pós-implantação aguarda após o merge até você aplicá-lo pelo app.",
+		"lado.presence.automationAllowances.title": "Alterar o que a automação {{name}} pode executar?",
+		"lado.presence.automationAllowances.detail": "A nova lista vale para as sessões que esta automação iniciar a partir de agora.\nID do projeto: {{project}}\nID da automação: {{id}}",
+		"lado.presence.automationAllowances.added": "Permitir {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.removed": "Deixar de permitir {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.kindCommand": "comando",
+		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
+		"lado.presence.automationAllowances.kindTool": "ferramenta",
+		"lado.presence.automationAllowances.warning": "As sessões somente leitura desta automação executam uma permissão sem perguntar. Uma permissão de comando aceita quaisquer argumentos depois das suas palavras, então não adicione comandos que gravem em um repositório ou banco de dados ou que abram um shell. Use um script wrapper somente leitura ou uma conta de banco de dados somente leitura.",
 		"tray.attentionTooltip_many": "{{count}} sessões precisam de atenção"
 	},
 	"ru": {
@@ -1567,6 +1639,14 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.integration.nextDbChanges": "При одобрении LADO проверяет, что запрос на слияние можно слить, применяет SQL до слияния в порядке путей, публикует lado/integration и затем сам сливает его. Если файл завершится сбоем, LADO не будет сливать.",
 		"lado.presence.integration.nextDbChangesMany": "При одобрении LADO проверяет, что каждый запрос на слияние можно слить, применяет его SQL до слияния в порядке путей, публикует lado/integration и затем сам сливает их в указанном порядке. Если файл завершится сбоем, LADO не будет сливать.",
 		"lado.presence.integration.nextAfterDeploy": "SQL после развёртывания ждёт после слияния, пока вы не примените его из приложения.",
+		"lado.presence.automationAllowances.title": "Изменить, что может запускать автоматизация {{name}}?",
+		"lado.presence.automationAllowances.detail": "Новый список применяется к сеансам, которые эта автоматизация запустит с этого момента.\nID проекта: {{project}}\nID автоматизации: {{id}}",
+		"lado.presence.automationAllowances.added": "Разрешить {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.removed": "Больше не разрешать {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.kindCommand": "команда",
+		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
+		"lado.presence.automationAllowances.kindTool": "инструмент",
+		"lado.presence.automationAllowances.warning": "Сеансы этой автоматизации только для чтения выполняют разрешение без запроса. Разрешение команды допускает любые аргументы после её слов, поэтому не добавляйте команды, которые пишут в репозиторий или базу данных или открывают оболочку. Используйте скрипт-обёртку только для чтения или учётную запись базы данных только для чтения.",
 		"tray.attentionTooltip_few": "{{count}} сессии требуют внимания",
 		"tray.attentionTooltip_many": "{{count}} сессий требуют внимания"
 	},
@@ -1724,6 +1804,14 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.integration.dbUnplanned": "SQL dosyaları ekliyor, ancak planın değişiklik türleri db_schema belirtmiyor.",
 		"lado.presence.integration.nextDbChanges": "Onayda LADO çekme isteğinin birleştirilebildiğini denetler, birleştirme öncesi SQL'i yol sırasıyla uygular, lado/integration yayımlar ve sonra onu kendisi birleştirir. Bir dosya başarısız olursa LADO birleştirmez.",
 		"lado.presence.integration.nextDbChangesMany": "Onayda LADO her çekme isteğinin birleştirilebildiğini denetler, birleştirme öncesi SQL'ini yol sırasıyla uygular, lado/integration yayımlar ve sonra onları listelenen sırayla kendisi birleştirir. Bir dosya başarısız olursa LADO birleştirmez.",
-		"lado.presence.integration.nextAfterDeploy": "Dağıtım sonrası SQL, birleştirmeden sonra siz onu uygulamadan uygulayana kadar bekler."
+		"lado.presence.integration.nextAfterDeploy": "Dağıtım sonrası SQL, birleştirmeden sonra siz onu uygulamadan uygulayana kadar bekler.",
+		"lado.presence.automationAllowances.title": "{{name}} otomasyonunun çalıştırabileceklerini değiştirmek istiyor musunuz?",
+		"lado.presence.automationAllowances.detail": "Yeni liste, bu otomasyonun bundan sonra başlattığı oturumlara uygulanır.\nProje kimliği: {{project}}\nOtomasyon kimliği: {{id}}",
+		"lado.presence.automationAllowances.added": "İzin ver {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.removed": "Artık izin verme {{kind}}: {{value}}",
+		"lado.presence.automationAllowances.kindCommand": "komut",
+		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
+		"lado.presence.automationAllowances.kindTool": "araç",
+		"lado.presence.automationAllowances.warning": "Bu otomasyonun salt okunur oturumları bir izni sormadan çalıştırır. Komut izni, kelimelerinden sonraki her bağımsız değişkene izin verir; bu yüzden depoya veya veritabanına yazan ya da kabuk açan komutlar eklemeyin. Salt okunur bir sarmalayıcı betik veya salt okunur bir veritabanı hesabı kullanın."
 	}
 };

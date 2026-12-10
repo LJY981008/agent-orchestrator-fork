@@ -42,3 +42,73 @@ func TestClaudeSessionMetaGivesPlanWorkersTheirToolLists(t *testing.T) {
 		t.Fatal("the plan worker's tool lists replaced upstream's claudeCode settings")
 	}
 }
+
+// A read-only automation's session gets the automation's tool lists, which
+// leave writing to the hook's path check, with each tool its extra
+// allowances name allowed; command and HTTP GET items and items the domain
+// refuses add nothing.
+func TestClaudeSessionMetaGivesReadOnlyAutomationsTheirToolLists(t *testing.T) {
+	allowances := `[{"kind":"tool","value":"mcp__claude-in-chrome__read_page"},` +
+		`{"kind":"command","value":"psql -X -h db.internal -U readonly app"},` +
+		`{"kind":"http_get","value":"https://api.example.com/v1/"},` +
+		`{"kind":"tool","value":"NotebookEdit"},{"kind":"tool","value":"mcp__ao__session_spawn"}]`
+	lists := func(env map[string]string) (allowed, disallowed []string) {
+		meta := claudeSessionMeta(acpdriver.LaunchConfig{SystemPrompt: "Check.", Env: env})
+		options, _ := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
+		allowed, _ = options["allowedTools"].([]string)
+		disallowed, _ = options["disallowedTools"].([]string)
+		return allowed, disallowed
+	}
+	allowed, disallowed := lists(map[string]string{
+		domain.LadoPlanWorkerEnv:           "1",
+		domain.LadoReadOnlyAutomationEnv:   "1",
+		domain.LadoAutomationAllowancesEnv: allowances,
+	})
+	if !slices.Contains(allowed, "mcp__claude-in-chrome__read_page") || slices.Contains(disallowed, "mcp__claude-in-chrome__read_page") {
+		t.Fatalf("the tool allowance: allowed %v, disallowed %v", allowed, disallowed)
+	}
+	if !slices.Contains(allowed, "Read") || !slices.Contains(allowed, "Bash(git log:*)") {
+		t.Fatalf("allowed = %v", allowed)
+	}
+	for _, tool := range []string{"NotebookEdit", "mcp__ao__session_spawn", "Write", "Edit", "Bash"} {
+		if slices.Contains(allowed, tool) {
+			t.Fatalf("allowed = %v holds %s", allowed, tool)
+		}
+	}
+	for _, tool := range []string{"NotebookEdit", "Bash(git commit:*)", "Bash(git push:*)", "Bash(gh pr create:*)"} {
+		if !slices.Contains(disallowed, tool) {
+			t.Fatalf("disallowed = %v, want %s", disallowed, tool)
+		}
+	}
+	// Writing is left to the hook, which admits only the artifact folder.
+	for _, tool := range []string{"Write", "Edit", "MultiEdit"} {
+		if slices.Contains(disallowed, tool) {
+			t.Fatalf("disallowed = %v refuses %s outright", disallowed, tool)
+		}
+	}
+	if len(allowed) != len(domain.LadoReadOnlyAutomationAllowedTools)+1 {
+		t.Fatalf("allowed = %v: a command or http_get item became a tool", allowed)
+	}
+
+	// Without allowances, or with a broken value, only the fixed lists.
+	for _, env := range []string{"[]", "", "{"} {
+		allowed, disallowed := lists(map[string]string{domain.LadoPlanWorkerEnv: "1", domain.LadoReadOnlyAutomationEnv: "1", domain.LadoAutomationAllowancesEnv: env})
+		if !slices.Equal(allowed, domain.LadoReadOnlyAutomationAllowedTools) || !slices.Equal(disallowed, domain.LadoReadOnlyAutomationDisallowedTools) {
+			t.Fatalf("allowances %q: allowed %v, disallowed %v", env, allowed, disallowed)
+		}
+	}
+	// The domain's lists are not changed by a session's allowances.
+	if slices.Contains(domain.LadoReadOnlyAutomationAllowedTools, "mcp__claude-in-chrome__read_page") {
+		t.Fatal("a session's allowance changed the domain's list")
+	}
+	// The automation's mark alone selects its lists as well.
+	allowed, _ = lists(map[string]string{domain.LadoReadOnlyAutomationEnv: "1"})
+	if !slices.Equal(allowed, domain.LadoReadOnlyAutomationAllowedTools) {
+		t.Fatalf("automation mark alone: allowed %v", allowed)
+	}
+	// A plan worker keeps its own lists.
+	allowed, disallowed = lists(map[string]string{domain.LadoPlanWorkerEnv: "1", domain.LadoAutomationAllowancesEnv: allowances})
+	if !slices.Equal(allowed, domain.LadoPlanWorkerAllowedTools) || !slices.Equal(disallowed, domain.LadoPlanWorkerDisallowedTools) {
+		t.Fatalf("plan worker: allowed %v, disallowed %v", allowed, disallowed)
+	}
+}

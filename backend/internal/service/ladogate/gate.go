@@ -73,6 +73,10 @@ type Gate struct {
 	executions Executions
 	plans      PlanWorkers
 	gardens    Gardens
+	// automations and projects decide automation sessions (automation.go,
+	// issue #135).
+	automations Automations
+	projects    Projects
 }
 
 var _ ports.WorkGate = (*Gate)(nil)
@@ -95,9 +99,10 @@ func (g *Gate) SetGardens(gardens Gardens) {
 	g.gardens = gardens
 }
 
-// AuthorizeSpawn refuses automations and every new worker in a LADO project
-// but the one LADO's dispatcher starts for the queue entry it holds and the
-// plan workers LADO starts; orchestrators still start there. In every
+// AuthorizeSpawn refuses every new worker in a LADO project but the one
+// LADO's dispatcher starts for the queue entry it holds, the plan workers
+// LADO starts and the read-only automation workers AuthorizeAutomation
+// admits; orchestrators still start there, but not from an automation. In every
 // project, and outside them, a LADO client request id needs LADO's grant: the
 // dispatcher takes the session that holds one for its queue entry's worker,
 // and a plan worker's or a knowledge gardener's id is granted only while LADO
@@ -141,9 +146,7 @@ func (g *Gate) AuthorizeSpawn(ctx context.Context, cfg ports.SpawnConfig) error 
 	}
 	switch {
 	case cfg.AutomationRunID != nil:
-		return apierr.Conflict("LADO_AUTOMATION_REFUSED",
-			"This project is in LADO mode: automations cannot start sessions in it.",
-			map[string]any{"projectId": string(cfg.ProjectID)})
+		return g.authorizeAutomation(ctx, cfg)
 	case cfg.Kind == domain.KindOrchestrator, granted:
 		return nil
 	}
@@ -261,11 +264,19 @@ func (g *Gate) gardenerGranted(ctx context.Context, cfg ports.SpawnConfig) (bool
 const ladoGardenerPrefix = "lado:garden/"
 
 // ReadOnlySession reports whether a session must run read-only: a plan
-// worker or a knowledge gardener. The Chat service then asks the provider for a read-only sandbox,
-// which Codex enforces. A session that cannot be read is not one.
+// worker, a knowledge gardener or a read-only automation session (#135). The
+// Chat service then asks the provider for a read-only sandbox, which Codex
+// enforces. A session that cannot be read is not one.
 func (g *Gate) ReadOnlySession(ctx context.Context, target domain.SessionID) bool {
 	rec, found, err := g.sessions.GetSession(ctx, target)
-	return err == nil && found && domain.IsLadoReadOnlyClientRequestID(rec.ClientRequestID)
+	if err != nil || !found {
+		return false
+	}
+	if domain.IsLadoReadOnlyClientRequestID(rec.ClientRequestID) {
+		return true
+	}
+	automation, err := g.readOnlyAutomation(ctx, rec)
+	return err == nil && automation
 }
 
 // ClampTurnSettings lowers the approval of an execution's next turns to its
@@ -341,8 +352,8 @@ func (g *Gate) AuthorizeRestore(ctx context.Context, target domain.SessionID) er
 // execution reads whether target is an execution, a session started for a
 // queue entry, and what it keeps from the entry's rule snapshot. The session's
 // client request id finds the entry, so this holds from the spawn on, before
-// the dispatcher links the execution. A plan worker or a knowledge gardener
-// counts as one, with the ceiling auto.
+// the dispatcher links the execution. A plan worker, a knowledge gardener and
+// a read-only automation session count as one, with the ceiling auto.
 func (g *Gate) execution(ctx context.Context, target domain.SessionID) (domain.LadoEntryPolicy, bool, error) {
 	rec, found, err := g.sessions.GetSession(ctx, target)
 	if err != nil {
@@ -354,6 +365,12 @@ func (g *Gate) execution(ctx context.Context, target domain.SessionID) (domain.L
 	if domain.IsLadoReadOnlyClientRequestID(rec.ClientRequestID) {
 		// A plan worker or a gardener runs in auto at most, never bypass, and keeps its
 		// agent and interface, as an execution does.
+		return domain.LadoEntryPolicy{Ceiling: domain.PermissionModeAuto}, true, nil
+	}
+	if automation, err := g.readOnlyAutomation(ctx, rec); err != nil {
+		return domain.LadoEntryPolicy{}, false, errors.Errorf("LADO gate: session %s: %w", target, err)
+	} else if automation {
+		// Issue #135: a read-only automation session runs like a plan worker.
 		return domain.LadoEntryPolicy{Ceiling: domain.PermissionModeAuto}, true, nil
 	}
 	policy, execution, err := g.policies.LadoEntryPolicyByClientRequest(ctx, rec.ClientRequestID)

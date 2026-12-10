@@ -168,6 +168,16 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_DB_CHANGE_RUN_STATE: "lado.error.dbChangeRunState",
 	LADO_DB_CHANGE_PENDING: "lado.error.dbChangePending",
 	LADO_DB_CHANGE_NOT_FOUND: "lado.error.dbChangeNotFound",
+	// Automations in a LADO mode project (#135): the gate's refusal, a check
+	// the gate could not make, the run mode and the extra allowances.
+	LADO_AUTOMATION_REFUSED: "lado.error.automationRefused",
+	LADO_AUTOMATION_CHECK_FAILED: "lado.error.automationCheckFailed",
+	LADO_AUTOMATION_ACCESS_INVALID: "lado.error.automationAccessInvalid",
+	LADO_AUTOMATION_ALLOWANCES_INVALID: "lado.error.automationAllowancesInvalid",
+	LADO_AUTOMATION_ALLOWANCES_CHANGED: "lado.error.automationAllowancesChanged",
+	// The desktop app's main process refuses an automation id the renderer
+	// should never send.
+	LADO_AUTOMATION_ID_INVALID: "lado.error.internal",
 	// The queue, its runs and the dispatch settings (step 6).
 	LADO_TASK_ALREADY_QUEUED: "lado.error.taskAlreadyQueued",
 	LADO_TASK_RUNNING: "lado.error.taskRunning",

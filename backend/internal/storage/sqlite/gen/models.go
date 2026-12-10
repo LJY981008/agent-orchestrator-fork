@@ -568,6 +568,20 @@ type LadoAuditEvent struct {
 	PrevSha256  string
 }
 
+type LadoAutomationAccess struct {
+	AutomationID string
+	Access       string
+	Allowances   string
+	UpdatedAt    time.Time
+}
+
+type LadoAutomationLaunch struct {
+	SessionID        string
+	AutomationID     string
+	AllowancesSha256 string
+	LaunchedAt       time.Time
+}
+
 type LadoChatRetention struct {
 	ID                 int64
 	Enabled            int64
