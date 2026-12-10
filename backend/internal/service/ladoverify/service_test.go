@@ -944,6 +944,11 @@ type verifyStore struct {
 	// approvals, outside the lock (gitlab_status_test.go).
 	sourceBranches  map[string]string
 	onApprovalsRead func(session domain.SessionID, prURL, head string)
+	// upstreams are the projects' upstream settings and upstreamErr fails
+	// their reads (#136, upstream_commits_test.go); a project without one
+	// has the default, off.
+	upstreams   map[domain.ProjectID]domain.LadoUpstreamSync
+	upstreamErr error
 }
 
 // setSourceBranch gives the PR at url its source branch.
@@ -1527,6 +1532,32 @@ type verifyGit struct {
 	// between are the paths that differ between two commits, by "from to",
 	// which take the place of changed for that pair (#128).
 	between map[string][]string
+	// remotes are the URLs of the remotes, by name, and excluding the
+	// commits CommitsExcluding lists by "to exclude", merges included
+	// (#136); without an entry it lists what Commits does.
+	remotes   map[string]string
+	excluding map[string][]Commit
+}
+
+// setRemote gives remote url in every repository (#136).
+func (g *verifyGit) setRemote(remote, url string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.remotes == nil {
+		g.remotes = map[string]string{}
+	}
+	g.remotes[remote] = url
+}
+
+// setExcluding makes CommitsExcluding of to without exclude list commits
+// (#136).
+func (g *verifyGit) setExcluding(to, exclude string, commits []Commit) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.excluding == nil {
+		g.excluding = map[string][]Commit{}
+	}
+	g.excluding[to+" "+exclude] = commits
 }
 
 // setBetween makes the paths that differ from from to to paths.
@@ -1712,6 +1743,35 @@ func (g *verifyGit) Commits(_ context.Context, dir, _, to string) ([]Commit, err
 		return commits, nil
 	}
 	return []Commit{verifyKoreanCommit}, nil
+}
+
+// CommitsExcluding notes "rev-list ^<exclude>" (#136).
+func (g *verifyGit) CommitsExcluding(_ context.Context, dir, _, to, exclude string) ([]Commit, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.read(dir, "rev-list ^"+exclude); err != nil {
+		return nil, err
+	}
+	if commits, ok := g.excluding[to+" "+exclude]; ok {
+		return commits, nil
+	}
+	if commits, ok := g.commits[to]; ok {
+		return commits, nil
+	}
+	return []Commit{verifyKoreanCommit}, nil
+}
+
+// RemoteURL notes "remote get-url <remote>" (#136).
+func (g *verifyGit) RemoteURL(_ context.Context, dir, remote string) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.read(dir, "remote get-url "+remote); err != nil {
+		return "", err
+	}
+	if url, ok := g.remotes[remote]; ok {
+		return url, nil
+	}
+	return "", fmt.Errorf("git remote: error: No such remote '%s'", remote)
 }
 
 func (g *verifyGit) ChangedPaths(_ context.Context, dir, from, to string) ([]string, error) {
