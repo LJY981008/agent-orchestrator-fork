@@ -896,6 +896,58 @@ func (s *Store) LadoEntryPolicyByClientRequest(ctx context.Context, clientReques
 	return domain.LadoEntryPolicy{Ceiling: content.PermissionCeiling, Prompt: content.Prompt}, true, nil
 }
 
+// ladoProtectedPathsValidator is the validator kind of the protected paths
+// rule in a rule snapshot (ladopolicy.ValidatorProtectedPaths); the store
+// does not import ladopolicy.
+const ladoProtectedPathsValidator = "protected_paths"
+
+// LadoEntryProtectedPaths returns the protected path globs of the rule
+// snapshot of the entry a client request id "lado:<entry>/<attempt>" names,
+// as approved: a rule changed after approval does not show. Any other id, an
+// unknown entry and a snapshot without a protected paths validator (one made
+// before lado-policy/3 too) report nil. Only a snapshot that cannot be
+// decoded is an error. It is kept apart from LadoEntryPolicyByClientRequest
+// so a decode error here never reaches the gate or a spawn (#121).
+func (s *Store) LadoEntryProtectedPaths(ctx context.Context, clientRequestID string) ([]string, error) {
+	run, ok := domain.ParseLadoRunClientRequestID(clientRequestID)
+	if !ok {
+		return nil, nil
+	}
+	raw, err := s.qr.GetLadoQueueEntrySnapshot(ctx, string(run.Entry))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read LADO entry protected paths: %w", err)
+	}
+	var content struct {
+		Validators []struct {
+			Kind   string          `json:"kind"`
+			Config json.RawMessage `json:"config"`
+		} `json:"validators"`
+	}
+	if err := json.Unmarshal([]byte(raw), &content); err != nil {
+		return nil, fmt.Errorf("decode LADO entry protected paths: %w", err)
+	}
+	for _, v := range content.Validators {
+		if v.Kind != ladoProtectedPathsValidator {
+			continue
+		}
+		if len(v.Config) == 0 {
+			return nil, nil
+		}
+		var config domain.LadoProtectedPathsConfig
+		if err := json.Unmarshal(v.Config, &config); err != nil {
+			return nil, fmt.Errorf("decode LADO entry protected paths config: %w", err)
+		}
+		if len(config.Globs) == 0 {
+			return nil, nil
+		}
+		return config.Globs, nil
+	}
+	return nil, nil
+}
+
 // LadoDispatchSettings returns the dispatch settings, or
 // domain.DefaultLadoDispatchSettings while none are stored.
 func (s *Store) LadoDispatchSettings(ctx context.Context) (domain.LadoDispatchSettings, error) {

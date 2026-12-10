@@ -1311,6 +1311,53 @@ func TestLadoEntryPolicyByClientRequest(t *testing.T) {
 	}
 }
 
+func TestLadoEntryProtectedPaths(t *testing.T) {
+	s, _ := openLadoQueueStore(t)
+	ctx := context.Background()
+	seedLadoTaskWithPlan(t, s)
+	rev := mustPin(t, s, ladoRevision("lado-plan-1", "lado-task-1", "req-1", 1, ladoSHA('a')))
+	approve := func(n int, content string) {
+		t.Helper()
+		approval := "lado-approval-" + strconv.Itoa(n)
+		id := domain.LadoPlanApprovalID(approval)
+		snapshot := ladoPolicySnapshot("lado-snapshot-"+strconv.Itoa(n), content, false)
+		if _, _, err := s.ApproveLadoPlan(ctx,
+			domain.LadoPlanApproval{ID: id, RevisionID: rev.ID, TaskID: rev.TaskID, SHA256: rev.SHA256, ApprovedAt: ladoQueueAt.Add(time.Duration(n) * time.Hour)},
+			ladoProof("nonce-"+approval, string(rev.ID)), ladoApprovalEvent(string(rev.ID)), snapshot,
+			&domain.LadoQueueEntry{ID: ladoQueueEntryFor(id)}); err != nil {
+			t.Fatalf("ApproveLadoPlan %s: %v", approval, err)
+		}
+	}
+	approve(1, `{"permissionCeiling":"auto","validators":[`+
+		`{"ruleId":"checks.must_pass","kind":"checks_must_pass","config":{}},`+
+		`{"ruleId":"paths.protected","kind":"protected_paths","config":{"globs":[".github/**","deploy/*.yaml"]}}]}`)
+	// A snapshot made before lado-policy/3 has no validators.
+	approve(2, `{"permissionCeiling":"auto","prompt":""}`)
+	// A snapshot whose protected paths config is not an object.
+	approve(3, `{"validators":[{"ruleId":"paths.protected","kind":"protected_paths","config":["x"]}]}`)
+	// A snapshot with validators but no protected paths rule.
+	approve(4, `{"validators":[{"ruleId":"checks.must_pass","kind":"checks_must_pass","config":{}}]}`)
+
+	got, err := s.LadoEntryProtectedPaths(ctx, domain.LadoClientRequestID("lado-queue-1", 2))
+	if err != nil || !slices.Equal(got, []string{".github/**", "deploy/*.yaml"}) {
+		t.Fatalf("protected paths of entry 1 = (%v, %v), want the snapshot globs", got, err)
+	}
+	for _, id := range []string{
+		domain.LadoClientRequestID("lado-queue-2", 1),
+		domain.LadoClientRequestID("lado-queue-4", 1),
+		domain.LadoClientRequestID("lado-queue-missing", 1),
+		"", "lado-queue-1", "task-1", "lado:lado-queue-1/0",
+	} {
+		got, err := s.LadoEntryProtectedPaths(ctx, id)
+		if err != nil || got != nil {
+			t.Fatalf("protected paths of %q = (%v, %v), want nil", id, got, err)
+		}
+	}
+	if got, err := s.LadoEntryProtectedPaths(ctx, domain.LadoClientRequestID("lado-queue-3", 1)); err == nil || got != nil {
+		t.Fatalf("protected paths of a broken config = (%v, %v), want an error", got, err)
+	}
+}
+
 // ladoTimedOutEvent is the audit event of a run LADO stopped at its deadline.
 func ladoTimedOutEvent(session domain.SessionID, at time.Time) domain.LadoAuditEvent {
 	return domain.LadoAuditEvent{

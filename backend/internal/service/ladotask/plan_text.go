@@ -295,6 +295,12 @@ type PromptSource struct {
 	Language interface {
 		ResponseLanguage(ctx context.Context) domain.LadoResponseLanguage
 	}
+	// Plans reads the pinned plan of a LADO run's session (RunPlans) for its
+	// recheck block (#121, plan_text_recheck.go); nil makes no recheck block
+	// and adds no block to a Codex session's text.
+	Plans interface {
+		RunPlan(ctx context.Context, rec domain.SessionRecord) (RunPlan, bool, error)
+	}
 	// Log records a knowledge index, a reference list or database change
 	// settings LADO could not read; nil uses slog.Default.
 	Log *slog.Logger
@@ -414,7 +420,10 @@ func (p PromptSource) Section(ctx context.Context, kind domain.SessionKind, proj
 // orchestrator and worker gets, in LADO mode or not, on any harness. It
 // replaces AO's orchestrator role only for an orchestrator that gets LADO's
 // orchestrator section, that is in a project in LADO mode; the other
-// sections never decide that.
+// sections never decide that. With Plans, its Recheck is the session's
+// recheck block (#121), and a Codex session's text has the block without its
+// language line right before LanguageSection, which stays last. A session
+// with no text has no recheck block.
 func (p PromptSource) Standing(ctx context.Context, kind domain.SessionKind, projectID domain.ProjectID, sessionID domain.SessionID, harness domain.AgentHarness) (domain.LadoStandingSection, error) {
 	var section string
 	var err error
@@ -437,15 +446,31 @@ func (p PromptSource) Standing(ctx context.Context, kind domain.SessionKind, pro
 	dbChanges := p.DBChangeSection(ctx, kind, projectID, sessionID)
 	knowledge := p.KnowledgeSection(ctx, kind, projectID, sessionID)
 	references := p.ReferencesSection(ctx, kind, projectID, sessionID, harness)
-	language := p.LanguageSection(ctx)
+	var lang domain.LadoResponseLanguage
+	language := ""
+	if p.Language != nil {
+		lang = p.Language.ResponseLanguage(ctx)
+		language = ResponseLanguageSection(lang)
+	}
 	for _, part := range []string{codex, section, dbChanges, knowledge, references, language} {
 		if part != "" {
 			parts = append(parts, part)
 		}
 	}
-	text := strings.Join(parts, "\n\n")
+	if len(parts) == 0 {
+		return domain.LadoStandingSection{}, nil
+	}
+	recheck, codexRecheck := p.recheck(ctx, kind, sessionID, harness, section, lang, p.Language != nil)
+	if codexRecheck != "" {
+		at := len(parts)
+		if language != "" {
+			at--
+		}
+		parts = append(parts[:at], append([]string{codexRecheck}, parts[at:]...)...)
+	}
 	return domain.LadoStandingSection{
-		Text:                     text,
+		Text:                     strings.Join(parts, "\n\n"),
 		ReplacesOrchestratorRole: kind == domain.KindOrchestrator && section != "",
+		Recheck:                  recheck,
 	}, nil
 }
