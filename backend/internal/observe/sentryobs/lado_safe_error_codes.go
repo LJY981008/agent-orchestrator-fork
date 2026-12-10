@@ -42,6 +42,7 @@ var ladoSafeErrorCodes = map[string]struct{}{
 	"LADO_TASK_LOAD_FAILED":                {},
 	"LADO_TASK_UPDATE_FAILED":              {},
 	"LADO_TIMINGS_LOAD_FAILED":             {},
+	"LADO_UPSTREAM_SYNC_FAILED":            {},
 	"LADO_USAGE_LOAD_FAILED":               {},
 	"LADO_VERIFY_FAILED":                   {},
 	"LADO_WATCH_SETTINGS_LOAD_FAILED":      {},
