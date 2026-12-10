@@ -153,6 +153,11 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_CHAT_RETENTION_COMPACT_DISK_LOW: "lado.error.chatRetentionCompactDiskLow",
 	LADO_CHAT_RETENTION_LOAD_FAILED: "lado.error.internal",
 	LADO_CHAT_RETENTION_SAVE_FAILED: "lado.error.internal",
+	// A project's upstream sync (issue #136); its settings card names the
+	// refused field of LADO_UPSTREAM_SYNC_INVALID itself.
+	LADO_UPSTREAM_SYNC_INVALID: "lado.error.upstreamSyncInvalid",
+	LADO_UPSTREAM_SYNC_NOT_FOUND: "lado.error.upstreamSyncNotFound",
+	LADO_UPSTREAM_SYNC_FAILED: "lado.error.upstreamSyncFailed",
 	// Production database changes (issue #97); the settings card names each
 	// problem of LADO_DB_CHANGE_INVALID itself.
 	LADO_DB_CHANGE_INVALID: "lado.error.dbChangeInvalid",

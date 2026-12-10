@@ -249,6 +249,9 @@ func (s *ActionService) Merge(ctx context.Context, request MergeRequest) (MergeR
 	if err := s.ladoMerge.authorize(ctx, tracked, expectedHead); err != nil { // LADO fork
 		return MergeResult{}, err
 	}
+	if method, err = s.ladoMerge.defaultMethod(ctx, tracked, expectedHead, request.Method, method); err != nil { // LADO fork, #136
+		return MergeResult{}, err
+	}
 
 	repo, ok := scmRepoForPR(tracked)
 	if !ok {

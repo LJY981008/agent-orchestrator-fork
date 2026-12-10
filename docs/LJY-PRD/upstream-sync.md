@@ -9,6 +9,10 @@
 ## 다음 동기화 절차
 
 - 절차 전체는 TDD §1.4(Upstream sync)를 따른다.
+- #136 부터 LADO 가 동기화 PR 을 다룬다([adr/0018](adr/0018-upstream-sync.md)). 프로젝트의 LADO 페이지 'upstream 동기화' 카드에서 remote(`upstream`)·branch(`main`)를 저장한다(저장 때 원격 URL 이 고정되고, `origin` 과 같은 URL·워크스페이스 프로젝트는 거절된다).
+- 설정이 있으면 commit_messages 가 고정한 upstream 커밋에서 닿는 커밋을 판정하지 않고, 포크 커밋과 upstream 병합 커밋의 제목만 본다. #130·#132 처럼 규칙을 끄지 않는다. 동기화 병합 커밋 제목과 포크 쪽 보정 커밋은 한국어로 쓴다. 검증 카드의 commit_messages 줄에 'upstream 커밋 N개 제외(<ref> @sha7)'가 보이는지 확인한다(원격 URL 이 바뀌었거나 ref 가 없으면 제외하지 않고 이유가 보인다).
+- 앱의 병합(통합 동작·작업 대화상자·DB 변경 뒤 자동 병합)은 동기화 PR 을 기본으로 병합 커밋으로 병합한다. squash 를 고르면 경고가 뜨지만 막지는 않는다 — 동기화 PR 에서는 squash 를 고르지 않는다.
+- 카드의 '정기 확인'을 켜면 주기(기본 7일)마다 upstream 새 커밋 수·겹치는 파일 수를 보고, 임계(기본 커밋 200, 겹침 0=안 봄) 이상이면서 열린 동기화 작업이 없을 때 동기화 이슈와 대기 작업을 하나 만든다. 그 밖에는 upstream 커밋마다 한 번 오케스트레이터에 알린다. 이슈 본문의 고정 sha 를 1단계의 기준으로 쓴다. '지금 확인'은 주기와 상관없이 바로 확인한다.
 - 동기화 PR 은 GitHub 의 "Create a merge commit" 으로 병합한다. squash 로 들어갔으면 `git merge -s ours --no-ff <upstream sha>` 로 이력을 보정한다(#130 은 #131 squash 뒤 #132 로 보정).
 - 점검표 68행(GitLab MR AO 리뷰 제출)과 병합 뒤 카나리 C5 를 반드시 돌린다(#142).
 - 카나리 C1~C6 은 PR #131 본문의 "병합 직후 카나리 LADO 작업 순서"에 있다. C5(GitLab 프로젝트 하나에서 작업 돌리기)에는 'GitLab MR 의 AO 리뷰 제출 → 노트·디스커션 게시'를 포함한다(#142): 그 작업의 AO 리뷰가 Review failed 로 끝나지 않고, MR 에 리뷰 노트와 필수 변경 디스커션이 붙는지 본다.
@@ -456,6 +460,8 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 
 69·70행(이슈 쓰기 가드, 이슈 변경 무시하고 승인)은 #134 가 더했다([adr/0017](adr/0017-issue-writes-after-plan.md)). 다음 동기화에서 `cli/hooks.go` 의 `answerLadoIssueGuard` 훅 줄, `preload.ts` 의 `approvePlan(revisionId, options?)`, `sync-tray-catalog.mjs` 의 `lado.presence.ignoreIssueChanges` 등 다섯 키가 남았는지 이 두 행으로 본다. 위 두 요약의 행 수에는 들지 않는다.
 
+71행(upstream 동기화 PR 다루기)은 #136 이 더했다([adr/0018](adr/0018-upstream-sync.md)). 다음 동기화에서 `service/pr/action_service.go` `Merge` 의 `defaultMethod` 훅 줄, `httpd/api.go` 의 `APIDeps.LadoUpstreamSync`, `daemon/daemon.go` 의 `wireLadoUpstreamSync`·`Start`·`Wait` 가 남았는지 이 행으로 본다. 위 두 요약의 행 수에는 들지 않는다.
+
 ### 결과 값과 나빠짐
 
 - 결과 값: `통과`, `실패(환경: <원인>)`, `실패`, `확인함(<캡처 파일>)`, `대체(<이전 동작 → 새 동작, 확인 값>)`, `병합 뒤 카나리 확인(C<n>)`, `해당 없음(<이유>)`.
@@ -543,6 +549,7 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 | 68 | GitLab | GitLab MR AO 리뷰 제출(읽기 전용 리뷰어 정책 통과) | #142 | `cd backend && go test ./internal/adapters/agent/claudecode/ -count=1 -run '^(TestLadoReviewerSubmitAcceptsGitLabBatch)$'`<br>`cd backend && go test ./internal/adapters/chatdriver/claudeacp/ -count=1 -run '^(TestLadoReviewerPermissionPolicyGitLabBatch)$'`<br>`cd backend && go test ./internal/cli/ -count=1 -run '^(TestHooks_ReviewerPermissionRequestAnswersInsteadOfBlocking\|TestLadoReviewerHookGitLabBatch\|TestReviewSubmitBatchForwardsGitLabComments)$'`<br>`cd backend && go test ./internal/review/ -count=1 -run '^(TestGitLabPromptSubmitCommandsPassTheReviewerPolicy\|TestGitLabOnlyQueuePromptsUseSubmitComments\|TestMixedQueuePromptMarksEachGitLabMergeRequest)$'`<br>`cd backend && go test ./internal/service/review/ -count=1 -run '^(TestSubmitPostsGitLabReviewWithCommentsAndReviewedSHA)$'` | 해당 없음(#142 에서 더함: #130 점검표가 놓친 행) | 통과 | 통합 |
 | 69 | 계획 | 오케스트레이터 이슈 쓰기 가드(계획 있는 작업의 이슈에 댓글·제목·본문 수정 거절, 지시문 규칙) | #134 | `cd backend && go test ./internal/cli/ -count=1 -run '^TestLadoIssueGuard'`<br>`cd backend && go test ./internal/service/ladotask/ -count=1 -run '^(TestOrchestratorSectionKeepsOffIssuesWithAPlan\|TestCheckIssueWriteBlocksATaskWithAPlan\|TestCheckIssueWriteBlocksAPendingPlanRequest\|TestCheckIssueWriteAllows\|TestCheckIssueWriteRefusesAnUnreadableCheck)$'`<br>`cd backend && go test ./internal/service/ladolaunch/ -count=1 -run '^(TestLaunchValuesMarkOnlyTheLadoClaudeOrchestrator)$'`<br>`cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoIssueWriteCheck'` | 해당 없음(#134 에서 더함) | 통과 | 통합 |
 | 70 | 계획 | 이슈 변경 무시하고 승인(받아들인 스냅숏 저장·dispatch 기준·같은 리비전 재승인 이어 담기·main 서명) | #134 | `cd backend && go test ./internal/service/ladotask/ -count=1 -run '^(TestApprovePlanAcceptingIssueStoresTheAcceptedSnapshot\|TestApprovePlanAcceptingIssueRefusesAnIssueThatChangedAgain\|TestApprovePlanAcceptingIssueWithoutAChangeIsAnOrdinaryApproval\|TestApprovePlanAgainCarriesTheAcceptedSnapshot\|TestDiffIssueSnapshotsListsEachChange\|TestViewShowsWhatChangedSinceTheExpectedSnapshot)$'`<br>`cd backend && go test ./internal/service/ladoqueue/ -count=1 -run '^(TestIssueChangeAcceptedAtApproval)$'`<br>`cd backend && go test ./internal/domain/ -count=1 -run '^(TestLadoTaskPlanExpectedIssueSHA256)$'`<br>`cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^(TestLadoMigrate0024AcceptedIssueSnapshot\|TestLadoMigrate0024StepsKeepApprovals)$'`<br>`cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^(TestApproveLadoPlanKeepsTheAcceptedIssueSnapshot)$'`<br>`cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^(TestLadoAPI_ApproveLadoPlanAcceptingIssueNeedsPresence\|TestLadoAPI_ApproveLadoPlanPassesTheAcceptedIssue\|TestLadoAPI_TaskViewShowsLadoIssueChanges)$'`<br>`npm --prefix frontend test -- src/main/lado-presence.test.ts src/renderer/components/lado/LadoIssueChanges.test.tsx src/renderer/components/lado/LadoTaskDialog.test.tsx` | 해당 없음(#134 에서 더함) | 통과 | 통합 |
+| 71 | 운영 | upstream 동기화 PR 다루기(upstream 커밋 판정 제외·병합 커밋 기본 병합·정기 동기화 확인) | #136 | `cd backend && go test ./internal/service/ladoverify/ -count=1 -run '^(TestUpstreamCommitsLeftOutOfCommitMessages\|TestUpstreamForkAndMergeSubjectsAreStillJudged\|TestUpstreamOffOrChangedJudgesEveryCommit\|TestUpstreamDetailsUnchangedWithoutMergeCommits\|TestUpstreamApprovalForceFetchesAndPinsTheRef\|TestUpstreamWorkspaceChildAndFailedRead\|TestUpstreamDefaultMergeMethod\|TestGitCommitsExcludingAndRemoteURL)$'`<br>`cd backend && go test ./internal/service/pr/ -count=1 -run '^(TestLadoMergeMethodDefault)$'`<br>`cd backend && go test ./internal/service/ladoupstream/ -count=1`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^(TestWireLadoUpstreamSyncServesTheAPIAndStops)$'`<br>`cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^TestLadoMigrate0025'`<br>`npm --prefix frontend test -- src/renderer/components/lado/LadoUpstreamSyncCard.test.tsx src/renderer/components/lado/LadoVerificationSection.test.tsx src/renderer/components/lado/LadoTaskDialog.test.tsx src/renderer/lib/lado-upstream-sync.test.ts` | 해당 없음(#136 에서 더함) | 통과 | 통합 |
 
 ### 첫 부모 커밋과 행의 대조
 
@@ -823,6 +830,13 @@ cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^(TestLadoMigrat
 cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^(TestApproveLadoPlanKeepsTheAcceptedIssueSnapshot)$'
 cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^(TestLadoAPI_ApproveLadoPlanAcceptingIssueNeedsPresence|TestLadoAPI_ApproveLadoPlanPassesTheAcceptedIssue|TestLadoAPI_TaskViewShowsLadoIssueChanges)$'
 npm --prefix frontend test -- src/main/lado-presence.test.ts src/renderer/components/lado/LadoIssueChanges.test.tsx src/renderer/components/lado/LadoTaskDialog.test.tsx
+# 71. upstream 동기화 PR 다루기 (#136)
+cd backend && go test ./internal/service/ladoverify/ -count=1 -run '^(TestUpstreamCommitsLeftOutOfCommitMessages|TestUpstreamForkAndMergeSubjectsAreStillJudged|TestUpstreamOffOrChangedJudgesEveryCommit|TestUpstreamDetailsUnchangedWithoutMergeCommits|TestUpstreamApprovalForceFetchesAndPinsTheRef|TestUpstreamWorkspaceChildAndFailedRead|TestUpstreamDefaultMergeMethod|TestGitCommitsExcludingAndRemoteURL)$'
+cd backend && go test ./internal/service/pr/ -count=1 -run '^(TestLadoMergeMethodDefault)$'
+cd backend && go test ./internal/service/ladoupstream/ -count=1
+cd backend && go test ./internal/daemon/ -count=1 -run '^(TestWireLadoUpstreamSyncServesTheAPIAndStops)$'
+cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^TestLadoMigrate0025'
+npm --prefix frontend test -- src/renderer/components/lado/LadoUpstreamSyncCard.test.tsx src/renderer/components/lado/LadoVerificationSection.test.tsx src/renderer/components/lado/LadoTaskDialog.test.tsx src/renderer/lib/lado-upstream-sync.test.ts
 ```
 
 </details>

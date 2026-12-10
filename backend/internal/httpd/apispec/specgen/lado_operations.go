@@ -224,6 +224,7 @@ var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, n
 	"ControllersLadoVerifyCommandRunResponse":      "LadoVerifyCommandRunResponse",
 	"ControllersLadoVerifyCommitResponse":          "LadoVerifyCommitResponse",
 	"ControllersLadoVerifyTextResponse":            "LadoVerifyTextResponse",
+	"ControllersLadoVerifyCommitUpstreamResponse":  "LadoVerifyCommitUpstreamResponse",
 	"ControllersLadoReflogEntryResponse":           "LadoReflogEntryResponse",
 	"ControllersLadoEvidenceRefResponse":           "LadoEvidenceRefResponse",
 	"ControllersLadoEvidenceCriterionResponse":     "LadoEvidenceCriterionResponse",
@@ -310,6 +311,11 @@ var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, n
 	"ControllersLadoChatRetentionRunResponse":      "LadoChatRetentionRunResponse",
 	"ControllersUpdateLadoChatRetentionRequest":    "UpdateLadoChatRetentionRequest",
 	"ControllersConfirmLadoChatRetentionRequest":   "ConfirmLadoChatRetentionRequest",
+
+	// The upstream sync (issue #136).
+	"ControllersLadoUpstreamSyncResponse":      "LadoUpstreamSyncResponse",
+	"ControllersLadoUpstreamCheckResponse":     "LadoUpstreamCheckResponse",
+	"ControllersUpdateLadoUpstreamSyncRequest": "UpdateLadoUpstreamSyncRequest",
 }
 
 func ladoOperations() []operation {
@@ -696,7 +702,7 @@ func ladoOperations() []operation {
 			reqBody:    controllers.WriteLadoKnowledgeNoteRequest{},
 			resps:      ladoResps(http.StatusOK, controllers.LadoKnowledgeNoteResponse{}, http.StatusBadRequest, http.StatusNotFound, http.StatusConflict),
 		},
-	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations())...)
+	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoUpstreamSyncOperations())...)
 }
 
 // ladoSetupOperations are the local setup routes (step 7 plan §13). Routes
@@ -1003,6 +1009,34 @@ func ladoChatRetentionOperations() []operation {
 			method: http.MethodDelete, path: "/api/v1/lado/chat-retention/compact", id: "cancelLadoChatRetentionCompact", tag: "lado",
 			summary: "Take back the request to make the database file smaller; nothing happens without one",
 			resps:   ladoResps(http.StatusOK, state),
+		},
+	}
+}
+
+// ladoUpstreamSyncOperations are a project's upstream sync routes (issue
+// #136). Every route answers with the whole setting.
+func ladoUpstreamSyncOperations() []operation {
+	projectID := []any{controllers.LadoProjectIDParam{}}
+	state := controllers.LadoUpstreamSyncResponse{}
+	return []operation{
+		{
+			method: http.MethodGet, path: "/api/v1/lado/projects/{projectId}/upstream-sync", id: "getLadoUpstreamSync", tag: "lado",
+			summary:    "Get a project's upstream sync setting, the sync task a check created last and the last check's result; the defaults, off, when the project never saved one",
+			pathParams: projectID,
+			resps:      ladoResps(http.StatusOK, state, http.StatusNotFound),
+		},
+		{
+			method: http.MethodPut, path: "/api/v1/lado/projects/{projectId}/upstream-sync", id: "updateLadoUpstreamSync", tag: "lado",
+			summary:    "Replace a project's upstream sync setting; LADO pins the remote's URL, refuses a remote with the base remote's URL and a workspace project, and keeps the sync task and the last check",
+			pathParams: projectID,
+			reqBody:    controllers.UpdateLadoUpstreamSyncRequest{},
+			resps:      ladoResps(http.StatusOK, state, http.StatusBadRequest, http.StatusNotFound),
+		},
+		{
+			method: http.MethodPost, path: "/api/v1/lado/projects/{projectId}/upstream-sync/check", id: "checkLadoUpstreamSync", tag: "lado",
+			summary:    "Check the upstream now, whatever the interval: count its new commits and the overlapping files, then open a sync issue and task or tell the orchestrator as a periodic check does",
+			pathParams: projectID,
+			resps:      ladoResps(http.StatusOK, state, http.StatusBadRequest, http.StatusNotFound),
 		},
 	}
 }

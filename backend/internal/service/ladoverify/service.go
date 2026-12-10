@@ -107,6 +107,9 @@ type Store interface {
 	ResetLadoIntegrationStatus(ctx context.Context, id string) error
 	RevokeLadoIntegrationApproval(ctx context.Context, id, reason string, at time.Time, audit domain.LadoAuditEvent) (bool, error)
 	LadoProjectSettings(ctx context.Context, projectID domain.ProjectID) (domain.LadoProjectSettings, error)
+	// LadoUpstreamSync is the project's upstream (#136), whose commits
+	// commit_messages leaves out.
+	LadoUpstreamSync(ctx context.Context, project domain.ProjectID) (domain.LadoUpstreamSync, error)
 	// The migration numbers LADO reserves for tasks (#128): a number clash
 	// on the base takes a new one on that track, and the fix request names
 	// it.

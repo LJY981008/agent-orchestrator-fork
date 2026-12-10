@@ -281,3 +281,81 @@ func TestMergeBlockers(t *testing.T) {
 		})
 	}
 }
+
+// fakeLadoMethodAdvisor is a merge gate that allows and advises a merge
+// method as told (#136).
+type fakeLadoMethodAdvisor struct {
+	fakeLadoMergeGate
+	method string
+	err    error
+	asks   []string
+}
+
+func (a *fakeLadoMethodAdvisor) DefaultMergeMethod(_ context.Context, pr domain.PullRequest, headSHA string) (string, error) {
+	a.asks = append(a.asks, pr.URL+"@"+headSHA)
+	return a.method, a.err
+}
+
+// #136: a merge that names no method asks the gate for the default once it
+// let the merge through, so a LADO upstream sync PR merges with a merge
+// commit whichever button merges it; a named method stays as it is, and an
+// advisor that cannot read stops the merge.
+func TestLadoMergeMethodDefault(t *testing.T) {
+	merge := func(t *testing.T, gate ports.LadoMergeGate, method string) (*fakeSCMAction, MergeResult, error) {
+		t.Helper()
+		pr, scm := mergeableActionFixture()
+		svc := NewActionService(ActionDeps{Store: &fakeActionStore{pr: pr, ok: true}, Reader: scm, Merger: scm})
+		if gate != nil {
+			svc.SetMergeGate(gate)
+		}
+		result, err := svc.Merge(context.Background(), MergeRequest{PRID: "42", PRURL: pr.URL, ExpectedHeadSHA: pr.HeadSHA, Method: method})
+		return scm, result, err
+	}
+	for _, c := range []struct {
+		name   string
+		gate   ports.LadoMergeGate
+		method string
+		want   ports.SCMMergeMethod
+		asked  int
+	}{
+		{name: "sync head without a method", gate: &fakeLadoMethodAdvisor{method: "merge"}, want: ports.SCMMergeMerge, asked: 1},
+		{name: "other head without a method", gate: &fakeLadoMethodAdvisor{}, want: ports.SCMMergeSquash, asked: 1},
+		{name: "sync head with squash named", gate: &fakeLadoMethodAdvisor{method: "merge"}, method: "squash", want: ports.SCMMergeSquash},
+		{name: "sync head with rebase named", gate: &fakeLadoMethodAdvisor{method: "merge"}, method: " Rebase ", want: ports.SCMMergeRebase},
+		{name: "a gate that is no advisor", gate: &fakeLadoMergeGate{}, want: ports.SCMMergeSquash},
+		{name: "no gate", want: ports.SCMMergeSquash},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			scm, result, err := merge(t, c.gate, c.method)
+			if err != nil || scm.mergeCalls != 1 || scm.request.Method != c.want || result.Method != string(c.want) {
+				t.Fatalf("merge = %v with %d merges by %q (result %q), want one by %q", err, scm.mergeCalls, scm.request.Method, result.Method, c.want)
+			}
+			if advisor, ok := c.gate.(*fakeLadoMethodAdvisor); ok && len(advisor.asks) != c.asked {
+				t.Errorf("advisor asked %v, want %d questions", advisor.asks, c.asked)
+			}
+		})
+	}
+
+	t.Run("an advisor that cannot read", func(t *testing.T) {
+		failed := apierr.Internal("LADO_MERGE_GATE_FAILED", "LADO could not check.")
+		scm, _, err := merge(t, &fakeLadoMethodAdvisor{method: "merge", err: failed}, "")
+		if !errors.Is(err, failed) || scm.mergeCalls != 0 {
+			t.Fatalf("merge = %v with %d merges, want the advisor's error and none", err, scm.mergeCalls)
+		}
+	})
+
+	t.Run("an unknown advice", func(t *testing.T) {
+		scm, _, err := merge(t, &fakeLadoMethodAdvisor{method: "octopus"}, "")
+		if err == nil || scm.mergeCalls != 0 {
+			t.Fatalf("merge = %v with %d merges, want an error and none", err, scm.mergeCalls)
+		}
+	})
+
+	t.Run("a gate that refuses is asked first", func(t *testing.T) {
+		refusal := apierr.Conflict("LADO_INTEGRATION_APPROVAL_REQUIRED", "Approve the integration first.", nil)
+		advisor := &fakeLadoMethodAdvisor{fakeLadoMergeGate: fakeLadoMergeGate{err: refusal}, method: "merge"}
+		if _, _, err := merge(t, advisor, ""); !errors.Is(err, refusal) || len(advisor.asks) != 0 {
+			t.Fatalf("merge = %v after %d advisor questions, want the refusal without asking", err, len(advisor.asks))
+		}
+	})
+}

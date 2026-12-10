@@ -1308,6 +1308,27 @@ type LadoTaskPartRepo struct {
 	MergedSha    string
 }
 
+type LadoUpstreamSync struct {
+	ProjectID             string
+	Remote                string
+	RemoteURL             string
+	Branch                string
+	CheckEnabled          int64
+	IntervalDays          int64
+	CommitThreshold       int64
+	OverlapThreshold      int64
+	SyncTaskID            string
+	SyncIssueRef          string
+	LastCheckAt           sql.NullTime
+	LastCheckUpstreamSha  string
+	LastCheckBaseSha      string
+	LastCheckNewCommits   int64
+	LastCheckOverlapFiles int64
+	LastCheckOutcome      string
+	LastCheckError        string
+	UpdatedAt             time.Time
+}
+
 type LadoVerification struct {
 	ExecutionSessionID string
 	HeadSha            string

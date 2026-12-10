@@ -31,6 +31,8 @@ vi.mock("../../lib/lado", async (original) => ({
 // change card (issue #97) have tests of their own.
 vi.mock("./LadoLogWatchCard", () => ({ LadoLogWatchCard: () => <div data-testid="lado-log-watch-card" /> }));
 vi.mock("./LadoDBChangeSettingsCard", () => ({ LadoDBChangeSettingsCard: () => <div data-testid="lado-db-changes-card" /> }));
+// So does the upstream sync card (issue #136).
+vi.mock("./LadoUpstreamSyncCard", () => ({ LadoUpstreamSyncCard: () => <div data-testid="lado-upstream-sync-card" /> }));
 // So does the stage models card (issue #103).
 vi.mock("./LadoStageAgentsCard", () => ({
 	LadoStageAgentsCard: ({ projectId }: { projectId?: string }) => <div data-testid="lado-stage-agents-card" data-project-id={projectId ?? ""} />,
@@ -140,6 +142,9 @@ describe("LadoProjectSection", () => {
 		expect(lado.fetchLadoProjectSettings).toHaveBeenCalledWith("demo");
 		expect(screen.getByTestId("lado-log-watch-card")).toBeInTheDocument();
 		expect(screen.getByTestId("lado-db-changes-card")).toBeInTheDocument();
+		// The upstream sync card follows the log watch card (issue #136).
+		const upstreamSync = screen.getByTestId("lado-upstream-sync-card");
+		expect(screen.getByTestId("lado-log-watch-card").compareDocumentPosition(upstreamSync) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		// The project's stage models sit before the worker watch, for this project.
 		const stageModels = screen.getByTestId("lado-stage-agents-card");
 		expect(stageModels).toHaveAttribute("data-project-id", "demo");

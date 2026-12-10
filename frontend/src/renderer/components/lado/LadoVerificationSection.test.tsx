@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { appCatalogs } from "../../i18n/all-messages";
@@ -1076,4 +1077,115 @@ test("every locale names the db_changes item and its codes", () => {
 		}
 	}
 	expect((appCatalogs.ko as Record<string, string>)["lado.verify.item.dbChanges"]).toBe("DB 변경");
+});
+
+// An upstream sync PR (issue #136): its commit_messages details carry
+// upstream.sync, and the record says so at the top too.
+const UPSTREAM_SHA = "7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f";
+function syncVerification(): lado.LadoVerification {
+	return verification({
+		upstreamSync: true,
+		items: items({
+			commit_messages: {
+				outcome: "pass",
+				code: undefined,
+				details: {
+					commits: [
+						{ sha: "a".repeat(40), subject: "fix: 로그인 고침", result: "ok" },
+						{ sha: "b".repeat(40), subject: "chore: upstream 병합", result: "ok", merge: true },
+					],
+					upstream: { sync: true, ref: "refs/remotes/upstream/main", sha: UPSTREAM_SHA, excluded: 812 },
+				},
+			},
+		}),
+	});
+}
+
+test("merges an upstream sync PR with a merge commit by default", async () => {
+	vi.mocked(lado.mergeLadoPR).mockResolvedValue(undefined);
+	renderSection(execution({ verification: syncVerification(), integration: approval }));
+
+	expect(screen.getByRole("button", { name: "Merge method" })).toHaveTextContent("Merge commit");
+	expect(screen.queryByTestId("lado-merge-squash-warning")).not.toBeInTheDocument();
+	fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+	await waitFor(() => expect(lado.mergeLadoPR).toHaveBeenCalledWith({ number: 45, url: PR_URL, headSha: HEAD }, "merge"));
+});
+
+test("warns when squash is picked for an upstream sync PR and still sends it", async () => {
+	vi.mocked(lado.mergeLadoPR).mockResolvedValue(undefined);
+	const user = userEvent.setup();
+	renderSection(execution({ verification: syncVerification(), integration: approval }));
+
+	await user.click(screen.getByRole("button", { name: "Merge method" }));
+	await user.click(await screen.findByRole("menuitem", { name: "Squash" }));
+	expect(screen.getByTestId("lado-merge-squash-warning")).toHaveTextContent("A squash merge drops the upstream's history");
+	await user.click(screen.getByRole("button", { name: "Merge" }));
+	await waitFor(() => expect(lado.mergeLadoPR).toHaveBeenCalledWith({ number: 45, url: PR_URL, headSha: HEAD }, "squash"));
+});
+
+test("squashes any other PR by default, without a warning", async () => {
+	vi.mocked(lado.mergeLadoPR).mockResolvedValue(undefined);
+	const user = userEvent.setup();
+	renderSection(execution({ integration: approval }));
+
+	expect(screen.getByRole("button", { name: "Merge method" })).toHaveTextContent("Squash");
+	expect(screen.queryByTestId("lado-merge-squash-warning")).not.toBeInTheDocument();
+	await user.click(screen.getByRole("button", { name: "Merge" }));
+	// No method: the daemon squashes it.
+	await waitFor(() => expect(lado.mergeLadoPR).toHaveBeenCalledWith({ number: 45, url: PR_URL, headSha: HEAD }));
+	cleanup();
+
+	// A merge commit picked by hand is sent as picked.
+	renderSection(execution({ integration: approval }));
+	await user.click(screen.getByRole("button", { name: "Merge method" }));
+	await user.click(await screen.findByRole("menuitem", { name: "Merge commit" }));
+	expect(screen.queryByTestId("lado-merge-squash-warning")).not.toBeInTheDocument();
+	await user.click(screen.getByRole("button", { name: "Merge" }));
+	await waitFor(() => expect(lado.mergeLadoPR).toHaveBeenLastCalledWith({ number: 45, url: PR_URL, headSha: HEAD }, "merge"));
+});
+
+test("names the upstream commits commit_messages left out, and why it left none out", () => {
+	renderSection(execution({ verification: syncVerification() }));
+	expect(within(row("commit_messages")).getByTestId("lado-verify-commits-upstream")).toHaveTextContent("812 upstream commits left out (upstream/main @7e8f9a0)");
+	cleanup();
+
+	renderSection(
+		execution({
+			verification: verification({
+				items: items({
+					commit_messages: {
+						outcome: "pass",
+						code: undefined,
+						details: { commits: [], upstream: { sync: false, ref: "refs/remotes/upstream/main", sha: "", excluded: 0, error: "remote_changed" } },
+					},
+				}),
+			}),
+		}),
+	);
+	const line = within(row("commit_messages")).getByTestId("lado-verify-commits-upstream");
+	expect(line).toHaveAttribute("data-error", "remote_changed");
+	expect(line).toHaveTextContent("the remote's URL is not the one the setting pinned (upstream/main)");
+	cleanup();
+
+	// A PR the upstream did not touch has no such line.
+	renderSection(execution({ verification: verification({ items: items({ commit_messages: { outcome: "pass", code: undefined, details: { commits: [] } } }) }) }));
+	expect(within(row("commit_messages")).queryByTestId("lado-verify-commits-upstream")).not.toBeInTheDocument();
+});
+
+test("reads a tracked PR's short summary as an upstream sync too", async () => {
+	vi.mocked(lado.mergeLadoPR).mockResolvedValue(undefined);
+	const tracked: lado.LadoExecutionTrackedPR = {
+		...pr,
+		repo: "",
+		position: 0,
+		state: "integrating",
+		settled: false,
+		integration: { headApproved: true, statusState: "posted" },
+		verification: { headSha: HEAD, outcome: "pass", upstreamSync: true },
+	};
+	// The full record has no upstream; the summary is enough.
+	renderSection(execution({ integration: approval, trackedPrs: [tracked] }));
+	expect(screen.getByRole("button", { name: "Merge method" })).toHaveTextContent("Merge commit");
+	fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+	await waitFor(() => expect(lado.mergeLadoPR).toHaveBeenCalledWith({ number: 45, url: PR_URL, headSha: HEAD }, "merge"));
 });
