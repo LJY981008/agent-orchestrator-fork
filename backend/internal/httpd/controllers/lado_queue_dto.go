@@ -61,6 +61,8 @@ type LadoTrackedPRVerificationResponse struct {
 	HeadSHA string `json:"headSha" description:"The head the record verified; another head than the PR's means LADO has not verified its current head yet."`
 	Outcome string `json:"outcome" enum:"pass,wait,fail,confirm"`
 	Reason  string `json:"reason,omitempty" description:"The code of the first item that fails, else of the first that waits, as LadoVerificationResponse's reason; omitted otherwise."`
+	// UpstreamSync is the record's commit_messages upstream.sync (#136).
+	UpstreamSync bool `json:"upstreamSync,omitempty" description:"The record verified an upstream sync PR (its commit_messages details have upstream.sync), which the app merges with a merge commit by default; omitted otherwise."`
 }
 
 // LadoTrackedPRIntegrationResponse is where the integration approval of a
