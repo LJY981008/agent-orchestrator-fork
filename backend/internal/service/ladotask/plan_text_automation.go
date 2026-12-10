@@ -37,8 +37,7 @@ This session runs a scheduled automation in a project in LADO mode, where LADO l
 // an automation's worker that is no LADO worker, in a project in LADO mode.
 // The gate starts such a session only read-only and marks its environment.
 func (p PromptSource) readOnlyAutomation(ctx context.Context, rec domain.SessionRecord) (bool, error) {
-	if rec.AutomationRunID == nil || *rec.AutomationRunID == "" || rec.Kind != domain.KindWorker ||
-		domain.IsLadoWorkerClientRequestID(rec.ClientRequestID) || rec.ProjectID == "" {
+	if !domain.IsLadoAutomationWorker(rec) {
 		return false, nil
 	}
 	settings, err := p.Settings.LadoProjectSettings(ctx, rec.ProjectID)

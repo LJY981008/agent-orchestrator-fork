@@ -121,6 +121,15 @@ var LadoReadOnlyAutomationDisallowedTools = []string{
 	"Bash(ao send:*)",
 }
 
+// IsLadoAutomationWorker reports whether rec is an AO automation run's worker
+// that is none of LADO's own sessions. In a project in LADO mode such a
+// session is a read-only automation session: the gate, the standing
+// instructions and the launch marks all decide with this.
+func IsLadoAutomationWorker(rec SessionRecord) bool {
+	return rec.AutomationRunID != nil && *rec.AutomationRunID != "" && rec.Kind == KindWorker &&
+		rec.ProjectID != "" && !IsLadoWorkerClientRequestID(rec.ClientRequestID)
+}
+
 // AutomationSupersededMessage is the error message upstream's
 // SupersedePendingAutomationRuns writes on a pending run a newer scheduled
 // occurrence replaced (queries/automations.sql). LADO leaves such runs out of

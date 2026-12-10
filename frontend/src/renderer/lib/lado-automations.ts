@@ -9,6 +9,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import type { components } from "../../api/schema";
+import { LADO_AUTOMATION_ALLOWANCE_KINDS as ALLOWANCE_KINDS } from "../../shared/lado-presence";
 import { apiClient } from "./api-client";
 import { aoBridge } from "./bridge";
 import { LadoApiError, ladoError } from "./lado";
@@ -19,8 +20,8 @@ export type LadoAutomationAccessValue = LadoAutomationAccess["access"];
 export type LadoAutomationAllowance = components["schemas"]["LadoAutomationAllowanceBody"];
 export type LadoAutomationAllowanceKind = LadoAutomationAllowance["kind"];
 
-/** The kinds in the order the editor offers them. */
-export const LADO_AUTOMATION_ALLOWANCE_KINDS: readonly LadoAutomationAllowanceKind[] = ["command", "http_get", "tool"];
+/** The kinds in the order the editor offers them, the ones main accepts (shared/lado-presence.ts). */
+export const LADO_AUTOMATION_ALLOWANCE_KINDS: readonly LadoAutomationAllowanceKind[] = ALLOWANCE_KINDS;
 /** The most allowances the daemon keeps for one automation (domain.ValidateLadoAutomationAllowances). */
 export const LADO_AUTOMATION_MAX_ALLOWANCES = 20;
 /** What an automation without a row runs as. */

@@ -240,3 +240,32 @@ func TestLadoNoticeAutomationFailedIn(t *testing.T) {
 		t.Fatalf("long line has %d runes, want %d", n, LadoNoticeMaxRunes)
 	}
 }
+
+// An automation run's worker is an automation worker unless LADO started it;
+// a person's session, an orchestrator and a session without a project are not.
+func TestIsLadoAutomationWorker(t *testing.T) {
+	run := AutomationRunID("run-1")
+	empty := AutomationRunID("")
+	base := SessionRecord{ProjectID: "p", Kind: KindWorker, AutomationRunID: &run}
+	cases := []struct {
+		name string
+		edit func(*SessionRecord)
+		want bool
+	}{
+		{"automation worker", func(*SessionRecord) {}, true},
+		{"no run", func(r *SessionRecord) { r.AutomationRunID = nil }, false},
+		{"empty run", func(r *SessionRecord) { r.AutomationRunID = &empty }, false},
+		{"orchestrator", func(r *SessionRecord) { r.Kind = KindOrchestrator }, false},
+		{"no project", func(r *SessionRecord) { r.ProjectID = "" }, false},
+		{"LADO plan worker", func(r *SessionRecord) { r.ClientRequestID = "lado:plan/req/designer/1" }, false},
+		{"LADO run worker", func(r *SessionRecord) { r.ClientRequestID = "lado:entry/1" }, false},
+		{"other client request", func(r *SessionRecord) { r.ClientRequestID = "desktop:abc" }, true},
+	}
+	for _, tc := range cases {
+		rec := base
+		tc.edit(&rec)
+		if got := IsLadoAutomationWorker(rec); got != tc.want {
+			t.Errorf("%s: IsLadoAutomationWorker = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

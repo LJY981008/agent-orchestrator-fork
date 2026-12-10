@@ -11,7 +11,6 @@ package ladogate
 import (
 	"context"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -129,17 +128,10 @@ func automationCheckFailed(cfg ports.SpawnConfig, cause error) error {
 // worker an automation run started, with no LADO client request id, in a
 // project in LADO mode.
 func (g *Gate) readOnlyAutomation(ctx context.Context, rec domain.SessionRecord) (bool, error) {
-	if !automationWorker(rec) {
+	if !domain.IsLadoAutomationWorker(rec) {
 		return false, nil
 	}
 	return g.ladoMode(ctx, rec.ProjectID)
-}
-
-// automationWorker reports whether rec is an automation run's worker that is
-// none of LADO's own sessions.
-func automationWorker(rec domain.SessionRecord) bool {
-	return rec.AutomationRunID != nil && rec.Kind == domain.KindWorker && rec.ProjectID != "" &&
-		!strings.HasPrefix(rec.ClientRequestID, "lado:")
 }
 
 // ReadOnlyAutomation reports whether a session is a read-only automation
@@ -216,7 +208,7 @@ func (g *Gate) ContinuableAutomationSession(ctx context.Context, target domain.S
 	if !on {
 		return true
 	}
-	if !automationWorker(rec) || g.automations == nil {
+	if !domain.IsLadoAutomationWorker(rec) || g.automations == nil {
 		return false
 	}
 	launch, found, err := g.automations.LadoAutomationLaunch(ctx, target)
