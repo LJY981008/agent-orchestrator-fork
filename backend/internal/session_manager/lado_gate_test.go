@@ -544,3 +544,45 @@ func TestRestoreAsksTheLadoGate(t *testing.T) {
 		t.Fatalf("RestoreWithMode = %v after %d agent restores, want a restore", err, agent.restoreCalls)
 	}
 }
+
+// A restore onto another model (upstream #9403) is an execution change: a
+// LADO refusal comes back as it is and leaves the session terminated on its
+// saved model. A pick that keeps the model or changes only the effort does
+// not ask.
+func TestRestoreOnAnotherModelAsksTheLadoGate(t *testing.T) {
+	ctx := context.Background()
+	f := newTerminatedSession(t, domain.SessionModeTUI)
+	refusal := errors.New("LADO_EXECUTION_FIXED")
+	gate := &recordingWorkGate{executionErr: refusal}
+	f.manager.SetWorkGate(gate)
+
+	if _, err := f.manager.RestoreWithSettings(ctx, f.rec.ID, RestoreSettings{Model: "opus"}); !errors.Is(err, refusal) {
+		t.Fatalf("restore on another model err = %v, want the gate's refusal", err)
+	}
+	if want := []domain.SessionID{f.rec.ID}; !reflect.DeepEqual(gate.changes, want) {
+		t.Fatalf("gate execution changes = %v, want %v", gate.changes, want)
+	}
+	if _, _, ok := f.launched(t, domain.SessionModeTUI); ok {
+		t.Fatal("a refused restore launched the agent")
+	}
+	stored, _, err := f.store.GetSession(ctx, f.rec.ID)
+	if err != nil || !stored.IsTerminated || stored.Metadata.Model != "fable" || stored.Metadata.Effort != "high" {
+		t.Fatalf("after the refusal: err=%v terminated=%t model=%q effort=%q; want terminated on fable high", err, stored.IsTerminated, stored.Metadata.Model, stored.Metadata.Effort)
+	}
+
+	// The same model in another case and an effort-only pick do not ask.
+	for _, picks := range []RestoreSettings{{Model: "FABLE"}, {Effort: "low"}} {
+		gate.changes = nil
+		f := newTerminatedSession(t, domain.SessionModeTUI)
+		f.manager.SetWorkGate(gate)
+		if _, err := f.manager.RestoreWithSettings(ctx, f.rec.ID, picks); err != nil {
+			t.Fatalf("restore %+v: %v", picks, err)
+		}
+		if len(gate.changes) != 0 {
+			t.Fatalf("restore %+v asked the gate for an execution change: %v", picks, gate.changes)
+		}
+		if _, _, ok := f.launched(t, domain.SessionModeTUI); !ok {
+			t.Fatalf("restore %+v did not launch the agent", picks)
+		}
+	}
+}

@@ -24,8 +24,16 @@ func (s *Store) LadoNoticeSince(ctx context.Context) (time.Time, error) {
 }
 
 // AddLadoOrchestratorNotice queues a notice once per key. It reports whether
-// the notice is new.
+// the notice is new. A notice without CreatedAt takes its OccurredAt, or now
+// when both are empty (#140): a zero CreatedAt reads as a day old, and
+// ladonotify would drop the notice on its first send.
 func (s *Store) AddLadoOrchestratorNotice(ctx context.Context, n domain.LadoOrchestratorNotice) (bool, error) {
+	if n.CreatedAt.IsZero() {
+		n.CreatedAt = n.OccurredAt
+	}
+	if n.CreatedAt.IsZero() {
+		n.CreatedAt = time.Now()
+	}
 	return s.ladoPlanWrite(ctx, "add LADO notice", nil, func(q *gen.Queries) (int64, error) {
 		return q.InsertLadoOrchestratorNotice(ctx, gen.InsertLadoOrchestratorNoticeParams{
 			ProjectID: string(n.ProjectID), NoticeKey: n.Key, Text: n.Text,

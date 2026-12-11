@@ -393,3 +393,121 @@ func TestAutomationFailureNoticeNamesUnnamedAutomationByID(t *testing.T) {
 		t.Fatalf("notices = %q, want the automation id", got)
 	}
 }
+
+// fakeWebhook records the notices given to the webhook.
+type fakeWebhook struct {
+	mu  sync.Mutex
+	got []domain.LadoOrchestratorNotice
+}
+
+func (w *fakeWebhook) LadoNotice(n domain.LadoOrchestratorNotice) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.got = append(w.got, n)
+}
+
+func (w *fakeWebhook) ids() []int64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := []int64{}
+	for _, n := range w.got {
+		out = append(out, n.ID)
+	}
+	return out
+}
+
+func (f *fixture) withWebhook() *fakeWebhook {
+	hook := &fakeWebhook{}
+	f.svc.deps.Webhook = hook
+	return hook
+}
+
+func (f *fixture) queue(t *testing.T, n domain.LadoOrchestratorNotice) {
+	t.Helper()
+	if added, err := f.store.AddLadoOrchestratorNotice(context.Background(), n); err != nil || !added {
+		t.Fatalf("queue %s = %v, %v", n.Key, added, err)
+	}
+}
+
+// A new notice goes to the webhook once, though it waits for a busy
+// orchestrator over several ticks, and still goes to the orchestrator.
+func TestNoticesGoToTheWebhookOnce(t *testing.T) {
+	f := newFixture()
+	hook := f.withWebhook()
+	f.orch.activity = domain.ActivityActive
+	f.tick(t)
+	ref := domain.IssueID("github:acme/demo#27")
+	f.store.requests = []domain.LadoPlanRequestNoticeFact{{ID: "r-1", ProjectID: "demo", IssueRef: ref, Kind: domain.LadoPlanRequestWorker, RequestedAt: t0.Add(time.Minute)}}
+	f.tick(t)
+	f.now = f.now.Add(time.Minute)
+	f.tick(t)
+	if got := hook.ids(); !slices.Equal(got, []int64{1}) {
+		t.Fatalf("webhook got %v, want notice 1 once", got)
+	}
+	if n := hook.got[0]; n.ProjectID != "demo" || n.Text != "LADO 알림: #27 계획 요청 접수 — 계획 워커가 씁니다" {
+		t.Fatalf("webhook notice = %+v", n)
+	}
+	f.orch.activity = domain.ActivityIdle
+	f.tick(t)
+	if len(f.orch.sent) != 1 || len(hook.ids()) != 1 {
+		t.Fatalf("orchestrator got %q, webhook %v", f.orch.sent, hook.ids())
+	}
+}
+
+// The notices waiting when the process starts, and those its first tick
+// queues, never go to the webhook: a restart sends nothing again. The next
+// new notice goes.
+func TestNoticesFromBeforeTheStartDoNotGoToTheWebhook(t *testing.T) {
+	f := newFixture()
+	hook := f.withWebhook()
+	f.orch.live = false
+	f.queue(t, domain.LadoOrchestratorNotice{ProjectID: "demo", Key: "old-1", Text: "old 1", OccurredAt: t0, CreatedAt: f.now})
+	f.queue(t, domain.LadoOrchestratorNotice{ProjectID: "demo", Key: "old-2", Text: "old 2", OccurredAt: t0, CreatedAt: f.now})
+	ref := domain.IssueID("github:acme/demo#27")
+	f.store.requests = []domain.LadoPlanRequestNoticeFact{{ID: "r-1", ProjectID: "demo", IssueRef: ref, Kind: domain.LadoPlanRequestWorker, RequestedAt: t0.Add(time.Minute)}}
+	f.tick(t)
+	f.tick(t)
+	if got := hook.ids(); len(got) != 0 {
+		t.Fatalf("webhook got %v from before the start", got)
+	}
+	f.queue(t, domain.LadoOrchestratorNotice{ProjectID: "demo", Key: "new", Text: "new", OccurredAt: f.now, CreatedAt: f.now})
+	f.tick(t)
+	if got := hook.ids(); !slices.Equal(got, []int64{4}) {
+		t.Fatalf("webhook got %v, want only the new notice 4", got)
+	}
+}
+
+// Notices other services queued straight into the outbox go to the webhook
+// in id order, even one without CreatedAt that send drops on the same tick.
+func TestNoticesOtherServicesQueuedGoToTheWebhook(t *testing.T) {
+	f := newFixture()
+	hook := f.withWebhook()
+	f.tick(t)
+	f.queue(t, domain.LadoOrchestratorNotice{ProjectID: "demo", Key: "incident:7", Text: "LADO 알림: 운영 로그 사건", OccurredAt: f.now})
+	f.queue(t, domain.LadoOrchestratorNotice{ProjectID: "demo", Key: "alert:3", Text: "LADO 알림: 사용 한도", OccurredAt: f.now.Add(-time.Minute), CreatedAt: f.now.Add(-time.Minute)})
+	f.queue(t, domain.LadoOrchestratorNotice{ProjectID: "other", Key: "dbchange:1", Text: "LADO 알림: DB 변경", OccurredAt: f.now, CreatedAt: f.now})
+	f.tick(t)
+	f.tick(t)
+	if got := hook.ids(); !slices.Equal(got, []int64{1, 2, 3}) {
+		t.Fatalf("webhook got %v, want 1, 2, 3 once each", got)
+	}
+	if hook.got[0].Text != "LADO 알림: 운영 로그 사건" || hook.got[2].ProjectID != "other" {
+		t.Fatalf("webhook notices = %+v", hook.got)
+	}
+}
+
+// Without a webhook the notices go to the orchestrator as before.
+func TestWithoutAWebhookNoticesStillGoToTheOrchestrator(t *testing.T) {
+	f := newFixture()
+	ref := domain.IssueID("github:acme/demo#27")
+	f.store.requests = []domain.LadoPlanRequestNoticeFact{{ID: "r-1", ProjectID: "demo", IssueRef: ref, Kind: domain.LadoPlanRequestWorker, RequestedAt: t0.Add(time.Minute)}}
+	f.tick(t)
+	f.now = f.now.Add(quietFor)
+	f.tick(t)
+	if len(f.orch.sent) != 1 || f.orch.sent[0] != "LADO 알림: #27 계획 요청 접수 — 계획 워커가 씁니다" {
+		t.Fatalf("sent = %q", f.orch.sent)
+	}
+	if len(f.store.texts(true)) != 1 {
+		t.Fatal("the sent notice is not marked")
+	}
+}

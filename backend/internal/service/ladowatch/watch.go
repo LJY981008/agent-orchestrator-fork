@@ -17,13 +17,23 @@ const sameMoment = time.Second
 
 // watchLimit records a worker whose newest turn failed at its usage limit,
 // with the reset its message gives, and the limit of the account the
-// session runs on; it records the limit lifted once a later turn ended; and
-// it resumes the worker once the limit reset (resumeIfDue).
+// session ran on then; it records the limit of the account a worker left
+// when AO moved it to another one and retried the turn (watchMovedLimit);
+// it records the limit lifted once a later turn ended; and it resumes the
+// worker once the limit reset (resumeIfDue).
 func (s *Service) watchLimit(ctx context.Context, w *worker, now time.Time) error {
-	lim := w.watch.LadoWatchLimit
+	// The moved account first, also for a retry that failed at a limit
+	// itself (AO stays on the new account then): it only moves LimitSeenAt
+	// to the retried turn's end, so the retry's own stop below is still
+	// recorded, and neither is recorded again on the next tick.
+	if w.hasTurn && w.turn.RetryOfTurnID != "" {
+		if err := s.watchMovedLimit(ctx, w, now); err != nil {
+			return err
+		}
+	}
 	if w.hasTurn && w.turn.State == domain.TurnStateFailed {
-		seen := turnEnd(w.turn)
-		if msg, ok := parseLimit(w.turn.ErrorMessage, seen, s.deps.Local, domain.LadoLimitGuessedReset); ok {
+		if msg, seen, ok := s.readLimit(w.turn); ok {
+			lim := w.watch.LadoWatchLimit
 			if lim.LimitState != domain.LadoLimitLimited || seen.Sub(lim.LimitSeenAt) > sameMoment {
 				if err := s.recordLimit(ctx, w, msg, seen, now); err != nil {
 					return err
@@ -32,6 +42,7 @@ func (s *Service) watchLimit(ctx context.Context, w *worker, now time.Time) erro
 			return s.resumeIfDue(ctx, w, now)
 		}
 	}
+	lim := w.watch.LadoWatchLimit
 	if lim.LimitState != domain.LadoLimitLimited {
 		return nil
 	}
@@ -42,8 +53,9 @@ func (s *Service) watchLimit(ctx context.Context, w *worker, now time.Time) erro
 }
 
 // recordLimit records a new limit stop of the worker: its watch row, the
-// account's limit, an audit event and an alert. The resumes it already had
-// still count against the session's cap.
+// account's limit, an audit event and an alert. The account is the one the
+// session runs on, or the one AO moved it away from after the stop. The
+// resumes it already had still count against the session's cap.
 func (s *Service) recordLimit(ctx context.Context, w *worker, msg limitMessage, seen, now time.Time) error {
 	next := w.watch.LadoWatchLimit
 	next.LimitState, next.LimitResetAt, next.LimitResetGuessed, next.LimitSeenAt = domain.LadoLimitLimited, msg.ResetAt, msg.Guessed, seen
@@ -52,18 +64,27 @@ func (s *Service) recordLimit(ctx context.Context, w *worker, msg limitMessage, 
 		return err
 	}
 	w.watch.LadoWatchLimit = next
-	if key, ok := s.accountKey(ctx, *w); ok {
+	payload := map[string]any{
+		"task": w.task.ID, "limit": msg.Name, "resetAt": msg.ResetAt, "resetGuessed": msg.Guessed,
+	}
+	var key string
+	var ok bool
+	if move, moved := s.accountMovedAfter(ctx, *w, seen); moved {
+		key, ok = domain.LadoAccountKey(w.session.Harness, move.SourceAccountID)
+		payload["movedFrom"], payload["movedTo"] = move.SourceAccountID, move.TargetAccountID
+	} else {
+		key, ok = s.accountKey(ctx, *w)
+	}
+	if ok {
 		if err := s.recordAccountLimit(ctx, key, w.session, msg, now); err != nil {
 			return err
 		}
 	}
-	s.audit(ctx, "lado.limit_detected", w.session.ID, now, map[string]any{
-		"task": w.task.ID, "limit": msg.Name, "resetAt": msg.ResetAt, "resetGuessed": msg.Guessed,
-	})
+	s.audit(ctx, "lado.limit_detected", w.session.ID, now, payload)
 	// Each stop is its own alert, also past the resume cap or with waking off.
 	s.alert(ctx, *w, domain.LadoAlertLimited, next.Stops, msg.ResetAt.Unix(), 0, now)
 	s.deps.Log.Info("LADO found a worker stopped at its usage limit", "task", w.task.ID, "session", w.session.ID,
-		"limit", msg.Name, "reset", msg.ResetAt, "guessed", msg.Guessed)
+		"limit", msg.Name, "reset", msg.ResetAt, "guessed", msg.Guessed, "account", key)
 	return nil
 }
 

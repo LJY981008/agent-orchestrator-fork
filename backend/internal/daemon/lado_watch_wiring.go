@@ -55,6 +55,11 @@ var (
 	// limit lifts once the developer logs in to another account (issue #92).
 	_ ladowatch.Accounts   = (*agentaccounts.Service)(nil)
 	_ ladowatch.Identities = (*agentaccounts.Service)(nil)
+	// The store reads the worker's turns, the turn a retry retried, and AO's
+	// account moves, so a limit hit before a move is the old account's
+	// (issue #140).
+	_ ladowatch.Conversations = (*sqlite.Store)(nil)
+	_ ladowatch.Moves         = (*sqlite.Store)(nil)
 )
 
 // ladoWatchServices are the worker watch's services.
@@ -86,6 +91,7 @@ func wireLadoWatch(cfg config.Config, store *sqlite.Store, hooks ladoWatchHooks,
 		Store:          store,
 		Sessions:       ladoWatchSessionRecords{store: store},
 		Conversations:  store,
+		Moves:          store,
 		CompactCounter: usage,
 		Language:       ladoResponseLanguage(cfg, log),
 		Log:            log,
