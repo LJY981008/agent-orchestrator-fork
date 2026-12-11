@@ -22,6 +22,15 @@ const sameMoment = time.Second
 // it records the limit lifted once a later turn ended; and it resumes the
 // worker once the limit reset (resumeIfDue).
 func (s *Service) watchLimit(ctx context.Context, w *worker, now time.Time) error {
+	// The moved account first, also for a retry that failed at a limit
+	// itself (AO stays on the new account then): it only moves LimitSeenAt
+	// to the retried turn's end, so the retry's own stop below is still
+	// recorded, and neither is recorded again on the next tick.
+	if w.hasTurn && w.turn.RetryOfTurnID != "" {
+		if err := s.watchMovedLimit(ctx, w, now); err != nil {
+			return err
+		}
+	}
 	if w.hasTurn && w.turn.State == domain.TurnStateFailed {
 		if msg, seen, ok := s.readLimit(w.turn); ok {
 			lim := w.watch.LadoWatchLimit
@@ -31,11 +40,6 @@ func (s *Service) watchLimit(ctx context.Context, w *worker, now time.Time) erro
 				}
 			}
 			return s.resumeIfDue(ctx, w, now)
-		}
-	}
-	if w.hasTurn && w.turn.RetryOfTurnID != "" {
-		if err := s.watchMovedLimit(ctx, w, now); err != nil {
-			return err
 		}
 	}
 	lim := w.watch.LadoWatchLimit

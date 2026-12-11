@@ -517,6 +517,49 @@ func TestLimitBeforeAnAccountMoveIsRecordedOnTheOldAccountOnceTheRetryRuns(t *te
 	}
 }
 
+// AO moved the worker to account B, and the retry failed at B's limit too
+// before LADO's tick (AO then stays on B): both accounts' limits are
+// recorded, each once, and the worker is limited by B's stop.
+func TestLimitBeforeAnAccountMoveIsRecordedWhenTheRetryHitsALimitToo(t *testing.T) {
+	f := newFixture(t)
+	f.store.ladoProjects = []domain.ProjectID{proj1}
+	f.svc.deps.Accounts = fakeAccounts{ids: map[domain.SessionID]string{worker1: "acct-b"}}
+	f.limitAt(t0, sessionLimit)
+	source := f.newestTurn()
+	f.moves.set(worker1, accountMove("acct-a", "acct-b", domain.SessionInterfaceTransitionCompleted, t0.Add(2*time.Second)))
+	retryEnd := t0.Add(5 * time.Second)
+	started := t0.Add(3 * time.Second)
+	f.convs.set(worker1, domain.ConversationTurn{
+		ID: "retry-1", State: domain.TurnStateFailed, ErrorMessage: sessionLimit, RetryOfTurnID: source.ID,
+		RequestedAt: started, StartedAt: &started, CompletedAt: &retryEnd,
+	})
+	f.restOf(worker1, retryEnd)
+
+	f.tick(t0.Add(time.Minute))
+	if _, ok := f.store.limit("claude:acct-a"); !ok {
+		t.Fatalf("account A got no limit: %+v", f.store.limits)
+	}
+	if _, ok := f.store.limit("claude:acct-b"); !ok {
+		t.Fatalf("account B got no limit: %+v", f.store.limits)
+	}
+	if w := f.watch(); w.LimitState != domain.LadoLimitLimited || !w.LimitSeenAt.Equal(retryEnd) {
+		t.Fatalf("limit watch = %+v", w.LadoWatchLimit)
+	}
+	events := f.store.audited("lado.limit_detected")
+	if len(events) != 2 || movedFrom(t, events[0]) != "acct-a" || movedFrom(t, events[1]) != nil {
+		t.Fatalf("limit audits = %+v", events)
+	}
+	if f.countAlerts(domain.LadoAlertLimited) != 1 {
+		t.Fatalf("alerts = %v", f.store.alertKinds())
+	}
+
+	// The next tick finds the same turns and records nothing again.
+	f.tick(t0.Add(2 * time.Minute))
+	if f.store.records != 2 || f.store.auditCount("lado.limit_detected") != 2 || f.countAlerts(domain.LadoAlertLimited) != 1 {
+		t.Fatalf("recorded again: %d records, audits %+v, alerts %v", f.store.records, f.store.audits, f.store.alertKinds())
+	}
+}
+
 // LADO read the failed turn after AO moved the worker and before the retry:
 // the limit is still the old account's.
 func TestLimitAfterAnAccountMoveIsRecordedOnTheAccountThatHitIt(t *testing.T) {

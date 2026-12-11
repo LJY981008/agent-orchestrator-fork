@@ -40,6 +40,7 @@
   - 동작(`recordMovedLimit`): 이동 전 계정(`SourceAccountID`) 키로 계정 한도 행과 알림을 쓴다. 감사 `lado.limit_detected` 에 `movedFrom`·`movedTo` 를 남긴다.
   - watch 행은 `LimitSeenAt` 만 바꾼다. 세션은 이미 새 계정에서 돌므로 limited 로 두지 않고, 세션 알림·재개도 없다. 다음 틱에 같은 턴을 다시 기록하지 않는다.
 - 1~2초 틈 경우(`recordLimit`): seen 뒤에 completed 된 계정 이동이 있으면 `SourceAccountID` 로 귀속한다.
+- 재시도도 B 에서 한도로 실패한 경우(upstream 은 `account_handoff.go:279-280` `stayOnAccount` 로 B 에 남는다): `watchLimit` 이 재시도 턴이면 한도 분기보다 먼저 `watchMovedLimit` 를 불러 A 를 기록한다. 그 뒤 재시도 자신의 멈춤이 지금처럼 B 에 기록되고 세션은 limited 가 된다(PR #163 리뷰에서 찾음).
 - 이동 없는 재시도(upstream 자동 재개)는 새 한도를 만들지 않는다. 전환을 읽지 못하면 경고 로그를 남기고 옛 동작으로 둔다.
 - B 에서 재시도가 completed 되면 지금처럼 현재 키(B)만 `turn_completed` 로 푼다. A 는 리셋·계정 바뀜·수동 해제까지 남는다.
 
@@ -47,6 +48,7 @@
 
 - `TestLimitBeforeAnAccountMoveIsRecordedOnTheOldAccountOnceTheRetryRuns`
 - `TestLimitAfterAnAccountMoveIsRecordedOnTheAccountThatHitIt`
+- `TestLimitBeforeAnAccountMoveIsRecordedWhenTheRetryHitsALimitToo`
 - `TestLimitAfterAnEarlierAccountMoveStaysOnTheCurrentAccount`
 - `TestARetryWithoutAnAccountMoveRecordsNoNewLimit`
 
