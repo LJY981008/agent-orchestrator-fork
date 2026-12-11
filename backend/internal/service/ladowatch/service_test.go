@@ -478,3 +478,89 @@ func TestOwnerStoppedWorkerIsNotNudged(t *testing.T) {
 		}
 	}
 }
+
+// limitTurn makes the worker stop at at with text, as AO read the turn's
+// limit (usage, nil when AO read none).
+func (f *fixture) limitTurn(at time.Time, text string, usage *domain.ConversationUsageLimit) {
+	f.limitAt(at, text)
+	turn := f.newestTurn()
+	turn.UsageLimit = usage
+	f.convs.set(worker1, turn)
+}
+
+// A reset LADO would guess is the one AO read for the turn; a reset the
+// message gives stays the message's.
+func TestGuessedResetTakesTheTurnsUsageLimitReset(t *testing.T) {
+	aoReset := t0.Add(3 * time.Hour)
+	f := newFixture(t)
+	f.limitTurn(t0, "You've hit your session limit", &domain.ConversationUsageLimit{ResetsAt: &aoReset})
+	f.tick(t0.Add(time.Minute))
+	if w := f.watch(); w.LimitState != domain.LadoLimitLimited || !w.LimitResetAt.Equal(aoReset) || w.LimitResetGuessed {
+		t.Fatalf("limit watch = %+v", w.LadoWatchLimit)
+	}
+	if l, ok := f.store.limit(deviceKey); !ok || !l.ResetAt.Equal(aoReset) || l.ResetGuessed {
+		t.Fatalf("account limit = %+v (%v)", l, ok)
+	}
+
+	f2 := newFixture(t)
+	f2.limitTurn(t0, sessionLimit, &domain.ConversationUsageLimit{ResetsAt: &aoReset})
+	f2.tick(t0.Add(time.Minute))
+	if w := f2.watch(); !w.LimitResetAt.Equal(reset) || w.LimitResetGuessed {
+		t.Fatalf("the message's reset was replaced: %+v", w.LadoWatchLimit)
+	}
+}
+
+// Without a reset AO read after the stop, LADO still guesses.
+func TestGuessedResetWithoutAUsageLimitStaysGuessed(t *testing.T) {
+	early := t0.Add(-time.Minute)
+	cases := map[string]*domain.ConversationUsageLimit{
+		"no usage limit":      nil,
+		"no reset":            {AutoResume: true},
+		"a reset before seen": {ResetsAt: &early},
+	}
+	for name, usage := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.limitTurn(t0, "You've hit your session limit", usage)
+			f.tick(t0.Add(time.Minute))
+			guess := t0.Add(domain.LadoLimitGuessedReset)
+			if w := f.watch(); w.LimitState != domain.LadoLimitLimited || !w.LimitResetAt.Equal(guess) || !w.LimitResetGuessed {
+				t.Fatalf("limit watch = %+v", w.LadoWatchLimit)
+			}
+			if l, ok := f.store.limit(deviceKey); !ok || !l.ResetAt.Equal(guess) || !l.ResetGuessed {
+				t.Fatalf("account limit = %+v (%v)", l, ok)
+			}
+		})
+	}
+}
+
+// AO's own resume retried the stopped turn, without a move, and it completed
+// before the reset: the limit lifts, the account the worker runs on is
+// released, and LADO sends no resume of its own.
+func TestUpstreamRetryAfterTheLimitLiftsWithoutALadoResume(t *testing.T) {
+	f := newFixture(t)
+	f.limitAt(t0, sessionLimit)
+	source := f.newestTurn()
+	f.tick(t0.Add(time.Minute))
+	if f.watch().LimitState != domain.LadoLimitLimited {
+		t.Fatalf("limit watch = %+v", f.watch().LadoWatchLimit)
+	}
+
+	f.retry(source.ID, domain.TurnStateCompleted, t0.Add(30*time.Minute))
+	f.tick(t0.Add(32 * time.Minute))
+	if w := f.watch(); w.LimitState != domain.LadoLimitNone || w.Stops != 1 || w.Resumes != 0 {
+		t.Fatalf("limit watch = %+v", w.LadoWatchLimit)
+	}
+	if l, ok := f.store.limit(deviceKey); !ok || l.ReleaseReason != domain.LadoLimitReleaseTurnCompleted {
+		t.Fatalf("account limit = %+v (%v)", l, ok)
+	}
+	f.tick(reset.Add(domain.LadoWakeResumeDelay))
+	f.tick(reset.Add(domain.LadoWakeResumeDelay + time.Hour))
+	// The worker resting since may get the stall nudge, never the resume.
+	if slices.Contains(f.msgs.texts(), domain.LadoWakeLimitResumeText) || f.countAlerts(domain.LadoAlertLimitResumed) != 0 {
+		t.Fatalf("LADO resumed a worker AO already retried: %v", f.msgs.texts())
+	}
+	if f.store.records != 1 {
+		t.Fatalf("recorded %d limits", f.store.records)
+	}
+}

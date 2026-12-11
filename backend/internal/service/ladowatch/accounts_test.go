@@ -418,3 +418,203 @@ func TestReleaseRecordsNoEmail(t *testing.T) {
 		}
 	}
 }
+
+// newestTurn is the worker's newest turn.
+func (f *fixture) newestTurn() domain.ConversationTurn {
+	f.convs.mu.Lock()
+	defer f.convs.mu.Unlock()
+	return f.convs.turns[worker1]
+}
+
+// retry makes the worker's newest turn one that retries the turn source,
+// asked for at at: still running, or ended a minute later and resting.
+func (f *fixture) retry(source string, state domain.TurnState, at time.Time) {
+	started := at
+	turn := domain.ConversationTurn{
+		ID: "retry-" + at.Format(time.RFC3339Nano), State: state, RetryOfTurnID: source,
+		RequestedAt: at, StartedAt: &started,
+	}
+	rec := f.record(worker1)
+	if state.Terminal() {
+		done := at.Add(time.Minute)
+		turn.CompletedAt = &done
+		rec.Activity = domain.Activity{State: domain.ActivityIdle, LastActivityAt: done}
+	} else {
+		rec.Activity = domain.Activity{State: domain.ActivityActive, LastActivityAt: at}
+	}
+	f.sessions.set(rec)
+	f.convs.set(worker1, turn)
+}
+
+// accountMove is AO's move of a session from one account to another that
+// reached phase at at.
+func accountMove(from, to string, phase domain.SessionInterfaceTransitionPhase, at time.Time) domain.SessionInterfaceTransition {
+	m := domain.SessionInterfaceTransition{
+		ID: "move-" + at.Format(time.RFC3339Nano), SessionID: worker1,
+		SourceMode: domain.SessionModeChat, TargetMode: domain.SessionModeChat, Phase: phase,
+		SourceAccountID: from, TargetAccountID: to, CreatedAt: at.Add(-time.Second), UpdatedAt: at,
+	}
+	if phase.Terminal() {
+		m.CompletedAt = at
+	}
+	return m
+}
+
+// movedFrom is the account the audit event says the worker moved away from.
+func movedFrom(t *testing.T, ev domain.LadoAuditEvent) any {
+	t.Helper()
+	var payload map[string]any
+	if err := json.Unmarshal(ev.Payload, &payload); err != nil {
+		t.Fatalf("audit payload %s: %v", ev.Payload, err)
+	}
+	return payload["movedFrom"]
+}
+
+// AO moved the worker to account B and retried its turn before LADO's tick:
+// the limit is account A's, recorded once, and the worker runs on.
+func TestLimitBeforeAnAccountMoveIsRecordedOnTheOldAccountOnceTheRetryRuns(t *testing.T) {
+	for _, state := range []domain.TurnState{domain.TurnStateRunning, domain.TurnStateCompleted} {
+		t.Run(string(state), func(t *testing.T) {
+			f := newFixture(t)
+			f.store.ladoProjects = []domain.ProjectID{proj1}
+			f.svc.deps.Accounts = fakeAccounts{ids: map[domain.SessionID]string{worker1: "acct-b"}}
+			f.limitAt(t0, sessionLimit)
+			source := f.newestTurn()
+			f.moves.set(worker1, accountMove("acct-a", "acct-b", domain.SessionInterfaceTransitionCompleted, t0.Add(2*time.Second)))
+			f.retry(source.ID, state, t0.Add(3*time.Second))
+
+			f.tick(t0.Add(time.Minute))
+			l, ok := f.store.limit("claude:acct-a")
+			if !ok || !l.ResetAt.Equal(reset) || l.ResetGuessed || l.SessionID != worker1 || !l.Active(t0.Add(time.Minute)) {
+				t.Fatalf("account A's limit = %+v (%v)", l, ok)
+			}
+			if b, ok := f.store.limit("claude:acct-b"); ok {
+				t.Fatalf("account B got a limit: %+v", b)
+			}
+			if w := f.watch(); w.LimitState != domain.LadoLimitNone || w.Stops != 0 || !w.LimitSeenAt.Equal(t0) {
+				t.Fatalf("limit watch = %+v", w.LadoWatchLimit)
+			}
+			if len(f.msgs.texts()) != 0 || f.countAlerts(domain.LadoAlertLimited) != 0 {
+				t.Fatalf("sent %v, alerts %v", f.msgs.texts(), f.store.alertKinds())
+			}
+			if notices := f.store.noticeTexts(); len(notices) != 1 || !strings.Contains(notices[0], "acct-a") {
+				t.Fatalf("notices = %v", notices)
+			}
+			events := f.store.audited("lado.limit_detected")
+			if len(events) != 1 || movedFrom(t, events[0]) != "acct-a" {
+				t.Fatalf("limit audits = %+v", events)
+			}
+
+			// The next tick finds the same turn and records nothing again.
+			f.tick(t0.Add(2 * time.Minute))
+			if f.store.records != 1 || f.store.auditCount("lado.limit_detected") != 1 || len(f.store.noticeTexts()) != 1 {
+				t.Fatalf("recorded again: %d records, audits %+v, notices %v", f.store.records, f.store.audits, f.store.noticeTexts())
+			}
+			if len(f.msgs.texts()) != 0 || f.watch().LimitState != domain.LadoLimitNone {
+				t.Fatalf("sent %v, watch %+v", f.msgs.texts(), f.watch().LadoWatchLimit)
+			}
+		})
+	}
+}
+
+// LADO read the failed turn after AO moved the worker and before the retry:
+// the limit is still the old account's.
+func TestLimitAfterAnAccountMoveIsRecordedOnTheAccountThatHitIt(t *testing.T) {
+	f := newFixture(t)
+	f.svc.deps.Accounts = fakeAccounts{ids: map[domain.SessionID]string{worker1: "acct-b"}}
+	f.limitAt(t0, sessionLimit)
+	source := f.newestTurn()
+	f.moves.set(worker1, accountMove("acct-a", "acct-b", domain.SessionInterfaceTransitionCompleted, t0.Add(time.Second)))
+
+	f.tick(t0.Add(time.Minute))
+	if _, ok := f.store.limit("claude:acct-a"); !ok {
+		t.Fatalf("account limits = %+v", f.store.limits)
+	}
+	if b, ok := f.store.limit("claude:acct-b"); ok {
+		t.Fatalf("account B got a limit: %+v", b)
+	}
+	if w := f.watch(); w.LimitState != domain.LadoLimitLimited || !w.LimitSeenAt.Equal(t0) {
+		t.Fatalf("limit watch = %+v", w.LadoWatchLimit)
+	}
+	events := f.store.audited("lado.limit_detected")
+	if len(events) != 1 || movedFrom(t, events[0]) != "acct-a" {
+		t.Fatalf("limit audits = %+v", events)
+	}
+
+	// The retry then runs on B: the stop is not recorded again.
+	f.retry(source.ID, domain.TurnStateRunning, t0.Add(90*time.Second))
+	f.tick(t0.Add(2 * time.Minute))
+	if f.store.records != 1 || f.store.auditCount("lado.limit_detected") != 1 {
+		t.Fatalf("recorded again: %d records, audits %+v", f.store.records, f.store.audits)
+	}
+}
+
+// A move that ended before the stop is not the stop's: the limit is the
+// account the worker runs on.
+func TestLimitAfterAnEarlierAccountMoveStaysOnTheCurrentAccount(t *testing.T) {
+	f := newFixture(t)
+	f.svc.deps.Accounts = fakeAccounts{ids: map[domain.SessionID]string{worker1: "acct-b"}}
+	f.moves.set(worker1, accountMove("acct-a", "acct-b", domain.SessionInterfaceTransitionCompleted, t0.Add(-time.Hour)))
+	f.limitAt(t0, sessionLimit)
+
+	f.tick(t0.Add(time.Minute))
+	if _, ok := f.store.limit("claude:acct-b"); !ok {
+		t.Fatalf("account limits = %+v", f.store.limits)
+	}
+	if a, ok := f.store.limit("claude:acct-a"); ok {
+		t.Fatalf("account A got a limit: %+v", a)
+	}
+	if w := f.watch(); w.LimitState != domain.LadoLimitLimited {
+		t.Fatalf("limit watch = %+v", w.LadoWatchLimit)
+	}
+}
+
+// A retry LADO cannot tie to an account move after the stop records nothing:
+// AO's own resume, a move before the stop, one that did not complete, a
+// switch of mode, and reads that failed.
+func TestARetryWithoutAnAccountMoveRecordsNoNewLimit(t *testing.T) {
+	cases := map[string]func(*fixture){
+		"no move": func(*fixture) {},
+		"a move before the stop": func(f *fixture) {
+			f.moves.set(worker1, accountMove("acct-a", "acct-b", domain.SessionInterfaceTransitionCompleted, t0.Add(-time.Hour)))
+		},
+		"a move that failed": func(f *fixture) {
+			f.moves.set(worker1, accountMove("acct-a", "acct-b", domain.SessionInterfaceTransitionFailed, t0.Add(2*time.Second)))
+		},
+		"a move still under way": func(f *fixture) {
+			f.moves.set(worker1, accountMove("acct-a", "acct-b", domain.SessionInterfaceTransitionTargetStarting, t0.Add(2*time.Second)))
+		},
+		"a switch of mode": func(f *fixture) {
+			f.moves.set(worker1, accountMove("", "", domain.SessionInterfaceTransitionCompleted, t0.Add(2*time.Second)))
+		},
+		"an unread move": func(f *fixture) {
+			f.moves.set(worker1, accountMove("acct-a", "acct-b", domain.SessionInterfaceTransitionCompleted, t0.Add(2*time.Second)))
+			f.moves.fail = errors.New("database is locked")
+		},
+		"an unread source turn": func(f *fixture) {
+			f.moves.set(worker1, accountMove("acct-a", "acct-b", domain.SessionInterfaceTransitionCompleted, t0.Add(2*time.Second)))
+			f.convs.failByID = errors.New("database is locked")
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.svc.deps.Accounts = fakeAccounts{ids: map[domain.SessionID]string{worker1: "acct-b"}}
+			f.limitAt(t0, sessionLimit)
+			source := f.newestTurn()
+			change(f)
+			f.retry(source.ID, domain.TurnStateCompleted, t0.Add(3*time.Second))
+
+			f.tick(t0.Add(time.Minute))
+			if f.store.records != 0 || len(f.store.limits) != 0 {
+				t.Fatalf("recorded a limit: %+v", f.store.limits)
+			}
+			if w := f.watch(); w.LimitState != domain.LadoLimitNone || !w.LimitSeenAt.IsZero() {
+				t.Fatalf("limit watch = %+v", w.LadoWatchLimit)
+			}
+			if f.store.auditCount("lado.limit_detected") != 0 || len(f.store.alerts) != 0 || len(f.msgs.texts()) != 0 {
+				t.Fatalf("audits %+v, alerts %v, sent %v", f.store.audits, f.store.alertKinds(), f.msgs.texts())
+			}
+		})
+	}
+}

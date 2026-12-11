@@ -18,6 +18,7 @@ import (
 var (
 	_ Store         = (*store.Store)(nil)
 	_ Conversations = (*store.Store)(nil)
+	_ Moves         = (*store.Store)(nil)
 )
 
 // t0 is the fake clock's start: 2026-10-29 16:33 in Seoul, when a worker hit
@@ -330,6 +331,9 @@ func (f *fakeSessions) set(rec domain.SessionRecord) {
 type fakeConversations struct {
 	mu    sync.Mutex
 	turns map[domain.SessionID]domain.ConversationTurn
+	// byID is every turn set, by its id; failByID fails TurnByID.
+	byID     map[string]domain.ConversationTurn
+	failByID error
 }
 
 func (f *fakeConversations) ConversationForSession(_ context.Context, s domain.SessionID) (domain.ConversationRecord, error) {
@@ -351,10 +355,50 @@ func (f *fakeConversations) LatestConversationTurn(_ context.Context, conv strin
 	return t, nil
 }
 
+func (f *fakeConversations) TurnByID(_ context.Context, id string) (domain.ConversationTurn, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failByID != nil {
+		return domain.ConversationTurn{}, f.failByID
+	}
+	t, ok := f.byID[id]
+	if !ok {
+		return domain.ConversationTurn{}, domain.ErrNoConversationTurn
+	}
+	return t, nil
+}
+
 func (f *fakeConversations) set(s domain.SessionID, t domain.ConversationTurn) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.turns[s] = t
+	if f.byID == nil {
+		f.byID = map[string]domain.ConversationTurn{}
+	}
+	f.byID[t.ID] = t
+}
+
+// fakeMoves answers each session's newest interface transition, or fails.
+type fakeMoves struct {
+	mu    sync.Mutex
+	moves map[domain.SessionID]domain.SessionInterfaceTransition
+	fail  error
+}
+
+func (f *fakeMoves) GetLatestSessionInterfaceTransition(_ context.Context, id domain.SessionID) (domain.SessionInterfaceTransition, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail != nil {
+		return domain.SessionInterfaceTransition{}, false, f.fail
+	}
+	m, ok := f.moves[id]
+	return m, ok, nil
+}
+
+func (f *fakeMoves) set(id domain.SessionID, m domain.SessionInterfaceTransition) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.moves[id] = m
 }
 
 type fakeAccounts struct{ ids map[domain.SessionID]string }
@@ -467,6 +511,7 @@ type fixture struct {
 	store    *fakeStore
 	sessions *fakeSessions
 	convs    *fakeConversations
+	moves    *fakeMoves
 	msgs     *fakeMessenger
 	counter  *fakeCounter
 	svc      *Service
@@ -487,6 +532,7 @@ func newFixture(t *testing.T) *fixture {
 		store:    newFakeStore(),
 		sessions: &fakeSessions{sessions: map[domain.SessionID]domain.SessionRecord{}},
 		convs:    &fakeConversations{turns: map[domain.SessionID]domain.ConversationTurn{}},
+		moves:    &fakeMoves{moves: map[domain.SessionID]domain.SessionInterfaceTransition{}},
 	}
 	f.msgs = &fakeMessenger{trace: &f.trace}
 	f.counter = &fakeCounter{trace: &f.trace}
@@ -495,7 +541,7 @@ func newFixture(t *testing.T) *fixture {
 	f.rest(t0)
 	f.endTurn(domain.TurnStateCompleted, "", t0)
 	f.svc = New(Deps{
-		Store: f.store, Sessions: f.sessions, Conversations: f.convs, Messenger: f.msgs, CompactCounter: f.counter,
+		Store: f.store, Sessions: f.sessions, Conversations: f.convs, Moves: f.moves, Messenger: f.msgs, CompactCounter: f.counter,
 		Accounts: fakeAccounts{ids: map[domain.SessionID]string{}},
 		Clock:    func() time.Time { return f.now },
 		Local:    seoul(t),
