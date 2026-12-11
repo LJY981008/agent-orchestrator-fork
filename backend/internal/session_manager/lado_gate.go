@@ -204,6 +204,17 @@ func (m *Manager) authorizeLadoRestore(ctx context.Context, id domain.SessionID)
 	return m.workGate.AuthorizeRestore(ctx, id)
 }
 
+// authorizeLadoRestoreModel asks the gate before a restore relaunches rec on
+// another model (RestoreWithSettings, upstream #9403): that is an execution
+// change, like a provider switch to another model. A pick that keeps the
+// model, names none, or changes only the effort is not asked about.
+func (m *Manager) authorizeLadoRestoreModel(ctx context.Context, rec domain.SessionRecord, model string) error {
+	if model == "" || strings.EqualFold(model, rec.Metadata.Model) {
+		return nil
+	}
+	return m.authorizeLadoExecutionChange(ctx, rec.ID)
+}
+
 func (m *Manager) authorizeLadoSend(ctx context.Context, id domain.SessionID, message string, options ports.MessageDeliveryOptions) error {
 	if m.workGate == nil {
 		return nil

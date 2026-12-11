@@ -3928,6 +3928,10 @@ func (m *Manager) RestoreWithSettings(ctx context.Context, id domain.SessionID, 
 		if err != nil {
 			return RestoreResult{}, errors.Errorf("restore %s: %w", id, err)
 		}
+		// LADO fork: another model is an execution change (lado_gate.go).
+		if err := m.authorizeLadoRestoreModel(ctx, rec, model); err != nil {
+			return RestoreResult{}, err
+		}
 		// The relaunch reads the pick from rec; it is saved only once every guard
 		// below has passed, so a refused restore leaves the session as it was.
 		changed := model != rec.Metadata.Model || effort != rec.Metadata.Effort
