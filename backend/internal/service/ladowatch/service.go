@@ -76,6 +76,16 @@ type Conversations interface {
 	// LatestConversationTurn is the conversation's newest turn, queued ones
 	// included; domain.ErrNoConversationTurn when it has none.
 	LatestConversationTurn(ctx context.Context, conversationID string) (domain.ConversationTurn, error)
+	// TurnByID reads one turn: the failed turn a retry turn was made from
+	// (domain.ConversationTurn.RetryOfTurnID).
+	TurnByID(ctx context.Context, turnID string) (domain.ConversationTurn, error)
+}
+
+// Moves reads a session's newest interface transition, of which AO's
+// account moves are one (issue #140): a worker that hit its usage limit and
+// moved to another account hit the limit of the account it left.
+type Moves interface {
+	GetLatestSessionInterfaceTransition(ctx context.Context, id domain.SessionID) (domain.SessionInterfaceTransition, bool, error)
 }
 
 // Accounts tells which agent account a session runs on
@@ -110,6 +120,9 @@ type Deps struct {
 	// Accounts tells a session's account; nil takes every session to run on
 	// the computer's own login.
 	Accounts Accounts
+	// Moves reads the account moves AO made; nil records every limit on the
+	// account the session runs on when LADO reads it.
+	Moves Moves
 	// Identities reads which login an account key runs on, so a limit
 	// recorded on one login lifts once the key runs on another; nil records
 	// and checks no login.
