@@ -1,0 +1,230 @@
+# upstream 과 겹치는 LADO 기능 (#140)
+
+첫 upstream 동기화(#130, [upstream-sync.md](upstream-sync.md))로 들어온 upstream 기능 가운데 LADO 기능과 역할이 겹치는 네 쌍을 실제 코드(main `d7c39fe228`)로 조사했다. 이 문서는 쌍마다 다음을 적는다.
+
+- upstream 동작과 LADO 동작
+- 조사 결과(충돌·중복·빈틈과 근거 `file:line`)
+- 결정(유지·대체·연결)과 이유
+- 고친 것과 테스트 이름
+- 후속
+
+경로는 따로 적지 않으면 `backend/internal/` 아래다. 줄 번호는 #140 PR 의 통합 브랜치 기준이다.
+
+## 1. 사용 한도 — upstream 계정 이동·전환·자동 재개(#9053·#9130·#9387·#9804·#9403·#9027·#8137) ↔ LADO 계정 한도(#92)
+
+### 1.1 계정 이동(#9053·#9130, 설정 accountHandoff)
+
+**upstream 동작.**
+
+- 설정이 켜져 있으면 데몬의 1초 루프(`daemon/daemon.go:1922`)가 `service/chat/account_handoff.go:95` `HandoffUsageLimitedTurns` 를 부른다. 이 함수는 모든 채팅 세션(LADO 워커 포함)의 한도 턴을 잡는다.
+- `session_manager/agent_account.go:28` `StartAccountTransition` 으로 같은 하네스·모델의 다른 등록 계정으로 옮긴다. 등록 계정이 없는 기기 로그인 세션은 옮기지 않는다.
+- 이동이 completed 되면 곧바로 재시도 턴을 만든다. 재시도 턴의 `RetryOfTurnID` 가 원래 실패 턴을 가리킨다.
+- LADO 게이트는 이 이동을 일부러 통과시킨다(`session_manager/lado_gate.go:178-185`). 승인된 하네스·모델이 그대로이기 때문이다.
+
+**LADO 동작(고치기 전).** 감시(`service/ladowatch`)는 1분 틱에 세션의 "최신 턴"이 한도 실패일 때만 한도를 기록했다. 키는 그 시점의 세션 계정이었다.
+
+**조사 결과 — 충돌.**
+
+- (a) 흔한 경우: 틱 전에 재시도 턴이 생겨 계정 A 의 한도가 아예 기록되지 않는다. 그러면 LADO 는 A 로 새 워커를 띄우고, 그 워커가 다시 한도에 걸린다.
+- (b) 드문 경우: 이동 completed 와 재시도 생성 사이 1~2초 틈에 틱이 오면, 이동한 계정 B 에 한도가 잘못 기록된다.
+
+**결정: 연결.** LADO 워커에도 upstream 이동을 쓰고, LADO 기록이 이동을 따라가게 고친다.
+
+**이유.** 이동은 승인된 하네스·모델을 바꾸지 않으므로 게이트 통과가 맞다. 남은 문제는 "어느 계정이 한도인가"의 기록뿐이고, 그것은 LADO 쪽에서 고칠 수 있다.
+
+**고친 것** (`service/ladowatch/moves.go`, `watch.go`, `service.go`, `daemon/lado_watch_wiring.go`):
+
+- 선택 의존성 `Deps.Moves`(`GetLatestSessionInterfaceTransition`, nil 이면 옛 동작)와 `Conversations.TurnByID` 를 더했다. 데몬은 둘 다 store 를 넣고 컴파일 단언을 둔다.
+- 흔한 경우(`watchMovedLimit`):
+  - 조건: 최신 턴이 재시도 턴이고, 원래 턴이 failed 이며 한도 메시지를 읽는다. 원래 턴의 끝(seen)이 watch 행 `LimitSeenAt` 보다 1초 넘게 뒤다(아직 기록 안 함). 최신 전환이 seen 뒤에 completed 된 계정 이동이다.
+  - 동작(`recordMovedLimit`): 이동 전 계정(`SourceAccountID`) 키로 계정 한도 행과 알림을 쓴다. 감사 `lado.limit_detected` 에 `movedFrom`·`movedTo` 를 남긴다.
+  - watch 행은 `LimitSeenAt` 만 바꾼다. 세션은 이미 새 계정에서 돌므로 limited 로 두지 않고, 세션 알림·재개도 없다. 다음 틱에 같은 턴을 다시 기록하지 않는다.
+- 1~2초 틈 경우(`recordLimit`): seen 뒤에 completed 된 계정 이동이 있으면 `SourceAccountID` 로 귀속한다.
+- 이동 없는 재시도(upstream 자동 재개)는 새 한도를 만들지 않는다. 전환을 읽지 못하면 경고 로그를 남기고 옛 동작으로 둔다.
+- B 에서 재시도가 completed 되면 지금처럼 현재 키(B)만 `turn_completed` 로 푼다. A 는 리셋·계정 바뀜·수동 해제까지 남는다.
+
+**테스트** (`service/ladowatch`):
+
+- `TestLimitBeforeAnAccountMoveIsRecordedOnTheOldAccountOnceTheRetryRuns`
+- `TestLimitAfterAnAccountMoveIsRecordedOnTheAccountThatHitIt`
+- `TestLimitAfterAnEarlierAccountMoveStaysOnTheCurrentAccount`
+- `TestARetryWithoutAnAccountMoveRecordsNoNewLimit`
+
+**한계.** 재시도 뒤 틱 전(1분 안)에 사람이 새 메시지를 보내 최신 턴이 바뀌면 이 귀속을 놓친다. 그때 A 는 다음에 A 에서 한도에 걸린 세션이 기록한다.
+
+### 1.2 에이전트·모델 전환(#9387·#9804·#9403)
+
+**upstream 동작.**
+
+- 채팅의 다른 에이전트·모델 전환(#9387·#9804)이 있다.
+- 다른 모델·effort 로 복원하는 `RestoreWithSettings`(#9403, `session_manager/manager.go:3888`)가 있다.
+
+**LADO 동작.**
+
+- 채팅 전환은 `service/chat/provider_switch.go` 에서 막는다(`LADO_EXECUTION_FIXED`).
+- TUI·cold 전환은 `authorizeLadoProviderSwitch`(`session_manager/lado_gate.go:186`)에서 막는다.
+
+**조사 결과 — 빈틈.** `RestoreWithSettings` 는 다른 모델로 복원할 때도 `AuthorizeRestore` 만 물었다. `service/ladogate/gate.go:324` 는 시간 초과·취소만 막으므로, 승인된 모델이 복원으로 바뀔 수 있었다.
+
+**결정: 유지(LADO 게이트가 우선).**
+
+**이유.** 승인된 모델은 계획 승인의 일부다. 복원으로 모델을 바꾸는 것도 전환과 같은 실행 변경이다.
+
+**고친 것.**
+
+- `session_manager/lado_gate.go` 에 `authorizeLadoRestoreModel` 을 더했다. 모델이 비지 않고 저장된 모델과 대소문자 무시로 다르면 `authorizeLadoExecutionChange` 를 묻는다. effort 만 바뀌는 복원은 전환 규칙처럼 묻지 않는다.
+- `manager.go:3932` 에 한 줄 훅을 넣었다. 자리는 `resolveRestoreSettings` 직후, 아무것도 쓰기 전이다. 거절되면 세션은 terminated 이고 저장된 모델이 그대로 남는다.
+
+**테스트.** `TestRestoreOnAnotherModelAsksTheLadoGate`(`session_manager/lado_gate_test.go`). 기존 `TestRestoreAsksTheLadoGate` 도 그대로 통과한다.
+
+### 1.3 자동 재개(#9027·#8137)
+
+**upstream 동작.**
+
+- 무장된 한도 턴을 리셋 시각에 다시 보낸다. 리셋이 이르면 당긴다.
+- 계정 이동이 실패하거나 여유 계정이 없으면 `armUsageLimitFallback`(`service/chat/account_handoff.go:489`)이 LADO 워커 턴도 무장한다.
+
+**LADO 동작.** `resumeIfDue`(`service/ladowatch/watch.go`)는 다음 조건에서만 이어 가기 메시지를 보낸다: 리셋+5분 뒤이고, 워커가 쉬는 중이며, 최신 턴이 한도 실패다.
+
+**조사 결과 — 중복 없음.**
+
+- upstream 재시도 턴이 돌면 LADO 는 쉬는 중이 아니다.
+- 그 턴이 끝나면 `limitLifted` 가 한도 상태를 지운다.
+- LADO 메시지가 먼저 가면 upstream 은 "superseded" 로 재시도를 거절한다(`service/chat/usage_limit.go:299`).
+
+**결정: 둘 다 유지.** upstream 이 먼저 재개하고, LADO 는 무장되지 않은 턴의 안전망이다.
+
+**이유.** 두 길은 같은 턴을 두 번 보내지 않는다. 그리고 LADO 재개는 upstream 이 무장하지 않은 한도 턴도 덮는다.
+
+**맞춘 것.** LADO 가 리셋 시각을 메시지에서 읽지 못해 추정할 때(`Guessed`)는 upstream 이 턴에 남긴 `turn.UsageLimit.ResetsAt` 를 쓴다. 둘 다 포인터라 nil 을 확인하고, 값이 seen 뒤일 때만 쓴다(`service/ladowatch/moves.go` `readLimit`).
+
+**테스트.**
+
+- `TestUpstreamRetryAfterTheLimitLiftsWithoutALadoResume`
+- `TestGuessedResetTakesTheTurnsUsageLimitReset`
+- `TestGuessedResetWithoutAUsageLimitStaysGuessed`
+
+**후속.** [#161](https://github.com/LJY981008/agent-orchestrator-fork/issues/161)(아래 '후속').
+
+## 2. 알림 — upstream 웹훅(#9855) ↔ LADO 알림 outbox
+
+**upstream 동작.**
+
+- 웹훅(`webhook/webhook.go`)은 AO 알림 허브의 구독자다. agent_finished·failed·stopped 같은 세션 이벤트를 사용자가 저장한 URL 로 보낸다.
+- 큐는 막지 않는 64칸이고(`webhook.go:227` `queue`), 넘치면 버리고 경고 로그를 남긴다.
+
+**LADO 동작.**
+
+- LADO 알림(`lado_orchestrator_notices`)은 `service/ladonotify` 가 쉬는 오케스트레이터 대화로만 보낸다(TDD §5.1).
+- 생산자는 ladonotify 자신과 ladowatch·ladologwatch·ladodbchange 다.
+
+**조사 결과.**
+
+- 빈틈: LADO 사건이 웹훅 수신기(봇·루틴)에 닿지 않는다.
+- 기존 버그: ladologwatch 의 세 알림은 `CreatedAt` 을 비운 채 저장됐다. 사건·재발은 `service/ladologwatch/incident.go:599·674`, 로그 출처 끊김은 `service.go:879` 다. 0 시각은 하루 지난 것으로 읽혀, ladonotify `keep()`(`service/ladonotify/service.go:371`)가 첫 send 에 버린다. 즉 운영 로그 사건 알림이 오케스트레이터에도 닿지 않을 수 있었다.
+
+**결정: 연결.** 오케스트레이터 한 줄 알림은 유지한다. 그것이 개발자에게 전하는 길이다. 같은 알림을 웹훅에도 `type: lado_notice` 로 보낸다.
+
+- 웹훅은 사용자가 저장했을 때만 보낸다.
+- 휴대폰 push·데스크톱 알림에는 넣지 않는다. 그쪽은 AO 알림 기록과 소음 판단이 따로 필요하다.
+
+**이유.** 웹훅은 upstream 이 이미 만든 바깥 연결이다. 새 이벤트 종류 하나만 더하면 기존 종류·필드를 바꾸지 않고 LADO 사건을 같은 수신기로 보낼 수 있다(external_api 는 더하기만 한다).
+
+**고친 것.**
+
+- `webhook/lado_notice.go` `(*Dispatcher).LadoNotice` 를 더했다. payload 는 `id: lado-notice-<알림 id>`, `type: lado_notice`, `title`(알림 한 줄), `projectId`, `createdAt` 이고 기존 큐로 넣는다. id 로 수신기가 중복을 거를 수 있다.
+- `service/ladonotify`:
+  - `Deps.Webhook` 을 더했다(nil 이면 보내지 않음).
+  - `Tick` 이 collect 뒤 waiting 목록을 한 번 읽어 `forward` 와 `send` 에 함께 쓴다. 그래서 다른 서비스가 직접 넣은 알림도 send 가 표시·버리기 전에 웹훅을 한 번 지나간다.
+  - 기준은 시각이 아니라 알림 id 커서다. 시작 뒤 첫 Tick 의 최대 id 를 커서로 두고 그 위의 알림만 id 순서로 보낸다. 생산자가 시각을 어떻게 넣든 빠지지 않고, 재시작 전 알림은 다시 보내지 않는다.
+- 배선: `daemon/lado_plans_wiring.go` `ladoWorkDeps.webhook`, `daemon/lado_wiring.go` 의 `ladonotify.New` 에 전달하고 컴파일 단언을 둔다. `daemon/daemon.go` 의 `ladoWorkDeps` 리터럴에 `webhook: webhooks` 한 줄을 넣었다(TDD §1.2).
+- 기존 버그: store `AddLadoOrchestratorNotice`(`storage/sqlite/store/lado_notice_store.go`)가 빈 `CreatedAt` 을 `OccurredAt` 으로, 둘 다 비면 지금으로 메운다. 생산자 세 곳이 아니라 store 한 곳에서 막아 앞으로 생길 생산자도 덮는다. 이미 저장된 0 시각 행은 고치지 않는다(이미 버려졌거나 하루 안에 버려진다).
+
+**테스트.**
+
+- `TestSendsALadoNoticeAsItsOwnType`(`webhook`)
+- `TestNoticesGoToTheWebhookOnce`, `TestNoticesFromBeforeTheStartDoNotGoToTheWebhook`, `TestNoticesOtherServicesQueuedGoToTheWebhook`(CreatedAt 이 빈 알림 포함), `TestWithoutAWebhookNoticesStillGoToTheOrchestrator`(`service/ladonotify`)
+- `TestLadoNoticeWithoutCreatedAtTakesItsOccurredAt`(`storage/sqlite/store`)
+
+**한계.** 큐가 64를 넘치면 upstream 규칙대로 버린다. 커서는 프로세스 메모리에 있어, 재시작 직전 Tick 뒤에 들어온 알림은 웹훅으로 가지 않는다. 오케스트레이터 알림은 그대로 간다.
+
+## 3. 로컬 설정 — Connectors 탭(#9816)·스킬 공유(#9043) ↔ 로컬 설정 채택(#14)
+
+### 3.1 Connectors(#9816)
+
+**upstream 동작.** 컴퓨터 자체 로그인의 원래 설정 위치에 쓴다.
+
+- Claude: `claude mcp add -s user` 로 `~/.claude.json` 에 쓴다(`service/agentmcp/agentmcp.go:192-194·263`).
+- Codex: `~/.codex/config.toml` 에 쓴다.
+
+**LADO 동작.**
+
+- LADO 스캔(`service/ladosetup/scan_claude.go`·`scan_codex.go`)이 이 위치를 읽는다.
+- 기준선에 없는 항목은 `new_local` drift 로 보여 준다(`service/ladosetup/drift.go:113`).
+- LADO 세션에는 채택한 버전만 들어간다(TDD §9).
+
+**조사 결과.** 충돌은 없다. Connectors 로 더한 서버는 LADO 로컬 설정 화면에 새 로컬 설정으로 나타나고, 프레즌스·감사를 거쳐 채택해야 LADO 세션에 들어간다. 빈틈은 두 가지다.
+
+- 탭 목록이 계정 폴더 기준이라 LADO 세션이 실제로 쓰는 채택 목록과 다르다.
+- 원격 MCP 로그인이 LADO 홈에 닿는지 확인하지 않았다.
+
+**결정: 연결(이미 동작), 코드 변경 없음.**
+
+**이유.** 채택 규칙이 이미 Connectors 의 변경을 LADO 규칙(drift → 채택)으로 다룬다. 탭 표시와 원격 로그인은 채택 범위를 다시 정하는 #119 와 함께 정해야 한다.
+
+**후속.** [#162](https://github.com/LJY981008/agent-orchestrator-fork/issues/162).
+
+### 3.2 스킬 공유(#9043)
+
+**upstream 동작.**
+
+- 설정 `app_settings.skill_sharing` 은 기본 꺼짐이다.
+- 켜면 `session_manager/skill_bridge.go:68` `syncSkills` 가 사용자 원본 스킬 폴더에서, 에이전트가 못 읽는 스킬을 세션 폴더로 복사한다.
+- `skillIndexPrompt`(`:167`)가 색인을 가리키는 프롬프트 절을 넣는다.
+
+**조사 결과 — 충돌.** 켜면 채택하지 않은 사용자 스킬이 LADO 세션에 들어가 채택 규칙을 우회한다.
+
+**결정: LADO 가 띄운 세션(client request id `lado:`)에서는 무시한다.** 사람이 연 세션과 오케스트레이터는 upstream 그대로 둔다.
+
+**이유.** LADO 세션은 채택한 로컬 설정만 쓴다는 규칙(#14, TDD §9)이 우선한다. 사람이 연 세션에는 그 규칙이 없다.
+
+**고친 것.**
+
+- `session_manager/lado_skill_bridge.go` `ladoKeepsSkillsOut(rec)` = `domain.IsLadoWorkerClientRequestID`.
+- `skill_bridge.go` 에 훅 두 줄을 넣었다.
+  - `syncSkills`(`:77`): 이전 실행이 만든 세션 스킬 폴더를 지우고 돌아간다.
+  - `skillIndexPrompt`(`:180`): 빈 문자열을 돌려준다.
+
+**테스트.** `TestSkillSharingLeavesLadoSessionsOut`(`session_manager/lado_skill_bridge_test.go`).
+
+## 4. Ask — Workers "Needs you"(#9710) ↔ #129 Ask 목록 (문서만)
+
+**upstream 동작.** `frontend/src/renderer/lib/worker-groups.ts:57` `classifyWorker` 는 오케스트레이터 자식 세션을 다음 상태일 때 `needs_you` 로 묶는다: needs_input, blocked, CI 실패, 변경 요청, 충돌, 시작 실패, capacity 대기.
+
+**LADO 동작.**
+
+- LADO 워커는 디스패처가 `ParentSessionID` 없이 띄우므로 이 목록에 나오지 않는다.
+- LADO 의 대기 이유(계획 승인·통합 승인·`account_limited`·relay 확인)는 세션 상태가 아니라 LADO 카드 상태다.
+
+**조사 결과.** 지금은 겹쳐 도는 코드가 없다. 대신 "Needs you" 묶음이 #129 가 하려던 일의 일부를 한다.
+
+**결정: #129 재계획이 정한다(이번에는 코드 변경 없음).** #129 를 다시 계획할 때, 새 패널보다 "Needs you" 묶음에 LADO 워커와 대기 이유를 더하는 쪽을 먼저 검토한다.
+
+**이유.** #129 는 따로 다시 계획하기로 했다. 같은 일을 두 화면에서 하지 않으려면 upstream 묶음을 먼저 따져야 한다.
+
+## 통합 검수
+
+세 파트(watch·session·notify)는 따로 돌았다. 통합 워커가 병합 결과를 계획과 서로 맞춰 본 결과는 다음과 같다.
+
+- 이름·API: `ladowatch.Moves`·`Conversations.TurnByID`, `ladonotify.Webhook`·`webhook.Dispatcher.LadoNotice`, `ladoKeepsSkillsOut` 가 계획의 이름 그대로이고, 배선 단언과 맞는다.
+- 겹침: ladowatch 한도 기록(watch)이 쓰는 알림은 store 의 CreatedAt 메우기(notify)를 지나고, 웹훅 id 커서(notify)를 거친다. 두 파트의 가정이 맞물린다.
+- 중복 helper·같은 일을 두 번 하는 코드는 없다. 리셋 추정은 `readLimit` 한 곳에서만 `parseLimit` 을 부른다.
+- 파트 경로 밖 변경은 없다.
+- 고친 모순은 없다.
+
+## 후속
+
+- [#161](https://github.com/LJY981008/agent-orchestrator-fork/issues/161) — 사용 한도 계정 이동이 켜져 있고 다른 계정에 여유가 있을 때 LADO 새 워커·계획 워커 대기(`ladoqueue/launch_hold.go`, `ladotask/planworker_hold.go`, `ladowatch.LaunchAccountLimit`)를 어떻게 할지 정한다.
+- [#162](https://github.com/LJY981008/agent-orchestrator-fork/issues/162) — LADO 모드에서 Connectors 탭 목록과 LADO 가 채택해 세션에 넣는 도구 서버의 차이, 원격 MCP 로그인이 LADO 홈에 닿는지(#119 와 함께).
+- #129 — "Needs you" 묶음을 먼저 검토한다(4절).
+- 정하지 않은 것: LADO 알림을 휴대폰 push 에도 보낼지(이번에는 웹훅만).
