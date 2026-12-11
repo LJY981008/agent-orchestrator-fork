@@ -973,7 +973,7 @@ func Run(buildVersion string) (retErr error) {
 	// tasks track their issues until shutdown (docs/LJY-PRD/TDD.md §5.1).
 	lado := wireLadoWork(ctx, cfg, store, projectSvc, ladoWorkDeps{sender: sessMgr, artifacts: lcStack.ArtifactVersions, sessions: sessionSvc, branches: sessMgr, memory: memoryReader,
 		setup: ladoSetupDeps{folders: ladoFolders, sessions: sessMgr, agents: agents, knowledge: ladoKnowledge}, reviews: reviewSvc, ladoModes: ladoProjects,
-		accounts: agentAccountSvc, preflight: agentSvc, claims: sessionSvc, knowledge: ladoKnowledge}, log)
+		accounts: agentAccountSvc, preflight: agentSvc, claims: sessionSvc, knowledge: ladoKnowledge, webhook: webhooks}, log)
 	ladoConnections, ladoTasks, ladoRules, ladoQueue, ladoSetup, ladoVerify := lado.connections, lado.tasks, lado.rules, lado.queue, lado.setup, lado.verify
 	// LADO fork: the stage model settings (issue #103), checked against the
 	// agent service's model catalogs.

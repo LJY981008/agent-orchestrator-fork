@@ -74,6 +74,9 @@ type Deps struct {
 	// are made (issue #116); nil writes them in Korean. A notice already
 	// queued keeps its words.
 	Language Language
+	// Webhook gets each notice that is new since this process started, once,
+	// beside the orchestrator line (#140); nil sends none.
+	Webhook Webhook
 	// Clock stamps notices; nil uses time.Now.
 	Clock func() time.Time
 	Log   *slog.Logger
@@ -84,6 +87,12 @@ type Language interface {
 	ResponseLanguage(ctx context.Context) domain.LadoResponseLanguage
 }
 
+// Webhook is the user's saved webhook: *webhook.Dispatcher. LadoNotice
+// queues a notice without blocking.
+type Webhook interface {
+	LadoNotice(n domain.LadoOrchestratorNotice)
+}
+
 // Service collects and sends notices. LADO's plan loop runs Tick on its timer
 // (service/ladotask).
 type Service struct {
@@ -92,6 +101,11 @@ type Service struct {
 	// read again on the next tick costs no write.
 	mu     sync.Mutex
 	queued map[string]bool
+	// forwarded is the highest notice id the webhook has had, or was
+	// waiting when this process first read the outbox; forwardFrom tells
+	// it is set.
+	forwarded   int64
+	forwardFrom bool
 }
 
 // New returns a Service.
@@ -105,15 +119,54 @@ func New(deps Deps) *Service {
 	return &Service{deps: deps, queued: map[string]bool{}}
 }
 
-// Tick adds a notice for each event since notices started, then sends each
-// project's waiting notices to its orchestrator when it is idle.
+// Tick adds a notice for each event since notices started, gives the webhook
+// the waiting notices it has not had, then sends each project's waiting
+// notices to its orchestrator when it is idle. It reads the waiting notices
+// once, so a notice another service queued (the watch, the log watch, the DB
+// change service) passes the webhook before send can mark or drop it.
 func (s *Service) Tick(ctx context.Context) error {
 	since, err := s.deps.Store.LadoNoticeSince(ctx)
 	if err != nil {
 		return err
 	}
 	now := s.deps.Clock().UTC()
-	return errors.Join(s.collect(ctx, since, now), s.send(ctx, now))
+	collected := s.collect(ctx, since, now)
+	waiting, err := s.deps.Store.ListWaitingLadoOrchestratorNotices(ctx)
+	if err != nil {
+		return errors.Join(collected, err)
+	}
+	s.forward(waiting)
+	return errors.Join(collected, s.send(ctx, waiting, now))
+}
+
+// forward gives the webhook, in id order, each waiting notice above the id
+// cursor and moves the cursor past them. The first read only sets the cursor,
+// so a restart sends nothing the webhook may have had before.
+func (s *Service) forward(waiting []domain.LadoOrchestratorNotice) {
+	if s.deps.Webhook == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var fresh []domain.LadoOrchestratorNotice
+	top := s.forwarded
+	for _, n := range waiting {
+		if n.ID > top {
+			top = n.ID
+		}
+		if s.forwardFrom && n.ID > s.forwarded {
+			fresh = append(fresh, n)
+		}
+	}
+	first := !s.forwardFrom
+	s.forwarded, s.forwardFrom = top, true
+	if first {
+		return
+	}
+	sort.Slice(fresh, func(i, j int) bool { return fresh[i].ID < fresh[j].ID })
+	for _, n := range fresh {
+		s.deps.Webhook.LadoNotice(n)
+	}
 }
 
 // collect adds a notice for each event the stored facts show since a time.
@@ -265,13 +318,9 @@ func (s *Service) add(ctx context.Context, project domain.ProjectID, key, text s
 	s.mu.Unlock()
 }
 
-// send drops the notices nobody can take any more, then sends each project's
-// waiting notices together to its idle orchestrator.
-func (s *Service) send(ctx context.Context, now time.Time) error {
-	waiting, err := s.deps.Store.ListWaitingLadoOrchestratorNotices(ctx)
-	if err != nil {
-		return err
-	}
+// send drops the waiting notices nobody can take any more, then sends each
+// project's waiting notices together to its idle orchestrator.
+func (s *Service) send(ctx context.Context, waiting []domain.LadoOrchestratorNotice, now time.Time) error {
 	byProject := map[domain.ProjectID][]domain.LadoOrchestratorNotice{}
 	var projects []domain.ProjectID
 	for _, n := range waiting {

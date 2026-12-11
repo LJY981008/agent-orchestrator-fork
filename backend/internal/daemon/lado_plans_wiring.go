@@ -16,6 +16,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladonotify"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopresence"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoqueue"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
@@ -90,6 +91,9 @@ type ladoWorkDeps struct {
 	// made, which its integration worker merges. Nil runs no gardener and
 	// lists no notes.
 	knowledge ladoKnowledgeWork
+	// webhook is the user's saved webhook (#140): LADO's notices go to it
+	// as lado_notice events beside the orchestrator line. Nil sends none.
+	webhook ladonotify.Webhook
 }
 
 // ladoKnowledgeWork is what LADO's tasks and dispatcher use of the knowledge
