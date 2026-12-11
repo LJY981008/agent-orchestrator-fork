@@ -25,7 +25,11 @@ import (
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/ladoblob"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
+	"github.com/aoagents/agent-orchestrator/backend/internal/webhook"
 )
+
+// LADO's notices go to the user's webhook too (#140).
+var _ ladonotify.Webhook = (*webhook.Dispatcher)(nil)
 
 // ladoGateTarget is a component that delivers messages or starts sessions.
 type ladoGateTarget interface {
@@ -142,7 +146,11 @@ func wireLadoWork(ctx context.Context, cfg config.Config, store *sqlite.Store, p
 	}
 	if work.sender != nil {
 		deps.Orchestrators = ladoOrchestrators{sender: work.sender, store: store, dataDir: cfg.DataDir}
-		deps.Notices = ladonotify.New(ladonotify.Deps{Store: store, Orchestrators: ladoNoticeOrchestrators{store: store, sender: work.sender}, Language: ladoResponseLanguage(cfg, log), Log: log})
+		notices := ladonotify.Deps{Store: store, Orchestrators: ladoNoticeOrchestrators{store: store, sender: work.sender}, Language: ladoResponseLanguage(cfg, log), Log: log}
+		if work.webhook != nil {
+			notices.Webhook = work.webhook
+		}
+		deps.Notices = ladonotify.New(notices)
 	}
 	if work.sessions != nil && work.sender != nil {
 		deps.PlanSessions = ladoPlanSessions{sessions: work.sessions, sender: work.sender, store: store}
