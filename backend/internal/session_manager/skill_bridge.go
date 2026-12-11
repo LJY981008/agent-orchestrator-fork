@@ -74,6 +74,10 @@ func (m *Manager) syncSkills(ctx context.Context, agent ports.Agent, id domain.S
 	if err != nil || !found {
 		return
 	}
+	if ladoKeepsSkillsOut(rec) { // LADO fork: lado_skill_bridge.go
+		m.removeSkills(id)
+		return
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return
@@ -171,6 +175,9 @@ func (m *Manager) skillIndexPrompt(ctx context.Context, id domain.SessionID, cha
 	}
 	rec, found, err := m.store.GetSession(ctx, id)
 	if err != nil || !found {
+		return ""
+	}
+	if ladoKeepsSkillsOut(rec) { // LADO fork: lado_skill_bridge.go
 		return ""
 	}
 	agent, ok := m.agents.Agent(rec.Harness)
