@@ -22,7 +22,7 @@ func TestWorkerPromptKeepsTheWorkerOnItsSessionBranch(t *testing.T) {
 		"github": {ID: "task-1", IssueRef: "github:acme/app#12", Repo: domain.TrackerRepo{Provider: domain.TrackerProviderGitHub, Native: "acme/app"}},
 		"gitlab": gitlabTask(t),
 	} {
-		prompt := workerPrompt(task, mrRunInput(mrPlanText), "main", false, nil)
+		prompt := workerPrompt(task, mrRunInput(mrPlanText), "main", false, nil, verifySkills{})
 		wantAll(t, name, prompt, append([]string{
 			"read it with `git branch --show-current` before you change anything",
 			"Commit on that branch, push it under the same name (`git push -u origin <that branch>`",
@@ -47,7 +47,7 @@ func TestWorkerPromptKeepsTheWorkerOnItsSessionBranch(t *testing.T) {
 // changes, with or without the plan's repos list.
 func TestWorkerPromptOfAWorkspaceReadsEachRepositorysSessionBranch(t *testing.T) {
 	for name, plan := range map[string]string{"one repo": mrPlanText, "repos": mrMultiRepoPlanText} {
-		prompt := workerPrompt(gitlabTask(t), mrRunInput(plan), "develop", true, nil)
+		prompt := workerPrompt(gitlabTask(t), mrRunInput(plan), "develop", true, nil, verifySkills{})
 		wantAll(t, name, prompt, append([]string{
 			"each repository folder has its own session branch",
 			"read its session branch with `git -C <folder> branch --show-current`",
@@ -69,13 +69,13 @@ func TestIntegrationPromptKeepsTheWorkerOnTheIntegrationBranch(t *testing.T) {
 	}
 
 	for name, task := range map[string]domain.LadoTask{"github": github, "gitlab": gitlabTask(t)} {
-		single := integrationPrompt(task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, nil)
+		single := integrationPrompt(task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{})
 		wantAll(t, name+" single-repo", single, append([]string{
 			"Commit, push and open the pull request from the branch `ao/sess-9/root` only.",
 			"LADO tracks only a pull request opened from `ao/sess-9/root`",
 		}, branchRules...), []string{"git branch --show-current", "In each repository, commit"})
 
-		multi := integrationPrompt(task, mrRunInput(mrMultiRepoPlanText), nil, run, []domain.LadoTaskPart{part}, repos, nil)
+		multi := integrationPrompt(task, mrRunInput(mrMultiRepoPlanText), nil, run, []domain.LadoTaskPart{part}, repos, nil, verifySkills{})
 		wantAll(t, name+" multi-repo", multi, append([]string{
 			"In each repository, commit, push and open the pull request from the branch `ao/sess-9/root` only.",
 			"LADO tracks only a pull request opened from `ao/sess-9/root`",

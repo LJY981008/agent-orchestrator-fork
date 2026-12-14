@@ -37,10 +37,21 @@ func wantPrompt() string {
 		"listing for each acceptance criterion of the approved plan the CI checks, LADO check commands or commits that show it is met. " +
 		"LADO matches every entry against its records, shows the developer the entries it cannot match as claims, " +
 		"and marks evidence written for another head as stale, so write the file again whenever you push again.\n\n" +
+		"The commit you start from keeps no verify skill (none of `.claude/skills/verify/SKILL.md`, `.agents/skills/verify/SKILL.md` and `.codex/skills/verify/SKILL.md`). " +
+		"In the evidence file's `run:` section write `status: done` when you launched the app and checked your change in it yourself, " +
+		"`status: not_applicable` with a `reason` when you changed only documents or tests, and `status: none` otherwise. " +
+		"Add the steps you took and the result when you ran it. Do not write a verify skill unless the plan asks for one. " +
+		"Write every attachment first and the evidence file last. " +
+		"LADO records the run section on the head and shows it to the developer for information; it does not hold the integration. " +
+		"End the note of `ao report --done` with `verify: <status> — <the result in one line>`.\n\n" +
 		"```markdown\n---\nhead: <the full SHA of the commit this evidence describes>\ncriteria:\n" +
 		"  - criterion: 1            # the 1-based number of the acceptance criterion in the approved plan\n" +
 		"    evidence:\n      - check: <a CI check name on the pull request>\n      - command: <a LADO check command name>\n" +
-		"      - commit: <a commit SHA in this branch>\n    note: <one line>\n---\n```\n"
+		"      - commit: <a commit SHA in this branch>\n    note: <one line>\n" +
+		"run:\n  status: done              # done | none | not_applicable\n  skill: <the verify skill you ran, by its path, or empty>\n" +
+		"  steps:\n    - <one step you took, one line>\n  result: <what you saw, one line>\n" +
+		"  artifacts:\n    - lado/verify/<file>     # a screenshot or log you registered with ao artifact add\n" +
+		"  reason: <why you ran nothing, for none or not_applicable>\n---\n```\n"
 }
 
 func TestDispatchSpawnsAnApprovedTask(t *testing.T) {

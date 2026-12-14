@@ -11,9 +11,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -34,6 +36,10 @@ const (
 	evidenceMaxTextRunes = 200
 	// evidenceMinSHAChars is the shortest commit prefix an entry may name.
 	evidenceMinSHAChars = 7
+	// evidenceMaxRunSteps and evidenceMaxRunArtifacts cap the steps and
+	// the files a run section keeps (#123).
+	evidenceMaxRunSteps     = 20
+	evidenceMaxRunArtifacts = 10
 )
 
 // ErrEvidenceHashMismatch means the bytes read for the newest version of an
@@ -58,10 +64,27 @@ type EvidenceCriterion struct {
 }
 
 // EvidenceFile is the front matter of an evidence file: the head it
-// describes and its criteria.
+// describes, its criteria and its run section (#123), nil when the file has
+// none or one of the wrong shape.
 type EvidenceFile struct {
 	Head     string
 	Criteria []EvidenceCriterion
+	Run      *EvidenceRun
+}
+
+// EvidenceRun is an evidence file's run section (#123): how the worker ran
+// the change for real. Status is what the worker said, lower case: done,
+// none or not_applicable. Its text is on one line and cut
+// (evidenceText), Steps keeps at most evidenceMaxRunSteps, and Artifacts
+// the first evidenceMaxRunArtifacts paths that stay inside the session's
+// artifact folder, cleaned and without repeats.
+type EvidenceRun struct {
+	Status    string
+	Skill     string
+	Steps     []string
+	Result    string
+	Artifacts []string
+	Reason    string
 }
 
 // EvidenceFileRef is the pinned version of a session's evidence file.
@@ -80,8 +103,11 @@ func (r EvidenceFileRef) key() string {
 // ParseEvidence reads an evidence file's YAML front matter; the Markdown
 // after it is for people and is not read. Keys LADO does not know are
 // ignored, and so is an entry that names no record. A file without front
-// matter, or whose front matter does not have the format's shape, is an
-// error: the caller then treats every criterion as inferred.
+// matter, whose front matter is not YAML, or whose head and criteria do not
+// have the format's shape, is an error: the caller then treats every
+// criterion as inferred and the run as unreported. The run section (#123) is
+// read apart from them: one of the wrong shape, such as text or steps that
+// are a mapping, leaves Run nil and the criteria as they are.
 func ParseEvidence(data []byte) (EvidenceFile, error) {
 	if !utf8.Valid(data) {
 		return EvidenceFile{}, errors.New("the evidence file is not UTF-8 text")
@@ -123,7 +149,77 @@ func ParseEvidence(data []byte) (EvidenceFile, error) {
 		}
 		file.Criteria = append(file.Criteria, criterion)
 	}
+	file.Run = parseEvidenceRun(doc.Content[0])
 	return file, nil
+}
+
+// parseEvidenceRun reads the run section of a front matter mapping, nil
+// when it has none or the section does not have the format's shape.
+func parseEvidenceRun(front *yaml.Node) *EvidenceRun {
+	var node *yaml.Node
+	for i := 0; i+1 < len(front.Content); i += 2 {
+		if key := front.Content[i]; key.Kind == yaml.ScalarNode && key.Value == "run" {
+			node = front.Content[i+1]
+		}
+	}
+	for node != nil && node.Kind == yaml.AliasNode {
+		node = node.Alias
+	}
+	if node == nil || node.Kind != yaml.MappingNode {
+		return nil
+	}
+	var raw struct {
+		Status    string   `yaml:"status"`
+		Skill     string   `yaml:"skill"`
+		Steps     []string `yaml:"steps"`
+		Result    string   `yaml:"result"`
+		Artifacts []string `yaml:"artifacts"`
+		Reason    string   `yaml:"reason"`
+	}
+	if err := node.Decode(&raw); err != nil {
+		return nil
+	}
+	run := &EvidenceRun{
+		Status: strings.ToLower(evidenceText(raw.Status)),
+		Skill:  evidenceText(raw.Skill),
+		Steps:  []string{},
+		Result: evidenceText(raw.Result),
+		Reason: evidenceText(raw.Reason),
+		// Artifacts stay empty, not nil, like Steps.
+		Artifacts: []string{},
+	}
+	for _, step := range raw.Steps {
+		if text := evidenceText(step); text != "" && len(run.Steps) < evidenceMaxRunSteps {
+			run.Steps = append(run.Steps, text)
+		}
+	}
+	for _, name := range raw.Artifacts {
+		if clean, ok := evidenceArtifactPath(name); ok && len(run.Artifacts) < evidenceMaxRunArtifacts && !slices.Contains(run.Artifacts, clean) {
+			run.Artifacts = append(run.Artifacts, clean)
+		}
+	}
+	return run
+}
+
+// evidenceArtifactPath cleans a path a run section names in the session's
+// artifact folder. A path that could leave the folder or does not have
+// AO's form is refused: an absolute one, one with a drive, a backslash,
+// a control character or a ".." segment, and one longer than
+// evidenceMaxTextRunes, which cutting would make another path.
+func evidenceArtifactPath(text string) (string, bool) {
+	text = strings.TrimSpace(text)
+	if text == "" || utf8.RuneCountInString(text) > evidenceMaxTextRunes || strings.HasPrefix(text, "/") ||
+		(len(text) >= 2 && text[1] == ':') || strings.Contains(text, "\\") || strings.IndexFunc(text, unicode.IsControl) >= 0 {
+		return "", false
+	}
+	if slices.Contains(strings.Split(text, "/"), "..") {
+		return "", false
+	}
+	clean := path.Clean(text)
+	if clean == "." {
+		return "", false
+	}
+	return clean, true
 }
 
 // Artifacts reads AO's artifact versions, as ladotask's plan watcher does.
@@ -201,6 +297,19 @@ type EvidenceInput struct {
 	Commands []domain.LadoCheckCommand
 	Runs     []domain.LadoCheckRun
 	Commits  []string
+	// VerifySkill is what the head's tree says of the project's verify
+	// skill (#123), and RunArtifacts what AO holds of each file the run
+	// section names, by its path: a path without an entry is unread.
+	VerifySkill  VerifySkillLookup
+	RunArtifacts map[string]domain.LadoRunArtifact
+}
+
+// VerifySkillLookup is what LADO read of the verify skill in a head's tree
+// (#123): the first of domain.LadoVerifySkillPaths the tree holds, empty for
+// none, or Unread when LADO could not tell.
+type VerifySkillLookup struct {
+	Path   string
+	Unread bool
 }
 
 // ResolveEvidence checks every entry of the evidence file against the
@@ -212,6 +321,13 @@ type EvidenceInput struct {
 // is linked, or stale when the file describes another head; one with
 // entries but none resolved is claimed; one the file does not list is
 // inferred. Numbers outside the plan's criteria are ignored.
+//
+// The run evidence (#123) is the file's run section: present when its
+// status is done with a step or a result, not_applicable when the worker
+// said the change has nothing to run, else none, as without a file or a
+// run section, and for a file written for another head. It records the
+// verify skill the head holds and what AO holds of each file the section
+// names. It never changes the item's outcome.
 //
 // It returns the links to store for the head, criterion 0 for the pinned
 // file and one per record of each criterion (ref none for a criterion
@@ -261,11 +377,57 @@ func ResolveEvidence(in EvidenceInput) ([]domain.LadoEvidenceLink, domain.LadoVe
 			links = append(links, domain.LadoEvidenceLink{Criterion: index, State: criterion.State, RefKind: ref.Kind, RefKey: ref.Key, SHA: ref.SHA})
 		}
 	}
+	details.Run = resolveRun(in, sameHead)
 	item, err := domain.NewLadoVerifyItem(domain.LadoVerifyEvidence, domain.LadoVerifyInfo, "", details)
 	if err != nil {
 		return nil, domain.LadoVerifyItem{}, err
 	}
 	return links, item, nil
+}
+
+// resolveRun is the run evidence of the head (#123). A file written for
+// another head says nothing of this head's run, as its criteria are stale:
+// the worker's words and files stay, reported, but the state stays none.
+func resolveRun(in EvidenceInput, sameHead bool) *domain.LadoRunEvidence {
+	run := &domain.LadoRunEvidence{
+		State:             domain.LadoRunEvidenceNone,
+		VerifySkill:       in.VerifySkill.Path,
+		VerifySkillUnread: in.VerifySkill.Unread,
+		Steps:             []string{},
+		Artifacts:         []domain.LadoRunArtifact{},
+	}
+	if run.VerifySkillUnread {
+		run.VerifySkill = ""
+	}
+	if in.File == nil || in.File.Run == nil {
+		return run
+	}
+	reported := in.File.Run
+	run.Reported = true
+	run.Skill, run.Result, run.Reason = reported.Skill, reported.Result, reported.Reason
+	run.Steps = append(run.Steps, reported.Steps...)
+	switch {
+	case !sameHead:
+		// Another head's run: none.
+	case reported.Status == "done":
+		if len(run.Steps) > 0 || run.Result != "" {
+			run.State = domain.LadoRunEvidencePresent
+		}
+	case reported.Status == string(domain.LadoRunEvidenceNotApplicable):
+		run.State = domain.LadoRunEvidenceNotApplicable
+	}
+	for _, name := range reported.Artifacts {
+		artifact, ok := in.RunArtifacts[name]
+		if !ok || artifact.State == "" {
+			artifact = domain.LadoRunArtifact{State: domain.LadoRunArtifactUnread}
+		}
+		artifact.Path = name
+		if artifact.State != domain.LadoRunArtifactFound {
+			artifact.Version, artifact.SHA256 = 0, ""
+		}
+		run.Artifacts = append(run.Artifacts, artifact)
+	}
+	return run
 }
 
 // evidenceRefs resolves a criterion's entries in the file's order, without

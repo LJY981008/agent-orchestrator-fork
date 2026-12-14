@@ -241,6 +241,12 @@ var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, n
 	"ControllersLadoBranchProtectionResponse":      "LadoBranchProtectionResponse",
 	"ControllersLadoProjectProtectionResponse":     "LadoProjectProtectionResponse",
 
+	// Run evidence and the project's verify skill (issue #123).
+	"ControllersLadoRunEvidenceResponse":            "LadoRunEvidenceResponse",
+	"ControllersLadoRunArtifactResponse":            "LadoRunArtifactResponse",
+	"ControllersLadoProjectVerifySkillResponse":     "LadoProjectVerifySkillResponse",
+	"ControllersLadoProjectVerifySkillRepoResponse": "LadoProjectVerifySkillRepoResponse",
+
 	// The production log watch (issue #87).
 	"ControllersLadoLogSourceIDParam":                "LadoLogSourceIDParam",
 	"ControllersLadoLogFingerprintIDParam":           "LadoLogFingerprintIDParam",
@@ -650,6 +656,12 @@ func ladoOperations() []operation {
 			summary:    "Read the protection of the base branch of each of a project's repositories",
 			pathParams: []any{controllers.LadoProjectIDParam{}, controllers.LadoProjectProtectionQuery{}},
 			resps:      ladoResps(http.StatusOK, controllers.LadoProjectProtectionResponse{}, http.StatusBadRequest, http.StatusNotFound),
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/lado/projects/{projectId}/verify-skill", id: "getLadoProjectVerifySkill", tag: "lado",
+			summary:    "Read whether the base branch of each of a project's repositories holds the verify skill; repositories without an origin on a supported host are left out",
+			pathParams: []any{controllers.LadoProjectIDParam{}},
+			resps:      ladoResps(http.StatusOK, controllers.LadoProjectVerifySkillResponse{}, http.StatusNotFound),
 		},
 		{
 			method: http.MethodGet, path: "/api/v1/lado/dispatch-settings", id: "getLadoDispatchSettings", tag: "lado",

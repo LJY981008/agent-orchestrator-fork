@@ -27,6 +27,7 @@ type LadoVerifyService interface {
 	RunChecksAgain(ctx context.Context, session domain.SessionID) (ladoverify.RunAgain, error)
 	CheckLog(ctx context.Context, session domain.SessionID, runID string) ([]byte, error)
 	Protection(ctx context.Context, projectID domain.ProjectID, refresh bool) ([]ladoverify.ProtectionRead, error)
+	VerifySkills(ctx context.Context, projectID domain.ProjectID) ([]ladoverify.VerifySkillRead, error)
 }
 
 const (
@@ -35,6 +36,7 @@ const (
 	ladoChecksRunPath          = "/api/v1/lado/executions/{sessionId}/checks/run"
 	ladoCheckLogPath           = "/api/v1/lado/executions/{sessionId}/checks/{checkRunId}/log"
 	ladoProjectProtectionPath  = "/api/v1/lado/projects/{projectId}/protection"
+	ladoProjectVerifySkillPath = "/api/v1/lado/projects/{projectId}/verify-skill"
 )
 
 // registerVerify mounts the verification routes.
@@ -44,6 +46,7 @@ func (c *LadoController) registerVerify(r chi.Router) {
 	r.Post("/lado/executions/{sessionId}/checks/run", c.runChecks)
 	r.Get("/lado/executions/{sessionId}/checks/{checkRunId}/log", c.getCheckLog)
 	r.Get("/lado/projects/{projectId}/protection", c.getProjectProtection)
+	r.Get("/lado/projects/{projectId}/verify-skill", c.getProjectVerifySkill)
 }
 
 func (c *LadoController) approveIntegration(w http.ResponseWriter, r *http.Request) {
@@ -200,6 +203,27 @@ func (c *LadoController) getProjectProtection(w http.ResponseWriter, r *http.Req
 	envelope.WriteJSON(w, http.StatusOK, resp)
 }
 
+// getProjectVerifySkill reads whether the base branch of each of the
+// project's repositories holds the verify skill (#123).
+func (c *LadoController) getProjectVerifySkill(w http.ResponseWriter, r *http.Request) {
+	if c.Verify == nil {
+		apispec.NotImplemented(w, r, "GET", ladoProjectVerifySkillPath)
+		return
+	}
+	reads, err := c.Verify.VerifySkills(r.Context(), ladoProjectID(r))
+	if err != nil {
+		envelope.WriteError(w, r, err)
+		return
+	}
+	resp := LadoProjectVerifySkillResponse{Repositories: make([]LadoProjectVerifySkillRepoResponse, 0, len(reads))}
+	for _, read := range reads {
+		resp.Repositories = append(resp.Repositories, LadoProjectVerifySkillRepoResponse{
+			Repo: read.Repo, Folder: read.Folder, Path: read.Path, Error: read.ErrorMessage(),
+		})
+	}
+	envelope.WriteJSON(w, http.StatusOK, resp)
+}
+
 func ladoSessionID(r *http.Request) domain.SessionID {
 	return domain.SessionID(chi.URLParam(r, "sessionId"))
 }
@@ -277,6 +301,15 @@ func ladoVerificationResponse(v domain.LadoVerification, sum string) LadoVerific
 		}
 		if item.Kind == domain.LadoVerifyEvidence && entry.Details.Criteria != nil {
 			resp.Evidence = entry.Details.Criteria
+		}
+		if run := entry.Details.Run; run != nil {
+			// The record keeps them as lists; a client reads lists, never null.
+			if run.Steps == nil {
+				run.Steps = []string{}
+			}
+			if run.Artifacts == nil {
+				run.Artifacts = []LadoRunArtifactResponse{}
+			}
 		}
 		if item.Kind == domain.LadoVerifyCommitMessages && entry.Details.Upstream != nil {
 			// The record is an upstream sync PR's (issue #136), as

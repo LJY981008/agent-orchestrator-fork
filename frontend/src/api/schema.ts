@@ -3799,6 +3799,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/projects/{projectId}/verify-skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read whether the base branch of each of a project's repositories holds the verify skill; repositories without an origin on a supported host are left out */
+        get: operations["getLadoProjectVerifySkill"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/projects/{projectId}/watch-settings": {
         parameters: {
             query?: never;
@@ -14209,6 +14226,20 @@ export interface components {
             projectId: string;
             tasks: components["schemas"]["LadoTaskUsageSummaryResponse"][];
         };
+        LadoProjectVerifySkillRepoResponse: {
+            /** @description Why LADO could not read the base branch's tree, without secrets; omitted when it could. */
+            error?: string;
+            /** @description The repository's folder in a workspace project; empty for a single-repository project. */
+            folder: string;
+            /** @description The verify skill path the base branch holds (.claude/skills/verify/SKILL.md, .agents/skills/verify/SKILL.md or .codex/skills/verify/SKILL.md, the first held); empty when it holds none or LADO could not read it. */
+            path: string;
+            /** @description Canonical id of the repository, such as github:owner/repo: the repository a LADO task that adds the skill is created in. */
+            repo: string;
+        };
+        LadoProjectVerifySkillResponse: {
+            /** @description In the project's repository order; empty when no repository has an origin on a host LADO supports. */
+            repositories: components["schemas"]["LadoProjectVerifySkillRepoResponse"][];
+        };
         LadoQueueItemResponse: {
             /** @description Attempts to start the worker so far. LADO gives up after three; waiting for a slot, memory or the issue is not an attempt. */
             attempts: number;
@@ -14416,11 +14447,47 @@ export interface components {
             paths?: components["schemas"]["LadoRulePaths"];
             sha256: string;
         };
+        LadoRunArtifactResponse: {
+            /** @description The file's path in the worker session's artifact folder, as the worker wrote it. */
+            path: string;
+            /** @description That version's sha256; empty unless found. */
+            sha256: string;
+            /**
+             * @description found: AO holds a version of the file in the session's artifacts; missing: it holds none; unread: LADO could not ask.
+             * @enum {string}
+             */
+            state: "found" | "missing" | "unread";
+            /** @description The newest version AO holds of the file; 0 unless found. */
+            version: number;
+        };
         LadoRunChecksResponse: {
             /** @description The commands that run, in order: all of the project's but those still running, which finish first. Empty when the project has none. */
             commands: string[];
             /** @description The head the commands run on. */
             headSha: string;
+        };
+        LadoRunEvidenceResponse: {
+            /** @description The files the worker named, at most 10, each with what AO recorded of it. */
+            artifacts: components["schemas"]["LadoRunArtifactResponse"][];
+            /** @description Why the worker reported none or not_applicable, as it wrote it. */
+            reason: string;
+            /** @description The evidence file had a run section LADO could read. */
+            reported: boolean;
+            /** @description The result the worker reported, as it wrote it. */
+            result: string;
+            /** @description The skill the worker says it ran, as it wrote it. */
+            skill: string;
+            /**
+             * @description present: the run section says done with a step or a result; not_applicable: the worker says the change has nothing to run, such as documentation or tests only; none: anything else, including no evidence file or no readable run section.
+             * @enum {string}
+             */
+            state: "present" | "none" | "not_applicable";
+            /** @description The steps the worker says it took, as it wrote them: at most 20, each cut to 200 characters. */
+            steps: string[];
+            /** @description The verify skill path the head holds (.claude/skills/verify/SKILL.md, .agents/skills/verify/SKILL.md or .codex/skills/verify/SKILL.md); empty for none. */
+            verifySkill: string;
+            /** @description LADO could not read the head's tree, so verifySkill says nothing; omitted while false. */
+            verifySkillUnread?: boolean;
         };
         LadoSSHCheckResponse: {
             ok: boolean;
@@ -15624,6 +15691,8 @@ export interface components {
             rounds?: number;
             /** @description required_checks: LADO read the rules, now or before. */
             rulesetRead?: boolean;
+            /** @description evidence: the run evidence the worker reported in the evidence file's run section (#123); omitted from records made before LADO read it. */
+            run?: components["schemas"]["LadoRunEvidenceResponse"];
             /** @description review: the review run that decides. */
             runId?: string;
             /** @description commands: each check command's newest run on the head. */
@@ -33431,6 +33500,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LadoProjectUsageResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoProjectVerifySkill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoProjectVerifySkillResponse"];
                 };
             };
             /** @description Not Found */

@@ -137,9 +137,10 @@ func mergePrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTas
 // integration branch in each: the worker opens one pull request in each
 // repository the parts changed, in the plan's order. notes are the project
 // knowledge notes the run's workers made (#113): the worker folds them into
-// the notes on their areas before it opens a pull request.
+// the notes on their areas before it opens a pull request. skills is what
+// LADO read of the verify skill at the repositories' base commits (#123).
 func integrationPrompt(task domain.LadoTask, in ladotask.RunInput, checks []domain.LadoCheckCommand, run domain.LadoPartRun, parts []domain.LadoTaskPart,
-	repos []domain.LadoPartRunRepo, notes []domain.LadoKnowledgeEntry) string {
+	repos []domain.LadoPartRunRepo, notes []domain.LadoKnowledgeEntry, skills verifySkills) string {
 	example := ""
 	if id, err := domain.ParseLadoIssueRef(task.IssueRef); err == nil {
 		if n := domain.LadoIssueNumber(id); n > 0 {
@@ -202,7 +203,7 @@ func integrationPrompt(task domain.LadoTask, in ladotask.RunInput, checks []doma
 	b.WriteString("\n")
 	b.WriteString(planSection(in))
 	b.WriteString("\n## Verification and evidence\n\n")
-	b.WriteString(verificationParagraph(in.Snapshot, checks))
+	b.WriteString(verificationParagraph(in.Snapshot, checks, skills))
 	b.WriteString("\n\n" + evidenceForm)
 	b.WriteString(sharedFilesParagraph(in, roleIntegration))
 	return b.String()

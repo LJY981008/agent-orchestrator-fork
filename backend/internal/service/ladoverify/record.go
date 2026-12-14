@@ -932,6 +932,11 @@ func (s *Service) evidenceItem(ctx context.Context, in headInputs, checks []doma
 	for i, commit := range commits {
 		shas[i] = commit.SHA
 	}
+	var run *EvidenceRun
+	if file != nil {
+		run = file.Run
+	}
+	skill, artifacts := s.runReads(ctx, in, run) // LADO #123
 	links, item, err := ResolveEvidence(EvidenceInput{
 		File:          file,
 		FileRef:       ref,
@@ -941,6 +946,8 @@ func (s *Service) evidenceItem(ctx context.Context, in headInputs, checks []doma
 		Commands:      in.commands,
 		Runs:          ev.runs,
 		Commits:       shas,
+		VerifySkill:   skill,
+		RunArtifacts:  artifacts,
 	})
 	if err != nil {
 		return domain.LadoVerifyItem{}, err

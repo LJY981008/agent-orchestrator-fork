@@ -29,10 +29,10 @@ func sharedFilesPrompts(in ladotask.RunInput) map[string]string {
 	c.Execution.PR.Mergeability = domain.MergeConflicting
 	repo := resolveRepo{task: task, remote: "origin", baseBranch: "main"}
 	return map[string]string{
-		"single":      workerPrompt(task, in, "main", false, nil),
+		"single":      workerPrompt(task, in, "main", false, nil, verifySkills{}),
 		"part":        partPrompt(task, in, part, []domain.LadoTaskPart{part}, "b/store", nil),
 		"merge":       mergePrompt(task, in, part, "b/merge", "", part.MergeTipSHA),
-		"integration": integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, nil, nil),
+		"integration": integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}),
 		"resolve":     resolvePrompt(task, in, nil, c, repo, "lado/resolve", "abc", "def"),
 	}
 }
