@@ -11314,6 +11314,47 @@ paths:
         for its board
       tags:
       - lado
+  /api/v1/lado/projects/{projectId}/verify-skill:
+    get:
+      operationId: getLadoProjectVerifySkill
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoProjectVerifySkillResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Read whether the base branch of each of a project's repositories holds
+        the verify skill; repositories without an origin on a supported host are left
+        out
+      tags:
+      - lado
   /api/v1/lado/projects/{projectId}/watch-settings:
     get:
       operationId: getLadoProjectWatchSettings
@@ -40972,6 +41013,41 @@ components:
       - projectId
       - tasks
       type: object
+    LadoProjectVerifySkillRepoResponse:
+      properties:
+        error:
+          description: Why LADO could not read the base branch's tree, without secrets;
+            omitted when it could.
+          type: string
+        folder:
+          description: The repository's folder in a workspace project; empty for a
+            single-repository project.
+          type: string
+        path:
+          description: The verify skill path the base branch holds (.claude/skills/verify/SKILL.md,
+            .agents/skills/verify/SKILL.md or .codex/skills/verify/SKILL.md, the first
+            held); empty when it holds none or LADO could not read it.
+          type: string
+        repo:
+          description: 'Canonical id of the repository, such as github:owner/repo:
+            the repository a LADO task that adds the skill is created in.'
+          type: string
+      required:
+      - repo
+      - folder
+      - path
+      type: object
+    LadoProjectVerifySkillResponse:
+      properties:
+        repositories:
+          description: In the project's repository order; empty when no repository
+            has an origin on a host LADO supports.
+          items:
+            $ref: '#/components/schemas/LadoProjectVerifySkillRepoResponse'
+          type: array
+      required:
+      - repositories
+      type: object
     LadoQueueItemResponse:
       properties:
         attempts:
@@ -41469,6 +41545,32 @@ components:
       - actor
       - createdAt
       type: object
+    LadoRunArtifactResponse:
+      properties:
+        path:
+          description: The file's path in the worker session's artifact folder, as
+            the worker wrote it.
+          type: string
+        sha256:
+          description: That version's sha256; empty unless found.
+          type: string
+        state:
+          description: 'found: AO holds a version of the file in the session''s artifacts;
+            missing: it holds none; unread: LADO could not ask.'
+          enum:
+          - found
+          - missing
+          - unread
+          type: string
+        version:
+          description: The newest version AO holds of the file; 0 unless found.
+          type: integer
+      required:
+      - path
+      - state
+      - version
+      - sha256
+      type: object
     LadoRunChecksResponse:
       properties:
         commands:
@@ -41483,6 +41585,62 @@ components:
       required:
       - headSha
       - commands
+      type: object
+    LadoRunEvidenceResponse:
+      properties:
+        artifacts:
+          description: The files the worker named, at most 10, each with what AO recorded
+            of it.
+          items:
+            $ref: '#/components/schemas/LadoRunArtifactResponse'
+          type: array
+        reason:
+          description: Why the worker reported none or not_applicable, as it wrote
+            it.
+          type: string
+        reported:
+          description: The evidence file had a run section LADO could read.
+          type: boolean
+        result:
+          description: The result the worker reported, as it wrote it.
+          type: string
+        skill:
+          description: The skill the worker says it ran, as it wrote it.
+          type: string
+        state:
+          description: 'present: the run section says done with a step or a result;
+            not_applicable: the worker says the change has nothing to run, such as
+            documentation or tests only; none: anything else, including no evidence
+            file or no readable run section.'
+          enum:
+          - present
+          - none
+          - not_applicable
+          type: string
+        steps:
+          description: 'The steps the worker says it took, as it wrote them: at most
+            20, each cut to 200 characters.'
+          items:
+            type: string
+          type: array
+        verifySkill:
+          description: The verify skill path the head holds (.claude/skills/verify/SKILL.md,
+            .agents/skills/verify/SKILL.md or .codex/skills/verify/SKILL.md); empty
+            for none.
+          type: string
+        verifySkillUnread:
+          description: LADO could not read the head's tree, so verifySkill says nothing;
+            omitted while false.
+          type: boolean
+      required:
+      - state
+      - reported
+      - verifySkill
+      - skill
+      - steps
+      - result
+      - reason
+      - artifacts
       type: object
     LadoSSHCheckResponse:
       properties:
@@ -44477,6 +44635,11 @@ components:
         rulesetRead:
           description: 'required_checks: LADO read the rules, now or before.'
           type: boolean
+        run:
+          $ref: '#/components/schemas/LadoRunEvidenceResponse'
+          description: 'evidence: the run evidence the worker reported in the evidence
+            file''s run section (#123); omitted from records made before LADO read
+            it.'
         runId:
           description: 'review: the review run that decides.'
           type: string
