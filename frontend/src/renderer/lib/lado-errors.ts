@@ -50,6 +50,11 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_ISSUE_READ_FAILED: "lado.error.issueReadFailed",
 	// The issue changed again after the developer reviewed its changes (#134).
 	LADO_ISSUE_CHANGED_AGAIN: "lado.error.issueChangedAgain",
+	// The Ask tab's answers and resolves (#129).
+	LADO_ASK_NOT_OPEN: "lado.error.askNotOpen",
+	LADO_ASK_WORKER_GONE: "lado.error.askWorkerGone",
+	LADO_ASK_DELIVERY_FAILED: "lado.error.askDeliveryFailed",
+	LADO_ASK_INVALID: "lado.error.askInvalid",
 	LADO_TASK_CREATE_FAILED: "lado.error.internal",
 	LADO_TASKS_LOAD_FAILED: "lado.error.internal",
 	LADO_TASK_LOAD_FAILED: "lado.error.internal",

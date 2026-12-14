@@ -1,0 +1,222 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { LadoAsk, LadoAskList } from "../../lib/lado-asks";
+import { resetWorkerListOptionsForTests } from "../../lib/worker-list-options";
+import type { WorkspaceSession } from "../../types/workspace";
+import { TooltipProvider } from "../ui/tooltip";
+
+const { get, post, navigate } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), navigate: vi.fn() }));
+
+vi.mock("../../lib/api-client", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../lib/api-client")>()),
+	apiClient: { GET: get, POST: post },
+}));
+vi.mock("../../lib/telemetry", () => ({ captureRendererEvent: vi.fn() }));
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
+vi.mock("../../hooks/useWorkspaceQuery", () => ({
+	useWorkspaceQuery: () => ({ data: [{ id: "p-1", sessions: [] }] }),
+}));
+
+import { LadoAskPanel } from "./LadoAskPanel";
+
+const session = { id: "orch-1", workspaceId: "p-1", kind: "orchestrator" } as unknown as WorkspaceSession;
+const recent = new Date(Date.now() - 5 * 60_000).toISOString();
+
+const ask = (overrides: Partial<LadoAsk> = {}): LadoAsk => ({
+	key: "ni:0123456789abcdef",
+	kind: "needs_input",
+	projectId: "p-1",
+	sessionId: "w-ask",
+	taskId: "lado-task-1",
+	issue: 129,
+	question: "Which base branch should the part use?",
+	repeatCount: 2,
+	firstAskedAt: recent,
+	lastAskedAt: recent,
+	gone: false,
+	...overrides,
+});
+
+const worker = (sessionId: string, displayName: string, overrides = {}) => ({
+	sessionId,
+	displayName,
+	harness: "claude-code",
+	activity: "idle",
+	isTerminated: false,
+	live: true,
+	createdAt: recent,
+	updatedAt: recent,
+	taskId: "lado-task-1",
+	issue: 129,
+	...overrides,
+});
+
+const list = (overrides: Partial<LadoAskList> = {}): LadoAskList => ({
+	projectId: "p-1",
+	ladoMode: true,
+	workers: [worker("w-ask", "lado-frontend"), worker("w-busy", "lado-store", { activity: "active" })],
+	open: [ask()],
+	gone: [],
+	resolved: [],
+	...overrides,
+});
+
+function renderPanel(answer: LadoAskList) {
+	get.mockResolvedValue({ data: answer, error: undefined });
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+	return render(
+		<QueryClientProvider client={client}>
+			<TooltipProvider>
+				<LadoAskPanel session={session} />
+			</TooltipProvider>
+		</QueryClientProvider>,
+	);
+}
+
+beforeEach(() => {
+	get.mockReset();
+	post.mockReset();
+	navigate.mockReset();
+	localStorage.clear();
+	resetWorkerListOptionsForTests();
+});
+
+describe("LadoAskPanel", () => {
+	it("puts an asking worker under Needs you with its question, and sends a written answer", async () => {
+		const user = userEvent.setup();
+		renderPanel(list());
+		expect(get).toHaveBeenCalledWith("/api/v1/lado/projects/{projectId}/asks", expect.objectContaining({ params: { path: { projectId: "p-1" } } }));
+		const needsYou = await screen.findByTestId("worker-group-needs_you");
+		expect(within(needsYou).getByText("lado-frontend")).toBeInTheDocument();
+		expect(within(needsYou).getByText("Which base branch should the part use?")).toBeInTheDocument();
+		expect(within(needsYou).getByText(/#129 · Asked .* · Times asked: 2/)).toBeInTheDocument();
+		expect(within(screen.getByTestId("worker-group-working")).getByText("lado-store")).toBeInTheDocument();
+		// The cloud-only actions stay away from the local list.
+		expect(screen.queryByRole("button", { name: /^Send .* a message$/ })).not.toBeInTheDocument();
+
+		const after = { data: list({ open: [] }), error: undefined };
+		post.mockResolvedValue(after);
+		get.mockResolvedValue(after);
+		const send = screen.getByRole("button", { name: "Send" });
+		expect(send).toBeDisabled();
+		await user.type(screen.getByRole("textbox", { name: "Answer to lado-frontend" }), "  Use main.  ");
+		await user.click(send);
+		expect(post).toHaveBeenCalledWith("/api/v1/lado/asks/answer", {
+			body: { projectId: "p-1", sessionId: "w-ask", key: "ni:0123456789abcdef", text: "Use main." },
+		});
+		await waitFor(() => expect(screen.queryByText("Which base branch should the part use?")).not.toBeInTheDocument());
+	});
+
+	it("keeps the question open with the reason and Send again when the answer did not reach the worker", async () => {
+		const user = userEvent.setup();
+		renderPanel(list());
+		post.mockResolvedValue({ data: undefined, error: { code: "LADO_ASK_DELIVERY_FAILED", message: "The answer did not reach the worker: tmux" } });
+		await user.type(await screen.findByRole("textbox", { name: "Answer to lado-frontend" }), "Use main.");
+		await user.click(screen.getByRole("button", { name: "Send" }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("The answer did not reach the worker. The question stays open; send it again.");
+		expect(screen.getByRole("button", { name: "Send again" })).toBeEnabled();
+		expect(screen.getByRole("textbox", { name: "Answer to lado-frontend" })).toHaveValue("Use main.");
+	});
+
+	it("moves a question answered elsewhere to resolved without sending anything", async () => {
+		const user = userEvent.setup();
+		renderPanel(list());
+		post.mockResolvedValue({ data: list({ open: [] }), error: undefined });
+		await user.click(await screen.findByRole("button", { name: "Resolve without sending" }));
+		expect(post).toHaveBeenCalledWith("/api/v1/lado/asks/resolve", { body: { projectId: "p-1", sessionId: "w-ask", key: "ni:0123456789abcdef" } });
+		expect(post).not.toHaveBeenCalledWith("/api/v1/lado/asks/answer", expect.anything());
+	});
+
+	it("shows a question of an ended worker, by default, with the advice and only a move to resolved", async () => {
+		const user = userEvent.setup();
+		renderPanel(
+			list({
+				workers: [worker("w-gone", "lado-api", { isTerminated: true, live: false })],
+				open: [],
+				gone: [ask({ sessionId: "w-gone", gone: true, question: "Should the route be public?" })],
+			}),
+		);
+		const gone = await screen.findByTestId("lado-ask-gone");
+		expect(screen.getByRole("button", { name: /Worker ended/ })).toHaveAttribute("aria-expanded", "true");
+		expect(within(gone).getByText("Should the route be public?")).toBeInTheDocument();
+		expect(within(gone).getByText(/^lado-api · #129/)).toBeInTheDocument();
+		expect(within(gone).getByText(/The worker ended, so an answer can no longer reach it/)).toBeInTheDocument();
+		expect(within(gone).queryByRole("textbox")).not.toBeInTheDocument();
+
+		const after = { data: list({ workers: [], open: [], gone: [] }), error: undefined };
+		post.mockResolvedValue(after);
+		get.mockResolvedValue(after);
+		await user.click(within(gone).getByRole("button", { name: "Move to resolved" }));
+		expect(post).toHaveBeenCalledWith("/api/v1/lado/asks/resolve", { body: { projectId: "p-1", sessionId: "w-gone", key: "ni:0123456789abcdef" } });
+		await waitFor(() => expect(screen.queryByTestId("lado-ask-gone")).not.toBeInTheDocument());
+	});
+
+	it("draws a worker's raw HTML as text, never as an element", async () => {
+		renderPanel(list({ open: [ask({ question: "Is this safe? <script>window.pwned = true</script> <img src=x onerror=alert(1)>" })] }));
+		await screen.findByTestId("worker-group-needs_you");
+		const question = document.querySelector("[data-lado-ask-question]");
+		expect(question).not.toBeNull();
+		expect(question?.querySelector("script")).toBeNull();
+		expect(question?.querySelector("img")).toBeNull();
+		expect((window as unknown as { pwned?: boolean }).pwned).toBeUndefined();
+	});
+
+	it("answers a chat approval with the decision the developer picks", async () => {
+		const user = userEvent.setup();
+		const approval = ask({
+			key: "chat:req-1",
+			kind: "chat_approval",
+			repeatCount: 1,
+			requestId: "req-1",
+			question: "Run npm test",
+			activity: {
+				kind: "activity",
+				id: "act-1",
+				turnId: "turn-1",
+				sequence: 3,
+				revision: 1,
+				activityKind: "approval",
+				status: "pending",
+				summary: "Run npm test",
+				requestId: "req-1",
+				detail: {
+					command: "npm test",
+					decisions: [
+						{ id: "allow", label: "Allow", kind: "allow_once" },
+						{ id: "deny", label: "Deny", kind: "reject_once" },
+					],
+				},
+				createdAt: recent,
+			} as never,
+		});
+		renderPanel(list({ open: [approval] }));
+		await screen.findByTestId("worker-group-needs_you");
+		post.mockResolvedValue({ data: list({ open: [] }), error: undefined });
+		await user.click(screen.getByRole("button", { name: /^Allow/ }));
+		expect(post).toHaveBeenCalledWith("/api/v1/lado/asks/answer", {
+			body: { projectId: "p-1", sessionId: "w-ask", key: "chat:req-1", decisionId: "allow" },
+		});
+	});
+
+	it("folds the resolved questions and says how each closed", async () => {
+		const user = userEvent.setup();
+		renderPanel(
+			list({
+				open: [],
+				resolved: [
+					{ sessionId: "w-ask", key: "ni:a", kind: "needs_input", taskId: "t", issue: 129, question: "Which base?", outcome: "answered", answer: "main", at: recent },
+					{ sessionId: "w-busy", key: "ni:b", taskId: "t", issue: 0, question: "Retry the job?", by: "relay", at: recent },
+				],
+			}),
+		);
+		const toggle = await screen.findByRole("button", { name: /Resolved/ });
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+		await user.click(toggle);
+		const resolved = screen.getByTestId("lado-ask-resolved");
+		expect(within(resolved).getByText(/lado-frontend · #129 · Answered here/)).toBeInTheDocument();
+		expect(within(resolved).getByText("main")).toBeInTheDocument();
+		expect(within(resolved).getByText(/lado-store · Answered through the orchestrator/)).toBeInTheDocument();
+	});
+});

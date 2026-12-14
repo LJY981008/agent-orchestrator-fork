@@ -181,6 +181,8 @@ import { sessionNavigateTarget } from "../lib/navigate-to-session";
 import { sessionUiKey } from "../lib/hosts";
 import { openPR } from "../lib/pr-tabs";
 import { RemoteHostsSection } from "./RemoteHostsSection";
+// LADO fork: open Ask list questions beside a project's name (#129).
+import { LadoAskCountBadge } from "./lado/LadoAskCountBadge";
 
 // macOS paints framed chrome: the fixed TitlebarNav cluster carries the
 // sidebar toggle + history arrows above this surface. Windows hangs the sidebar
@@ -2355,6 +2357,8 @@ const ProjectItem = memo(function ProjectItem({
 										{workspace.name}
 									</span>
 									{workspace.shared ? <SharedProjectMark share={workspace.shared} /> : null}
+									{/* LADO fork: the project's open worker questions, local LADO projects only (#129). */}
+									<LadoAskCountBadge cloud={workspace.kind === "cloud"} hostId={workspace.hostId} projectId={workspace.id} />
 									{/* The host badge shrinks and truncates in narrow sidebars so it never
 									    runs under the row actions; half the row stays for the name. */}
 									{hostLabel && (
