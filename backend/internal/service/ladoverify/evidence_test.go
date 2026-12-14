@@ -168,6 +168,8 @@ func TestEvidenceResolvesAgainstRecords(t *testing.T) {
 		in        EvidenceInput
 		wantLinks []domain.LadoEvidenceLink
 		want      domain.LadoEvidenceDetails
+		// wantRun is the run evidence; nil for none, unreported.
+		wantRun *domain.LadoRunEvidence
 	}{
 		{
 			name: "a file for the head",
@@ -211,7 +213,15 @@ func TestEvidenceResolvesAgainstRecords(t *testing.T) {
 		},
 		{
 			name: "a file for another head",
-			in:   input(other),
+			// Its run section (#123) says done, but for another head: the
+			// worker's words stay, the state is none.
+			in: func() EvidenceInput {
+				in := input(other)
+				in.File.Run = &EvidenceRun{Status: "done", Steps: []string{"open the app"}, Result: "It works.", Artifacts: []string{}}
+				return in
+			}(),
+			wantRun: &domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone, Reported: true, Steps: []string{"open the app"},
+				Result: "It works.", Artifacts: []domain.LadoRunArtifact{}},
 			wantLinks: append([]domain.LadoEvidenceLink{fileLink}, append(linksOf(
 				criterion(1, domain.LadoEvidenceStale, build),
 				criterion(2, domain.LadoEvidenceClaimed, lintClaim),
@@ -258,9 +268,12 @@ func TestEvidenceResolvesAgainstRecords(t *testing.T) {
 			if !reflect.DeepEqual(links, c.wantLinks) {
 				t.Fatalf("links =\n%+v\nwant\n%+v", links, c.wantLinks)
 			}
-			// None of these files has a run section (#123): the run is none
+			// The other files have no run section (#123): the run is none
 			// and unreported.
-			c.want.Run = &domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone}
+			c.want.Run = c.wantRun
+			if c.want.Run == nil {
+				c.want.Run = &domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone}
+			}
 			want, err := domain.NewLadoVerifyItem(domain.LadoVerifyEvidence, domain.LadoVerifyInfo, "", c.want)
 			if err != nil {
 				t.Fatalf("NewLadoVerifyItem: %v", err)
@@ -613,6 +626,22 @@ func TestEvidenceResolvesTheRun(t *testing.T) {
 			name: "a status LADO does not know",
 			in:   EvidenceInput{File: file(&EvidenceRun{Status: "yes", Steps: []string{"open the app"}})},
 			want: domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone, Reported: true, Steps: []string{"open the app"}},
+		},
+		{
+			name: "a run written for another head",
+			in: EvidenceInput{File: &EvidenceFile{Head: strings.Repeat("deadbeef", 5), Run: done}, VerifySkill: VerifySkillLookup{Path: skill},
+				RunArtifacts: map[string]domain.LadoRunArtifact{shot.Path: shot}},
+			want: domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone, Reported: true, VerifySkill: skill, Skill: skill,
+				Steps: done.Steps, Result: "It works.", Artifacts: []domain.LadoRunArtifact{
+					shot,
+					{Path: "lado/verify/run.log", State: domain.LadoRunArtifactUnread},
+					{Path: "lado/verify/other.log", State: domain.LadoRunArtifactUnread},
+				}},
+		},
+		{
+			name: "not applicable for another head",
+			in:   EvidenceInput{File: &EvidenceFile{Head: strings.Repeat("deadbeef", 5), Run: &EvidenceRun{Status: "not_applicable", Reason: "Only the docs change."}}},
+			want: domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone, Reported: true, Reason: "Only the docs change."},
 		},
 		{
 			name: "a file without a run section",

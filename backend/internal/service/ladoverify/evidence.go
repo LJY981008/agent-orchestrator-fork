@@ -325,8 +325,9 @@ type VerifySkillLookup struct {
 // The run evidence (#123) is the file's run section: present when its
 // status is done with a step or a result, not_applicable when the worker
 // said the change has nothing to run, else none, as without a file or a
-// run section. It records the verify skill the head holds and what AO holds
-// of each file the section names. It never changes the item's outcome.
+// run section, and for a file written for another head. It records the
+// verify skill the head holds and what AO holds of each file the section
+// names. It never changes the item's outcome.
 //
 // It returns the links to store for the head, criterion 0 for the pinned
 // file and one per record of each criterion (ref none for a criterion
@@ -376,7 +377,7 @@ func ResolveEvidence(in EvidenceInput) ([]domain.LadoEvidenceLink, domain.LadoVe
 			links = append(links, domain.LadoEvidenceLink{Criterion: index, State: criterion.State, RefKind: ref.Kind, RefKey: ref.Key, SHA: ref.SHA})
 		}
 	}
-	details.Run = resolveRun(in)
+	details.Run = resolveRun(in, sameHead)
 	item, err := domain.NewLadoVerifyItem(domain.LadoVerifyEvidence, domain.LadoVerifyInfo, "", details)
 	if err != nil {
 		return nil, domain.LadoVerifyItem{}, err
@@ -384,8 +385,10 @@ func ResolveEvidence(in EvidenceInput) ([]domain.LadoEvidenceLink, domain.LadoVe
 	return links, item, nil
 }
 
-// resolveRun is the run evidence of the head (#123).
-func resolveRun(in EvidenceInput) *domain.LadoRunEvidence {
+// resolveRun is the run evidence of the head (#123). A file written for
+// another head says nothing of this head's run, as its criteria are stale:
+// the worker's words and files stay, reported, but the state stays none.
+func resolveRun(in EvidenceInput, sameHead bool) *domain.LadoRunEvidence {
 	run := &domain.LadoRunEvidence{
 		State:             domain.LadoRunEvidenceNone,
 		VerifySkill:       in.VerifySkill.Path,
@@ -403,12 +406,14 @@ func resolveRun(in EvidenceInput) *domain.LadoRunEvidence {
 	run.Reported = true
 	run.Skill, run.Result, run.Reason = reported.Skill, reported.Result, reported.Reason
 	run.Steps = append(run.Steps, reported.Steps...)
-	switch reported.Status {
-	case "done":
+	switch {
+	case !sameHead:
+		// Another head's run: none.
+	case reported.Status == "done":
 		if len(run.Steps) > 0 || run.Result != "" {
 			run.State = domain.LadoRunEvidencePresent
 		}
-	case string(domain.LadoRunEvidenceNotApplicable):
+	case reported.Status == string(domain.LadoRunEvidenceNotApplicable):
 		run.State = domain.LadoRunEvidenceNotApplicable
 	}
 	for _, name := range reported.Artifacts {
