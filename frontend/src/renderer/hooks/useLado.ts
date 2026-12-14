@@ -30,6 +30,7 @@ import {
 	fetchLadoProjectSettings,
 	fetchLadoProjectUsage,
 	fetchLadoProtection,
+	fetchLadoVerifySkill,
 	fetchLadoRule,
 	fetchLadoRules,
 	fetchLadoTasks,
@@ -63,6 +64,7 @@ import {
 	ladoProjectSettingsQueryKey,
 	ladoProjectUsageQueryKey,
 	ladoProtectionQueryKey,
+	ladoVerifySkillQueryKey,
 	ladoRuleQueryKey,
 	ladoRulesQueryKey,
 	ladoTasksQueryKey,
@@ -254,6 +256,21 @@ export function useLadoProtection(projectId: string | undefined, enabled = true)
 	return useQuery({
 		queryKey: ladoProtectionQueryKey(projectId ?? ""),
 		queryFn: () => fetchLadoProtection(projectId ?? ""),
+		enabled: enabled && Boolean(projectId),
+		staleTime: 60_000,
+		retry: false,
+	});
+}
+
+/**
+ * Whether each of the project's repositories holds a verify skill on its base
+ * branch (issue #123). The daemon reads the branch's tree on each ask, and a
+ * skill lands only by a merge, so a minute's staleness is fine.
+ */
+export function useLadoVerifySkill(projectId: string | undefined, enabled = true) {
+	return useQuery({
+		queryKey: ladoVerifySkillQueryKey(projectId ?? ""),
+		queryFn: () => fetchLadoVerifySkill(projectId ?? ""),
 		enabled: enabled && Boolean(projectId),
 		staleTime: 60_000,
 		retry: false,
