@@ -557,6 +557,20 @@ type LadoAlert struct {
 	SeenAt    sql.NullTime
 }
 
+type LadoAskAnswer struct {
+	ID        string
+	ProjectID string
+	SessionID string
+	AskKey    string
+	Kind      string
+	Outcome   string
+	TaskID    string
+	Issue     int64
+	Question  string
+	Answer    string
+	CreatedAt time.Time
+}
+
 type LadoAuditEvent struct {
 	ID          int64
 	At          time.Time

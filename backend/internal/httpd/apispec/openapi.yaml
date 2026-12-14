@@ -7803,6 +7803,135 @@ paths:
       summary: Mark an alert seen; an alert seen before keeps its first time
       tags:
       - lado
+  /api/v1/lado/asks/answer:
+    post:
+      operationId: answerLadoAsk
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerLadoAskRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoAskListResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+        "502":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Gateway
+      summary: 'Answer an open question: a needs-input answer reaches the worker as
+        a message the developer wrote, a chat request is resolved with the decision
+        or form; recorded only once delivered. 404 LADO_ASK_NOT_OPEN, 409 LADO_ASK_WORKER_GONE,
+        400 LADO_ASK_INVALID, 502 LADO_ASK_DELIVERY_FAILED (the question stays open)'
+      tags:
+      - lado
+  /api/v1/lado/asks/counts:
+    get:
+      operationId: getLadoAskCounts
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoAskCountsResponse'
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Count the open questions of every LADO mode project, those of ended
+        workers included until they are moved to resolved
+      tags:
+      - lado
+  /api/v1/lado/asks/resolve:
+    post:
+      operationId: resolveLadoAsk
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveLadoAskRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoAskListResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Move an open needs-input question, or any question of an ended worker,
+        to resolved without sending anything, with a record; a pending chat request
+        of a live worker is refused with LADO_ASK_INVALID
+      tags:
+      - lado
   /api/v1/lado/automations/{automationId}/access:
     get:
       operationId: getLadoAutomationAccess
@@ -9905,6 +10034,42 @@ paths:
           description: Not Implemented
       summary: Count each of a project's tasks' alerts nobody marked seen, over all
         of them, for the board's badges
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/asks:
+    get:
+      operationId: listLadoProjectAsks
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoAskListResponse'
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'List a LADO mode project''s Ask list: its LADO workers, the open questions
+        of their needs-input reports and pending chat requests, those of workers that
+        ended, and the recently closed ones; a project without LADO mode answers an
+        empty list'
       tags:
       - lado
   /api/v1/lado/projects/{projectId}/db-changes:
@@ -29142,6 +29307,38 @@ components:
       - liveSessions
       - level
       type: object
+    AnswerLadoAskRequest:
+      properties:
+        action:
+          description: A chat input request's answer.
+          enum:
+          - accept
+          - decline
+          - cancel
+          type: string
+        content:
+          additionalProperties: {}
+          description: The form content of a chat input request answered with accept.
+          type: object
+        decisionId:
+          description: 'A chat approval''s answer: one of the decisions its activity
+            offers.'
+          type: string
+        key:
+          type: string
+        projectId:
+          type: string
+        sessionId:
+          type: string
+        text:
+          description: A needs_input answer, 1 to 4000 characters; it reaches the
+            worker as a message the developer wrote.
+          type: string
+      required:
+      - projectId
+      - sessionId
+      - key
+      type: object
     AppMemoryResponse:
       properties:
         cpuMeasured:
@@ -37167,6 +37364,211 @@ components:
       - setup
       - aoSystemSha256
       - accepted
+      type: object
+    LadoAskClosedResponse:
+      properties:
+        answer:
+          description: The answer the Ask list sent; omitted for a resolve.
+          type: string
+        at:
+          format: date-time
+          type: string
+        by:
+          description: How it closed outside the Ask list; omitted for an Ask list
+            record.
+          enum:
+          - relay
+          - chat_message
+          type: string
+        issue:
+          type: integer
+        key:
+          type: string
+        kind:
+          enum:
+          - needs_input
+          - chat_approval
+          - chat_input
+          type: string
+        outcome:
+          description: How the Ask list closed it; omitted when it closed some other
+            way.
+          enum:
+          - answered
+          - resolved
+          type: string
+        question:
+          type: string
+        sessionId:
+          type: string
+        taskId:
+          type: string
+      required:
+      - sessionId
+      - key
+      - taskId
+      - issue
+      - question
+      - at
+      type: object
+    LadoAskCountsResponse:
+      properties:
+        projects:
+          items:
+            $ref: '#/components/schemas/LadoAskProjectCountResponse'
+          type: array
+      required:
+      - projects
+      type: object
+    LadoAskListResponse:
+      properties:
+        gone:
+          description: 'The open questions of workers that ended, oldest first: they
+            take no answer, only a move to resolved.'
+          items:
+            $ref: '#/components/schemas/LadoAskResponse'
+          type: array
+        ladoMode:
+          description: False for a project without LADO mode; its list is empty.
+          type: boolean
+        open:
+          description: The questions the developer can answer, oldest first.
+          items:
+            $ref: '#/components/schemas/LadoAskResponse'
+          type: array
+        projectId:
+          type: string
+        resolved:
+          description: The Ask list's recent answers and resolves and the questions
+            answered by a relay or a developer chat message in the last seven days,
+            newest first.
+          items:
+            $ref: '#/components/schemas/LadoAskClosedResponse'
+          type: array
+        workers:
+          description: The project's LADO execution, part, merge and integration workers
+            seen in the last seven days, oldest first.
+          items:
+            $ref: '#/components/schemas/LadoAskWorkerResponse'
+          type: array
+      required:
+      - projectId
+      - ladoMode
+      - workers
+      - open
+      - gone
+      - resolved
+      type: object
+    LadoAskProjectCountResponse:
+      properties:
+        open:
+          description: Open questions, those of ended workers included until they
+            are moved to resolved.
+          type: integer
+        projectId:
+          type: string
+      required:
+      - projectId
+      - open
+      type: object
+    LadoAskResponse:
+      properties:
+        activity:
+          $ref: '#/components/schemas/ConversationActivityResponse'
+          description: A chat request's pending approval or input activity, the shape
+            the conversation timeline uses.
+        firstAskedAt:
+          format: date-time
+          type: string
+        gone:
+          description: 'The worker ended: the question takes no answer, only a move
+            to resolved.'
+          type: boolean
+        issue:
+          type: integer
+        key:
+          description: 'Names the question within its session: ni:<hash> for a needs-input
+            note, chat:<requestId> for a chat request.'
+          type: string
+        kind:
+          enum:
+          - needs_input
+          - chat_approval
+          - chat_input
+          type: string
+        lastAskedAt:
+          format: date-time
+          type: string
+        projectId:
+          type: string
+        question:
+          description: The latest note as the worker wrote it, or the chat request's
+            summary.
+          type: string
+        repeatCount:
+          description: How many times the worker asked it since it was last closed;
+            1 for a chat request.
+          type: integer
+        requestId:
+          description: A chat request's provider request id.
+          type: string
+        sessionId:
+          type: string
+        taskId:
+          type: string
+      required:
+      - key
+      - kind
+      - projectId
+      - sessionId
+      - taskId
+      - issue
+      - question
+      - repeatCount
+      - firstAskedAt
+      - lastAskedAt
+      - gone
+      type: object
+    LadoAskWorkerResponse:
+      properties:
+        activity:
+          description: The session's activity state.
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        displayName:
+          type: string
+        harness:
+          type: string
+        isTerminated:
+          type: boolean
+        issue:
+          description: The task's issue number; 0 when there is none.
+          type: integer
+        live:
+          description: False once the session ended or its agent exited; its open
+            questions are then gone.
+          type: boolean
+        sessionId:
+          type: string
+        taskId:
+          description: The worker's LADO task; empty when LADO cannot tell.
+          type: string
+        updatedAt:
+          format: date-time
+          type: string
+      required:
+      - sessionId
+      - displayName
+      - harness
+      - activity
+      - isTerminated
+      - live
+      - createdAt
+      - updatedAt
+      - taskId
+      - issue
       type: object
     LadoAutomationAccessResponse:
       properties:
@@ -47494,6 +47896,19 @@ components:
           type: string
       required:
       - state
+      type: object
+    ResolveLadoAskRequest:
+      properties:
+        key:
+          type: string
+        projectId:
+          type: string
+        sessionId:
+          type: string
+      required:
+      - projectId
+      - sessionId
+      - key
       type: object
     ResolveLadoSetupDriftRequest:
       properties:

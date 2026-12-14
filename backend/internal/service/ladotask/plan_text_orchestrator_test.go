@@ -162,3 +162,34 @@ func TestLadoOrchestratorInstructionsGuardSentence(t *testing.T) {
 		}
 	}
 }
+
+// LADO fork (#129): a LADO worker's questions collect in the app's Ask tab,
+// where the developer answers them. The orchestrator points the developer
+// there in one line, neither restates nor answers them, may still relay an
+// answer the developer gives it, and never answers through pending_respond
+// or LADO's Ask APIs.
+func TestOrchestratorSectionPointsWorkerQuestionsToTheAskTab(t *testing.T) {
+	for _, want := range []string{
+		// The Worker questions item.
+		"- Worker questions: a LADO worker's needs-input questions and its chat approval and question requests collect, as the worker wrote them, in the Ask tab of the AO desktop app's right-hand panel, and the developer answers them there.",
+		"tell the developer in one line to look at the Ask tab; do not restate the question and do not guess an answer.",
+		"When the developer gives you the answer, you may pass it on with `ao lado relay` as above; a question answered through the relay closes in the Ask tab by itself.",
+		// The notice list.
+		"a worker question waiting in the Ask tab",
+		// The refusal.
+		"never by answering a worker's approval or question request with `pending_respond` or calling LADO's Ask answer and resolve APIs (`POST /api/v1/lado/asks/answer`, `POST /api/v1/lado/asks/resolve`)",
+	} {
+		if !strings.Contains(orchestratorSection, want) {
+			t.Fatalf("LADO orchestrator section lacks %q:\n%s", want, orchestratorSection)
+		}
+	}
+	// The Worker questions item sits under "What you do", and the refusal
+	// under "What you do not do".
+	do := strings.Index(orchestratorSection, "What you do.")
+	doNot := strings.Index(orchestratorSection, "What you do not do.")
+	item := strings.Index(orchestratorSection, "- Worker questions:")
+	refusal := strings.Index(orchestratorSection, "`pending_respond`")
+	if do < 0 || doNot < 0 || item < do || item > doNot || refusal < doNot {
+		t.Fatalf("Ask tab items out of place: do=%d doNot=%d item=%d refusal=%d", do, doNot, item, refusal)
+	}
+}

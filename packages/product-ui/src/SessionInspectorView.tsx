@@ -54,10 +54,13 @@ const INSPECTOR_TELEMETRY_NAMES: Record<InspectorPanel, string> = {
 	task: "background_tasks",
 	computerUse: "computer_use",
 	pr: "pr",
+	// LADO fork: the Ask tab, a local LADO project's open worker questions (#129).
+	ask: "lado_ask",
 };
 
 /** The kinds of panel the inspector can show. */
-export type InspectorPanel = "summary" | "reviews" | "browser" | "device" | "sideChat" | "subagents" | "files" | "artifacts" | "canvas" | "task" | "computerUse" | "pr";
+// LADO fork: "ask" is a local LADO project's Ask list (#129).
+export type InspectorPanel = "summary" | "reviews" | "browser" | "device" | "sideChat" | "subagents" | "files" | "artifacts" | "canvas" | "task" | "computerUse" | "pr" | "ask";
 /** A tab's id: a panel, or one pull request's own tab (`pr:<url>`), so several can be open at once. */
 export type InspectorView = InspectorPanel | `pr:${string}`;
 
@@ -227,6 +230,7 @@ export function SessionInspectorShellView({
 	activeView,
 	ariaLabel,
 	artifactsView,
+	askView,
 	browserPoppedOut,
 	browserView,
 	closeTabLabel,
@@ -263,6 +267,8 @@ export function SessionInspectorShellView({
 	activeView: InspectorView;
 	ariaLabel: string;
 	artifactsView?: ReactNode;
+	/** LADO fork: the Ask tab, a local LADO project's open worker questions (#129). */
+	askView?: ReactNode;
 	browserPoppedOut: boolean;
 	browserView?: ReactNode;
 	closeTabLabel?: (label: string) => string;
@@ -723,7 +729,8 @@ export function SessionInspectorShellView({
 					launcherOpen && "flex flex-col overflow-y-auto p-0",
 					!launcherOpen && activeKind !== "browser" && activeKind !== "files" && activeKind !== "sideChat" && activeKind !== "subagents" && activeKind !== "artifacts" && activeKind !== "canvas" && activeKind !== "task" && activeKind !== "device" && activeKind !== "computerUse" && activeKind !== "pr" && inspectorScrollableBodyClass,
 					// Read-only details opt out of the app-wide `user-select: none` so they can be copied.
-					!launcherOpen && (activeKind === "summary" || activeKind === "reviews" || activeKind === "pr") && "select-text",
+					// LADO fork: a worker's question in the Ask tab can be copied too (#129).
+					!launcherOpen && (activeKind === "summary" || activeKind === "reviews" || activeKind === "pr" || activeKind === "ask") && "select-text",
 					// The PR view scrolls itself, under its own sticky tabs.
 					!launcherOpen && (activeKind === "sideChat" || activeKind === "subagents" || activeKind === "artifacts" || activeKind === "canvas" || activeKind === "task" || activeKind === "device" || activeKind === "computerUse" || activeKind === "pr") && "p-0 overflow-hidden",
 					!launcherOpen && activeView === "browser" &&
@@ -798,6 +805,8 @@ export function SessionInspectorShellView({
 						{activeView === "task" ? taskView : null}
 						{activeView === "computerUse" ? computerUseView : null}
 						{activeKind === "pr" ? prView : null}
+						{/* LADO fork: the Ask tab's body (#129). */}
+						{activeView === "ask" ? askView : null}
 					</>
 				)}
 			</div>

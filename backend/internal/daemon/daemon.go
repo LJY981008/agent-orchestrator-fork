@@ -998,9 +998,14 @@ func Run(buildVersion string) (retErr error) {
 			reportCoordinator.Wake()
 		}
 	}})
+	// LADO fork: the Ask list (issue #129) reads the workers' questions and
+	// turns their needs-input reports into one-line notices for the
+	// orchestrator.
+	ladoAsk := wireLadoAsk(store, sessMgr, chatSvc, ladoResponseLanguage(cfg, log), log)
 	reportCoordinator = reportsvc.NewCoordinator(reportsvc.CoordinatorDeps{
 		Store:    store,
 		Delivery: reportSemanticDelivery{chat: chatSvc, sessions: reportSessions, store: store},
+		Brief:    ladoAsk.ReportBrief, // LADO fork: the Ask list's one-line notice (issue #129)
 	})
 	chatSvc.SetReportCoordinator(reportCoordinator)
 	// The user's messages to a bot reach it on current repo copies and a
@@ -1598,6 +1603,7 @@ func Run(buildVersion string) (retErr error) {
 		LadoStageAgents:    ladoStageAgents,
 		LadoChatRetention:  ladoChatRetention,
 		LadoUpstreamSync:   ladoUpstreamSync,
+		LadoAsk:            ladoAsk, // LADO fork: the Ask list (issue #129)
 		LadoPresence:       newLadoPresence(browserRuntimeToken, os.Getenv(browserruntime.RuntimeTokenStdinEnv) == "1", log),
 		AgentAuth:          agentAuthSvc,
 		AgentMCP: agentmcp.New(agentmcp.Deps{

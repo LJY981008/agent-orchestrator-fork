@@ -1164,6 +1164,7 @@ above.
   `inspector_summary`, `inspector_reviews`, `inspector_browser`,
   `inspector_device`, `inspector_computer_use`, `inspector_files`, `inspector_artifacts`, `inspector_canvas`, `inspector_side_chat`,
   `inspector_subagents`, `inspector_background_tasks`, `cmdk`,
+  `inspector_lado_ask` (the LADO fork's Ask tab),
   `notifications_panel`, `archive_modal`,
   `model_picker`, `slash_menu`, `mention_menu`, `split_view`, `terminal`,
   `onboarding`, `toast`, or a settings page: `settings_general`,
@@ -1315,7 +1316,8 @@ label:
 - Inspector tabs: `inspector.tab_summary`, `inspector.tab_reviews`,
   `inspector.tab_browser`, `inspector.tab_device`, `inspector.tab_computer_use`, `inspector.tab_files`, `inspector.tab_artifacts`, `inspector.tab_canvas`,
   `inspector.tab_side_chat`, `inspector.tab_subagents`,
-  `inspector.tab_background_tasks`, `inspector.tab_pr`
+  `inspector.tab_background_tasks`, `inspector.tab_pr`,
+  `inspector.tab_lado_ask` (the LADO fork's Ask tab)
 - Inspector contents: `inspector.pr_link`,
   `inspector.comment_send_to_agent`, `inspector.comment_resolve`,
   `inspector.comment_view_in_file`, `inspector.review_send_to_agent`,

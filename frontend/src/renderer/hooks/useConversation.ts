@@ -3290,7 +3290,8 @@ function toMessage(wire: WireMessage): ConversationMessage {
 	};
 }
 
-function toActivity(wire: WireActivity): ConversationActivity {
+// LADO fork: exported for the Ask tab's chat requests (#129, lib/lado-asks.ts).
+export function toActivity(wire: WireActivity): ConversationActivity {
 	const detail = (wire.detail ?? {}) as Record<string, unknown>;
 	return {
 		kind: "activity",
