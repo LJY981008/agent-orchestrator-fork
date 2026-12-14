@@ -199,7 +199,7 @@
 
 **테스트.** `TestSkillSharingLeavesLadoSessionsOut`(`session_manager/lado_skill_bridge_test.go`).
 
-## 4. Ask — Workers "Needs you"(#9710) ↔ #129 Ask 목록 (문서만)
+## 4. Ask — Workers "Needs you"(#9710) ↔ #129 Ask 목록
 
 **upstream 동작.** `frontend/src/renderer/lib/worker-groups.ts:57` `classifyWorker` 는 오케스트레이터 자식 세션을 다음 상태일 때 `needs_you` 로 묶는다: needs_input, blocked, CI 실패, 변경 요청, 충돌, 시작 실패, capacity 대기.
 
@@ -210,9 +210,9 @@
 
 **조사 결과.** 지금은 겹쳐 도는 코드가 없다. 대신 "Needs you" 묶음이 #129 가 하려던 일의 일부를 한다.
 
-**결정: #129 재계획이 정한다(이번에는 코드 변경 없음).** #129 를 다시 계획할 때, 새 패널보다 "Needs you" 묶음에 LADO 워커와 대기 이유를 더하는 쪽을 먼저 검토한다.
+**결정(#129 계획 2판에서 정함): upstream 목록을 재사용한다([ADR 0019](adr/0019-ask-list.md)).** 새 패널을 만들지 않는다. inspector 모듈 탭에 `ask` 하나를 더하고, 본문은 upstream `OrchestratorChildrenSection` 에 선택 prop `source` 를 넘겨 그 프로젝트의 LADO 워커(실행·파트·merge·integration)를 그린다. 질문이 열린 워커는 status 를 `needs_input` 으로 넘겨 `classifyWorker` 가 손대지 않고 Needs you 로 묶고, 행 아래(`rowDetail`)에 질문 원문과 답 입력을 그린다. `worker-groups.ts` 는 고치지 않는다. 끝난 워커는 upstream 이 접힌 Done 으로 보내므로, 그 질문은 목록 위의 늘 펼친 'Worker ended' 절에 따로 그린다. LADO 카드 상태(계획·통합 승인, `account_limited`)는 Ask 에 넣지 않는다(보드 레인이 맡는다).
 
-**이유.** #129 는 따로 다시 계획하기로 했다. 같은 일을 두 화면에서 하지 않으려면 upstream 묶음을 먼저 따져야 한다.
+**이유.** 같은 일을 두 화면에서 하지 않는다. upstream 파일에는 이음새(`source` prop, 탭 id, 보고 Brief 훅)만 넣어 다음 동기화의 충돌을 줄인다.
 
 ## 통합 검수
 
@@ -228,5 +228,5 @@
 
 - [#161](https://github.com/LJY981008/agent-orchestrator-fork/issues/161) — 사용 한도 계정 이동이 켜져 있고 다른 계정에 여유가 있을 때 LADO 새 워커·계획 워커 대기(`ladoqueue/launch_hold.go`, `ladotask/planworker_hold.go`, `ladowatch.LaunchAccountLimit`)를 어떻게 할지 정한다.
 - [#162](https://github.com/LJY981008/agent-orchestrator-fork/issues/162) — LADO 모드에서 Connectors 탭 목록과 LADO 가 채택해 세션에 넣는 도구 서버의 차이, 원격 MCP 로그인이 LADO 홈에 닿는지(#119 와 함께).
-- #129 — "Needs you" 묶음을 먼저 검토한다(4절).
+- #129 — 반영함: Ask 탭이 upstream Workers 목록을 재사용한다(4절, ADR 0019).
 - 정하지 않은 것: LADO 알림을 휴대폰 push 에도 보낼지(이번에는 웹훅만).
