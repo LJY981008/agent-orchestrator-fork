@@ -340,4 +340,67 @@ describe("OrchestratorChildrenSection", () => {
 		expect(working.length + idle.length + Number(done.textContent?.replace(/\D/g, ""))).toBe(66);
 		expect(screen.getByText("66")).toBeInTheDocument();
 	});
+
+	// LADO fork: another source of workers, for a local LADO project's Ask tab (#129).
+	describe("with a source", () => {
+		const localSession = { id: "orch-local", workspaceId: "project-1", kind: "orchestrator" } as unknown as WorkspaceSession;
+		const sourceWorkers = () => [
+			childView({ id: "w-ask", title: "lado-part", status: "needs_input", activity: { state: "waiting_input", lastActivityAt: "" } }),
+			childView({ id: "w-busy", title: "lado-other" }),
+		];
+		const renderWithSource = (source: Parameters<typeof OrchestratorChildrenSection>[0]["source"]) =>
+			renderSection(<OrchestratorChildrenSection session={localSession} source={source} />);
+
+		test("lists the source's workers instead of the cloud query, Needs you first, with each row's detail", () => {
+			childrenQuery.data = [childView({ id: "cloud", title: "cloud-worker" })];
+			renderWithSource({
+				query: { data: sourceWorkers(), isLoading: false, isError: false },
+				rowDetail: (child) => (child.id === "w-ask" ? <p data-testid="ask-detail">Which base branch?</p> : null),
+			});
+			expect(screen.queryByText("cloud-worker")).not.toBeInTheDocument();
+			const needsYou = screen.getByTestId("worker-group-needs_you");
+			expect(within(needsYou).getByText("lado-part")).toBeInTheDocument();
+			expect(within(needsYou).getByTestId("ask-detail")).toHaveTextContent("Which base branch?");
+			expect(within(screen.getByTestId("worker-group-working")).getByText("lado-other")).toBeInTheDocument();
+			// The detail sits outside the row's button, so it can hold its own fields and buttons.
+			expect(row(/^lado-part,/)).not.toContainElement(screen.getByTestId("ask-detail"));
+			expect(document.querySelectorAll("[data-worker-detail]")).toHaveLength(1);
+		});
+
+		test("shows the source's loading and error states", () => {
+			childrenQuery.data = [childView({})];
+			const { rerender } = renderWithSource({ query: { data: undefined, isLoading: true, isError: false } });
+			expect(screen.getByRole("status", { name: "Loading workers…" })).toBeInTheDocument();
+			rerender(
+				<TooltipProvider>
+					<OrchestratorChildrenSection session={localSession} source={{ query: { data: undefined, isLoading: false, isError: true } }} />
+				</TooltipProvider>,
+			);
+			expect(screen.getByRole("status")).toHaveTextContent("Workers are unavailable right now.");
+		});
+
+		test("hides the cloud-only actions and telemetry but still opens the worker", async () => {
+			const user = userEvent.setup();
+			renderWithSource({ query: { data: sourceWorkers(), isLoading: false, isError: false } });
+			expect(screen.queryByRole("button", { name: /^Send .* a message$/ })).not.toBeInTheDocument();
+
+			await user.click(screen.getByRole("button", { name: "Actions for lado-part" }));
+			expect(await screen.findByRole("menuitem", { name: /^Open session/ })).toBeInTheDocument();
+			expect(screen.queryByRole("menuitem", { name: /^Send message/ })).not.toBeInTheDocument();
+			expect(screen.queryByRole("menuitem", { name: "Kill worker…" })).not.toBeInTheDocument();
+			await user.keyboard("{Escape}");
+
+			row(/^lado-part,/).focus();
+			await user.keyboard("m");
+			expect(screen.queryByRole("textbox", { name: "Message lado-part" })).not.toBeInTheDocument();
+
+			await user.click(screen.getByText("lado-part"));
+			expect(navigate).toHaveBeenCalledWith({
+				to: "/projects/$projectId/sessions/$sessionId",
+				params: { projectId: "project-1", sessionId: "w-ask" },
+			});
+			const cloudEvents = captureRendererEvent.mock.calls.filter((call) => String(call[0]).startsWith("ao.renderer.cloud_"));
+			expect(cloudEvents).toEqual([]);
+		});
+	});
 });
