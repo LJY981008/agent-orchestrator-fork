@@ -3698,6 +3698,33 @@ func aoActionStatusSettled(status domain.ActivityStatus) bool {
 	}
 }
 
+// settledInteractionReplay reports whether a pending approval or question is a
+// replay of a request that already settled in the same turn (LADO #105). The
+// request id path below keeps an answered or failed question as it is (#7944);
+// this applies the same rule to requests that carry a provider item — ACP
+// approvals and every Codex approval or question. The provider got the answer
+// before AO marked the row resolved, and a failed row belongs to a turn a dead
+// controller failed, where the dock never shows it, so reopening either would
+// only leave the session blocked on a request nobody can answer.
+//
+// A replay arrives in the row's turn or with no turn at all. A pending request
+// from another turn is not a replay: a restarted Codex app-server numbers its
+// JSON-RPC ids from the start again, so a reused id there is a new request, and
+// dropping it would also drop the blocked signal that tells a person to look.
+func settledInteractionReplay(
+	row gen.ConversationActivity,
+	activity domain.ConversationActivity,
+	incomingTurn sql.NullString,
+) bool {
+	if activity.Kind != domain.ActivityKindApproval && activity.Kind != domain.ActivityKindUserInput {
+		return false
+	}
+	if activity.Status != domain.ActivityStatusPending || !aoActionStatusSettled(row.Status) {
+		return false
+	}
+	return !incomingTurn.Valid || (row.TurnID.Valid && row.TurnID.String == incomingTurn.String)
+}
+
 // UpsertActivity records or updates a non-message timeline entry.
 // A running ao_action does not replace a completed, failed, cancelled, or
 // resolved row. The admission write and the terminal callback take this lock
@@ -3723,6 +3750,9 @@ func (s *Store) UpsertActivity(
 			if activity.Kind == domain.ActivityKindAOAction &&
 				activity.Status == domain.ActivityStatusRunning &&
 				aoActionStatusSettled(row.Status) {
+				return nil
+			}
+			if settledInteractionReplay(row, activity, s.turnIDFor(ctx, conversationID, providerTurnID)) {
 				return nil
 			}
 			if settleErr := q.SettleConversationActivity(ctx,
