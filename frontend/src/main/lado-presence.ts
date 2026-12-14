@@ -2054,8 +2054,42 @@ function headLines(t: Translate, verified: VerifiedSubject, excerpts: DbExcerpts
 			total: counted.length,
 		}),
 		...dbFileLines(t, verified, excerpts),
+		...runEvidenceLine(t, verified),
 		...verified.items.filter((item) => item.outcome === "confirm").map((item) => confirmLine(t, item)),
 	];
+}
+
+// LADO fork: the run evidence the worker reported for the head (#123), from
+// the evidence item's details.run, in one line marked as the worker's
+// report. The worker's words are cut to one cleaned line. A record from
+// before LADO read it, or a state LADO does not name, gets no line; it is
+// information only and holds nothing back.
+function runEvidenceLine(t: Translate, verified: VerifiedSubject): string[] {
+	const run = record(verified.items.find((item) => item.kind === "evidence")?.details.run);
+	if (!run) return [];
+	const words = (value: unknown) => (typeof value === "string" ? excerpt(value, MAX_EXAMPLE_CHARS) : "");
+	const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
+	const reason = words(run.reason);
+	switch (run.state) {
+		case "present":
+			return [
+				t("lado.presence.integration.runEvidencePresent", {
+					skill: words(run.skill) || "—",
+					steps: count(run.steps),
+					artifacts: count(run.artifacts),
+				}),
+			];
+		case "none":
+			return [reason ? t("lado.presence.integration.runEvidenceNoneReason", { reason }) : t("lado.presence.integration.runEvidenceNone")];
+		case "not_applicable":
+			return [
+				reason
+					? t("lado.presence.integration.runEvidenceNotApplicableReason", { reason })
+					: t("lado.presence.integration.runEvidenceNotApplicable"),
+			];
+		default:
+			return [];
+	}
 }
 
 // The SQL files a head's db_changes item names (#97), each with its phase and

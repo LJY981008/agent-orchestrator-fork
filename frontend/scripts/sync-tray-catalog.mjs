@@ -182,6 +182,13 @@ const KEYS = [
 	"lado.presence.integration.nextDbChanges",
 	"lado.presence.integration.nextDbChangesMany",
 	"lado.presence.integration.nextAfterDeploy",
+	// LADO fork: the run evidence the worker reported, in the integration
+	// confirmation (#123).
+	"lado.presence.integration.runEvidencePresent",
+	"lado.presence.integration.runEvidenceNone",
+	"lado.presence.integration.runEvidenceNoneReason",
+	"lado.presence.integration.runEvidenceNotApplicable",
+	"lado.presence.integration.runEvidenceNotApplicableReason",
 	// LADO fork: changing a LADO mode project's automation's extra
 	// allowances (#135).
 	"lado.presence.automationAllowances.title",
