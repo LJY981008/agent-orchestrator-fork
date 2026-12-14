@@ -63,14 +63,25 @@ WHERE c.scope = 'session'
   AND c.session_id = ?1
   AND m.role = 'user'
   AND (m.origin = 'human' OR m.authored_by_user = 1)
+  AND m.text NOT LIKE ?2
+  AND m.text NOT LIKE ?3
 ORDER BY m.created_at DESC, m.sequence DESC
 LIMIT 1
 `
 
+type LatestLadoAskUserMessageAtParams struct {
+	SessionID          *domain.SessionID
+	AskAnswerPattern   string
+	AskAnswerPatternEn string
+}
+
 // When the developer last wrote to a session's chat: a user message from a
-// human or one sent in the developer's name.
-func (q *Queries) LatestLadoAskUserMessageAt(ctx context.Context, sessionID *domain.SessionID) (time.Time, error) {
-	row := q.db.QueryRowContext(ctx, latestLadoAskUserMessageAt, sessionID)
+// human or one sent in the developer's name, leaving out the answers the Ask
+// list sent itself (their text starts with one of its head lines, which the
+// caller passes as LIKE prefix patterns: the heads are not ASCII and hold
+// no LIKE wildcard).
+func (q *Queries) LatestLadoAskUserMessageAt(ctx context.Context, arg LatestLadoAskUserMessageAtParams) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, latestLadoAskUserMessageAt, arg.SessionID, arg.AskAnswerPattern, arg.AskAnswerPatternEn)
 	var created_at time.Time
 	err := row.Scan(&created_at)
 	return created_at, err
