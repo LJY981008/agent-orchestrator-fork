@@ -182,7 +182,7 @@ func TestReadOnlyAutomationGateAdmitsAndRefusesThroughTheStore(t *testing.T) {
 
 	audit := domain.LadoAuditEvent{Actor: "api", At: f.base}
 	for _, id := range []domain.AutomationID{"auto-lado", "auto-plain"} {
-		if _, err := f.store.SetLadoAutomationAccess(ctx, id, domain.LadoAutomationWrites, audit); err != nil {
+		if _, err := f.store.SetLadoAutomationAccess(ctx, id, domain.LadoAutomationWrites, nil, audit); err != nil {
 			t.Fatalf("SetLadoAutomationAccess(%s): %v", id, err)
 		}
 	}
@@ -266,7 +266,7 @@ func TestAutomationGateWiringFailsRefusedRuns(t *testing.T) {
 	ctx := context.Background()
 	f := newReadOnlyAutomationFixture(t)
 	f.automation(t, "lado", "auto-writes", false)
-	if _, err := f.store.SetLadoAutomationAccess(ctx, "auto-writes", domain.LadoAutomationWrites, domain.LadoAuditEvent{Actor: "api", At: f.base}); err != nil {
+	if _, err := f.store.SetLadoAutomationAccess(ctx, "auto-writes", domain.LadoAutomationWrites, nil, domain.LadoAuditEvent{Actor: "api", At: f.base}); err != nil {
 		t.Fatalf("SetLadoAutomationAccess: %v", err)
 	}
 	now := f.base.Add(time.Hour)

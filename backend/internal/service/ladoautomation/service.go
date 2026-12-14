@@ -45,7 +45,7 @@ type Store interface {
 	// LadoAutomationAccess is read_only with no allowances for an
 	// automation without a row.
 	LadoAutomationAccess(ctx context.Context, id domain.AutomationID) (domain.LadoAutomationAccessRecord, error)
-	SetLadoAutomationAccess(ctx context.Context, id domain.AutomationID, access domain.LadoAutomationAccess, audit domain.LadoAuditEvent) (bool, error)
+	SetLadoAutomationAccess(ctx context.Context, id domain.AutomationID, access domain.LadoAutomationAccess, proof *domain.LadoPresenceProof, audit domain.LadoAuditEvent) (bool, error)
 	// SetLadoAutomationAllowances fails with
 	// domain.ErrLadoAutomationAllowancesChanged when the stored list no
 	// longer hashes to base, and domain.ErrLadoPresenceReplayed for a proof
@@ -118,7 +118,7 @@ func (s *Service) SetAccess(ctx context.Context, id domain.AutomationID, access 
 	}
 	// The route needs no presence, so whoever called it is the actor.
 	audit := domain.LadoAuditEvent{At: s.deps.Now(), Actor: "api"}
-	if _, err := s.deps.Store.SetLadoAutomationAccess(ctx, id, access, audit); err != nil {
+	if _, err := s.deps.Store.SetLadoAutomationAccess(ctx, id, access, nil, audit); err != nil {
 		s.deps.Log.Error("LADO could not save an automation's access", "automation", id, "err", err)
 		return View{}, apierr.Internal(CodeUpdateFailed, "Failed to save the automation's access")
 	}
