@@ -1,7 +1,8 @@
 package sessionmanager
 
-// LADO fork: the launch environment of a read-only automation session in a
-// project in LADO mode (issue #135, lado_readonly_automation.go).
+// LADO fork: the launch environment of an automation session in a project in
+// LADO mode, read-only (issue #135) or worker (issue #164),
+// lado_readonly_automation.go.
 
 import (
 	"context"
@@ -18,11 +19,12 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/sqlitetest"
 )
 
-// launchingWorkGate is a gate that answers LaunchReadOnlyAutomation from its
+// launchingWorkGate is a gate that answers LaunchLadoAutomation from its
 // maps and records each launch it was asked for.
 type launchingWorkGate struct {
 	recordingWorkGate
 	readOnly   map[domain.SessionID]bool
+	worker     map[domain.SessionID]bool
 	allowances map[domain.SessionID][]domain.LadoAutomationAllowance
 	launches   []domain.SessionID
 	err        error
@@ -32,18 +34,24 @@ type launchingWorkGate struct {
 // interface, which is asserted at run time.
 var _ ladoAutomationLauncher = (*launchingWorkGate)(nil)
 
-func (g *launchingWorkGate) LaunchReadOnlyAutomation(_ context.Context, id domain.SessionID) ([]domain.LadoAutomationAllowance, bool, error) {
+func (g *launchingWorkGate) LaunchLadoAutomation(_ context.Context, id domain.SessionID) (domain.LadoAutomationAccess, []domain.LadoAutomationAllowance, bool, error) {
 	if g.err != nil {
-		return nil, false, g.err
+		return "", nil, false, g.err
+	}
+	if g.worker[id] {
+		g.launches = append(g.launches, id)
+		return domain.LadoAutomationWorker, nil, true, nil
 	}
 	if !g.readOnly[id] {
-		return nil, false, nil
+		return "", nil, false, nil
 	}
 	g.launches = append(g.launches, id)
-	return g.allowances[id], true, nil
+	return domain.LadoAutomationReadOnly, g.allowances[id], true, nil
 }
 
-var ladoAutomationMarks = []string{domain.LadoReadOnlyAutomationEnv, domain.LadoAutomationArtifactDirEnv, domain.LadoAutomationAllowancesEnv}
+var ladoAutomationMarks = []string{
+	domain.LadoReadOnlyAutomationEnv, domain.LadoAutomationArtifactDirEnv, domain.LadoAutomationAllowancesEnv, domain.LadoWorkerAutomationEnv,
+}
 
 // A read-only automation's Claude Code launch is marked, with its artifact
 // folder and its allowances as JSON ("[]" by default), even when LADO manages
@@ -53,7 +61,7 @@ func TestApplyLadoSetupHomeMarksReadOnlyAutomations(t *testing.T) {
 	ctx := context.Background()
 	claude := claudeagent.New()
 	st := newFakeStore()
-	for _, id := range []domain.SessionID{"auto-1", "auto-2", "s-1"} {
+	for _, id := range []domain.SessionID{"auto-1", "auto-2", "auto-w", "s-1"} {
 		st.sessions[id] = domain.SessionRecord{ID: id, ProjectID: "mer", Kind: domain.KindWorker}
 	}
 	dataDir := t.TempDir()
@@ -69,6 +77,7 @@ func TestApplyLadoSetupHomeMarksReadOnlyAutomations(t *testing.T) {
 			domain.LadoReadOnlyAutomationEnv:    "1",
 			domain.LadoAutomationAllowancesEnv:  `[{"kind":"command","value":"git push"}]`,
 			domain.LadoAutomationArtifactDirEnv: "/elsewhere",
+			domain.LadoWorkerAutomationEnv:      "1",
 		}
 	}
 
@@ -83,6 +92,7 @@ func TestApplyLadoSetupHomeMarksReadOnlyAutomations(t *testing.T) {
 
 	gate := &launchingWorkGate{
 		readOnly:   map[domain.SessionID]bool{"auto-1": true, "auto-2": true},
+		worker:     map[domain.SessionID]bool{"auto-w": true},
 		allowances: map[domain.SessionID][]domain.LadoAutomationAllowance{"auto-1": list},
 	}
 	m.SetWorkGate(gate)
@@ -113,6 +123,26 @@ func TestApplyLadoSetupHomeMarksReadOnlyAutomations(t *testing.T) {
 	if _, ok := env[domain.LadoKnowledgeGardenerEnv]; ok {
 		t.Error("auto-1 kept the gardener mark")
 	}
+	if _, ok := env[domain.LadoWorkerAutomationEnv]; ok {
+		t.Error("the read-only auto-1 kept the worker automation mark")
+	}
+
+	// Issue #164: a worker automation gets its own mark and loses every
+	// read-only mark, the plan worker's included.
+	env = inherited()
+	env[domain.LadoPlanWorkerEnv] = "1"
+	if err := m.applyLadoSetupHome(ctx, claude, "auto-w", env); err != nil {
+		t.Fatal(err)
+	}
+	if env[domain.LadoWorkerAutomationEnv] != "1" {
+		t.Errorf("auto-w %s = %q, want 1", domain.LadoWorkerAutomationEnv, env[domain.LadoWorkerAutomationEnv])
+	}
+	for _, key := range []string{domain.LadoPlanWorkerEnv, domain.LadoReadOnlyAutomationEnv, domain.LadoAutomationArtifactDirEnv,
+		domain.LadoAutomationAllowancesEnv, domain.LadoKnowledgeGardenerEnv} {
+		if _, ok := env[key]; ok {
+			t.Errorf("auto-w kept %s", key)
+		}
+	}
 
 	// No allowances: [].
 	env = inherited()
@@ -136,8 +166,8 @@ func TestApplyLadoSetupHomeMarksReadOnlyAutomations(t *testing.T) {
 	if env[domain.LadoPlanWorkerEnv] != "" {
 		t.Errorf("s-1 got %s", domain.LadoPlanWorkerEnv)
 	}
-	if len(gate.launches) != 2 || gate.launches[0] != "auto-1" || gate.launches[1] != "auto-2" {
-		t.Fatalf("launches %v, want auto-1 then auto-2", gate.launches)
+	if len(gate.launches) != 3 || gate.launches[0] != "auto-1" || gate.launches[1] != "auto-w" || gate.launches[2] != "auto-2" {
+		t.Fatalf("launches %v, want auto-1, auto-w then auto-2", gate.launches)
 	}
 
 	// A gate that cannot tell fails the launch instead of leaving the
@@ -211,6 +241,11 @@ func TestChatResumeOfAReadOnlyAutomationIsMarkedAndRecorded(t *testing.T) {
 	}
 	ladoSession := seedLadoAutomationChat(t, store, "lado", "auto-1", "run-1", t.TempDir(), now)
 	plainSession := seedLadoAutomationChat(t, store, "plain", "auto-2", "run-2", t.TempDir(), now)
+	workerSession := seedLadoAutomationChat(t, store, "lado", "auto-3", "run-3", t.TempDir(), now)
+	workerProof := &domain.LadoPresenceProof{Nonce: "nonce-w", Action: domain.LadoPresenceAutomationAccess, SubjectID: "auto-3", ExpiresAt: now.Add(time.Minute), UsedAt: now}
+	if _, err := store.SetLadoAutomationAccess(ctx, "auto-3", domain.LadoAutomationWorker, workerProof, domain.LadoAuditEvent{Actor: "human", At: now}); err != nil {
+		t.Fatalf("SetLadoAutomationAccess: %v", err)
+	}
 	list := []domain.LadoAutomationAllowance{{Kind: domain.LadoAllowanceHTTPGet, Value: "https://api.example.com/v1/"}}
 	proof := domain.LadoPresenceProof{Nonce: "nonce-1", Action: domain.LadoPresenceAutomationAllowances, SubjectID: "auto-1", ExpiresAt: now.Add(time.Minute), UsedAt: now}
 	if err := store.SetLadoAutomationAllowances(ctx, "auto-1", list, domain.LadoAutomationAllowancesSHA256(nil), proof, domain.LadoAuditEvent{Actor: "human", At: now}, now); err != nil {
@@ -248,6 +283,30 @@ func TestChatResumeOfAReadOnlyAutomationIsMarkedAndRecorded(t *testing.T) {
 	}
 	if !gate.ContinuableAutomationSession(ctx, ladoSession.ID) {
 		t.Fatal("the recorded session is not continuable")
+	}
+	if env[domain.LadoWorkerAutomationEnv] != "" {
+		t.Fatal("the read-only session got the worker automation mark")
+	}
+
+	// Issue #164: a worker automation resumes with its own mark alone and
+	// its launch recorded as worker.
+	if _, err := manager.ResumeAgentWithMode(ctx, workerSession.ID); err != nil {
+		t.Fatalf("ResumeAgentWithMode(worker): %v", err)
+	}
+	env = launcher.started[len(launcher.started)-1].Env
+	if env[domain.LadoWorkerAutomationEnv] != "1" {
+		t.Fatalf("worker controller env %s = %q, want 1", domain.LadoWorkerAutomationEnv, env[domain.LadoWorkerAutomationEnv])
+	}
+	for _, key := range []string{domain.LadoPlanWorkerEnv, domain.LadoReadOnlyAutomationEnv, domain.LadoAutomationAllowancesEnv, domain.LadoAutomationArtifactDirEnv} {
+		if _, ok := env[key]; ok {
+			t.Errorf("worker automation got %s", key)
+		}
+	}
+	if launch, found, err := store.LadoAutomationLaunch(ctx, workerSession.ID); err != nil || !found || launch.Access != domain.LadoAutomationWorker {
+		t.Fatalf("worker launch record = %+v, %v, %v; want worker", launch, found, err)
+	}
+	if gate.ReadOnlySession(ctx, workerSession.ID) {
+		t.Fatal("the worker automation session is read-only")
 	}
 
 	if _, err := manager.ResumeAgentWithMode(ctx, plainSession.ID); err != nil {
