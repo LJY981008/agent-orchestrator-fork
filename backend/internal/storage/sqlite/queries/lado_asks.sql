@@ -72,7 +72,10 @@ ORDER BY delivered_at, id;
 
 -- name: LatestLadoAskUserMessageAt :one
 -- When the developer last wrote to a session's chat: a user message from a
--- human or one sent in the developer's name.
+-- human or one sent in the developer's name, leaving out the answers the Ask
+-- list sent itself (their text starts with one of its head lines, which the
+-- caller passes as LIKE prefix patterns: the heads are not ASCII and hold
+-- no LIKE wildcard).
 SELECT m.created_at
 FROM conversation_messages AS m
 JOIN conversations AS c ON c.id = m.conversation_id
@@ -80,5 +83,7 @@ WHERE c.scope = 'session'
   AND c.session_id = sqlc.arg(session_id)
   AND m.role = 'user'
   AND (m.origin = 'human' OR m.authored_by_user = 1)
+  AND m.text NOT LIKE sqlc.arg(ask_answer_pattern)
+  AND m.text NOT LIKE sqlc.arg(ask_answer_pattern_en)
 ORDER BY m.created_at DESC, m.sequence DESC
 LIMIT 1;

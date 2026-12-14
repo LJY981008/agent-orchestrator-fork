@@ -176,3 +176,49 @@ func TestRealStoreAnswerAndClose(t *testing.T) {
 		t.Fatalf("brief = %q, %v", line, ok)
 	}
 }
+
+// An answer the Ask list sent is a developer message in the worker's chat, but
+// it answers only its own question: the worker's other open question neither
+// closes as "answered in the chat" nor starts counting its repeats again.
+func TestRealStoreAskAnswerKeepsOtherQuestionsOpen(t *testing.T) {
+	f := newRealFixture(t)
+	ctx := context.Background()
+	w1, conv1 := f.worker(t, execID)
+	f.messenger.onSend = func(id domain.SessionID, message string) {
+		if id != w1 {
+			t.Fatalf("sent to %s, want %s", id, w1)
+		}
+		f.seq++
+		f.exec(t, `INSERT INTO conversation_messages (id, conversation_id, sequence, revision, role, origin, text, created_at, updated_at,
+			authored_by_user) VALUES (?, ?, ?, 1, 'user', 'automation', ?, ?, ?, 1)`,
+			"m-ask", conv1, f.seq, message, f.now, f.now)
+	}
+	const other = "Which port should the service listen on?"
+	f.report(t, "r1", w1, domain.ReportNeedsInput, note, f.now.Add(-30*time.Minute))
+	f.report(t, "r2", w1, domain.ReportNeedsInput, other, f.now.Add(-20*time.Minute))
+
+	v, err := f.Answer(ctx, AnswerInput{ProjectID: project, SessionID: w1, Key: domain.LadoNeedsInputAskKey(note), Text: "Postgres"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.messenger.sent) != 1 {
+		t.Fatalf("sent = %+v", f.messenger.sent)
+	}
+	if len(v.Open) != 1 || v.Open[0].Key != domain.LadoNeedsInputAskKey(other) || v.Open[0].RepeatCount != 1 {
+		t.Fatalf("open = %+v", v.Open)
+	}
+	if len(v.Resolved) != 1 || v.Resolved[0].Outcome != domain.LadoAskAnswered || v.Resolved[0].Key != domain.LadoNeedsInputAskKey(note) {
+		t.Fatalf("resolved = %+v", v.Resolved)
+	}
+
+	// The worker asks the other question again after the answer: both asks count.
+	f.now = f.now.Add(time.Minute)
+	f.report(t, "r3", w1, domain.ReportNeedsInput, other, f.now)
+	v, err = f.List(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Open) != 1 || v.Open[0].RepeatCount != 2 || len(v.Resolved) != 1 {
+		t.Fatalf("view = open %+v, resolved %+v", v.Open, v.Resolved)
+	}
+}

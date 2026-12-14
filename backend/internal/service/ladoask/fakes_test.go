@@ -288,6 +288,9 @@ type fakeMessenger struct {
 	mu   sync.Mutex
 	sent []sent
 	err  error
+	// onSend, when set, records a sent message where the session's chat
+	// keeps it (the real-database tests store it as a developer message).
+	onSend func(id domain.SessionID, message string)
 }
 
 func (m *fakeMessenger) SendWithOptions(_ context.Context, id domain.SessionID, message string, _ *ports.SpawnAttachment, options ports.MessageDeliveryOptions) error {
@@ -297,6 +300,9 @@ func (m *fakeMessenger) SendWithOptions(_ context.Context, id domain.SessionID, 
 		return m.err
 	}
 	m.sent = append(m.sent, sent{session: id, message: message, options: options})
+	if m.onSend != nil {
+		m.onSend(id, message)
+	}
 	return nil
 }
 

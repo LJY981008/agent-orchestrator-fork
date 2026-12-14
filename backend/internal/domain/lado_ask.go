@@ -274,6 +274,14 @@ const (
 	ladoAskAnswerEn     = "Answer:"
 )
 
+// LadoAskAnswerHeads are the head lines LadoAskAnswerTextIn starts with, one
+// per language. A developer message that starts with one is an answer the Ask
+// list sent itself: it closes only the question its record names, never the
+// worker's other questions as "answered some other way".
+func LadoAskAnswerHeads() []string {
+	return []string{ladoAskAnswerHead, ladoAskAnswerHeadEn}
+}
+
 // LadoAskAnswerTextIn is the message an answer sends to the worker: a head
 // line, the first LadoAskQuoteMaxRunes characters of the question as a quote
 // and the answer.

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -295,6 +296,18 @@ func TestLadoAskUserMessagesAndRelays(t *testing.T) {
 	at, ok, err := f.s.LatestLadoAskUserMessageAt(ctx, worker)
 	if err != nil || !ok || !at.Equal(ladoAskAt.Add(time.Minute)) {
 		t.Fatalf("LatestLadoAskUserMessageAt = (%v, %v, %v), want the authored_by_user message's time", at, ok, err)
+	}
+
+	// The answers the Ask list sent itself are no developer message: they
+	// would close the worker's other questions.
+	for i, head := range domain.LadoAskAnswerHeads() {
+		f.seq++
+		f.exec(t, `INSERT INTO conversation_messages (id, conversation_id, sequence, revision, role, origin, text, created_at, updated_at,
+			authored_by_user) VALUES (?, ?, ?, 1, 'user', 'automation', ?, ?, ?, 1)`,
+			fmt.Sprintf("m-ask-%d", i), chat, f.seq, head+"\n\nquestion", ladoAskAt.Add(4*time.Minute), ladoAskAt.Add(4*time.Minute))
+	}
+	if at, ok, err := f.s.LatestLadoAskUserMessageAt(ctx, worker); err != nil || !ok || !at.Equal(ladoAskAt.Add(time.Minute)) {
+		t.Fatalf("LatestLadoAskUserMessageAt after Ask answers = (%v, %v, %v), want the earlier developer message's time", at, ok, err)
 	}
 
 	// The relays are written straight into the table: the raw connection

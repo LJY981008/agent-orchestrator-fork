@@ -142,3 +142,21 @@ func TestLadoAskAnswerValidate(t *testing.T) {
 		t.Error("audit actions")
 	}
 }
+
+// The store leaves the Ask list's own answers out of "the developer wrote to
+// the worker" with LIKE prefix patterns of these heads, so each answer must
+// start with its head and no head may hold a LIKE wildcard.
+func TestLadoAskAnswerHeads(t *testing.T) {
+	heads := LadoAskAnswerHeads()
+	if len(heads) != 2 {
+		t.Fatalf("heads = %q, want one per language", heads)
+	}
+	for i, lang := range []LadoResponseLanguage{LadoResponseLanguageKorean, "en"} {
+		if text := LadoAskAnswerTextIn(lang, "q", "a"); !strings.HasPrefix(text, heads[i]) {
+			t.Errorf("answer in %q = %q, want it to start with %q", lang, text, heads[i])
+		}
+		if strings.ContainsAny(heads[i], `%_\`) {
+			t.Errorf("head %q holds a LIKE wildcard", heads[i])
+		}
+	}
+}

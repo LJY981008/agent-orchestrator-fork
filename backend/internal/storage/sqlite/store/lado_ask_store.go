@@ -160,9 +160,16 @@ func (s *Store) LadoAskRelaysDelivered(ctx context.Context, project domain.Proje
 
 // LatestLadoAskUserMessageAt returns when the developer last wrote to a
 // session's chat: the newest user message from a human or sent in the
-// developer's name (authored_by_user). It reports false when there is none.
+// developer's name (authored_by_user), leaving out the answers the Ask list
+// sent itself (domain.LadoAskAnswerHeads), which must not close the worker's
+// other questions. It reports false when there is none.
 func (s *Store) LatestLadoAskUserMessageAt(ctx context.Context, session domain.SessionID) (time.Time, bool, error) {
-	at, err := s.qr.LatestLadoAskUserMessageAt(ctx, &session)
+	heads := domain.LadoAskAnswerHeads()
+	at, err := s.qr.LatestLadoAskUserMessageAt(ctx, gen.LatestLadoAskUserMessageAtParams{
+		SessionID:          &session,
+		AskAnswerPattern:   heads[0] + "%",
+		AskAnswerPatternEn: heads[1] + "%",
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, false, nil
 	}
