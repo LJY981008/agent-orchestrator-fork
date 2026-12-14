@@ -7,7 +7,9 @@ package claudeacp
 // passes to the Claude Agent SDK. AO's hook command decides each tool call
 // as well, so a prompt never waits for a person. A read-only automation
 // session of a project in LADO mode (#135) carries the plan worker's mark too
-// and gets its own lists.
+// and gets its own lists. A worker automation session (#164) keeps its
+// allowed tools as AO gives them and gets only a list of refused tools, a
+// second line behind the hook's guard.
 
 import (
 	"slices"
@@ -19,9 +21,34 @@ import (
 // withLadoPlanWorkerTools adds a plan worker's tool lists to meta; any other
 // session's meta comes back as it is.
 func withLadoPlanWorkerTools(cfg acpdriver.LaunchConfig, meta map[string]any) map[string]any {
-	if cfg.Env[domain.LadoPlanWorkerEnv] != "1" && cfg.Env[domain.LadoReadOnlyAutomationEnv] != "1" {
+	readOnly := cfg.Env[domain.LadoPlanWorkerEnv] == "1" || cfg.Env[domain.LadoReadOnlyAutomationEnv] == "1"
+	if !readOnly && cfg.Env[domain.LadoWorkerAutomationEnv] != "1" {
 		return meta
 	}
+	options := ladoClaudeCodeOptions(&meta)
+	if !readOnly {
+		// Issue #164: a worker automation keeps AO's allowed tools and gets
+		// its refused tools on top of any the meta already names.
+		disallowed, _ := options["disallowedTools"].([]string)
+		disallowed = append([]string(nil), disallowed...)
+		for _, tool := range domain.LadoWorkerAutomationDisallowedTools {
+			if !slices.Contains(disallowed, tool) {
+				disallowed = append(disallowed, tool)
+			}
+		}
+		options["disallowedTools"] = disallowed
+		return meta
+	}
+	allowed, disallowed := ladoPlanWorkerToolLists(cfg)
+	options["allowedTools"] = allowed
+	options["disallowedTools"] = disallowed
+	return meta
+}
+
+// ladoClaudeCodeOptions returns meta's claudeCode.options, making each level
+// it lacks.
+func ladoClaudeCodeOptions(metaRef *map[string]any) map[string]any {
+	meta := *metaRef
 	if meta == nil {
 		meta = map[string]any{}
 	}
@@ -35,10 +62,8 @@ func withLadoPlanWorkerTools(cfg acpdriver.LaunchConfig, meta map[string]any) ma
 		options = map[string]any{}
 		claudeCode["options"] = options
 	}
-	allowed, disallowed := ladoPlanWorkerToolLists(cfg)
-	options["allowedTools"] = allowed
-	options["disallowedTools"] = disallowed
-	return meta
+	*metaRef = meta
+	return options
 }
 
 // ladoPlanWorkerToolLists are a marked session's tool lists. A read-only
