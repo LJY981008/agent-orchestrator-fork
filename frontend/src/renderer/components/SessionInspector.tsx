@@ -6,7 +6,7 @@ import { GitHubIcon } from "./GitHubIcon";
 import { artifactFileIcon } from "./artifact-file-icon";
 import { ArtifactShareMark } from "./ArtifactShareMark";
 import { useReconciledShareLinks, type ShareAccessByUrl } from "./ShareArtifactPopover";
-import { Chat, CheckWaves, Folder, Frame, List, MousePointerClick, Package, Smartphone, SquareTerminal } from "@/components/app-icons";
+import { Chat, CheckWaves, CircleHelp, Folder, Frame, List, MousePointerClick, Package, Smartphone, SquareTerminal } from "@/components/app-icons";
 import { SessionCanvasView } from "./SessionCanvasView";
 import { useCanvasEnabled, useSessionCanvas } from "../hooks/useSessionCanvas";
 import { ComputerUsePanel } from "./ComputerUsePanel";
@@ -73,7 +73,9 @@ import { formatTimeCompact } from "../lib/format-time";
 import { AgentAvatar } from "./AgentAvatar";
 import { SessionArtifactsView, type ArtifactOpenRequest } from "./SessionArtifactsView";
 import { OrchestratorChildrenSection } from "./OrchestratorChildrenSection";
+import { LadoAskPanel } from "./lado/LadoAskPanel";
 import { LadoExecutionPanel } from "./lado/LadoExecutionPanel";
+import { useLadoAskTab } from "../lib/lado-asks";
 import { SessionForksSection } from "./SessionForksSection";
 import { ProductExternalLink } from "./ProductExternalLink";
 import { CardPRLinkContext, SessionCardLink } from "./PRCardLink";
@@ -182,11 +184,12 @@ type ReviewerSurface = components["schemas"]["DomainReviewerSurface"];
 export type { InspectorView } from "@aoagents/product-ui";
 
 // Computer use is listed only once the session has made a call (availableViewDefs).
-const LAUNCHER_ORDER: readonly InspectorPanel[] = ["summary", "browser", "files", "reviews", "pr", "device", "computerUse", "artifacts", "canvas", "sideChat", "subagents", "task"];
+// LADO fork: "ask" is a local LADO project's Ask list (#129).
+const LAUNCHER_ORDER: readonly InspectorPanel[] = ["summary", "browser", "files", "reviews", "pr", "device", "computerUse", "artifacts", "canvas", "sideChat", "subagents", "task", "ask"];
 
 const VIEW_DEFS: {
 	id: InspectorPanel;
-	labelKey: "inspector.summary" | "inspector.reviewTab" | "inspector.browser" | "inspector.device" | "inspector.computerUse" | "inspector.sideChat" | "inspector.subagents" | "inspector.files" | "artifacts.title" | "inspector.canvas" | "backgroundTasks.title" | "inspector.pullRequest";
+	labelKey: "inspector.summary" | "inspector.reviewTab" | "inspector.browser" | "inspector.device" | "inspector.computerUse" | "inspector.sideChat" | "inspector.subagents" | "inspector.files" | "artifacts.title" | "inspector.canvas" | "backgroundTasks.title" | "inspector.pullRequest" | "lado.ask.tab";
 	icon: ReactNode;
 }[] = [
 	{ id: "summary", labelKey: "inspector.summary", icon: <List /> },
@@ -201,6 +204,8 @@ const VIEW_DEFS: {
 	{ id: "canvas", labelKey: "inspector.canvas", icon: <Frame aria-hidden="true" /> },
 	{ id: "task", labelKey: "backgroundTasks.title", icon: <SquareTerminal /> },
 	{ id: "pr", labelKey: "inspector.pullRequest", icon: <GitPullRequest /> },
+	// LADO fork: a local LADO project's open worker questions (#129).
+	{ id: "ask", labelKey: "lado.ask.tab", icon: <CircleHelp aria-hidden="true" /> },
 ];
 
 /** A panel's icon and the key of its name, for a tab that shows it outside the sidebar. */
@@ -543,6 +548,8 @@ export const SessionInspector = memo(function SessionInspector({
 	// A device the session holds is running: the Device tab keeps its dot, so
 	// it shows from any tab (and on + while the tab is closed).
 	const deviceOn = useSessionDeviceOn(session?.id ?? "", deviceAvailable);
+	// LADO fork: the Ask tab, for a local session of a LADO mode project, with its open questions (#129).
+	const ladoAsk = useLadoAskTab(session, hostId);
 	// The orchestrator's rail also offers its chat's Side chat and Subagents panels
 	// while the host passes them, and Background tasks once its composer strip has
 	// opened one. Its chat accepts /btw, so Side chat must be able to open here.
@@ -553,7 +560,8 @@ export const SessionInspector = memo(function SessionInspector({
 		|| (entry.id === "subagents" && subagentsView !== undefined)
 		|| (entry.id === "task" && Boolean(taskTabs?.length))
 		|| (entry.id === "artifacts" && ((session?.artifactFiles?.length ?? 0) > 0 || artifactRequestPending))
-		|| (entry.id === "canvas" && canvasFrameCount > 0))
+		|| (entry.id === "canvas" && canvasFrameCount > 0)
+		|| (entry.id === "ask" && ladoAsk.available))
 		: VIEW_DEFS.filter((entry) => (!hostId || entry.id !== "browser" || browserView) && (reviewsAvailable || entry.id !== "reviews")
 			// The host passes a side chat view only where side chats can run.
 			&& (entry.id !== "sideChat" || sideChatView !== undefined)
@@ -567,7 +575,8 @@ export const SessionInspector = memo(function SessionInspector({
 			// Canvas shows once the agent has drawn on it.
 			&& (entry.id !== "canvas" || canvasFrameCount > 0)
 			// Background tasks shows once the chat has run one.
-			&& (entry.id !== "task" || Boolean(taskTabs?.length)));
+			&& (entry.id !== "task" || Boolean(taskTabs?.length))
+			&& (entry.id !== "ask" || ladoAsk.available));
 	const viewAvailable = (target: InspectorView) => prSidebarUrl(target) !== undefined
 		? sidebarPRFor(target) !== undefined
 		: target !== "pr" && !dockedSet.has(target) && availableViewDefs.some((entry) => entry.id === target);
@@ -683,7 +692,7 @@ export const SessionInspector = memo(function SessionInspector({
 			...entry,
 			badge: (entry.id === "browser" && browserUnseen) || (entry.id === "artifacts" && artifactsUnseen) || (entry.id === "canvas" && canvasUnseen) || (entry.id === "computerUse" && computerUseUnseen) || (entry.id === "device" && deviceOn),
 			closable: modularSidebar,
-			count: entry.id === "files" ? filesChangedCount : undefined,
+			count: entry.id === "files" ? filesChangedCount : entry.id === "ask" && ladoAsk.count > 0 ? ladoAsk.count : undefined,
 			displayLabel:
 				entry.id === "files" && filesChangedCount !== undefined && (filesChangedCount > 0 || hasWorkspaceInventory)
 					? t("files.tabCount", { count: filesChangedCount })
@@ -806,7 +815,9 @@ export const SessionInspector = memo(function SessionInspector({
 					? filesChangedCount
 					: entry.id === "artifacts"
 						? session?.artifactFiles?.length
-						: undefined,
+						: entry.id === "ask" && ladoAsk.count > 0
+							? ladoAsk.count
+							: undefined,
 			icon: entry.icon,
 			id: entry.id,
 			isOpen: entry.id === "pr" ? launcherPROpen : openTabSet.has(entry.id),
@@ -848,6 +859,8 @@ export const SessionInspector = memo(function SessionInspector({
 		computerUse: computerUseSessionId && hasComputerUse ? (
 						<ComputerUsePanel entries={computerUseEntries} key={computerUseSessionId} sessionId={computerUseSessionId} />
 					) : undefined,
+		// LADO fork: the Ask tab's body (#129).
+		ask: session && ladoAsk.available ? <LadoAskPanel active={Boolean(isInspectorVisible) && !activeLauncherOpen && view === "ask"} key={session.workspaceId} session={session} /> : undefined,
 		reviews: session ? <ReviewsView hostId={hostId} key={sessionUiKey(session.id, hostId)} onOpenReviewFile={onOpenReviewFile} onOpenReviewerTerminal={onOpenReviewerTerminal} onOpenReviewerChat={onOpenReviewerChat} onWorkerMessageSent={onWorkerMessageSent} session={session} /> : undefined,
 		summary: session ? (
 						<SummaryView
@@ -890,6 +903,7 @@ export const SessionInspector = memo(function SessionInspector({
 				activeView={view}
 				ariaLabel={t("inspector.aria")}
 				artifactsView={dockedSet.has("artifacts") ? undefined : panelNodes.artifacts}
+				askView={panelNodes.ask}
 				browserPoppedOut={browserPoppedOut}
 				canvasView={dockedSet.has("canvas") ? undefined : panelNodes.canvas}
 				deviceView={session && deviceAvailable ? <DevicePanel isActive={isInspectorVisible && !activeLauncherOpen} key={session.id} sessionId={session.id} /> : undefined}
