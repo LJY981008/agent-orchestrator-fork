@@ -75,6 +75,30 @@ type LadoEvidenceRefResponse struct {
 	SHA  string `json:"sha" description:"The head for a check or a check run, the commit for a commit; empty for a claim."`
 }
 
+// LadoRunArtifactResponse is one file the run evidence names, with what AO
+// recorded of it (#123).
+type LadoRunArtifactResponse struct {
+	Path    string `json:"path" description:"The file's path in the worker session's artifact folder, as the worker wrote it."`
+	State   string `json:"state" enum:"found,missing,unread" description:"found: AO holds a version of the file in the session's artifacts; missing: it holds none; unread: LADO could not ask."`
+	Version int    `json:"version" description:"The newest version AO holds of the file; 0 unless found."`
+	SHA256  string `json:"sha256" description:"That version's sha256; empty unless found."`
+}
+
+// LadoRunEvidenceResponse is the run evidence of a head (#123): whether the
+// worker reported running the change for real, and how. It is information
+// only and never decides the record's outcome.
+type LadoRunEvidenceResponse struct {
+	State             string                    `json:"state" enum:"present,none,not_applicable" description:"present: the run section says done with a step or a result; not_applicable: the worker says the change has nothing to run, such as documentation or tests only; none: anything else, including no evidence file or no readable run section."`
+	Reported          bool                      `json:"reported" description:"The evidence file had a run section LADO could read."`
+	VerifySkill       string                    `json:"verifySkill" description:"The verify skill path the head holds (.claude/skills/verify/SKILL.md, .agents/skills/verify/SKILL.md or .codex/skills/verify/SKILL.md); empty for none."`
+	VerifySkillUnread bool                      `json:"verifySkillUnread,omitempty" description:"LADO could not read the head's tree, so verifySkill says nothing; omitted while false."`
+	Skill             string                    `json:"skill" description:"The skill the worker says it ran, as it wrote it."`
+	Steps             []string                  `json:"steps" description:"The steps the worker says it took, as it wrote them: at most 20, each cut to 200 characters."`
+	Result            string                    `json:"result" description:"The result the worker reported, as it wrote it."`
+	Reason            string                    `json:"reason" description:"Why the worker reported none or not_applicable, as it wrote it."`
+	Artifacts         []LadoRunArtifactResponse `json:"artifacts" description:"The files the worker named, at most 10, each with what AO recorded of it."`
+}
+
 // LadoEvidenceCriterionResponse is the evidence of one acceptance criterion
 // of the approved plan.
 type LadoEvidenceCriterionResponse struct {
@@ -135,6 +159,7 @@ type LadoVerifyItemDetailsResponse struct {
 	FileSHA256  string                          `json:"fileSha256,omitempty"`
 	FileHead    string                          `json:"fileHead,omitempty" description:"evidence: the head the file says it describes."`
 	Criteria    []LadoEvidenceCriterionResponse `json:"criteria,omitempty" description:"evidence: each acceptance criterion's evidence."`
+	Run         *LadoRunEvidenceResponse        `json:"run,omitempty" description:"evidence: the run evidence the worker reported in the evidence file's run section (#123); omitted from records made before LADO read it."`
 	// db_changes
 	Files    []LadoDBChangeFileRefBody      `json:"files,omitempty" description:"db_changes: the SQL files the head adds or changes that the settings' paths match, in byte order of their paths, each with its blob and phase. The approval signs these blobs; whether a file is applied by now is in the execution's database changes, outside the record."`
 	Modified []LadoDBChangeModifiedResponse `json:"modified,omitempty" description:"db_changes: for db_change_applied_modified, the applied files the head changes or deletes; LADO never runs them again."`
@@ -262,4 +287,19 @@ type LadoBranchProtectionResponse struct {
 type LadoProjectProtectionResponse struct {
 	ProjectID    string                         `json:"projectId"`
 	Repositories []LadoBranchProtectionResponse `json:"repositories"`
+}
+
+// LadoProjectVerifySkillRepoResponse is whether one of a project's
+// repositories holds the verify skill at its base branch (#123).
+type LadoProjectVerifySkillRepoResponse struct {
+	Repo   string `json:"repo" description:"Canonical id of the repository, such as github:owner/repo: the repository a LADO task that adds the skill is created in."`
+	Folder string `json:"folder" description:"The repository's folder in a workspace project; empty for a single-repository project."`
+	Path   string `json:"path" description:"The verify skill path the base branch holds (.claude/skills/verify/SKILL.md, .agents/skills/verify/SKILL.md or .codex/skills/verify/SKILL.md, the first held); empty when it holds none or LADO could not read it."`
+	Error  string `json:"error,omitempty" description:"Why LADO could not read the base branch's tree, without secrets; omitted when it could."`
+}
+
+// LadoProjectVerifySkillResponse lists, for each of a project's repositories
+// LADO can create tasks in, whether its base branch holds the verify skill.
+type LadoProjectVerifySkillResponse struct {
+	Repositories []LadoProjectVerifySkillRepoResponse `json:"repositories" description:"In the project's repository order; empty when no repository has an origin on a host LADO supports."`
 }

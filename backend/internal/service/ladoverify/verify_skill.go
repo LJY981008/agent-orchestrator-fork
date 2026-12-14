@@ -65,6 +65,15 @@ type VerifySkillRead struct {
 	Err    error
 }
 
+// ErrorMessage is why LADO could not read the repository's base branch, on
+// one line without secrets; empty when it could.
+func (r VerifySkillRead) ErrorMessage() string {
+	if r.Err == nil {
+		return ""
+	}
+	return redactedErrorLine(r.Err)
+}
+
 // ProjectVerifySkills reads, for each of the project's repositories LADO can
 // make tasks in (projectRepos: an origin on a host LADO supports), whether
 // its base branch holds the verify skill. The base branch is the dispatcher's:

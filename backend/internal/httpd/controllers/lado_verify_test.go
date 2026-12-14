@@ -35,6 +35,7 @@ import (
 type fakeLadoVerifyService struct {
 	result     ladoverify.ApproveResult
 	reads      []ladoverify.ProtectionRead
+	skills     []ladoverify.VerifySkillRead
 	err        error
 	gotApprove ladoverify.ApproveInput
 	gotProof   domain.LadoPresenceProof
@@ -92,6 +93,11 @@ func (f *fakeLadoVerifyService) RunChecksAgain(context.Context, domain.SessionID
 
 func (f *fakeLadoVerifyService) CheckLog(context.Context, domain.SessionID, string) ([]byte, error) {
 	return nil, errors.New("not used")
+}
+
+func (f *fakeLadoVerifyService) VerifySkills(_ context.Context, projectID domain.ProjectID) ([]ladoverify.VerifySkillRead, error) {
+	f.gotProject = projectID
+	return f.skills, f.err
 }
 
 func (f *fakeLadoVerifyService) Protection(_ context.Context, projectID domain.ProjectID, refresh bool) ([]ladoverify.ProtectionRead, error) {
@@ -956,5 +962,148 @@ func TestLadoAPI_ProtectedPathsChangeNeedsPresence(t *testing.T) {
 	}
 	if version, got := globs(); version != 2 || !reflect.DeepEqual(got, []string{".github/**", "deploy/**"}) {
 		t.Fatalf("protected paths = version %d %v, want version 2 with the new globs", version, got)
+	}
+}
+
+func TestLadoAPI_ProjectVerifySkill(t *testing.T) {
+	token := "ghp_" + strings.Repeat("a", 36)
+	svc := &fakeLadoVerifyService{skills: []ladoverify.VerifySkillRead{
+		{Repo: "github:acme/demo", Path: ".claude/skills/verify/SKILL.md"},
+		{Repo: "gitlab:group/api@gitlab.example.com", Folder: "api", Path: ".codex/skills/verify/SKILL.md"},
+		{Repo: "github:acme/web", Folder: "web"},
+		{Repo: "github:acme/docs", Folder: "docs", Err: errors.New("list the paths: the host answered 401 for token " + token)},
+	}}
+	srv := newLadoTestServer(t, httpd.APIDeps{LadoVerify: svc})
+
+	body, status, _ := doRequest(t, srv, "GET", "/api/v1/lado/projects/mer/verify-skill", "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body %s", status, body)
+	}
+	if svc.gotProject != "mer" {
+		t.Fatalf("service got project %q, want mer", svc.gotProject)
+	}
+	if strings.Contains(string(body), token) {
+		t.Fatalf("response %s carries the token", body)
+	}
+	resp := decodeLadoJSON[controllers.LadoProjectVerifySkillResponse](t, body)
+	want := []controllers.LadoProjectVerifySkillRepoResponse{
+		{Repo: "github:acme/demo", Path: ".claude/skills/verify/SKILL.md"},
+		{Repo: "gitlab:group/api@gitlab.example.com", Folder: "api", Path: ".codex/skills/verify/SKILL.md"},
+		{Repo: "github:acme/web", Folder: "web"},
+		{Repo: "github:acme/docs", Folder: "docs", Error: "list the paths: the host answered 401 for token [redacted]"},
+	}
+	if !reflect.DeepEqual(resp.Repositories, want) {
+		t.Fatalf("verify skills = %+v, want %+v", resp.Repositories, want)
+	}
+	// A repository without the skill still names its path and folder, empty.
+	if !strings.Contains(string(body), `{"repo":"github:acme/web","folder":"web","path":""}`) ||
+		!strings.Contains(string(body), `{"repo":"github:acme/demo","folder":"","path":".claude/skills/verify/SKILL.md"}`) {
+		t.Fatalf("body %s, want empty path and folder kept and error omitted", body)
+	}
+
+	// A project without a repository LADO can read has an empty list.
+	svc.skills = nil
+	body, status, _ = doRequest(t, srv, "GET", "/api/v1/lado/projects/mer/verify-skill", "")
+	if status != http.StatusOK || !strings.Contains(string(body), `"repositories":[]`) {
+		t.Fatalf("empty: status %d, body %s; want an empty list rather than null", status, body)
+	}
+
+	svc.err = apierr.NotFound("PROJECT_NOT_FOUND", "Unknown project")
+	body, status, _ = doRequest(t, srv, "GET", "/api/v1/lado/projects/gone/verify-skill", "")
+	wantLadoErrorCode(t, body, status, http.StatusNotFound, "PROJECT_NOT_FOUND")
+}
+
+func TestLadoAPI_ProjectVerifySkillWithoutService(t *testing.T) {
+	srv := newLadoTestServer(t, httpd.APIDeps{})
+	body, status, _ := doRequest(t, srv, "GET", "/api/v1/lado/projects/mer/verify-skill", "")
+	if status != http.StatusNotImplemented {
+		t.Fatalf("status = %d, body %s; want the route mounted as not implemented", status, body)
+	}
+}
+
+// TestLadoAPI_VerificationCarriesRunEvidence checks that the evidence item's
+// run evidence (#123) reaches the response, its lists never null, and that a
+// record without it has no run.
+func TestLadoAPI_VerificationCarriesRunEvidence(t *testing.T) {
+	path := "/api/v1/lado/executions/mer-1/integration-approve"
+	evidenceOf := func(resp controllers.LadoIntegrationApproveResponse) controllers.LadoVerifyItemDetailsResponse {
+		t.Helper()
+		for _, item := range resp.Verification.Items {
+			if item.Kind == string(domain.LadoVerifyEvidence) {
+				if item.Outcome != "info" {
+					t.Fatalf("evidence outcome = %s, want info", item.Outcome)
+				}
+				return item.Details
+			}
+		}
+		t.Fatalf("no evidence item in %+v", resp.Verification.Items)
+		return controllers.LadoVerifyItemDetailsResponse{}
+	}
+	approveWith := func(run *domain.LadoRunEvidence) (controllers.LadoIntegrationApproveResponse, string) {
+		t.Helper()
+		result := ladoApproveResult(t, presenceNow)
+		record := result.Verification
+		for i, item := range record.Items {
+			if item.Kind != domain.LadoVerifyEvidence {
+				continue
+			}
+			record.Items[i] = mustLadoItem(t, domain.LadoVerifyEvidence, domain.LadoVerifyInfo, "", domain.LadoEvidenceDetails{
+				FileVersion: 2, FileSHA256: strings.Repeat("f", 64), FileHead: ladoVerifyHead,
+				Criteria: []domain.LadoEvidenceCriterion{{Index: 1, State: domain.LadoEvidenceInferred, Refs: []domain.LadoEvidenceRef{}}},
+				Run:      run,
+			})
+		}
+		result.Verification, result.SHA256 = record, ladoRecordSHA(t, record)
+		srv := newLadoTestServer(t, httpd.APIDeps{LadoVerify: &fakeLadoVerifyService{result: result}})
+		body, status, _ := doRequest(t, srv, "POST", path, ladoApproveBody("", true))
+		if status != http.StatusOK {
+			t.Fatalf("status = %d, body %s", status, body)
+		}
+		return decodeLadoJSON[controllers.LadoIntegrationApproveResponse](t, body), string(body)
+	}
+
+	sum := strings.Repeat("a", 64)
+	resp, _ := approveWith(&domain.LadoRunEvidence{
+		State: domain.LadoRunEvidencePresent, Reported: true, VerifySkill: ".claude/skills/verify/SKILL.md",
+		Skill: "verify", Steps: []string{"npm run dev", "open the settings"}, Result: "the card shows the skill",
+		Artifacts: []domain.LadoRunArtifact{
+			{Path: "lado/verify/card.png", State: domain.LadoRunArtifactFound, Version: 2, SHA256: sum},
+			{Path: "lado/verify/run.log", State: domain.LadoRunArtifactMissing},
+			{Path: "lado/verify/late.png", State: domain.LadoRunArtifactUnread},
+		},
+	})
+	want := &controllers.LadoRunEvidenceResponse{
+		State: "present", Reported: true, VerifySkill: ".claude/skills/verify/SKILL.md",
+		Skill: "verify", Steps: []string{"npm run dev", "open the settings"}, Result: "the card shows the skill",
+		Artifacts: []controllers.LadoRunArtifactResponse{
+			{Path: "lado/verify/card.png", State: "found", Version: 2, SHA256: sum},
+			{Path: "lado/verify/run.log", State: "missing"},
+			{Path: "lado/verify/late.png", State: "unread"},
+		},
+	}
+	if got := evidenceOf(resp).Run; !reflect.DeepEqual(got, want) {
+		t.Fatalf("run = %+v, want %+v", got, want)
+	}
+
+	// None without a run section, the head's tree unread: lists are empty,
+	// never null.
+	resp, body := approveWith(&domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone, VerifySkillUnread: true})
+	if got := evidenceOf(resp).Run; got == nil || got.State != "none" || got.Reported || !got.VerifySkillUnread ||
+		got.Steps == nil || got.Artifacts == nil || len(got.Steps) != 0 || len(got.Artifacts) != 0 {
+		t.Fatalf("run = %+v, want none with the skill unread and empty lists", got)
+	}
+	if !strings.Contains(body, `"steps":[]`) || !strings.Contains(body, `"artifacts":[]`) {
+		t.Fatalf("body %s, want empty lists rather than null", body)
+	}
+
+	resp, _ = approveWith(&domain.LadoRunEvidence{State: domain.LadoRunEvidenceNotApplicable, Reported: true, Reason: "docs only"})
+	if got := evidenceOf(resp).Run; got == nil || got.State != "not_applicable" || got.Reason != "docs only" || got.VerifySkillUnread {
+		t.Fatalf("run = %+v, want not_applicable with its reason", got)
+	}
+
+	// A record made before LADO read run evidence has none.
+	resp, body = approveWith(nil)
+	if got := evidenceOf(resp).Run; got != nil || strings.Contains(body, `"run":`) {
+		t.Fatalf("run = %+v in body %s, want it omitted", got, body)
 	}
 }
