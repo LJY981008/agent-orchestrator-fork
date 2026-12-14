@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -257,6 +258,9 @@ func TestEvidenceResolvesAgainstRecords(t *testing.T) {
 			if !reflect.DeepEqual(links, c.wantLinks) {
 				t.Fatalf("links =\n%+v\nwant\n%+v", links, c.wantLinks)
 			}
+			// None of these files has a run section (#123): the run is none
+			// and unreported.
+			c.want.Run = &domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone}
 			want, err := domain.NewLadoVerifyItem(domain.LadoVerifyEvidence, domain.LadoVerifyInfo, "", c.want)
 			if err != nil {
 				t.Fatalf("NewLadoVerifyItem: %v", err)
@@ -423,4 +427,263 @@ func (a *evidenceArtifacts) Read(_ context.Context, version domain.SessionArtifa
 		return nil, errors.New("no such version")
 	}
 	return content, nil
+}
+
+// #123: the run section is read apart from the criteria. Its text is cut,
+// its steps and files capped, and a file path that could leave the
+// session's artifact folder dropped; a section of the wrong shape is no
+// section, and leaves the criteria as they are.
+func TestEvidenceParsesTheRunSection(t *testing.T) {
+	const criteria = "head: abc1234\n" +
+		"criteria:\n" +
+		"  - criterion: 1\n" +
+		"    evidence:\n" +
+		"      - check: build\n"
+	wantCriteria := []EvidenceCriterion{{Criterion: 1, Evidence: []EvidenceEntry{{Check: "build"}}}}
+	parse := func(t *testing.T, front string) EvidenceFile {
+		t.Helper()
+		file, err := ParseEvidence([]byte("---\n" + front + "---\n\n# Evidence\n"))
+		if err != nil {
+			t.Fatalf("ParseEvidence: %v", err)
+		}
+		if !reflect.DeepEqual(file.Criteria, wantCriteria) || file.Head != "abc1234" {
+			t.Fatalf("ParseEvidence = %+v, want the criteria of the file without a run section", file)
+		}
+		return file
+	}
+
+	t.Run("a run in the prompt's form", func(t *testing.T) {
+		long := strings.Repeat("가", evidenceMaxTextRunes+5)
+		var steps strings.Builder
+		for i := range evidenceMaxRunSteps + 2 {
+			fmt.Fprintf(&steps, "    - step %d\n", i+1)
+		}
+		file := parse(t, criteria+
+			"run:\n"+
+			"  status: Done\n"+
+			"  skill: .claude/skills/verify/SKILL.md\n"+
+			"  steps:\n"+
+			"    - \"  open   the app\n      \"\n"+
+			"    - \"\"\n"+
+			steps.String()+
+			"  result: "+long+"\n"+
+			"  artifacts:\n"+
+			"    - ./lado/verify/login.png\n"+
+			"    - lado/verify/login.png\n"+
+			"    - /etc/passwd\n"+
+			"    - ../other/secret.txt\n"+
+			"    - lado/../../secret.txt\n"+
+			"    - lado\\verify\\x.png\n"+
+			"    - C:/x.png\n"+
+			"    - lado/verify/12:30 log.txt\n"+
+			"  reason: \"\"\n")
+		if file.Run == nil {
+			t.Fatal("Run = nil, want the run section")
+		}
+		run := *file.Run
+		if run.Status != "done" || run.Skill != ".claude/skills/verify/SKILL.md" || run.Reason != "" {
+			t.Errorf("run = %+v, want status done and the skill", run)
+		}
+		if run.Result != string([]rune(long)[:evidenceMaxTextRunes])+"…" {
+			t.Errorf("result = %q, want it cut to %d runes", run.Result, evidenceMaxTextRunes)
+		}
+		if len(run.Steps) != evidenceMaxRunSteps || run.Steps[0] != "open the app" || run.Steps[1] != "step 1" {
+			t.Errorf("steps = %q, want %d steps on one line without the empty one", run.Steps, evidenceMaxRunSteps)
+		}
+		if want := []string{"lado/verify/login.png", "lado/verify/12:30 log.txt"}; !reflect.DeepEqual(run.Artifacts, want) {
+			t.Errorf("artifacts = %q, want %q", run.Artifacts, want)
+		}
+	})
+
+	t.Run("not applicable", func(t *testing.T) {
+		file := parse(t, criteria+"run:\n  status: not_applicable\n  reason: Only the docs change.\n")
+		want := &EvidenceRun{Status: "not_applicable", Steps: []string{}, Artifacts: []string{}, Reason: "Only the docs change."}
+		if !reflect.DeepEqual(file.Run, want) {
+			t.Fatalf("Run = %+v, want %+v", file.Run, want)
+		}
+	})
+
+	t.Run("too many files", func(t *testing.T) {
+		var files strings.Builder
+		for i := range evidenceMaxRunArtifacts + 3 {
+			fmt.Fprintf(&files, "    - lado/verify/%d.png\n", i)
+		}
+		file := parse(t, criteria+"run:\n  status: done\n  artifacts:\n"+files.String())
+		if file.Run == nil || len(file.Run.Artifacts) != evidenceMaxRunArtifacts || file.Run.Artifacts[0] != "lado/verify/0.png" {
+			t.Fatalf("Run = %+v, want the first %d files", file.Run, evidenceMaxRunArtifacts)
+		}
+	})
+
+	for _, c := range []struct{ name, run string }{
+		{"no run section", ""},
+		{"an empty run section", "run:\n"},
+		{"a run that is text", "run: I ran it and it works\n"},
+		{"a run that is a list", "run:\n  - status: done\n"},
+		{"steps that are a mapping", "run:\n  status: done\n  steps:\n    open: the app\n"},
+		{"a status that is a list", "run:\n  status: [done]\n  steps: [open the app]\n"},
+		{"files that are a mapping", "run:\n  status: done\n  artifacts:\n    shot: lado/verify/a.png\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if file := parse(t, criteria+c.run); file.Run != nil {
+				t.Fatalf("Run = %+v, want none", file.Run)
+			}
+		})
+	}
+
+	t.Run("a front matter that is not YAML", func(t *testing.T) {
+		file, err := ParseEvidence([]byte("---\n" + criteria + "run:\n  status: done\n  steps: [open the app\n---\n"))
+		if err == nil || !strings.Contains(err.Error(), "front matter") {
+			t.Fatalf("ParseEvidence = %+v, %v; want the whole file refused", file, err)
+		}
+	})
+}
+
+// #123: the run evidence of a head. The run section's status and content
+// give its state, AO's versions the state of each file it names, and the
+// head's tree the verify skill; the item stays info and the criteria are
+// those of the same file without a run section.
+func TestEvidenceResolvesTheRun(t *testing.T) {
+	head := strings.Repeat("c0ffee00", 5)
+	const skill = ".claude/skills/verify/SKILL.md"
+	shot := domain.LadoRunArtifact{Path: "lado/verify/login.png", State: domain.LadoRunArtifactFound, Version: 2, SHA256: strings.Repeat("a", 64)}
+	resolve := func(t *testing.T, in EvidenceInput) domain.LadoEvidenceDetails {
+		t.Helper()
+		in.CriteriaCount, in.HeadSHA = 1, head
+		_, item, err := ResolveEvidence(in)
+		if err != nil {
+			t.Fatalf("ResolveEvidence: %v", err)
+		}
+		if item.Outcome != domain.LadoVerifyInfo || item.Code != "" {
+			t.Fatalf("item = %s %q, want info", item.Outcome, item.Code)
+		}
+		var details domain.LadoEvidenceDetails
+		if err := json.Unmarshal(item.Details, &details); err != nil {
+			t.Fatal(err)
+		}
+		if details.Run == nil {
+			t.Fatalf("details = %s, want a run", item.Details)
+		}
+		return details
+	}
+	file := func(run *EvidenceRun) *EvidenceFile {
+		return &EvidenceFile{Head: head, Criteria: []EvidenceCriterion{{Criterion: 1, Note: "n"}}, Run: run}
+	}
+	done := &EvidenceRun{Status: "done", Skill: skill, Steps: []string{"open the app", "log in"}, Result: "It works.", Artifacts: []string{shot.Path, "lado/verify/run.log", "lado/verify/other.log"}}
+
+	for _, c := range []struct {
+		name string
+		in   EvidenceInput
+		want domain.LadoRunEvidence
+	}{
+		{
+			name: "a run the worker did, with its files",
+			in: EvidenceInput{File: file(done), VerifySkill: VerifySkillLookup{Path: skill}, RunArtifacts: map[string]domain.LadoRunArtifact{
+				shot.Path: shot,
+				// A file AO holds no version of; the third could not be asked.
+				"lado/verify/run.log": {State: domain.LadoRunArtifactMissing, Version: 9, SHA256: "x"},
+			}},
+			want: domain.LadoRunEvidence{State: domain.LadoRunEvidencePresent, Reported: true, VerifySkill: skill, Skill: skill,
+				Steps: done.Steps, Result: "It works.", Artifacts: []domain.LadoRunArtifact{
+					shot,
+					{Path: "lado/verify/run.log", State: domain.LadoRunArtifactMissing},
+					{Path: "lado/verify/other.log", State: domain.LadoRunArtifactUnread},
+				}},
+		},
+		{
+			name: "done with only a result",
+			in:   EvidenceInput{File: file(&EvidenceRun{Status: "done", Result: "It works."})},
+			want: domain.LadoRunEvidence{State: domain.LadoRunEvidencePresent, Reported: true, Result: "It works."},
+		},
+		{
+			name: "done with neither a step nor a result",
+			in:   EvidenceInput{File: file(&EvidenceRun{Status: "done", Skill: skill})},
+			want: domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone, Reported: true, Skill: skill},
+		},
+		{
+			name: "not applicable",
+			in:   EvidenceInput{File: file(&EvidenceRun{Status: "not_applicable", Reason: "Only the docs change."}), VerifySkill: VerifySkillLookup{Path: skill}},
+			want: domain.LadoRunEvidence{State: domain.LadoRunEvidenceNotApplicable, Reported: true, VerifySkill: skill, Reason: "Only the docs change."},
+		},
+		{
+			name: "none, while the head holds the verify skill",
+			in:   EvidenceInput{File: file(&EvidenceRun{Status: "none", Steps: []string{"nothing"}}), VerifySkill: VerifySkillLookup{Path: skill}},
+			want: domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone, Reported: true, VerifySkill: skill, Steps: []string{"nothing"}},
+		},
+		{
+			name: "a status LADO does not know",
+			in:   EvidenceInput{File: file(&EvidenceRun{Status: "yes", Steps: []string{"open the app"}})},
+			want: domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone, Reported: true, Steps: []string{"open the app"}},
+		},
+		{
+			name: "a file without a run section",
+			in:   EvidenceInput{File: file(nil), VerifySkill: VerifySkillLookup{Path: skill}},
+			want: domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone, VerifySkill: skill},
+		},
+		{
+			name: "no file, and a tree LADO could not read",
+			in:   EvidenceInput{VerifySkill: VerifySkillLookup{Path: skill, Unread: true}},
+			want: domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone, VerifySkillUnread: true},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			details := resolve(t, c.in)
+			want := c.want
+			if want.Steps == nil {
+				want.Steps = []string{}
+			}
+			if want.Artifacts == nil {
+				want.Artifacts = []domain.LadoRunArtifact{}
+			}
+			if !reflect.DeepEqual(*details.Run, want) {
+				t.Fatalf("run = %+v\nwant %+v", *details.Run, want)
+			}
+			if c.in.File != nil {
+				withoutRun := *c.in.File
+				withoutRun.Run = nil
+				if plain := resolve(t, EvidenceInput{File: &withoutRun}); !reflect.DeepEqual(plain.Criteria, details.Criteria) {
+					t.Fatalf("criteria = %+v, want those of the file without a run section %+v", details.Criteria, plain.Criteria)
+				}
+			}
+		})
+	}
+
+	// A run section of the wrong shape leaves the criteria of the same file
+	// without one; a front matter that is not YAML is no file at all.
+	for _, c := range []struct {
+		name, content string
+		reported      bool
+	}{
+		{"a run that is text", "run: it works\n", false},
+		{"steps that are a mapping", "run:\n  status: done\n  steps:\n    open: the app\n", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			const front = "head: " + "c0ffee0" + "\ncriteria:\n  - criterion: 1\n    evidence:\n      - commit: c0ffee0\n"
+			parsed := func(run string) *EvidenceFile {
+				f, err := ParseEvidence([]byte("---\n" + front + run + "---\n"))
+				if err != nil {
+					t.Fatalf("ParseEvidence: %v", err)
+				}
+				return &f
+			}
+			broken := resolve(t, EvidenceInput{File: parsed(c.content), Commits: []string{head}})
+			plain := resolve(t, EvidenceInput{File: parsed(""), Commits: []string{head}})
+			if !reflect.DeepEqual(broken.Criteria, plain.Criteria) || broken.Criteria[0].State != domain.LadoEvidenceLinked {
+				t.Fatalf("criteria = %+v, want those of the file without a run section %+v", broken.Criteria, plain.Criteria)
+			}
+			if broken.Run.State != domain.LadoRunEvidenceNone || broken.Run.Reported != c.reported {
+				t.Fatalf("run = %+v, want none and unreported", *broken.Run)
+			}
+		})
+	}
+	t.Run("a front matter that is not YAML", func(t *testing.T) {
+		if _, err := ParseEvidence([]byte("---\nhead: [c0ffee0\nrun:\n  status: done\n---\n")); err == nil {
+			t.Fatal("ParseEvidence = nil error, want the file refused")
+		}
+		// The caller then resolves without a file: every criterion is
+		// inferred and the run none.
+		details := resolve(t, EvidenceInput{})
+		if details.Criteria[0].State != domain.LadoEvidenceInferred || details.Run.State != domain.LadoRunEvidenceNone || details.Run.Reported {
+			t.Fatalf("details = %+v, want inferred and no run", details)
+		}
+	})
 }
