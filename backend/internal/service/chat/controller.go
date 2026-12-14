@@ -4377,11 +4377,11 @@ func (c *Controller) afterProject(ctx context.Context, event ports.ChatEvent, pr
 		// send the next message. Lifecycle releases blocked on every other chat
 		// event (isChatReleaseEvent), and the resolved events fire only once no
 		// interaction is still pending.
-		c.reportActivity(ctx, domain.ActivityBlocked, "chat.approval.requested", now)
+		c.reportInteractionRequested(ctx, "chat.approval.requested", now)
 	case ports.ChatEventApprovalResolved:
 		c.reportInteractionResolved(ctx, "chat.approval.resolved", now)
 	case ports.ChatEventInputRequested:
-		c.reportActivity(ctx, domain.ActivityBlocked, "chat.input.requested", now)
+		c.reportInteractionRequested(ctx, "chat.input.requested", now)
 	case ports.ChatEventInputResolved:
 		c.reportInteractionResolved(ctx, "chat.input.resolved", now)
 	case ports.ChatEventCompacted:
@@ -4471,6 +4471,24 @@ func (c *Controller) reportProviderState(ctx context.Context, state *ports.ChatT
 		}
 		c.reportActivity(ctx, domain.ActivityIdle, "chat.provider.idle", now)
 	}
+}
+
+// reportInteractionRequested reports blocked for an approval or question the
+// store holds pending. A chat host replays a request after a reconnect, and the
+// store leaves one that already settled in the same turn as it was (LADO
+// #105), so that replay reports nothing. A failed lookup still reports blocked:
+// missing a real question would show the session as working while it waits.
+func (c *Controller) reportInteractionRequested(ctx context.Context, event string, now time.Time) {
+	pending, err := c.store.HasPendingConversationInteractions(ctx, c.conversation.ID)
+	if err != nil {
+		c.log.Debug("chat pending-interaction check failed",
+			"session", c.sessionID, "event", event, "error", err)
+	} else if !pending {
+		c.log.Debug("chat interaction request replayed after it settled",
+			"session", c.sessionID, "event", event)
+		return
+	}
+	c.reportActivity(ctx, domain.ActivityBlocked, event, now)
 }
 
 func (c *Controller) reportInteractionResolved(ctx context.Context, event string, now time.Time) {
