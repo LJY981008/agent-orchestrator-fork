@@ -430,12 +430,14 @@ func (s *Service) ProjectProtection(ctx context.Context, projectID domain.Projec
 	return reads, nil
 }
 
-// repoPlace is one of a project's repositories: where it is and the base
-// branch the project configures for it, if any.
+// repoPlace is one of a project's repositories: where it is, the base
+// branch the project configures for it, if any, and its folder in a
+// workspace (#123), empty for a single-repository project.
 type repoPlace struct {
 	repo       domain.TrackerRepo
 	dir        string
 	configured string
+	relative   string
 }
 
 // projectRepos lists the project's repositories as LADO's tasks list them.
@@ -464,7 +466,8 @@ func (s *Service) projectRepos(ctx context.Context, projectID domain.ProjectID) 
 		if child.RepoOriginURL == "" || err != nil {
 			continue
 		}
-		places = append(places, repoPlace{repo: repo, dir: filepath.Join(project.Path, filepath.FromSlash(child.RelativePath)), configured: child.DefaultBranch})
+		places = append(places, repoPlace{repo: repo, dir: filepath.Join(project.Path, filepath.FromSlash(child.RelativePath)), configured: child.DefaultBranch,
+			relative: child.RelativePath})
 	}
 	return places, nil
 }

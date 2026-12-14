@@ -584,3 +584,62 @@ func TestLadoVerificationUpstreamSync(t *testing.T) {
 		t.Fatal("UpstreamSync of broken details gave no error")
 	}
 }
+
+// #123 added the run evidence to the evidence details: left nil, a record's
+// content and hash stay as they were; set, "run" comes last in the details
+// with its fields in the order below, nil lists as [], verifySkillUnread
+// left out while false, and the caller's run as it was.
+func TestLadoEvidenceDetailsRunKeepsOldHashes(t *testing.T) {
+	const wantSHA = "13c8fd899ec18cbd14d62756d40f53903f73fa31b95f1112bb01e905b76f12d3"
+	if got := ladoVerifySHA(t, fixedLadoVerification(t, fixedLadoVerifyDetails())); got != wantSHA {
+		t.Fatalf("SHA256 of the fixed record without run = %s, want %s", got, wantSHA)
+	}
+	legacy := `{"fileVersion":0,"fileSha256":"","fileHead":"","criteria":[]}`
+	if item, err := domain.NewLadoVerifyItem(domain.LadoVerifyEvidence, domain.LadoVerifyInfo, "", domain.LadoEvidenceDetails{}); err != nil || string(item.Details) != legacy {
+		t.Fatalf("details without run = %s (%v), want %s", item.Details, err, legacy)
+	}
+
+	none := &domain.LadoRunEvidence{State: domain.LadoRunEvidenceNone, VerifySkillUnread: true}
+	item, err := domain.NewLadoVerifyItem(domain.LadoVerifyEvidence, domain.LadoVerifyInfo, "", domain.LadoEvidenceDetails{Run: none})
+	want := `{"fileVersion":0,"fileSha256":"","fileHead":"","criteria":[],"run":{"state":"none","reported":false,"verifySkill":"","verifySkillUnread":true,"skill":"","steps":[],"result":"","reason":"","artifacts":[]}}`
+	if err != nil || string(item.Details) != want {
+		t.Fatalf("details with a none run = %s (%v), want %s", item.Details, err, want)
+	}
+	if none.Steps != nil || none.Artifacts != nil {
+		t.Fatalf("the caller's run changed: %+v", none)
+	}
+
+	details := fixedLadoVerifyDetails()
+	evidence := details[7].(domain.LadoEvidenceDetails)
+	evidence.Run = &domain.LadoRunEvidence{
+		State:       domain.LadoRunEvidencePresent,
+		Reported:    true,
+		VerifySkill: domain.LadoVerifySkillPaths()[0],
+		Skill:       "verify",
+		Steps:       []string{"앱을 띄운다", "로그인 <beta> & 확인"},
+		Result:      "ok",
+		Artifacts: []domain.LadoRunArtifact{
+			{Path: "lado/verify/login.png", State: domain.LadoRunArtifactFound, Version: 2, SHA256: strings.Repeat("f", 64)},
+			{Path: "lado/verify/app.log", State: domain.LadoRunArtifactMissing},
+			{Path: "lado/verify/old.log", State: domain.LadoRunArtifactUnread},
+		},
+	}
+	details[7] = evidence
+	v := fixedLadoVerification(t, details)
+	wantRun := `"run":{"state":"present","reported":true,"verifySkill":".claude/skills/verify/SKILL.md","skill":"verify","steps":["앱을 띄운다","로그인 <beta> & 확인"],"result":"ok","reason":"",` +
+		`"artifacts":[{"path":"lado/verify/login.png","state":"found","version":2,"sha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},{"path":"lado/verify/app.log","state":"missing","version":0,"sha256":""},{"path":"lado/verify/old.log","state":"unread","version":0,"sha256":""}]}}`
+	if got := string(v.Items[7].Details); !strings.HasSuffix(got, `{"index":2,"state":"inferred","refs":[]}],`+wantRun) {
+		t.Fatalf("evidence details = %s, want the criteria then %s", got, wantRun)
+	}
+	if got := ladoVerifySHA(t, v); got == wantSHA {
+		t.Fatal("SHA256 with run = the hash without it")
+	}
+
+	if got := domain.LadoVerifySkillPaths(); !slices.Equal(got, []string{".claude/skills/verify/SKILL.md", ".agents/skills/verify/SKILL.md", ".codex/skills/verify/SKILL.md"}) {
+		t.Fatalf("LadoVerifySkillPaths = %v", got)
+	}
+	domain.LadoVerifySkillPaths()[0] = "changed"
+	if domain.LadoVerifySkillPaths()[0] != ".claude/skills/verify/SKILL.md" {
+		t.Fatal("LadoVerifySkillPaths returned a shared slice")
+	}
+}
