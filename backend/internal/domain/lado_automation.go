@@ -37,6 +37,12 @@ const (
 	// LadoAutomationReadOnly is the default, also for an automation without
 	// a row: the session runs read-only.
 	LadoAutomationReadOnly LadoAutomationAccess = "read_only"
+	// LadoAutomationWorker runs the session with the permissions of a LADO
+	// execution worker: the project rules' permission ceiling and no
+	// allowance list, but a hook that refuses pushing, opening or merging
+	// PRs, claiming PRs and starting or messaging other sessions (#164).
+	// Raising an automation to it needs the desktop app's presence proof.
+	LadoAutomationWorker LadoAutomationAccess = "worker"
 	// LadoAutomationWrites marks an automation that changes code. LADO mode
 	// refuses to start it; such work goes through a LADO task.
 	LadoAutomationWrites LadoAutomationAccess = "writes"
@@ -45,11 +51,16 @@ const (
 // Validate reports an access value LADO does not know.
 func (a LadoAutomationAccess) Validate() error {
 	switch a {
-	case LadoAutomationReadOnly, LadoAutomationWrites:
+	case LadoAutomationReadOnly, LadoAutomationWorker, LadoAutomationWrites:
 		return nil
 	}
 	return errors.Errorf("unknown LADO automation access %q", string(a))
 }
+
+// ErrLadoAutomationAccessNeedsPresence means a change raises an automation
+// to LadoAutomationWorker without a presence proof. The store decides it in
+// the same transaction as the write, against the stored value.
+var ErrLadoAutomationAccessNeedsPresence = errors.New("raising an automation to worker access needs a presence proof")
 
 // LadoAutomationRefusedCode is the API error code of an automation session
 // LADO mode refuses to start; details.reason holds one of the
@@ -86,6 +97,95 @@ const (
 	// it again with ParseLadoAutomationAllowancesEnv.
 	LadoAutomationAllowancesEnv = "AO_LADO_AUTOMATION_ALLOWANCES"
 )
+
+// LadoWorkerAutomationEnv marks, with the value "1", a worker automation
+// session of a project in LADO mode (#164). Such a session carries none of
+// the read-only marks; the hook refuses only what
+// LadoWorkerAutomationDisallowedTools and the guard name.
+const LadoWorkerAutomationEnv = "AO_LADO_WORKER_AUTOMATION"
+
+// LadoWorkerAutomationDisallowedTools are refused outright in a Chat worker
+// automation session, as a second line behind the hook: pushing, opening or
+// merging PRs and MRs, starting or messaging sessions, claiming or merging
+// PRs, and AO's MCP tools that can do the same.
+var LadoWorkerAutomationDisallowedTools = []string{
+	"Bash(git push:*)",
+	"Bash(gh pr create:*)",
+	"Bash(gh pr merge:*)",
+	"Bash(glab mr create:*)",
+	"Bash(glab mr merge:*)",
+	"Bash(ao spawn:*)",
+	"Bash(ao send:*)",
+	"Bash(ao session claim-pr:*)",
+	"Bash(ao pr merge:*)",
+	"mcp__ao__call",
+	"mcp__ao__session_spawn",
+	"mcp__ao__session_send",
+	"mcp__ao__pr_claim",
+	"mcp__ao__automation_create",
+	"mcp__ao__automation_update",
+}
+
+// LadoWorkerAutomationAOTools are AO's MCP tools a worker automation session
+// may use: reporting, rendering and posting media, and reading sessions and
+// PR status. The hook refuses every other mcp__ao__ tool.
+var LadoWorkerAutomationAOTools = []string{
+	"mcp__ao__report",
+	"mcp__ao__html_preview",
+	"mcp__ao__html_render",
+	"mcp__ao__media_post",
+	"mcp__ao__session_get",
+	"mcp__ao__session_list",
+	"mcp__ao__session_read",
+	"mcp__ao__pr_status",
+	"mcp__ao__capabilities",
+}
+
+// LadoWorkerAutomationAOCommands are the first words of the ao CLI commands a
+// worker automation session may run; the hook refuses every other ao command.
+var LadoWorkerAutomationAOCommands = []string{"report", "artifact", "render", "media", "preview", "browser"}
+
+// LadoAutomationRunReport is the report LADO closed an automation run with
+// (#164): the newest done, stuck or needs_input report the run's session
+// made during the run. It is recorded once per run.
+type LadoAutomationRunReport struct {
+	RunID        AutomationRunID
+	AutomationID AutomationID
+	SessionID    SessionID
+	ReportID     string
+	State        ReportState
+	Note         string
+	ReportedAt   time.Time
+	SettledAt    time.Time
+}
+
+// LadoAutomationReportClosesRun reports whether a report in this state closes
+// a LADO automation run: done completes it, stuck and needs_input fail it. A
+// checkpoint leaves the run open.
+func LadoAutomationReportClosesRun(state ReportState) bool {
+	switch state {
+	case ReportDone, ReportStuck, ReportNeedsInput:
+		return true
+	}
+	return false
+}
+
+// LadoAutomationReportedFailure is the error message of a run LADO closed on
+// a stuck or needs_input report: the state and the note's first line.
+func LadoAutomationReportedFailure(state ReportState, note string) string {
+	line := strings.TrimSpace(note)
+	if i := strings.IndexAny(line, "\r\n"); i >= 0 {
+		line = strings.TrimSpace(line[:i])
+	}
+	const maxNote = 500
+	if r := []rune(line); len(r) > maxNote {
+		line = string(r[:maxNote]) + "…"
+	}
+	if line == "" {
+		return "LADO automation reported " + string(state)
+	}
+	return "LADO automation reported " + string(state) + ": " + line
+}
 
 // LadoReadOnlyAutomationAllowedTools are the tools a Claude Code read-only
 // automation session runs without asking: reading and searching, and the
@@ -197,8 +297,11 @@ type LadoAutomationAccessRecord struct {
 // (LadoAutomationAllowancesSHA256). Only a session with a launch whose sha256
 // matches the current allowances is continued.
 type LadoAutomationLaunch struct {
-	SessionID        SessionID
-	AutomationID     AutomationID
+	SessionID    SessionID
+	AutomationID AutomationID
+	// Access is the access the session started with: read_only or worker.
+	// Records written before #164 read as read_only.
+	Access           LadoAutomationAccess
 	AllowancesSHA256 string
 	LaunchedAt       time.Time
 }

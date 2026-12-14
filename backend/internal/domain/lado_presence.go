@@ -41,7 +41,8 @@ type LadoPresenceProof struct {
 // "<session>@<head>:<phase>" (LadoDBChangeApplySubject, #97).
 // LadoPresenceAutomationAllowances changes the extra commands and tools a
 // read-only automation session of a project in LADO mode may use, its subject
-// the automation id (#135).
+// the automation id (#135). LadoPresenceAutomationAccess raises an
+// automation's access to worker, its subject the automation id (#164).
 const (
 	LadoPresencePlanApprove          = "plan.approve"
 	LadoPresenceModeOff              = "project.lado_mode_off"
@@ -55,6 +56,7 @@ const (
 	LadoPresenceDBChanges            = "project.db_changes"
 	LadoPresenceDBChangeApply        = "db_change.apply"
 	LadoPresenceAutomationAllowances = "automation.allowances"
+	LadoPresenceAutomationAccess     = "automation.access"
 )
 
 // ErrLadoPresenceReplayed means the proof's nonce was already used.
