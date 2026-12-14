@@ -16,11 +16,48 @@ import (
 // sessions and the recorded launches, like the store: no row is read_only
 // with no allowances.
 type fakeAutomations struct {
-	access    map[domain.AutomationID]domain.LadoAutomationAccessRecord
-	runs      map[domain.AutomationRunID]domain.AutomationRun
-	launches  map[domain.SessionID]domain.LadoAutomationLaunch
-	accessErr error
-	launchErr error
+	access     map[domain.AutomationID]domain.LadoAutomationAccessRecord
+	runs       map[domain.AutomationRunID]domain.AutomationRun
+	launches   map[domain.SessionID]domain.LadoAutomationLaunch
+	reports    []domain.LadoAutomationRunReport
+	runReports []domain.LadoAutomationRunReport
+	accessErr  error
+	launchErr  error
+	reportErr  error
+}
+
+// LadoAutomationSessionReport returns the newest of reports for the session
+// at or after since; reports are in the order they were made.
+func (f *fakeAutomations) LadoAutomationSessionReport(_ context.Context, id domain.SessionID, since time.Time) (domain.LadoAutomationRunReport, bool, error) {
+	if f.reportErr != nil {
+		return domain.LadoAutomationRunReport{}, false, f.reportErr
+	}
+	for i := len(f.reports) - 1; i >= 0; i-- {
+		if r := f.reports[i]; r.SessionID == id && !r.ReportedAt.Before(since) {
+			return r, true, nil
+		}
+	}
+	return domain.LadoAutomationRunReport{}, false, nil
+}
+
+func (f *fakeAutomations) RecordLadoAutomationRunReport(_ context.Context, report domain.LadoAutomationRunReport) (bool, error) {
+	for _, r := range f.runReports {
+		if r.RunID == report.RunID {
+			return false, nil
+		}
+	}
+	f.runReports = append(f.runReports, report)
+	return true, nil
+}
+
+// fakeCeilings is the rules' permission ceiling.
+type fakeCeilings struct {
+	ceiling domain.PermissionMode
+	err     error
+}
+
+func (f fakeCeilings) Ceiling(context.Context) (domain.PermissionMode, error) {
+	return f.ceiling, f.err
 }
 
 func newFakeAutomations() *fakeAutomations {
@@ -258,10 +295,10 @@ func TestReadOnlyAutomationSessionRunsLikeAPlanWorker(t *testing.T) {
 	}
 }
 
-// LaunchReadOnlyAutomation hands a read-only automation session the
+// LaunchLadoAutomation hands a read-only automation session the
 // automation's stored allowances and records the launch with their sha256;
 // any other session gets nothing and no record.
-func TestLaunchReadOnlyAutomationRecordsTheAllowances(t *testing.T) {
+func TestLaunchLadoAutomationRecordsTheAllowances(t *testing.T) {
 	ctx := context.Background()
 	automations := newFakeAutomations()
 	automations.runs["run-auto-1"] = domain.AutomationRun{ID: "run-auto-1", AutomationID: "auto-1"}
@@ -274,17 +311,17 @@ func TestLaunchReadOnlyAutomationRecordsTheAllowances(t *testing.T) {
 	gate := automationGate(automationSessions(), automations, claudeProjects())
 
 	before := time.Now().UTC()
-	got, readOnly, err := gate.LaunchReadOnlyAutomation(ctx, "auto-1")
+	_, got, readOnly, err := gate.LaunchLadoAutomation(ctx, "auto-1")
 	if err != nil || !readOnly || len(got) != 2 || got[0] != list[0] || got[1] != list[1] {
-		t.Fatalf("LaunchReadOnlyAutomation = %v, %v; want the stored list", got, readOnly)
+		t.Fatalf("LaunchLadoAutomation = %v, %v; want the stored list", got, readOnly)
 	}
 	launch, ok := automations.launches["auto-1"]
 	if !ok || launch.AutomationID != "auto-1" || launch.AllowancesSHA256 != domain.LadoAutomationAllowancesSHA256(list) || launch.LaunchedAt.Before(before) {
 		t.Fatalf("launch record = %+v (%v)", launch, ok)
 	}
 	for _, id := range []domain.SessionID{"plain-auto", "orchestrator", "plan-auto", "person"} {
-		if list, readOnly, err := gate.LaunchReadOnlyAutomation(ctx, id); err != nil || readOnly || list != nil {
-			t.Fatalf("LaunchReadOnlyAutomation(%s) = %v, %v, %v; want none", id, list, readOnly, err)
+		if _, list, readOnly, err := gate.LaunchLadoAutomation(ctx, id); err != nil || readOnly || list != nil {
+			t.Fatalf("LaunchLadoAutomation(%s) = %v, %v, %v; want none", id, list, readOnly, err)
 		}
 		if _, ok := automations.launches[id]; ok {
 			t.Fatalf("%s got a launch record", id)
@@ -296,14 +333,14 @@ func TestLaunchReadOnlyAutomationRecordsTheAllowances(t *testing.T) {
 	broken := newFakeAutomations()
 	broken.runs = automations.runs
 	broken.accessErr = errors.New("database is locked")
-	if list, readOnly, err := automationGate(automationSessions(), broken, claudeProjects()).LaunchReadOnlyAutomation(ctx, "auto-1"); err != nil || !readOnly || len(list) != 0 {
+	if _, list, readOnly, err := automationGate(automationSessions(), broken, claudeProjects()).LaunchLadoAutomation(ctx, "auto-1"); err != nil || !readOnly || len(list) != 0 {
 		t.Fatalf("with unreadable allowances = %v, %v; want read-only with none", list, readOnly)
 	}
 	unrecorded := newFakeAutomations()
 	unrecorded.runs = automations.runs
 	unrecorded.launchErr = errors.New("disk full")
 	gate = automationGate(automationSessions(), unrecorded, claudeProjects())
-	if _, readOnly, err := gate.LaunchReadOnlyAutomation(ctx, "auto-1"); err != nil || !readOnly {
+	if _, _, readOnly, err := gate.LaunchLadoAutomation(ctx, "auto-1"); err != nil || !readOnly {
 		t.Fatal("a failed launch record made the session not read-only")
 	}
 	if gate.ContinuableAutomationSession(ctx, "auto-1") {
@@ -327,7 +364,7 @@ func TestContinuableAutomationSessionNeedsALaunchForTheCurrentAllowances(t *test
 	if gate.ContinuableAutomationSession(ctx, "auto-1") {
 		t.Fatal("a session with no launch record is continuable")
 	}
-	if _, readOnly, err := gate.LaunchReadOnlyAutomation(ctx, "auto-1"); err != nil || !readOnly {
+	if _, _, readOnly, err := gate.LaunchLadoAutomation(ctx, "auto-1"); err != nil || !readOnly {
 		t.Fatal("not a read-only automation")
 	}
 	if !gate.ContinuableAutomationSession(ctx, "auto-1") {
@@ -362,14 +399,14 @@ func TestContinuableAutomationSessionNeedsALaunchForTheCurrentAllowances(t *test
 // A session or LADO mode that cannot be read is no answer: the launch gets an
 // error, never "not an automation", so it cannot start without its marks.
 // A session that is no automation worker never reads LADO mode.
-func TestLaunchReadOnlyAutomationFailsClosedOnReadErrors(t *testing.T) {
+func TestLaunchLadoAutomationFailsClosedOnReadErrors(t *testing.T) {
 	ctx := context.Background()
 	automations := newFakeAutomations()
 	automations.runs["run-auto-1"] = domain.AutomationRun{ID: "run-auto-1", AutomationID: "auto-1"}
 
 	sessions := automationSessions()
 	sessions.err = errors.New("database is locked")
-	if list, readOnly, err := automationGate(sessions, automations, claudeProjects()).LaunchReadOnlyAutomation(ctx, "auto-1"); err == nil || readOnly || list != nil {
+	if _, list, readOnly, err := automationGate(sessions, automations, claudeProjects()).LaunchLadoAutomation(ctx, "auto-1"); err == nil || readOnly || list != nil {
 		t.Fatalf("unreadable session = %v, %v, %v; want an error", list, readOnly, err)
 	}
 
@@ -377,15 +414,200 @@ func TestLaunchReadOnlyAutomationFailsClosedOnReadErrors(t *testing.T) {
 	gate := ladogate.New(settings, automationSessions(), fakeGrants{}, fakePolicies{}, fakeExecutions{})
 	gate.SetAutomations(automations)
 	gate.SetProjects(claudeProjects())
-	if list, readOnly, err := gate.LaunchReadOnlyAutomation(ctx, "auto-1"); err == nil || readOnly || list != nil {
+	if _, list, readOnly, err := gate.LaunchLadoAutomation(ctx, "auto-1"); err == nil || readOnly || list != nil {
 		t.Fatalf("unreadable LADO mode = %v, %v, %v; want an error", list, readOnly, err)
 	}
 	if _, ok := automations.launches["auto-1"]; ok {
 		t.Fatal("a launch was recorded without knowing LADO mode")
 	}
 	for _, id := range []domain.SessionID{"orchestrator", "plan-auto", "person", "missing"} {
-		if list, readOnly, err := gate.LaunchReadOnlyAutomation(ctx, id); err != nil || readOnly || list != nil {
+		if _, list, readOnly, err := gate.LaunchLadoAutomation(ctx, id); err != nil || readOnly || list != nil {
 			t.Fatalf("%s with unreadable LADO mode = %v, %v, %v; want none without an error", id, list, readOnly, err)
 		}
+	}
+}
+
+// Issue #164: a worker automation of a project in LADO mode starts on Claude
+// Code only; writes is still refused.
+func TestWorkerAutomationStartsOnlyOnClaudeCode(t *testing.T) {
+	ctx := context.Background()
+	automations := newFakeAutomations()
+	automations.access["auto-1"] = domain.LadoAutomationAccessRecord{AutomationID: "auto-1", Access: domain.LadoAutomationWorker}
+	gate := automationGate(fakeSessions{}, automations, claudeProjects())
+	for name, authorize := range map[string]func(context.Context, ports.SpawnConfig) error{
+		"AuthorizeAutomation": gate.AuthorizeAutomation,
+		"AuthorizeSpawn":      gate.AuthorizeSpawn,
+	} {
+		if err := authorize(ctx, automationSpawn("lado", domain.KindWorker, domain.HarnessClaudeCode)); err != nil {
+			t.Fatalf("%s worker on Claude Code = %v, want nil", name, err)
+		}
+		requireAutomationRefusal(t, authorize(ctx, automationSpawn("lado", domain.KindWorker, domain.HarnessCodex)), domain.LadoAutomationRefusedHarness)
+		requireAutomationRefusal(t, authorize(ctx, automationSpawn("lado", domain.KindOrchestrator, domain.HarnessClaudeCode)), domain.LadoAutomationRefusedOrchestrator)
+	}
+	automations.access["auto-1"] = domain.LadoAutomationAccessRecord{AutomationID: "auto-1", Access: domain.LadoAutomationWrites}
+	requireAutomationRefusal(t, gate.AuthorizeAutomation(ctx, automationSpawn("lado", domain.KindWorker, domain.HarnessClaudeCode)), domain.LadoAutomationRefusedWrites)
+}
+
+// A worker automation spawns with the rules' permission ceiling; read-only
+// automations, other projects and orchestrators keep AO's choice, and a
+// ceiling that cannot be read is a check failure.
+func TestAutomationPermissionsIsTheCeilingForWorkers(t *testing.T) {
+	ctx := context.Background()
+	automations := newFakeAutomations()
+	automations.access["auto-1"] = domain.LadoAutomationAccessRecord{AutomationID: "auto-1", Access: domain.LadoAutomationWorker}
+	gate := automationGate(fakeSessions{}, automations, claudeProjects())
+	gate.SetCeilings(fakeCeilings{ceiling: domain.PermissionModeAcceptEdits})
+	if mode, ok, err := gate.AutomationPermissions(ctx, automationSpawn("lado", domain.KindWorker, domain.HarnessClaudeCode)); err != nil || !ok || mode != domain.PermissionModeAcceptEdits {
+		t.Fatalf("worker = %q, %v, %v; want accept-edits", mode, ok, err)
+	}
+	for name, cfg := range map[string]ports.SpawnConfig{
+		"plain":        automationSpawn("plain", domain.KindWorker, domain.HarnessClaudeCode),
+		"orchestrator": automationSpawn("lado", domain.KindOrchestrator, domain.HarnessClaudeCode),
+	} {
+		if mode, ok, err := gate.AutomationPermissions(ctx, cfg); err != nil || ok || mode != "" {
+			t.Fatalf("%s = %q, %v, %v; want none", name, mode, ok, err)
+		}
+	}
+	automations.access["auto-1"] = domain.LadoAutomationAccessRecord{AutomationID: "auto-1", Access: domain.LadoAutomationReadOnly}
+	if _, ok, err := gate.AutomationPermissions(ctx, automationSpawn("lado", domain.KindWorker, domain.HarnessClaudeCode)); err != nil || ok {
+		t.Fatalf("read-only = %v, %v; want none", ok, err)
+	}
+	automations.access["auto-1"] = domain.LadoAutomationAccessRecord{AutomationID: "auto-1", Access: domain.LadoAutomationWorker}
+	readErr := errors.New("rules unreadable")
+	gate.SetCeilings(fakeCeilings{err: readErr})
+	_, _, err := gate.AutomationPermissions(ctx, automationSpawn("lado", domain.KindWorker, domain.HarnessClaudeCode))
+	requireCheckFailed(t, err, readErr)
+	gate.SetCeilings(fakeCeilings{ceiling: "default"})
+	if _, _, err := gate.AutomationPermissions(ctx, automationSpawn("lado", domain.KindWorker, domain.HarnessClaudeCode)); err == nil {
+		t.Fatal("a ceiling LADO does not rank was used")
+	}
+}
+
+// A worker automation session is not read-only, runs at the rules' ceiling
+// with its agent and interface fixed, and is recorded with its access.
+func TestWorkerAutomationSessionRunsAtTheCeiling(t *testing.T) {
+	ctx := context.Background()
+	automations := newFakeAutomations()
+	automations.runs["run-auto-1"] = domain.AutomationRun{ID: "run-auto-1", AutomationID: "auto-1"}
+	automations.access["auto-1"] = domain.LadoAutomationAccessRecord{AutomationID: "auto-1", Access: domain.LadoAutomationWorker,
+		Allowances: []domain.LadoAutomationAllowance{{Kind: domain.LadoAllowanceTool, Value: "WebFetch"}}}
+	gate := automationGate(automationSessions(), automations, claudeProjects())
+	gate.SetCeilings(fakeCeilings{ceiling: domain.PermissionModeAuto})
+
+	access, list, ok, err := gate.LaunchLadoAutomation(ctx, "auto-1")
+	if err != nil || !ok || access != domain.LadoAutomationWorker || list != nil {
+		t.Fatalf("LaunchLadoAutomation = %q, %v, %v, %v; want worker without allowances", access, list, ok, err)
+	}
+	if launch := automations.launches["auto-1"]; launch.Access != domain.LadoAutomationWorker || launch.AllowancesSHA256 != domain.LadoAutomationAllowancesSHA256(nil) {
+		t.Fatalf("launch record = %+v", launch)
+	}
+	if gate.ReadOnlySession(ctx, "auto-1") || gate.ReadOnlyAutomation(ctx, "auto-1") {
+		t.Fatal("a worker automation session is read-only")
+	}
+	got, err := gate.ClampTurnSettings(ctx, "auto-1", ports.ChatTurnSettings{Approval: domain.PermissionModeBypassPermissions})
+	if err != nil || got.Approval != domain.PermissionModeAuto {
+		t.Fatalf("ClampTurnSettings = %+v, %v; want the ceiling auto", got, err)
+	}
+	requireRefusal(t, gate.AuthorizeConfigMode(ctx, "auto-1", domain.PermissionModeBypassPermissions), "LADO_APPROVAL_ABOVE_CEILING")
+	requireRefusal(t, gate.AuthorizeExecutionChange(ctx, "auto-1"), "LADO_EXECUTION_FIXED")
+	if !gate.ContinuableAutomationSession(ctx, "auto-1") {
+		t.Fatal("a worker session launched with the current access is not continuable")
+	}
+
+	// The session keeps the access it started with when the automation's
+	// access changes, and is no longer continued.
+	automations.access["auto-1"] = domain.LadoAutomationAccessRecord{AutomationID: "auto-1", Access: domain.LadoAutomationReadOnly}
+	if gate.ReadOnlySession(ctx, "auto-1") {
+		t.Fatal("a session launched as worker became read-only")
+	}
+	if gate.ContinuableAutomationSession(ctx, "auto-1") {
+		t.Fatal("a worker session is continued as read-only")
+	}
+
+	// A ceiling that cannot be read refuses the turn rather than guess.
+	automations.access["auto-1"] = domain.LadoAutomationAccessRecord{AutomationID: "auto-1", Access: domain.LadoAutomationWorker}
+	gate.SetCeilings(fakeCeilings{err: errors.New("rules unreadable")})
+	if _, err := gate.ClampTurnSettings(ctx, "auto-1", ports.ChatTurnSettings{Approval: domain.PermissionModeAuto}); err == nil {
+		t.Fatal("ClampTurnSettings without a ceiling did not fail")
+	}
+
+	// A worker launch that cannot be recorded fails the launch.
+	unrecorded := newFakeAutomations()
+	unrecorded.runs = automations.runs
+	unrecorded.access = automations.access
+	unrecorded.launchErr = errors.New("disk full")
+	if _, _, _, err := automationGate(automationSessions(), unrecorded, claudeProjects()).LaunchLadoAutomation(ctx, "auto-1"); err == nil {
+		t.Fatal("an unrecorded worker launch did not fail")
+	}
+}
+
+// A read-only session launched with read_only is not continued after the
+// automation is raised to worker.
+func TestReadOnlySessionIsNotContinuedAsWorker(t *testing.T) {
+	ctx := context.Background()
+	automations := newFakeAutomations()
+	automations.runs["run-auto-1"] = domain.AutomationRun{ID: "run-auto-1", AutomationID: "auto-1"}
+	gate := automationGate(automationSessions(), automations, claudeProjects())
+	if access, _, ok, err := gate.LaunchLadoAutomation(ctx, "auto-1"); err != nil || !ok || access != domain.LadoAutomationReadOnly {
+		t.Fatalf("launch = %q, %v, %v", access, ok, err)
+	}
+	automations.access["auto-1"] = domain.LadoAutomationAccessRecord{AutomationID: "auto-1", Access: domain.LadoAutomationWorker}
+	if gate.ContinuableAutomationSession(ctx, "auto-1") {
+		t.Fatal("a read-only session is continued as worker")
+	}
+	if !gate.ReadOnlySession(ctx, "auto-1") {
+		t.Fatal("a session launched read-only is no longer read-only")
+	}
+}
+
+// The run report is the newest done, stuck or needs_input report the session
+// made during the run: since the session was created for the run that
+// started it, since the run started for a continued session.
+func TestAutomationRunReport(t *testing.T) {
+	ctx := context.Background()
+	base := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	automations := newFakeAutomations()
+	gate := automationGate(automationSessions(), automations, claudeProjects())
+	session := automationSession("auto-1", "lado", domain.KindWorker)
+	session.CreatedAt = base
+	run := domain.AutomationRun{ID: *session.AutomationRunID, AutomationID: "auto-1"}
+
+	if _, ok, err := gate.AutomationRunReport(ctx, run, session); err != nil || ok {
+		t.Fatalf("no report = %v, %v", ok, err)
+	}
+	automations.reports = append(automations.reports, domain.LadoAutomationRunReport{SessionID: "auto-1", ReportID: "r1", State: domain.ReportCheckpoint, ReportedAt: base.Add(time.Minute)})
+	if _, ok, err := gate.AutomationRunReport(ctx, run, session); err != nil || ok {
+		t.Fatalf("checkpoint = %v, %v; want open", ok, err)
+	}
+	for _, state := range []domain.ReportState{domain.ReportDone, domain.ReportStuck, domain.ReportNeedsInput} {
+		automations.reports = append(automations.reports, domain.LadoAutomationRunReport{SessionID: "auto-1", ReportID: "r-" + string(state), State: state, Note: "n", ReportedAt: base.Add(2 * time.Minute)})
+		got, ok, err := gate.AutomationRunReport(ctx, run, session)
+		if err != nil || !ok || got.State != state || got.RunID != run.ID || got.AutomationID != "auto-1" || got.SessionID != "auto-1" || got.ReportID != "r-"+string(state) {
+			t.Fatalf("%s = %+v, %v, %v", state, got, ok, err)
+		}
+	}
+	// A continued session: only reports since the run started count.
+	started := base.Add(time.Hour)
+	next := domain.AutomationRun{ID: "run-2", AutomationID: "auto-1", StartedAt: &started}
+	if _, ok, err := gate.AutomationRunReport(ctx, next, session); err != nil || ok {
+		t.Fatalf("an earlier run's report closed the next run: %v, %v", ok, err)
+	}
+	automations.reports = append(automations.reports, domain.LadoAutomationRunReport{SessionID: "auto-1", ReportID: "r-next", State: domain.ReportDone, ReportedAt: started.Add(time.Minute)})
+	if got, ok, err := gate.AutomationRunReport(ctx, next, session); err != nil || !ok || got.ReportID != "r-next" || got.RunID != "run-2" {
+		t.Fatalf("continued run = %+v, %v, %v", got, ok, err)
+	}
+	if err := gate.RecordAutomationRunReport(ctx, domain.LadoAutomationRunReport{RunID: "run-2", ReportID: "r-next"}); err != nil || len(automations.runReports) != 1 {
+		t.Fatalf("RecordAutomationRunReport = %v, %d", err, len(automations.runReports))
+	}
+
+	// Not a LADO mode automation session: no report.
+	plain := automationSession("plain-auto", "plain", domain.KindWorker)
+	automations.reports = append(automations.reports, domain.LadoAutomationRunReport{SessionID: "plain-auto", ReportID: "p", State: domain.ReportDone, ReportedAt: base})
+	if _, ok, err := gate.AutomationRunReport(ctx, domain.AutomationRun{ID: *plain.AutomationRunID}, plain); err != nil || ok {
+		t.Fatalf("outside LADO mode = %v, %v", ok, err)
+	}
+	automations.reportErr = errors.New("database is locked")
+	if _, _, err := gate.AutomationRunReport(ctx, run, session); err == nil {
+		t.Fatal("an unreadable report is no error")
 	}
 }
