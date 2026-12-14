@@ -195,3 +195,52 @@ func TestLadoInteractionReplayReusedIDInAnotherTurnReopens(t *testing.T) {
 		t.Fatalf("HasPendingConversationInteractions = %v, %v; want true", pending, err)
 	}
 }
+
+// (g) A pending request named for a provider turn AO has no row for is not a
+// replay either: only a request with no turn at all is read as one, so a
+// reused id the store cannot place still reopens and stays answerable.
+func TestLadoInteractionReplayUnknownTurnReopens(t *testing.T) {
+	s, session, conversation := conversationFixture(t)
+	ctx := context.Background()
+	ladoAdoptTurn(t, s, session, conversation, "turn-1", "pt-1")
+	if err := s.UpsertActivity(ctx, conversation, "pt-1", ladoPendingApproval("0", "first"), histClock); err != nil {
+		t.Fatalf("UpsertActivity: %v", err)
+	}
+	if err := s.ResolveApproval(ctx, conversation, "0", `{"decision":"allow"}`, histClock.Add(time.Minute)); err != nil {
+		t.Fatalf("ResolveApproval: %v", err)
+	}
+	if err := s.UpsertActivity(ctx, conversation, "pt-unknown", ladoPendingApproval("0", "second"), histClock.Add(2*time.Minute)); err != nil {
+		t.Fatalf("unknown-turn UpsertActivity: %v", err)
+	}
+	got := ladoReplayActivity(t, s, conversation, "0")
+	if got.Status != domain.ActivityStatusPending || got.Summary != "second" {
+		t.Fatalf("after unknown-turn request: status=%q summary=%q, want pending/second", got.Status, got.Summary)
+	}
+}
+
+// (h) The Codex shape the review named: an MCP tool approval stored with no
+// turn (turnId null) and answered, then a restarted app-server reusing its id
+// for a new approval that names the turn in flight. That is a new request, so
+// it reopens rather than being read as a turn-less replay.
+func TestLadoInteractionReplayTurnlessRowReusedByATurnReopens(t *testing.T) {
+	s, session, conversation := conversationFixture(t)
+	ctx := context.Background()
+	ladoAdoptTurn(t, s, session, conversation, "turn-2", "pt-2")
+	if err := s.UpsertActivity(ctx, conversation, "", ladoPendingApproval("0", "first"), histClock); err != nil {
+		t.Fatalf("UpsertActivity: %v", err)
+	}
+	if err := s.ResolveApproval(ctx, conversation, "0", `{"decision":"allow"}`, histClock.Add(time.Minute)); err != nil {
+		t.Fatalf("ResolveApproval: %v", err)
+	}
+	if err := s.UpsertActivity(ctx, conversation, "pt-2", ladoPendingApproval("0", "second"), histClock.Add(2*time.Minute)); err != nil {
+		t.Fatalf("reused-id UpsertActivity: %v", err)
+	}
+	got := ladoReplayActivity(t, s, conversation, "0")
+	if got.Status != domain.ActivityStatusPending || got.Summary != "second" {
+		t.Fatalf("after reused id: status=%q summary=%q, want pending/second", got.Status, got.Summary)
+	}
+	pending, err := s.HasPendingConversationInteractions(ctx, conversation)
+	if err != nil || !pending {
+		t.Fatalf("HasPendingConversationInteractions = %v, %v; want true", pending, err)
+	}
+}
