@@ -20,8 +20,8 @@ FROM lado_automation_access
 WHERE automation_id = ?
 `
 
-// LADO fork: automation access, extra allowances and read-only launches
-// (issue #135). ASCII only: sqlc corrupts SQL around non-ASCII text.
+// LADO fork: automation access, extra allowances, launches (issue #135) and
+// the reports LADO closed automation runs with (issue #164). ASCII only: sqlc corrupts SQL around non-ASCII text.
 func (q *Queries) GetLadoAutomationAccess(ctx context.Context, automationID string) (LadoAutomationAccess, error) {
 	row := q.db.QueryRowContext(ctx, getLadoAutomationAccess, automationID)
 	var i LadoAutomationAccess
@@ -35,21 +35,100 @@ func (q *Queries) GetLadoAutomationAccess(ctx context.Context, automationID stri
 }
 
 const getLadoAutomationLaunch = `-- name: GetLadoAutomationLaunch :one
-SELECT session_id, automation_id, allowances_sha256, launched_at
+SELECT session_id, automation_id, access, allowances_sha256, launched_at
 FROM lado_automation_launches
 WHERE session_id = ?
 `
 
-func (q *Queries) GetLadoAutomationLaunch(ctx context.Context, sessionID string) (LadoAutomationLaunch, error) {
+type GetLadoAutomationLaunchRow struct {
+	SessionID        string
+	AutomationID     string
+	Access           string
+	AllowancesSha256 string
+	LaunchedAt       time.Time
+}
+
+func (q *Queries) GetLadoAutomationLaunch(ctx context.Context, sessionID string) (GetLadoAutomationLaunchRow, error) {
 	row := q.db.QueryRowContext(ctx, getLadoAutomationLaunch, sessionID)
-	var i LadoAutomationLaunch
+	var i GetLadoAutomationLaunchRow
 	err := row.Scan(
 		&i.SessionID,
 		&i.AutomationID,
+		&i.Access,
 		&i.AllowancesSha256,
 		&i.LaunchedAt,
 	)
 	return i, err
+}
+
+const getLadoAutomationSessionReport = `-- name: GetLadoAutomationSessionReport :one
+SELECT id, state, note, created_at
+FROM reports
+WHERE session_id = ?1
+  AND created_at >= ?2
+ORDER BY created_at DESC, id DESC
+LIMIT 1
+`
+
+type GetLadoAutomationSessionReportParams struct {
+	SessionID string
+	Since     time.Time
+}
+
+type GetLadoAutomationSessionReportRow struct {
+	ID        string
+	State     string
+	Note      string
+	CreatedAt time.Time
+}
+
+// The newest report a session made at or after since.
+func (q *Queries) GetLadoAutomationSessionReport(ctx context.Context, arg GetLadoAutomationSessionReportParams) (GetLadoAutomationSessionReportRow, error) {
+	row := q.db.QueryRowContext(ctx, getLadoAutomationSessionReport, arg.SessionID, arg.Since)
+	var i GetLadoAutomationSessionReportRow
+	err := row.Scan(
+		&i.ID,
+		&i.State,
+		&i.Note,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertLadoAutomationRunReport = `-- name: InsertLadoAutomationRunReport :execrows
+INSERT OR IGNORE INTO lado_automation_run_reports
+    (run_id, automation_id, session_id, report_id, state, note, reported_at, settled_at)
+VALUES (?1, ?2, ?3, ?4,
+    ?5, ?6, ?7, ?8)
+`
+
+type InsertLadoAutomationRunReportParams struct {
+	RunID        string
+	AutomationID string
+	SessionID    string
+	ReportID     string
+	State        string
+	Note         string
+	ReportedAt   time.Time
+	SettledAt    time.Time
+}
+
+// The first record of a run wins.
+func (q *Queries) InsertLadoAutomationRunReport(ctx context.Context, arg InsertLadoAutomationRunReportParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertLadoAutomationRunReport,
+		arg.RunID,
+		arg.AutomationID,
+		arg.SessionID,
+		arg.ReportID,
+		arg.State,
+		arg.Note,
+		arg.ReportedAt,
+		arg.SettledAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const listLadoAutomationFailureNoticeFacts = `-- name: ListLadoAutomationFailureNoticeFacts :many
@@ -112,6 +191,52 @@ func (q *Queries) ListLadoAutomationFailureNoticeFacts(ctx context.Context, arg 
 	return items, nil
 }
 
+const listLadoAutomationRunReports = `-- name: ListLadoAutomationRunReports :many
+SELECT run_id, automation_id, session_id, report_id, state, note, reported_at, settled_at
+FROM lado_automation_run_reports
+WHERE automation_id = ?1
+ORDER BY settled_at DESC, run_id DESC
+LIMIT ?2
+`
+
+type ListLadoAutomationRunReportsParams struct {
+	AutomationID string
+	RowLimit     int64
+}
+
+// An automation's run reports, newest first.
+func (q *Queries) ListLadoAutomationRunReports(ctx context.Context, arg ListLadoAutomationRunReportsParams) ([]LadoAutomationRunReport, error) {
+	rows, err := q.db.QueryContext(ctx, listLadoAutomationRunReports, arg.AutomationID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LadoAutomationRunReport{}
+	for rows.Next() {
+		var i LadoAutomationRunReport
+		if err := rows.Scan(
+			&i.RunID,
+			&i.AutomationID,
+			&i.SessionID,
+			&i.ReportID,
+			&i.State,
+			&i.Note,
+			&i.ReportedAt,
+			&i.SettledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertLadoAutomationAccess = `-- name: UpsertLadoAutomationAccess :exec
 INSERT INTO lado_automation_access (automation_id, access, updated_at)
 VALUES (?1, ?2, ?3)
@@ -153,10 +278,11 @@ func (q *Queries) UpsertLadoAutomationAllowances(ctx context.Context, arg Upsert
 }
 
 const upsertLadoAutomationLaunch = `-- name: UpsertLadoAutomationLaunch :exec
-INSERT INTO lado_automation_launches (session_id, automation_id, allowances_sha256, launched_at)
-VALUES (?1, ?2, ?3, ?4)
+INSERT INTO lado_automation_launches (session_id, automation_id, access, allowances_sha256, launched_at)
+VALUES (?1, ?2, ?3, ?4, ?5)
 ON CONFLICT (session_id) DO UPDATE SET
     automation_id = excluded.automation_id,
+    access = excluded.access,
     allowances_sha256 = excluded.allowances_sha256,
     launched_at = excluded.launched_at
 `
@@ -164,6 +290,7 @@ ON CONFLICT (session_id) DO UPDATE SET
 type UpsertLadoAutomationLaunchParams struct {
 	SessionID        string
 	AutomationID     string
+	Access           string
 	AllowancesSha256 string
 	LaunchedAt       time.Time
 }
@@ -173,6 +300,7 @@ func (q *Queries) UpsertLadoAutomationLaunch(ctx context.Context, arg UpsertLado
 	_, err := q.db.ExecContext(ctx, upsertLadoAutomationLaunch,
 		arg.SessionID,
 		arg.AutomationID,
+		arg.Access,
 		arg.AllowancesSha256,
 		arg.LaunchedAt,
 	)

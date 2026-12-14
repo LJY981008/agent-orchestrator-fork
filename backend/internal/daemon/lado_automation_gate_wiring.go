@@ -3,14 +3,38 @@ package daemon
 // LADO fork (issue #135): the automation scheduler asks LADO's worker gate
 // before it launches a run and before it continues a session, so a run LADO
 // mode refuses fails with its reason instead of going back to pending, and a
-// later run continues only a session LADO started read-only with the current
-// allowances (docs/LJY-PRD/TDD.md §6).
+// later run continues only a session LADO started with the current access
+// and allowances (docs/LJY-PRD/TDD.md §6). Issue #164: the gate also gives a
+// worker automation the rules' permission ceiling and closes a run whose
+// session reported.
 
 import (
+	"context"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	automationsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/automation"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladogate"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
+	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
 )
+
+var _ ladogate.Ceilings = ladoRuleCeilings{}
+
+// ladoRuleCeilings reads the rules' permission ceiling from the store, the
+// way ladopolicy.Service.Ceiling does, for the worker gate, which wireLado
+// builds before the rules service exists (#164).
+type ladoRuleCeilings struct {
+	store *sqlite.Store
+}
+
+func (c ladoRuleCeilings) Ceiling(ctx context.Context) (domain.PermissionMode, error) {
+	rules, err := c.store.ListLadoRules(ctx, true)
+	if err != nil {
+		return "", err
+	}
+	return ladopolicy.RulesCeiling(rules), nil
+}
 
 var _ automationsvc.LadoGate = (*ladogate.Gate)(nil)
 

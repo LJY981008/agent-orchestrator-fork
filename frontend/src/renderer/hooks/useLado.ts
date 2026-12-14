@@ -3,10 +3,11 @@
 // protection, project knowledge, the dispatch settings, and the worker watch:
 // usage, alerts and their settings, the production log watch (issue #87),
 // production database changes (issue #97), and how an automation runs in a
-// LADO mode project (issue #135).
+// LADO mode project (issue #135) and the reports that closed its runs (#164).
 // Rule changes
 // that can reach approved tasks go through useLadoRuleChange (lib/lado-rules.ts).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import {
 	approveLadoIntegration,
 	approveLadoPlan,
@@ -124,9 +125,11 @@ import {
 	type LadoDBChangeSettingsInput,
 } from "../lib/lado-db-changes";
 import {
+	changeLadoAutomationAccess,
 	fetchLadoAutomationAccess,
+	fetchLadoAutomationRunReports,
 	ladoAutomationAccessQueryKey,
-	updateLadoAutomationAccess,
+	ladoAutomationRunReportsQueryKey,
 	type LadoAutomationAccessValue,
 } from "../lib/lado-automations";
 import {
@@ -1027,13 +1030,32 @@ export function useLadoAutomationAccess(automationId: string | undefined, enable
 	});
 }
 
-/** Changes an automation's access; writes makes LADO mode refuse to start it. */
+/**
+ * Changes an automation's access; writes makes LADO mode refuse to start it,
+ * and worker goes through the desktop app's confirmation (#164). Resolves to
+ * the outcome, a refusal included, rather than throwing.
+ */
 export function useUpdateLadoAutomationAccess() {
 	const queryClient = useQueryClient();
+	const { t } = useTranslation();
 	return useMutation({
 		mutationFn: ({ automationId, access }: { automationId: string; access: LadoAutomationAccessValue }) =>
-			updateLadoAutomationAccess(automationId, access),
-		onSuccess: (view) => queryClient.setQueryData(ladoAutomationAccessQueryKey(view.automationId), view),
+			changeLadoAutomationAccess(automationId, access, { queryClient, t }),
+		retry: false,
+	});
+}
+
+/**
+ * The reports that closed a LADO mode automation's runs (#164), read only
+ * where they exist: a local automation of a project in LADO mode. Refreshed as
+ * often as the runs they belong to.
+ */
+export function useLadoAutomationRunReports(automationId: string | undefined, enabled = true) {
+	return useQuery({
+		queryKey: ladoAutomationRunReportsQueryKey(automationId ?? ""),
+		queryFn: () => fetchLadoAutomationRunReports(automationId ?? ""),
+		enabled: Boolean(automationId) && enabled,
+		refetchInterval: 15_000,
 		retry: false,
 	});
 }

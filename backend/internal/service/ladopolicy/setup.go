@@ -120,7 +120,7 @@ func (s *Service) setupOf(ctx context.Context, in Input, change *SetupChange) (S
 		ProjectID: in.ProjectID,
 		TaskID:    in.TaskID,
 		Harness:   in.Agent.Harness,
-		Ceiling:   rulesCeiling(in.Rules),
+		Ceiling:   RulesCeiling(in.Rules),
 		Change:    change,
 	})
 	if err != nil {
@@ -137,11 +137,12 @@ func (s *Service) Ceiling(ctx context.Context) (domain.PermissionMode, error) {
 	if err != nil {
 		return "", err
 	}
-	return rulesCeiling(rules), nil
+	return RulesCeiling(rules), nil
 }
 
-// rulesCeiling is the permission ceiling Resolve finds in the rules.
-func rulesCeiling(rules []domain.LadoRule) domain.PermissionMode {
+// RulesCeiling is the permission ceiling Resolve finds in the rules. The
+// worker gate reads it for a worker automation session (#164).
+func RulesCeiling(rules []domain.LadoRule) domain.PermissionMode {
 	r := Resolution{Entries: resolveEntries(Input{Rules: rules})}
 	return r.ceiling()
 }

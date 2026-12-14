@@ -1,7 +1,7 @@
 package specgen
 
 // LADO fork: the routes of how an automation runs in a project in LADO mode,
-// its access and extra allowances (issue #135). Their schema names join
+// its access and extra allowances (issue #135), and its run reports (#164). Their schema names join
 // schemaNames here, as lado_knowledge_operations.go does.
 
 import (
@@ -21,6 +21,8 @@ var ladoAutomationSchemaNames = map[string]string{
 	"ControllersLadoAutomationAccessResponse":          "LadoAutomationAccessResponse",
 	"ControllersUpdateLadoAutomationAccessRequest":     "UpdateLadoAutomationAccessRequest",
 	"ControllersUpdateLadoAutomationAllowancesRequest": "UpdateLadoAutomationAllowancesRequest",
+	"ControllersLadoAutomationRunReportBody":           "LadoAutomationRunReportBody",
+	"ControllersLadoAutomationRunReportsResponse":      "LadoAutomationRunReportsResponse",
 }
 
 // ladoAutomationOperations are the automation settings routes. Changing the
@@ -36,10 +38,10 @@ func ladoAutomationOperations() []operation {
 		},
 		{
 			method: http.MethodPut, path: "/api/v1/lado/automations/{automationId}/access", id: "updateLadoAutomationAccess", tag: "lado",
-			summary:    "Change an automation's access; writes makes LADO mode refuse to start it. It needs no human-presence proof",
-			pathParams: automationID,
+			summary:    "Change an automation's access; writes makes LADO mode refuse to start it. Raising it to worker needs a human-presence proof for automation.access on the automation id; other changes need none",
+			pathParams: []any{controllers.AutomationIDParam{}, controllers.LadoPresenceHeaderParam{}},
 			reqBody:    controllers.UpdateLadoAutomationAccessRequest{},
-			resps:      ladoResps(http.StatusOK, controllers.LadoAutomationAccessResponse{}, http.StatusBadRequest, http.StatusNotFound),
+			resps:      ladoResps(http.StatusOK, controllers.LadoAutomationAccessResponse{}, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound),
 		},
 		{
 			method: http.MethodPut, path: "/api/v1/lado/automations/{automationId}/allowances", id: "updateLadoAutomationAllowances", tag: "lado",
@@ -47,6 +49,12 @@ func ladoAutomationOperations() []operation {
 			pathParams: []any{controllers.AutomationIDParam{}, controllers.LadoPresenceHeaderParam{}},
 			reqBody:    controllers.UpdateLadoAutomationAllowancesRequest{},
 			resps:      ladoResps(http.StatusOK, controllers.LadoAutomationAccessResponse{}, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict),
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/lado/automations/{automationId}/run-reports", id: "listLadoAutomationRunReports", tag: "lado",
+			summary:    "List the reports LADO closed an automation's runs with in a project in LADO mode, newest first",
+			pathParams: []any{controllers.AutomationIDParam{}, controllers.LadoAutomationRunReportsQuery{}},
+			resps:      ladoResps(http.StatusOK, controllers.LadoAutomationRunReportsResponse{}, http.StatusBadRequest, http.StatusNotFound),
 		},
 	}
 }

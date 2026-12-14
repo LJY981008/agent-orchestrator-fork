@@ -109,3 +109,81 @@ func TestReadOnlyAutomationSectionText(t *testing.T) {
 		t.Fatalf("the section shows command blocks %q", blocks)
 	}
 }
+
+// automationAccesses answers AutomationLaunchAccess from a map.
+type automationAccesses struct {
+	access map[domain.SessionID]domain.LadoAutomationAccess
+	err    error
+}
+
+func (a automationAccesses) AutomationLaunchAccess(_ context.Context, rec domain.SessionRecord) (domain.LadoAutomationAccess, bool, error) {
+	if a.err != nil {
+		return "", false, a.err
+	}
+	access, ok := a.access[rec.ID]
+	return access, ok, nil
+}
+
+// Issue #164: with the gate's reads, a worker automation session gets the
+// worker automation's section, a read-only one the read-only section, and a
+// session the gate does not count no automation section.
+func TestWorkerAutomationWorkerSection(t *testing.T) {
+	ctx := context.Background()
+	run := domain.AutomationRunID("run-1")
+	sessions := automationSectionSessions{
+		"auto-w":     {ID: "auto-w", ProjectID: "lado", Kind: domain.KindWorker, AutomationRunID: &run},
+		"auto-ro":    {ID: "auto-ro", ProjectID: "lado", Kind: domain.KindWorker, AutomationRunID: &run},
+		"auto-plain": {ID: "auto-plain", ProjectID: "plain", Kind: domain.KindWorker, AutomationRunID: &run},
+	}
+	source := PromptSource{
+		Settings: automationSectionSettings{lado: map[domain.ProjectID]bool{"lado": true}},
+		Sessions: sessions,
+		Policies: automationSectionPolicies{},
+		Automations: automationAccesses{access: map[domain.SessionID]domain.LadoAutomationAccess{
+			"auto-w": domain.LadoAutomationWorker, "auto-ro": domain.LadoAutomationReadOnly,
+		}},
+	}
+	for id, want := range map[domain.SessionID]string{
+		"auto-w": workerAutomationSection, "auto-ro": readOnlyAutomationSection, "auto-plain": "",
+	} {
+		if got, err := source.WorkerSection(ctx, id); err != nil || got != want {
+			t.Fatalf("WorkerSection(%s) = %q, %v; want %q", id, got, err, want)
+		}
+	}
+	failing := source
+	failing.Automations = automationAccesses{err: errors.New("disk")}
+	if _, err := failing.WorkerSection(ctx, "auto-w"); err == nil {
+		t.Fatal("a failed access read gave no error")
+	}
+}
+
+// The worker automation's section overrides the PR lifecycle, keeps the
+// database to queries, names what the hook refuses and how the session ends;
+// both sections say a report ends the session.
+func TestWorkerAutomationSectionText(t *testing.T) {
+	for _, want := range []string{
+		workerAutomationHeading,
+		"This overrides the worker role above, including its pull request, push and CI lifecycle and its advice to message the orchestrator",
+		"do not push, open, update, claim or merge pull requests",
+		"do not start or message other sessions",
+		"LADO task (issue, plan, approval)",
+		"Query databases only",
+		"production database change flow (#97)",
+		"Do not change files outside this session's working folder and its artifact folder",
+		"`ao artifact add <path>`",
+		"git push, gh pr create and merge",
+		"`ao report --done --note",
+		"`ao report --stuck --note",
+		"Your report ends this session",
+	} {
+		if !strings.Contains(workerAutomationSection, want) {
+			t.Errorf("the worker section lacks %q", want)
+		}
+	}
+	if !strings.Contains(readOnlyAutomationSection, "Your report ends this session") {
+		t.Error("the read-only section does not say a report ends the session")
+	}
+	if blocks := shellBlocks(workerAutomationSection); len(blocks) != 0 {
+		t.Fatalf("the worker section shows command blocks %q", blocks)
+	}
+}

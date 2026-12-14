@@ -602,6 +602,7 @@ export const aoBridge: AoBridge =
 				changeDbChanges: async () => null,
 				applyDbChanges: async () => null,
 				changeAutomationAllowances: async () => null,
+				changeAutomationAccess: async () => null,
 			},
 		},
 	} satisfies AoBridge);

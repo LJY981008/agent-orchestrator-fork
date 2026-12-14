@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -65,10 +66,21 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// recordingStore keeps the audit events of allowance changes.
+// recordingStore keeps the audit events of allowance and access changes.
 type recordingStore struct {
 	*sqlite.Store
-	audits []domain.LadoAuditEvent
+	audits       []domain.LadoAuditEvent
+	accessAudits []domain.LadoAuditEvent
+}
+
+func (r *recordingStore) SetLadoAutomationAccess(ctx context.Context, id domain.AutomationID, access domain.LadoAutomationAccess,
+	proof *domain.LadoPresenceProof, audit domain.LadoAuditEvent,
+) (bool, error) {
+	changed, err := r.Store.SetLadoAutomationAccess(ctx, id, access, proof, audit)
+	if err == nil && changed {
+		r.accessAudits = append(r.accessAudits, audit)
+	}
+	return changed, err
 }
 
 func (r *recordingStore) SetLadoAutomationAllowances(ctx context.Context, id domain.AutomationID, list []domain.LadoAutomationAllowance,
@@ -158,7 +170,7 @@ func TestUnknownAutomationIsNotFound(t *testing.T) {
 	ctx := context.Background()
 	_, err := f.svc.Access(ctx, "missing")
 	wantCode(t, err, apierr.KindNotFound, ladoautomation.CodeAutomationNotFound)
-	_, err = f.svc.SetAccess(ctx, "missing", domain.LadoAutomationWrites)
+	_, err = f.svc.SetAccess(ctx, "missing", domain.LadoAutomationWrites, nil)
 	wantCode(t, err, apierr.KindNotFound, ladoautomation.CodeAutomationNotFound)
 	p := &presence{nonce: "nonce-missing"}
 	_, err = f.svc.SetAllowances(ctx, "missing", []domain.LadoAutomationAllowance{psql}, empty, p.check)
@@ -171,14 +183,14 @@ func TestUnknownAutomationIsNotFound(t *testing.T) {
 func TestSetAccess(t *testing.T) {
 	f := newFixture(t, "lado")
 	ctx := context.Background()
-	view, err := f.svc.SetAccess(ctx, f.id, domain.LadoAutomationWrites)
+	view, err := f.svc.SetAccess(ctx, f.id, domain.LadoAutomationWrites, nil)
 	if err != nil || view.Access != domain.LadoAutomationWrites {
 		t.Fatalf("SetAccess = %+v %v", view, err)
 	}
 	if view, err := f.svc.Access(ctx, f.id); err != nil || view.Access != domain.LadoAutomationWrites {
 		t.Fatalf("Access after writes = %+v %v", view, err)
 	}
-	_, err = f.svc.SetAccess(ctx, f.id, "admin")
+	_, err = f.svc.SetAccess(ctx, f.id, "admin", nil)
 	wantCode(t, err, apierr.KindInvalid, ladoautomation.CodeAccessInvalid)
 	if view, _ := f.svc.Access(ctx, f.id); view.Access != domain.LadoAutomationWrites {
 		t.Fatalf("an invalid access changed it to %q", view.Access)
@@ -321,4 +333,100 @@ func TestSetAllowancesSameListNeedsNoPresence(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(again, view) || p.calls != 0 || len(f.store.audits) != 1 {
 		t.Fatalf("same list = %+v %v, presence %d, audits %d", again, err, p.calls, len(f.store.audits))
 	}
+}
+
+// Issue #164: raising the access to worker needs automation.access presence;
+// lowering it needs none, and worker again asks nothing.
+func TestSetAccessWorkerNeedsPresence(t *testing.T) {
+	f := newFixture(t, "lado")
+	ctx := context.Background()
+	_, err := f.svc.SetAccess(ctx, f.id, domain.LadoAutomationWorker, nil)
+	wantCode(t, err, apierr.KindForbidden, ladoautomation.CodePresenceRequired)
+	if view, _ := f.svc.Access(ctx, f.id); view.Access != domain.LadoAutomationReadOnly {
+		t.Fatalf("a worker change without presence stored %q", view.Access)
+	}
+	refused := apierr.Forbidden("LADO_PRESENCE_INVALID", "bad proof")
+	_, err = f.svc.SetAccess(ctx, f.id, domain.LadoAutomationWorker,
+		func(string, string) (domain.LadoPresenceProof, error) { return domain.LadoPresenceProof{}, refused })
+	wantCode(t, err, apierr.KindForbidden, "LADO_PRESENCE_INVALID")
+
+	p := &presence{nonce: "nonce-worker-" + string(f.id), dev: true}
+	view, err := f.svc.SetAccess(ctx, f.id, domain.LadoAutomationWorker, p.check)
+	if err != nil || view.Access != domain.LadoAutomationWorker {
+		t.Fatalf("worker with presence = %+v %v", view, err)
+	}
+	if p.calls != 1 || p.action != domain.LadoPresenceAutomationAccess || p.subject != string(f.id) {
+		t.Fatalf("presence = %+v, want one automation.access on %s", p, f.id)
+	}
+	if used, err := f.store.LadoPresenceProofUsed(ctx, p.nonce); err != nil || !used {
+		t.Fatalf("proof used = %v %v", used, err)
+	}
+	if len(f.store.accessAudits) != 1 {
+		t.Fatalf("access audits = %+v", f.store.accessAudits)
+	}
+	audit := f.store.accessAudits[0]
+	var payload struct {
+		From, To, Proof string
+		Dev             bool
+	}
+	if err := json.Unmarshal(audit.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if audit.Actor != "human:dev-presence" || audit.Action != domain.LadoAuditAutomationAccessChanged ||
+		payload.From != "read_only" || payload.To != "worker" || payload.Proof != p.nonce || !payload.Dev {
+		t.Fatalf("audit = %+v payload %+v", audit, payload)
+	}
+
+	// Worker again asks nothing; lowering needs no presence; the same proof
+	// cannot raise it again.
+	again := &presence{nonce: "nonce-again-" + string(f.id)}
+	if view, err := f.svc.SetAccess(ctx, f.id, domain.LadoAutomationWorker, again.check); err != nil || view.Access != domain.LadoAutomationWorker || again.calls != 0 {
+		t.Fatalf("worker again = %+v %v, presence %d", view, err, again.calls)
+	}
+	if view, err := f.svc.SetAccess(ctx, f.id, domain.LadoAutomationReadOnly, nil); err != nil || view.Access != domain.LadoAutomationReadOnly {
+		t.Fatalf("lower = %+v %v", view, err)
+	}
+	if f.store.accessAudits[1].Actor != "api" {
+		t.Fatalf("lowering audit actor = %q, want api", f.store.accessAudits[1].Actor)
+	}
+	_, err = f.svc.SetAccess(ctx, f.id, domain.LadoAutomationWorker, p.check)
+	wantCode(t, err, apierr.KindForbidden, "LADO_PRESENCE_REPLAYED")
+	if view, _ := f.svc.Access(ctx, f.id); view.Access != domain.LadoAutomationReadOnly {
+		t.Fatalf("a replayed proof stored %q", view.Access)
+	}
+	_, err = f.svc.SetAccess(ctx, f.id, "admin", p.check)
+	apiErr := wantCode(t, err, apierr.KindInvalid, ladoautomation.CodeAccessInvalid)
+	if !strings.Contains(apiErr.Message, "read_only, worker or writes") {
+		t.Fatalf("invalid access message = %q", apiErr.Message)
+	}
+}
+
+// RunReports lists the automation's run reports newest first, within the
+// limits; an unknown automation is 404.
+func TestRunReports(t *testing.T) {
+	f := newFixture(t, "lado")
+	ctx := context.Background()
+	if reports, err := f.svc.RunReports(ctx, f.id, 0); err != nil || len(reports) != 0 {
+		t.Fatalf("no reports = %+v %v", reports, err)
+	}
+	for i := range 3 {
+		if _, err := f.store.RecordLadoAutomationRunReport(ctx, domain.LadoAutomationRunReport{
+			RunID: domain.AutomationRunID(fmt.Sprintf("%s-run-%d", f.id, i)), AutomationID: f.id, SessionID: "s", ReportID: fmt.Sprintf("r-%d", i),
+			State: domain.ReportDone, Note: fmt.Sprintf("note %d", i), ReportedAt: now, SettledAt: now.Add(time.Duration(i) * time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reports, err := f.svc.RunReports(ctx, f.id, 0)
+	if err != nil || len(reports) != 3 || reports[0].Note != "note 2" {
+		t.Fatalf("reports = %+v %v", reports, err)
+	}
+	if reports, err := f.svc.RunReports(ctx, f.id, 2); err != nil || len(reports) != 2 {
+		t.Fatalf("limit 2 = %+v %v", reports, err)
+	}
+	if reports, err := f.svc.RunReports(ctx, f.id, 10_000); err != nil || len(reports) != 3 {
+		t.Fatalf("limit above the cap = %+v %v", reports, err)
+	}
+	_, err = f.svc.RunReports(ctx, "missing", 0)
+	wantCode(t, err, apierr.KindNotFound, ladoautomation.CodeAutomationNotFound)
 }

@@ -10,12 +10,12 @@ import (
 )
 
 func TestLadoAutomationAccessValidate(t *testing.T) {
-	for _, ok := range []LadoAutomationAccess{LadoAutomationReadOnly, LadoAutomationWrites} {
+	for _, ok := range []LadoAutomationAccess{LadoAutomationReadOnly, LadoAutomationWorker, LadoAutomationWrites} {
 		if err := ok.Validate(); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}
 	}
-	for _, bad := range []LadoAutomationAccess{"", "read-only", "WRITES", "none"} {
+	for _, bad := range []LadoAutomationAccess{"", "read-only", "WRITES", "none", "Worker"} {
 		if err := bad.Validate(); err == nil {
 			t.Errorf("%q validated", bad)
 		}
@@ -266,6 +266,61 @@ func TestIsLadoAutomationWorker(t *testing.T) {
 		tc.edit(&rec)
 		if got := IsLadoAutomationWorker(rec); got != tc.want {
 			t.Errorf("%s: IsLadoAutomationWorker = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestLadoAutomationReportClosesRun(t *testing.T) {
+	for state, want := range map[ReportState]bool{
+		ReportDone: true, ReportStuck: true, ReportNeedsInput: true,
+		ReportCheckpoint: false, "": false, "unknown": false,
+	} {
+		if got := LadoAutomationReportClosesRun(state); got != want {
+			t.Errorf("%q: got %v, want %v", state, got, want)
+		}
+	}
+}
+
+func TestLadoAutomationReportedFailure(t *testing.T) {
+	for _, c := range []struct {
+		state ReportState
+		note  string
+		want  string
+	}{
+		{ReportStuck, "db down", "LADO automation reported stuck: db down"},
+		{ReportNeedsInput, "  which db?\nmore lines\n", "LADO automation reported needs_input: which db?"},
+		{ReportStuck, "first\r\nsecond", "LADO automation reported stuck: first"},
+		{ReportStuck, "", "LADO automation reported stuck"},
+		{ReportStuck, "\nsecond", "LADO automation reported stuck: second"},
+	} {
+		if got := LadoAutomationReportedFailure(c.state, c.note); got != c.want {
+			t.Errorf("%q %q: got %q, want %q", c.state, c.note, got, c.want)
+		}
+	}
+	long := strings.Repeat("가", 600)
+	got := LadoAutomationReportedFailure(ReportStuck, long)
+	if !strings.HasSuffix(got, "…") || len([]rune(got)) != len([]rune("LADO automation reported stuck: "))+501 {
+		t.Errorf("long note not cut: %d runes", len([]rune(got)))
+	}
+}
+
+func TestLadoWorkerAutomationLists(t *testing.T) {
+	for _, tool := range LadoWorkerAutomationAOTools {
+		if slices.Contains(LadoWorkerAutomationDisallowedTools, tool) {
+			t.Errorf("%s is both allowed and disallowed", tool)
+		}
+		if !strings.HasPrefix(tool, "mcp__ao__") {
+			t.Errorf("%s is not an AO tool", tool)
+		}
+	}
+	for _, want := range []string{"Bash(git push:*)", "Bash(gh pr create:*)", "Bash(ao session claim-pr:*)", "mcp__ao__pr_claim", "mcp__ao__call"} {
+		if !slices.Contains(LadoWorkerAutomationDisallowedTools, want) {
+			t.Errorf("%s not disallowed", want)
+		}
+	}
+	for _, denied := range []string{"spawn", "send", "session", "pr", "automation", "lado"} {
+		if slices.Contains(LadoWorkerAutomationAOCommands, denied) {
+			t.Errorf("ao %s is allowed", denied)
 		}
 	}
 }

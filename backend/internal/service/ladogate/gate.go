@@ -77,6 +77,9 @@ type Gate struct {
 	// issue #135).
 	automations Automations
 	projects    Projects
+	// ceilings reads the rules' permission ceiling a worker automation
+	// session runs with (#164).
+	ceilings Ceilings
 }
 
 var _ ports.WorkGate = (*Gate)(nil)
@@ -264,7 +267,8 @@ func (g *Gate) gardenerGranted(ctx context.Context, cfg ports.SpawnConfig) (bool
 const ladoGardenerPrefix = "lado:garden/"
 
 // ReadOnlySession reports whether a session must run read-only: a plan
-// worker, a knowledge gardener or a read-only automation session (#135). The
+// worker, a knowledge gardener or a read-only automation session (#135), not
+// a worker automation session (#164). The
 // Chat service then asks the provider for a read-only sandbox, which Codex
 // enforces. A session that cannot be read is not one.
 func (g *Gate) ReadOnlySession(ctx context.Context, target domain.SessionID) bool {
@@ -353,7 +357,8 @@ func (g *Gate) AuthorizeRestore(ctx context.Context, target domain.SessionID) er
 // queue entry, and what it keeps from the entry's rule snapshot. The session's
 // client request id finds the entry, so this holds from the spawn on, before
 // the dispatcher links the execution. A plan worker, a knowledge gardener and
-// a read-only automation session count as one, with the ceiling auto.
+// a read-only automation session count as one, with the ceiling auto, and a
+// worker automation session (#164) with the rules' permission ceiling.
 func (g *Gate) execution(ctx context.Context, target domain.SessionID) (domain.LadoEntryPolicy, bool, error) {
 	rec, found, err := g.sessions.GetSession(ctx, target)
 	if err != nil {
@@ -367,8 +372,16 @@ func (g *Gate) execution(ctx context.Context, target domain.SessionID) (domain.L
 		// agent and interface, as an execution does.
 		return domain.LadoEntryPolicy{Ceiling: domain.PermissionModeAuto}, true, nil
 	}
-	if automation, err := g.readOnlyAutomation(ctx, rec); err != nil {
+	if access, automation, err := g.AutomationSessionAccess(ctx, rec); err != nil {
 		return domain.LadoEntryPolicy{}, false, errors.Errorf("LADO gate: session %s: %w", target, err)
+	} else if automation && access == domain.LadoAutomationWorker {
+		// Issue #164: a worker automation session runs like an execution
+		// worker whose plan names no ceiling.
+		ceiling, err := g.ruleCeiling(ctx)
+		if err != nil {
+			return domain.LadoEntryPolicy{}, false, errors.Errorf("LADO gate: session %s: %w", target, err)
+		}
+		return domain.LadoEntryPolicy{Ceiling: ceiling}, true, nil
 	} else if automation {
 		// Issue #135: a read-only automation session runs like a plan worker.
 		return domain.LadoEntryPolicy{Ceiling: domain.PermissionModeAuto}, true, nil

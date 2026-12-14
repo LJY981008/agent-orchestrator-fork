@@ -318,6 +318,10 @@ type PromptSource struct {
 	Plans interface {
 		RunPlan(ctx context.Context, rec domain.SessionRecord) (RunPlan, bool, error)
 	}
+	// Automations reads the access an automation session runs with (#164,
+	// the worker gate); nil gives every automation session of a project in
+	// LADO mode the read-only section.
+	Automations AutomationSessionAccess
 	// Log records a knowledge index, a reference list or database change
 	// settings LADO could not read; nil uses slog.Default.
 	Log *slog.Logger
@@ -367,11 +371,8 @@ func (p PromptSource) WorkerSection(ctx context.Context, sessionID domain.Sessio
 	if project, run, _, ok := domain.ParseLadoGardenerClientRequestID(rec.ClientRequestID); ok {
 		return gardenerSection(project, run), nil
 	}
-	if automation, err := p.readOnlyAutomation(ctx, rec); err != nil || automation { // LADO fork (#135)
-		if err != nil {
-			return "", err
-		}
-		return readOnlyAutomationSection, nil
+	if section, automation, err := p.automationSection(ctx, rec); err != nil || automation { // LADO fork (#135, #164)
+		return section, err
 	}
 	policy, ok, err := p.Policies.LadoEntryPolicyByClientRequest(ctx, rec.ClientRequestID)
 	if err != nil {

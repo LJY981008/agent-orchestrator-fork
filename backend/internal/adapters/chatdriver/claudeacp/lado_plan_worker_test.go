@@ -112,3 +112,37 @@ func TestClaudeSessionMetaGivesReadOnlyAutomationsTheirToolLists(t *testing.T) {
 		t.Fatalf("plan worker: allowed %v, disallowed %v", allowed, disallowed)
 	}
 }
+
+// Issue #164: a worker automation session keeps AO's allowed tools and gets
+// the worker automation's refused tools; read-only marks win over it.
+func TestClaudeSessionMetaGivesWorkerAutomationsRefusedTools(t *testing.T) {
+	cfg := acpdriver.LaunchConfig{SystemPrompt: "Check.", Env: map[string]string{domain.LadoWorkerAutomationEnv: "1"}}
+	meta := claudeSessionMeta(cfg)
+	options, _ := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
+	if _, ok := options["allowedTools"]; ok {
+		t.Fatalf("a worker automation got allowedTools %v", options["allowedTools"])
+	}
+	disallowed, _ := options["disallowedTools"].([]string)
+	if !slices.Equal(disallowed, domain.LadoWorkerAutomationDisallowedTools) {
+		t.Fatalf("disallowed = %v, want %v", disallowed, domain.LadoWorkerAutomationDisallowedTools)
+	}
+	if prompt, _ := meta["systemPrompt"].(map[string]any); !strings.HasPrefix(fmt.Sprint(prompt["append"]), "Check.") {
+		t.Fatalf("system prompt = %v", meta["systemPrompt"])
+	}
+	// An existing list is kept, the worker automation's added once.
+	merged := withLadoPlanWorkerTools(cfg, map[string]any{"claudeCode": map[string]any{"options": map[string]any{
+		"disallowedTools": []string{"mcp__*", "Bash(git push:*)"},
+	}}})
+	got, _ := merged["claudeCode"].(map[string]any)["options"].(map[string]any)["disallowedTools"].([]string)
+	if len(got) != len(domain.LadoWorkerAutomationDisallowedTools)+1 || got[0] != "mcp__*" {
+		t.Fatalf("merged disallowed = %v", got)
+	}
+	// A read-only mark wins: the read-only lists.
+	both := claudeSessionMeta(acpdriver.LaunchConfig{Env: map[string]string{
+		domain.LadoWorkerAutomationEnv: "1", domain.LadoPlanWorkerEnv: "1", domain.LadoReadOnlyAutomationEnv: "1",
+	}})
+	bothOptions, _ := both["claudeCode"].(map[string]any)["options"].(map[string]any)
+	if allowed, _ := bothOptions["allowedTools"].([]string); !slices.Contains(allowed, "Read") {
+		t.Fatalf("read-only lists not used: %v", bothOptions)
+	}
+}

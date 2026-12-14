@@ -52,6 +52,8 @@ const mocks = vi.hoisted(() => ({
 	ladoProjects: [] as string[],
 	ladoAccess: {} as Record<string, Record<string, unknown>>,
 	updateLadoAccess: vi.fn(),
+	// LADO fork (#164): the reports that closed a LADO mode automation's runs.
+	ladoRunReports: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("../lib/telemetry", async (importOriginal) => ({
@@ -105,6 +107,7 @@ vi.mock("../hooks/useLado", async (importOriginal) => ({
 	useLadoMode: (projectId?: string) => Boolean(projectId && mocks.ladoProjects.includes(projectId)),
 	useLadoAutomationAccess: (automationId?: string, enabled = true) => ({ data: automationId && enabled ? mocks.ladoAccess[automationId] : undefined, error: null }),
 	useUpdateLadoAutomationAccess: () => ({ mutateAsync: mocks.updateLadoAccess }),
+	useLadoAutomationRunReports: (_automationId?: string, enabled = true) => ({ data: enabled ? mocks.ladoRunReports : undefined }),
 }));
 vi.mock("../hooks/useProviderConnections", () => ({ useProviderConnections: () => ({ data: mocks.providerConnections }) }));
 // AO Cloud's own model list for the account, as the control plane answers it: the same for each agent here.
@@ -143,7 +146,7 @@ vi.mock("../hooks/useCloudAutomations", async (importOriginal) => ({
 beforeEach(() => {
 	mocks.cloudAvailable = false; mocks.cloudCatalogGap = undefined; mocks.cloudAutomations = []; mocks.cloudRuns = []; mocks.cloudUserId = "u1"; mocks.providerConnections = undefined; mocks.cloudProjectsLoaded = false; mocks.cloudProjects = undefined;
 	mocks.createCloudError = null; mocks.createCloudVariables = undefined; mocks.updateCloudError = null;
-	mocks.ladoProjects = []; mocks.ladoAccess = {}; mocks.updateLadoAccess.mockReset();
+	mocks.ladoProjects = []; mocks.ladoAccess = {}; mocks.updateLadoAccess.mockReset(); mocks.ladoRunReports = [];
 	for (const mock of [mocks.createCloud, mocks.updateCloud, mocks.removeCloud, mocks.runNow, mocks.runLocal, mocks.subscribe, mocks.navigate]) mock.mockReset();
 });
 
@@ -2142,6 +2145,7 @@ describe("AutomationsView in a LADO mode project", () => {
 		mocks.automations = []; mocks.runs = []; mocks.runsError = null; mocks.catalogWarning = ""; mocks.cachedWarning = ""; mocks.lookupProjects = [];
 		mocks.create.mockReset(); mocks.update.mockReset();
 		mocks.ladoProjects = ["demo", "cloud-1"];
+		mocks.updateLadoAccess.mockImplementation(async ({ access }: { access: string }) => ({ status: "changed", view: { ...accessView, access } }));
 	});
 
 	async function pickProject(user: Clicker, dialog: HTMLElement, name: string) {
@@ -2245,5 +2249,50 @@ describe("AutomationsView in a LADO mode project", () => {
 		expect(put).not.toHaveBeenCalled();
 		change.mockRestore();
 		put.mockRestore();
+	});
+
+	// LADO fork (#164): worker access, and the report that closed a run.
+	it("offers worker access with what it does and does not block, and saves it with LADO's own call", async () => {
+		const user = userEvent.setup();
+		mocks.create.mockResolvedValue({ ...morningCheck, id: "automation-new" });
+		renderView();
+		await openBlankCreate(user);
+		const dialog = screen.getByRole("dialog", { name: "New automation" });
+		await pickProject(user, dialog, "Demo");
+		await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Nightly checks");
+		await user.type(within(dialog).getByRole("textbox", { name: "Prompt" }), "Run the checks");
+		await user.click(within(dialog).getByRole("combobox", { name: "LADO run mode" }));
+		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+			"Read-only",
+			"Worker access — up to the project's permission ceiling",
+			"Changes code — does not start in LADO mode",
+		]);
+		await user.click(screen.getByRole("option", { name: "Worker access — up to the project's permission ceiling" }));
+		expect(within(dialog).getByTestId("lado-automation-access-hint")).toHaveTextContent(/does not stop writes to a production database or changes to files outside the repository/);
+		await user.click(within(dialog).getByRole("button", { name: "Create automation" }));
+		await waitFor(() => expect(mocks.updateLadoAccess).toHaveBeenCalledWith({ automationId: "automation-new", access: "worker" }));
+	});
+
+	it("shows a worker access automation's mode and the report that closed each run, keeping the session button", async () => {
+		const user = userEvent.setup();
+		mocks.automations = [morningCheck];
+		mocks.ladoAccess = { "automation-1": { ...accessView, access: "worker" } };
+		const run = { automationId: "automation-1", attemptCount: 1, createdAt: "2026-11-13T09:15:00Z", updatedAt: "2026-11-14T09:20:00Z" };
+		mocks.runs = [
+			{ ...run, id: "r2", status: "completed", scheduledFor: "2026-11-14T09:15:00Z", startedAt: "2026-11-14T09:15:00Z", finishedAt: "2026-11-14T09:19:05Z", sessionId: "s2" },
+			{ ...run, id: "r1", status: "failed", scheduledFor: "2026-11-13T09:15:00Z", finishedAt: "2026-11-13T09:16:00Z", sessionId: "s1", errorMessage: "LADO automation reported stuck: the DB is down" },
+		];
+		mocks.ladoRunReports = [
+			{ runId: "r2", sessionId: "s2", reportId: "rep-2", state: "done", note: "Wrote the report to the artifacts\nsecond line", reportedAt: "2026-11-14T09:19:00Z", settledAt: "2026-11-14T09:19:05Z" },
+			{ runId: "r1", sessionId: "s1", reportId: "rep-1", state: "stuck", note: "the DB is down", reportedAt: "2026-11-13T09:15:50Z", settledAt: "2026-11-13T09:16:00Z" },
+		];
+		renderView();
+		await openDetails(user, "Morning check");
+		const details = screen.getByRole("complementary", { name: "Morning check" });
+		expect(details).toHaveTextContent("Worker access — up to the project's permission ceiling");
+		expect(within(details).getByTestId("lado-automation-allowances-unused")).toBeInTheDocument();
+		const lines = within(details).getAllByTestId("lado-automation-run-report").map((line) => line.textContent);
+		expect(lines).toEqual(["Reported done: Wrote the report to the artifacts", "Reported stuck: the DB is down"]);
+		expect(within(details).getAllByRole("button", { name: "Open session" })).toHaveLength(2);
 	});
 });

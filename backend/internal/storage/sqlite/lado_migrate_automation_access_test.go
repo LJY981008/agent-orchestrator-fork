@@ -3,6 +3,7 @@
 package sqlite
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -22,12 +23,19 @@ var ladoAutomationAccessTables = []struct {
 }
 
 // 0026 creates the automation access and launch tables with their defaults
-// and checks, without a trigger or a foreign key, and is the LADO track's
-// latest migration.
+// and checks, without a trigger or a foreign key. The database is taken back
+// to 0026, so the later migrations that change these tables (0027, #164) do
+// not show.
 func TestLadoMigrate0026AutomationAccessTables(t *testing.T) {
 	db := openLadoDatabase(t, 2)
 	if got, want := appliedVersion(t, db, ladoVersionTable), latestLadoMigration(t); got != want || got < 26 {
 		t.Fatalf("%s = %d, want %d", ladoVersionTable, got, want)
+	}
+	if _, err := ladoMigrationProvider(t, db).DownTo(context.Background(), 26); err != nil {
+		t.Fatalf("down to 0026: %v", err)
+	}
+	if got := appliedVersion(t, db, ladoVersionTable); got != 26 {
+		t.Fatalf("%s after down to 0026 = %d, want 26", ladoVersionTable, got)
 	}
 	for _, table := range ladoAutomationAccessTables {
 		if got := tableColumns(t, db, table.name); !slices.Equal(got, table.columns) {

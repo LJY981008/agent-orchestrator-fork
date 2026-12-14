@@ -9,6 +9,7 @@ import {
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
+	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
@@ -23,6 +24,8 @@ import {
 	type LadoPresenceApplyDbChangesResult,
 	type LadoPresenceApproveRequest,
 	type LadoPresenceApproveResult,
+	type LadoPresenceAutomationAccessRequest,
+	type LadoPresenceAutomationAccessResult,
 	type LadoPresenceAutomationAllowancesRequest,
 	type LadoPresenceAutomationAllowancesResult,
 	type LadoPresenceCheckCommand,
@@ -1380,6 +1383,13 @@ const api = {
 					automationId: request.automationId,
 					allowances: request.allowances.map((entry) => ({ kind: entry.kind, value: entry.value })),
 				} satisfies LadoPresenceAutomationAllowancesRequest) as Promise<LadoPresenceAutomationAllowancesResult | null>,
+			// Raising a LADO mode automation's access to worker (#164); only the
+			// id crosses, and main warns what the sessions may do before signing.
+			changeAutomationAccess: (request: LadoPresenceAutomationAccessRequest) =>
+				ipcRenderer.invoke(LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL, {
+					automationId: request.automationId,
+					access: "worker",
+				} satisfies LadoPresenceAutomationAccessRequest) as Promise<LadoPresenceAutomationAccessResult | null>,
 		},
 	},
 };

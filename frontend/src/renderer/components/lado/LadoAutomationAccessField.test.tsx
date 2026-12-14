@@ -13,7 +13,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
 	ladoProjects: [] as string[],
-	stored: {} as Record<string, { access: "read_only" | "writes" }>,
+	stored: {} as Record<string, { access: "read_only" | "worker" | "writes" }>,
 	accessReads: [] as Array<{ automationId?: string; enabled?: boolean }>,
 	updateAccess: vi.fn(),
 }));
@@ -96,7 +96,7 @@ describe("LadoAutomationAccessField", () => {
 		expect(container).toBeEmptyDOMElement();
 	});
 
-	it("offers read-only and changes code with what read-only means", async () => {
+	it("offers read-only, worker access and changes code with what read-only means", async () => {
 		const user = userEvent.setup();
 		const setValue = vi.fn();
 		render(<LadoAutomationAccessField draft={draft({ setValue })} />);
@@ -104,9 +104,24 @@ describe("LadoAutomationAccessField", () => {
 		expect(select).toHaveTextContent("Read-only");
 		expect(screen.getByText(/runs as a read-only session/)).toBeInTheDocument();
 		await user.click(select);
-		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Read-only", "Changes code — does not start in LADO mode"]);
+		expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+			"Read-only",
+			"Worker access — up to the project's permission ceiling",
+			"Changes code — does not start in LADO mode",
+		]);
 		await user.click(screen.getByRole("option", { name: "Changes code — does not start in LADO mode" }));
 		expect(setValue).toHaveBeenCalledWith("writes");
+	});
+
+	it("says what the picked mode means: worker access names what it blocks and what it does not", () => {
+		const { rerender } = render(<LadoAutomationAccessField draft={draft({ value: "worker" })} />);
+		const hint = screen.getByTestId("lado-automation-access-hint");
+		expect(hint).toHaveTextContent(/up to the project's permission ceiling, without an allowance list/);
+		expect(hint).toHaveTextContent(/cannot push, open or merge pull requests, claim a pull request, or start or message other sessions/);
+		expect(hint).toHaveTextContent(/does not stop writes to a production database or changes to files outside the repository/);
+		expect(hint).toHaveTextContent(/asks for your confirmation in the desktop app/);
+		rerender(<LadoAutomationAccessField draft={draft({ value: "writes" })} />);
+		expect(screen.getByTestId("lado-automation-access-hint")).toHaveTextContent("LADO mode does not start an automation that changes code.");
 	});
 });
 
@@ -116,6 +131,7 @@ describe("useSaveLadoAutomationAccess", () => {
 		const { result } = renderHook(() => useSaveLadoAutomationAccess(onError), { wrapper });
 		await act(() => result.current("automation-1", undefined));
 		expect(mocks.updateAccess).not.toHaveBeenCalled();
+		mocks.updateAccess.mockResolvedValueOnce({ status: "changed", view: { access: "writes" } });
 		await act(() => result.current("automation-1", "writes"));
 		expect(mocks.updateAccess).toHaveBeenCalledWith({ automationId: "automation-1", access: "writes" });
 		expect(onError).not.toHaveBeenCalled();
@@ -126,6 +142,21 @@ describe("useSaveLadoAutomationAccess", () => {
 		const onError = vi.fn();
 		const { result } = renderHook(() => useSaveLadoAutomationAccess(onError), { wrapper });
 		await act(() => result.current("automation-1", "writes"));
-		expect(onError).toHaveBeenCalledWith("Choose read-only or changes code as the automation's run mode.");
+		expect(onError).toHaveBeenCalledWith("Choose read-only, worker access or changes code as the automation's run mode.");
+	});
+
+	it("says why worker access was not saved: cancelled, desktop only or refused", async () => {
+		const onError = vi.fn();
+		const { result } = renderHook(() => useSaveLadoAutomationAccess(onError), { wrapper });
+		mocks.updateAccess.mockResolvedValueOnce({ status: "cancelled" });
+		await act(() => result.current("automation-1", "worker"));
+		expect(onError).toHaveBeenLastCalledWith("Worker access was not confirmed, so the run mode did not change.");
+		mocks.updateAccess.mockResolvedValueOnce({ status: "desktop_only", message: "Worker access can be turned on only in the desktop app." });
+		await act(() => result.current("automation-1", "worker"));
+		expect(onError).toHaveBeenLastCalledWith("Worker access can be turned on only in the desktop app.");
+		mocks.updateAccess.mockResolvedValueOnce({ status: "error", message: "The presence proof was already used.", code: "LADO_PRESENCE_REPLAYED" });
+		await act(() => result.current("automation-1", "worker"));
+		expect(onError).toHaveBeenLastCalledWith("The presence proof was already used.");
+		expect(mocks.updateAccess).toHaveBeenCalledWith({ automationId: "automation-1", access: "worker" });
 	});
 });

@@ -3,14 +3,24 @@ import type { TFunction } from "i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "./api-client";
 import {
+	changeLadoAutomationAccess,
 	changeLadoAutomationAllowances,
 	fetchLadoAutomationAccess,
+	fetchLadoAutomationRunReports,
 	ladoAutomationAccessQueryKey,
 	updateLadoAutomationAccess,
 	type LadoAutomationAccess,
 } from "./lado-automations";
 
-const { changeAutomationAllowancesMock } = vi.hoisted(() => ({ changeAutomationAllowancesMock: vi.fn() }));
+const { changeAutomationAllowancesMock, changeAutomationAccessMock, bridge } = vi.hoisted(() => {
+	const changeAutomationAllowancesMock = vi.fn();
+	const changeAutomationAccessMock = vi.fn();
+	return {
+		changeAutomationAllowancesMock,
+		changeAutomationAccessMock,
+		bridge: { lado: { presence: { changeAutomationAllowances: changeAutomationAllowancesMock, changeAutomationAccess: changeAutomationAccessMock } } },
+	};
+});
 
 vi.mock("./api-client", () => ({
 	apiClient: { GET: vi.fn(), PUT: vi.fn(), POST: vi.fn() },
@@ -19,9 +29,7 @@ vi.mock("./api-client", () => ({
 	apiErrorMessage: (error: unknown, fallback: string) => (error as { message?: string } | undefined)?.message ?? fallback,
 }));
 
-vi.mock("./bridge", () => ({
-	aoBridge: { lado: { presence: { changeAutomationAllowances: changeAutomationAllowancesMock } } },
-}));
+vi.mock("./bridge", () => ({ aoBridge: bridge }));
 
 const get = apiClient.GET as unknown as ReturnType<typeof vi.fn>;
 const put = apiClient.PUT as unknown as ReturnType<typeof vi.fn>;
@@ -58,6 +66,85 @@ describe("lado automation access", () => {
 	it("keeps the daemon's code when the access is refused", async () => {
 		put.mockResolvedValueOnce({ error: { code: "LADO_AUTOMATION_ACCESS_INVALID", message: "bad access" } });
 		await expect(updateLadoAutomationAccess("auto-1", "writes")).rejects.toMatchObject({ code: "LADO_AUTOMATION_ACCESS_INVALID" });
+	});
+});
+
+// LADO fork (#164): worker access goes only through the desktop's confirmation.
+describe("changeLadoAutomationAccess", () => {
+	let queryClient: QueryClient;
+	beforeEach(() => {
+		vi.clearAllMocks();
+		queryClient = new QueryClient();
+	});
+
+	it("raises to worker only through main, never the daemon, and stores the saved view", async () => {
+		const worker = { ...view, access: "worker" as const };
+		changeAutomationAccessMock.mockResolvedValueOnce({ status: "changed", view: worker });
+		await expect(changeLadoAutomationAccess("auto-1", "worker", { queryClient, t })).resolves.toEqual({ status: "changed", view: worker });
+		expect(changeAutomationAccessMock).toHaveBeenCalledWith({ automationId: "auto-1", access: "worker" });
+		expect(put).not.toHaveBeenCalled();
+		expect(queryClient.getQueryData(ladoAutomationAccessQueryKey("auto-1"))).toEqual(worker);
+	});
+
+	it("says only the desktop app can raise it when there is no bridge, and changes nothing when cancelled", async () => {
+		changeAutomationAccessMock.mockResolvedValueOnce(null);
+		await expect(changeLadoAutomationAccess("auto-1", "worker", { queryClient, t })).resolves.toEqual({
+			status: "desktop_only",
+			message: "automations.lado.accessDesktopOnly",
+		});
+		changeAutomationAccessMock.mockResolvedValueOnce({ status: "cancelled" });
+		await expect(changeLadoAutomationAccess("auto-1", "worker", { queryClient, t })).resolves.toEqual({ status: "cancelled" });
+		expect(put).not.toHaveBeenCalled();
+		expect(queryClient.getQueryData(ladoAutomationAccessQueryKey("auto-1"))).toBeUndefined();
+	});
+
+	it("words main's refusal and a failed bridge", async () => {
+		changeAutomationAccessMock.mockResolvedValueOnce({ status: "error", code: "LADO_PRESENCE_REPLAYED", message: "replayed" });
+		await expect(changeLadoAutomationAccess("auto-1", "worker", { queryClient, t })).resolves.toEqual({
+			status: "error",
+			code: "LADO_PRESENCE_REPLAYED",
+			message: "lado.error.presenceReplayed",
+		});
+		changeAutomationAccessMock.mockRejectedValueOnce(new Error("ipc down"));
+		await expect(changeLadoAutomationAccess("auto-1", "worker", { queryClient, t })).resolves.toEqual({
+			status: "error",
+			message: "lado.error.unreachable",
+		});
+	});
+
+	it("lowers the access with a plain call and words its refusal", async () => {
+		put.mockResolvedValueOnce({ data: view });
+		await expect(changeLadoAutomationAccess("auto-1", "read_only", { queryClient, t })).resolves.toEqual({ status: "changed", view });
+		expect(put).toHaveBeenCalledWith("/api/v1/lado/automations/{automationId}/access", {
+			params: { path: { automationId: "auto-1" } },
+			body: { access: "read_only" },
+		});
+		expect(changeAutomationAccessMock).not.toHaveBeenCalled();
+		expect(queryClient.getQueryData(ladoAutomationAccessQueryKey("auto-1"))).toEqual(view);
+
+		put.mockResolvedValueOnce({ error: { code: "LADO_AUTOMATION_ACCESS_INVALID", message: "bad access" } });
+		await expect(changeLadoAutomationAccess("auto-1", "writes", { queryClient, t })).resolves.toEqual({
+			status: "error",
+			code: "LADO_AUTOMATION_ACCESS_INVALID",
+			message: "lado.error.automationAccessInvalid",
+		});
+	});
+});
+
+describe("fetchLadoAutomationRunReports", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it("reads the reports that closed the latest runs", async () => {
+		const report = { runId: "run-1", sessionId: "s1", reportId: "r1", state: "done", note: "ok", reportedAt: "2026-12-13T09:00:00Z", settledAt: "2026-12-13T09:00:05Z" };
+		get.mockResolvedValueOnce({ data: { items: [report] } });
+		await expect(fetchLadoAutomationRunReports("auto-1")).resolves.toEqual([report]);
+		expect(get).toHaveBeenCalledWith("/api/v1/lado/automations/{automationId}/run-reports", {
+			params: { path: { automationId: "auto-1" }, query: { limit: 100 } },
+		});
+		get.mockResolvedValueOnce({ error: { code: "AUTOMATION_NOT_FOUND", message: "automation not found" } });
+		await expect(fetchLadoAutomationRunReports("auto-1")).rejects.toMatchObject({ code: "AUTOMATION_NOT_FOUND" });
 	});
 });
 

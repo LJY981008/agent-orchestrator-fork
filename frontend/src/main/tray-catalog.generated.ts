@@ -163,7 +163,11 @@ export const TRAY_MESSAGE_KEYS = [
 	"lado.presence.automationAllowances.kindCommand",
 	"lado.presence.automationAllowances.kindHttpGet",
 	"lado.presence.automationAllowances.kindTool",
-	"lado.presence.automationAllowances.warning"
+	"lado.presence.automationAllowances.warning",
+	"lado.presence.automationAccess.title",
+	"lado.presence.automationAccess.detail",
+	"lado.presence.automationAccess.warning",
+	"lado.presence.automationAccess.confirm"
 ] as const;
 
 export type TrayMessageKey = (typeof TRAY_MESSAGE_KEYS)[number];
@@ -331,7 +335,11 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAllowances.kindCommand": "command",
 		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
 		"lado.presence.automationAllowances.kindTool": "tool",
-		"lado.presence.automationAllowances.warning": "This automation's read-only sessions run an allowance without asking. A command allowance allows any arguments after its words, so do not add commands that write to a repository or database or open a shell. Use a read-only wrapper script or a read-only database account."
+		"lado.presence.automationAllowances.warning": "This automation's read-only sessions run an allowance without asking. A command allowance allows any arguments after its words, so do not add commands that write to a repository or database or open a shell. Use a read-only wrapper script or a read-only database account.",
+		"lado.presence.automationAccess.title": "Let the automation {{name}} run with worker access?",
+		"lado.presence.automationAccess.detail": "LADO mode sessions this automation starts from now on run with worker access. Sessions already running keep their access.\nProject ID: {{project}}\nAutomation ID: {{id}}",
+		"lado.presence.automationAccess.warning": "Worker access runs shell, database and browser commands up to the project's permission ceiling, without an allowance list. A hook blocks git push, opening or merging a pull request, claiming a pull request and starting or messaging other sessions. It does not block writes to a production database or changes to files outside the repository. Make database changes through LADO's database change flow.",
+		"lado.presence.automationAccess.confirm": "Allow worker access"
 	},
 	"zh-CN": {
 		"tray.awakeActive": "保持唤醒：正在使此 Mac 保持唤醒",
@@ -495,7 +503,11 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAllowances.kindCommand": "命令",
 		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
 		"lado.presence.automationAllowances.kindTool": "工具",
-		"lado.presence.automationAllowances.warning": "此自动化的只读会话会不经询问运行允许项。命令允许项会允许其词语之后的任何参数,因此不要添加会写入仓库或数据库、或打开 shell 的命令。请使用只读包装脚本或只读数据库账号。"
+		"lado.presence.automationAllowances.warning": "此自动化的只读会话会不经询问运行允许项。命令允许项会允许其词语之后的任何参数,因此不要添加会写入仓库或数据库、或打开 shell 的命令。请使用只读包装脚本或只读数据库账号。",
+		"lado.presence.automationAccess.title": "让自动化 {{name}} 以 worker 权限运行？",
+		"lado.presence.automationAccess.detail": "此自动化从现在起启动的 LADO 模式会话将以 worker 权限运行。已在运行的会话保持原有权限。\n项目 ID：{{project}}\n自动化 ID：{{id}}",
+		"lado.presence.automationAccess.warning": "worker 权限会在项目权限上限内运行 shell、数据库和浏览器命令，且不使用允许列表。钩子会阻止 git push、创建或合并拉取请求、认领拉取请求以及启动其他会话或向其发送消息。它不会阻止写入生产数据库或修改仓库外的文件。请通过 LADO 的数据库变更流程修改数据库。",
+		"lado.presence.automationAccess.confirm": "允许 worker 权限"
 	},
 	"ja": {
 		"tray.awakeActive": "スリープ防止：この Mac を起動状態に維持しています",
@@ -659,7 +671,11 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAllowances.kindCommand": "コマンド",
 		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
 		"lado.presence.automationAllowances.kindTool": "ツール",
-		"lado.presence.automationAllowances.warning": "この自動化の読み取り専用セッションは、許可項目を確認なしで実行します。コマンドの許可はその単語に続くすべての引数を許可するため、リポジトリや DB に書き込むコマンドやシェルを開くコマンドは追加しないでください。読み取り専用のラッパースクリプトか読み取り専用の DB アカウントを使ってください。"
+		"lado.presence.automationAllowances.warning": "この自動化の読み取り専用セッションは、許可項目を確認なしで実行します。コマンドの許可はその単語に続くすべての引数を許可するため、リポジトリや DB に書き込むコマンドやシェルを開くコマンドは追加しないでください。読み取り専用のラッパースクリプトか読み取り専用の DB アカウントを使ってください。",
+		"lado.presence.automationAccess.title": "自動化 {{name}} をワーカー権限で実行しますか？",
+		"lado.presence.automationAccess.detail": "この自動化がこれから開始する LADO モードのセッションはワーカー権限で実行されます。すでに実行中のセッションは現在の権限のままです。\nプロジェクト ID: {{project}}\n自動化 ID: {{id}}",
+		"lado.presence.automationAccess.warning": "ワーカー権限では、許可リストなしでシェル・DB・ブラウザのコマンドをプロジェクトの権限上限まで実行します。git push、プルリクエストの作成・マージ、プルリクエストの claim、他のセッションの開始・メッセージ送信はフックがブロックします。本番 DB への書き込みとリポジトリ外のファイル変更はブロックしません。DB の変更は LADO の DB 変更フローで行ってください。",
+		"lado.presence.automationAccess.confirm": "ワーカー権限を許可"
 	},
 	"ko": {
 		"tray.awakeActive": "잠자기 방지: 이 Mac을 깨어 있게 유지하는 중",
@@ -823,7 +839,11 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAllowances.kindCommand": "명령",
 		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
 		"lado.presence.automationAllowances.kindTool": "도구",
-		"lado.presence.automationAllowances.warning": "이 자동화의 읽기 전용 세션은 허용 항목을 묻지 않고 실행합니다. 명령 허용은 그 단어로 시작하는 모든 인자를 허용하니, 저장소·DB 에 쓰거나 셸을 여는 명령은 넣지 마세요. 읽기 전용 래퍼 스크립트나 읽기 전용 DB 계정을 쓰세요."
+		"lado.presence.automationAllowances.warning": "이 자동화의 읽기 전용 세션은 허용 항목을 묻지 않고 실행합니다. 명령 허용은 그 단어로 시작하는 모든 인자를 허용하니, 저장소·DB 에 쓰거나 셸을 여는 명령은 넣지 마세요. 읽기 전용 래퍼 스크립트나 읽기 전용 DB 계정을 쓰세요.",
+		"lado.presence.automationAccess.title": "자동화 {{name}} 를 워커 권한으로 돌릴까요?",
+		"lado.presence.automationAccess.detail": "이 자동화가 지금부터 시작하는 LADO 모드 세션은 워커 권한으로 돕니다. 이미 돌고 있는 세션은 그 권한을 유지합니다.\n프로젝트 ID: {{project}}\n자동화 ID: {{id}}",
+		"lado.presence.automationAccess.warning": "워커 권한은 허용 목록 없이 셸·DB·브라우저 명령을 프로젝트 권한 천장까지 실행합니다. git push, PR 열기·병합, PR claim, 다른 세션 시작·메시지는 훅이 막습니다. 운영 DB 쓰기와 저장소 밖 파일 변경은 막지 않습니다. DB 변경은 LADO 의 DB 변경 흐름으로 하세요.",
+		"lado.presence.automationAccess.confirm": "워커 권한 허용"
 	},
 	"es": {
 		"tray.awakeActive": "Mantener despierto: este Mac se mantiene activo",
@@ -988,6 +1008,10 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
 		"lado.presence.automationAllowances.kindTool": "herramienta",
 		"lado.presence.automationAllowances.warning": "Las sesiones de solo lectura de esta automatización ejecutan un permiso sin preguntar. Un permiso de comando admite cualquier argumento tras sus palabras, así que no añadas comandos que escriban en un repositorio o una base de datos ni que abran un shell. Usa un script envoltorio de solo lectura o una cuenta de base de datos de solo lectura.",
+		"lado.presence.automationAccess.title": "¿Ejecutar la automatización {{name}} con acceso de worker?",
+		"lado.presence.automationAccess.detail": "Las sesiones en modo LADO que esta automatización inicie a partir de ahora se ejecutarán con acceso de worker. Las sesiones que ya se están ejecutando conservan su acceso.\nID del proyecto: {{project}}\nID de la automatización: {{id}}",
+		"lado.presence.automationAccess.warning": "El acceso de worker ejecuta comandos de shell, base de datos y navegador hasta el límite de permisos del proyecto, sin lista de permitidos. Un hook bloquea git push, abrir o fusionar una pull request, reclamar una pull request e iniciar otras sesiones o enviarles mensajes. No bloquea escrituras en una base de datos de producción ni cambios en archivos fuera del repositorio. Haz los cambios de base de datos con el flujo de cambios de base de datos de LADO.",
+		"lado.presence.automationAccess.confirm": "Permitir acceso de worker",
 		"tray.attentionTooltip_many": "{{count}} sesiones requieren atención"
 	},
 	"fr": {
@@ -1153,6 +1177,10 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
 		"lado.presence.automationAllowances.kindTool": "outil",
 		"lado.presence.automationAllowances.warning": "Les sessions en lecture seule de cette automatisation exécutent une autorisation sans demander. Une autorisation de commande admet tous les arguments après ses mots : n'ajoutez pas de commandes qui écrivent dans un dépôt ou une base de données ou qui ouvrent un shell. Utilisez un script enveloppe en lecture seule ou un compte de base de données en lecture seule.",
+		"lado.presence.automationAccess.title": "Exécuter l'automatisation {{name}} avec l'accès worker ?",
+		"lado.presence.automationAccess.detail": "Les sessions en mode LADO que cette automatisation démarre désormais s'exécutent avec l'accès worker. Les sessions déjà en cours gardent leur accès.\nID du projet : {{project}}\nID de l'automatisation : {{id}}",
+		"lado.presence.automationAccess.warning": "L'accès worker exécute des commandes shell, de base de données et de navigateur jusqu'au plafond de permissions du projet, sans liste d'autorisations. Un hook bloque git push, l'ouverture ou la fusion d'une pull request, la revendication d'une pull request et le démarrage d'autres sessions ou l'envoi de messages à celles-ci. Il ne bloque pas les écritures dans une base de données de production ni les modifications de fichiers hors du dépôt. Faites les modifications de base de données avec le flux de modification de base de données de LADO.",
+		"lado.presence.automationAccess.confirm": "Autoriser l'accès worker",
 		"tray.attentionTooltip_many": "{{count}} sessions nécessitent votre attention"
 	},
 	"de": {
@@ -1317,7 +1345,11 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAllowances.kindCommand": "Befehl",
 		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
 		"lado.presence.automationAllowances.kindTool": "Tool",
-		"lado.presence.automationAllowances.warning": "Die schreibgeschützten Sitzungen dieser Automatisierung führen eine Erlaubnis ohne Rückfrage aus. Eine Befehlserlaubnis erlaubt beliebige Argumente nach ihren Wörtern. Füge daher keine Befehle hinzu, die in ein Repository oder eine Datenbank schreiben oder eine Shell öffnen. Verwende ein schreibgeschütztes Wrapper-Skript oder ein schreibgeschütztes Datenbankkonto."
+		"lado.presence.automationAllowances.warning": "Die schreibgeschützten Sitzungen dieser Automatisierung führen eine Erlaubnis ohne Rückfrage aus. Eine Befehlserlaubnis erlaubt beliebige Argumente nach ihren Wörtern. Füge daher keine Befehle hinzu, die in ein Repository oder eine Datenbank schreiben oder eine Shell öffnen. Verwende ein schreibgeschütztes Wrapper-Skript oder ein schreibgeschütztes Datenbankkonto.",
+		"lado.presence.automationAccess.title": "Automatisierung {{name}} mit Worker-Zugriff ausführen?",
+		"lado.presence.automationAccess.detail": "LADO-Modus-Sitzungen, die diese Automatisierung ab jetzt startet, laufen mit Worker-Zugriff. Bereits laufende Sitzungen behalten ihren Zugriff.\nProjekt-ID: {{project}}\nAutomatisierungs-ID: {{id}}",
+		"lado.presence.automationAccess.warning": "Worker-Zugriff führt Shell-, Datenbank- und Browserbefehle bis zur Berechtigungsobergrenze des Projekts aus, ohne Erlaubnisliste. Ein Hook blockiert git push, das Öffnen oder Mergen eines Pull Requests, das Übernehmen eines Pull Requests sowie das Starten anderer Sitzungen oder Nachrichten an sie. Er blockiert keine Schreibzugriffe auf eine Produktionsdatenbank und keine Änderungen an Dateien außerhalb des Repositorys. Ändere Datenbanken über den Datenbankänderungsablauf von LADO.",
+		"lado.presence.automationAccess.confirm": "Worker-Zugriff erlauben"
 	},
 	"pt-BR": {
 		"tray.awakeActive": "Manter acordado: este Mac está sendo mantido acordado",
@@ -1482,6 +1514,10 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
 		"lado.presence.automationAllowances.kindTool": "ferramenta",
 		"lado.presence.automationAllowances.warning": "As sessões somente leitura desta automação executam uma permissão sem perguntar. Uma permissão de comando aceita quaisquer argumentos depois das suas palavras, então não adicione comandos que gravem em um repositório ou banco de dados ou que abram um shell. Use um script wrapper somente leitura ou uma conta de banco de dados somente leitura.",
+		"lado.presence.automationAccess.title": "Executar a automação {{name}} com acesso de worker?",
+		"lado.presence.automationAccess.detail": "As sessões em modo LADO que esta automação iniciar a partir de agora serão executadas com acesso de worker. As sessões já em execução mantêm o acesso atual.\nID do projeto: {{project}}\nID da automação: {{id}}",
+		"lado.presence.automationAccess.warning": "O acesso de worker executa comandos de shell, banco de dados e navegador até o limite de permissões do projeto, sem lista de permissões. Um hook bloqueia git push, abrir ou mesclar um pull request, assumir um pull request e iniciar outras sessões ou enviar mensagens a elas. Ele não bloqueia gravações em um banco de dados de produção nem alterações em arquivos fora do repositório. Faça alterações de banco de dados pelo fluxo de alteração de banco de dados do LADO.",
+		"lado.presence.automationAccess.confirm": "Permitir acesso de worker",
 		"tray.attentionTooltip_many": "{{count}} sessões precisam de atenção"
 	},
 	"ru": {
@@ -1647,6 +1683,10 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
 		"lado.presence.automationAllowances.kindTool": "инструмент",
 		"lado.presence.automationAllowances.warning": "Сеансы этой автоматизации только для чтения выполняют разрешение без запроса. Разрешение команды допускает любые аргументы после её слов, поэтому не добавляйте команды, которые пишут в репозиторий или базу данных или открывают оболочку. Используйте скрипт-обёртку только для чтения или учётную запись базы данных только для чтения.",
+		"lado.presence.automationAccess.title": "Запускать автоматизацию {{name}} с доступом worker?",
+		"lado.presence.automationAccess.detail": "Сеансы в режиме LADO, которые эта автоматизация запустит с этого момента, будут работать с доступом worker. Уже запущенные сеансы сохраняют свой доступ.\nID проекта: {{project}}\nID автоматизации: {{id}}",
+		"lado.presence.automationAccess.warning": "Доступ worker выполняет команды оболочки, базы данных и браузера в пределах потолка разрешений проекта, без списка разрешений. Хук блокирует git push, открытие или слияние pull request, присвоение pull request, а также запуск других сеансов и отправку им сообщений. Он не блокирует запись в рабочую базу данных и изменение файлов вне репозитория. Изменяйте базу данных через процесс изменения базы данных LADO.",
+		"lado.presence.automationAccess.confirm": "Разрешить доступ worker",
 		"tray.attentionTooltip_few": "{{count}} сессии требуют внимания",
 		"tray.attentionTooltip_many": "{{count}} сессий требуют внимания"
 	},
@@ -1812,6 +1852,10 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAllowances.kindCommand": "komut",
 		"lado.presence.automationAllowances.kindHttpGet": "HTTP GET",
 		"lado.presence.automationAllowances.kindTool": "araç",
-		"lado.presence.automationAllowances.warning": "Bu otomasyonun salt okunur oturumları bir izni sormadan çalıştırır. Komut izni, kelimelerinden sonraki her bağımsız değişkene izin verir; bu yüzden depoya veya veritabanına yazan ya da kabuk açan komutlar eklemeyin. Salt okunur bir sarmalayıcı betik veya salt okunur bir veritabanı hesabı kullanın."
+		"lado.presence.automationAllowances.warning": "Bu otomasyonun salt okunur oturumları bir izni sormadan çalıştırır. Komut izni, kelimelerinden sonraki her bağımsız değişkene izin verir; bu yüzden depoya veya veritabanına yazan ya da kabuk açan komutlar eklemeyin. Salt okunur bir sarmalayıcı betik veya salt okunur bir veritabanı hesabı kullanın.",
+		"lado.presence.automationAccess.title": "{{name}} otomasyonu worker erişimiyle çalıştırılsın mı?",
+		"lado.presence.automationAccess.detail": "Bu otomasyonun bundan sonra başlattığı LADO modu oturumları worker erişimiyle çalışır. Zaten çalışan oturumlar mevcut erişimlerini korur.\nProje kimliği: {{project}}\nOtomasyon kimliği: {{id}}",
+		"lado.presence.automationAccess.warning": "Worker erişimi kabuk, veritabanı ve tarayıcı komutlarını izin listesi olmadan projenin izin tavanına kadar çalıştırır. Bir hook git push, pull request açmayı veya birleştirmeyi, pull request üstlenmeyi ve başka oturumları başlatmayı veya onlara mesaj göndermeyi engeller. Üretim veritabanına yazmayı ve depo dışındaki dosyaların değiştirilmesini engellemez. Veritabanı değişikliklerini LADO'nun veritabanı değişikliği akışıyla yapın.",
+		"lado.presence.automationAccess.confirm": "Worker erişimine izin ver"
 	}
 };

@@ -2,8 +2,9 @@ package store
 
 // LADO fork: how an AO automation runs in a project in LADO mode (issue #135).
 // The store keeps each automation's access and extra allowances, records each
-// read-only automation session's launch with the sha256 of its allowances, and
-// lists the failed automation runs LADO tells the orchestrator of.
+// automation session's launch with its access and the sha256 of its
+// allowances, keeps the report LADO closed each automation run with (#164),
+// and lists the failed automation runs LADO tells the orchestrator of.
 
 import (
 	"context"
@@ -63,10 +64,17 @@ func decodeLadoAutomationAllowances(text string) ([]domain.LadoAutomationAllowan
 
 // SetLadoAutomationAccess stores an automation's access with the audit event
 // in one transaction and reports whether it changed. The same access as
-// stored writes nothing. The event's time is the change's; an empty action,
-// subject or payload gets domain.LadoAuditAutomationAccessChanged, the
-// automation and {"from", "to"}.
-func (s *Store) SetLadoAutomationAccess(ctx context.Context, id domain.AutomationID, access domain.LadoAutomationAccess, audit domain.LadoAuditEvent) (bool, error) {
+// stored writes nothing but the proof. Raising the access to worker from
+// another stored value needs proof: without it nothing is written and the
+// error is domain.ErrLadoAutomationAccessNeedsPresence, decided against the
+// value stored in the same transaction, so a request without proof cannot
+// undo a concurrent lowering (#164). A given proof is kept in the same
+// transaction; one used before is domain.ErrLadoPresenceReplayed. The event's
+// time is the change's; an empty action, subject or payload gets
+// domain.LadoAuditAutomationAccessChanged, the automation and {"from", "to"}.
+func (s *Store) SetLadoAutomationAccess(ctx context.Context, id domain.AutomationID, access domain.LadoAutomationAccess,
+	proof *domain.LadoPresenceProof, audit domain.LadoAuditEvent,
+) (bool, error) {
 	if id == "" {
 		return false, errors.New("set LADO automation access: an automation is required")
 	}
@@ -76,6 +84,9 @@ func (s *Store) SetLadoAutomationAccess(ctx context.Context, id domain.Automatio
 	if audit.At.IsZero() {
 		return false, errors.New("set LADO automation access: a time is required")
 	}
+	if proof != nil && proof.Nonce == "" {
+		return false, errors.New("set LADO automation access: the presence proof has no nonce")
+	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return false, err
 	}
@@ -84,6 +95,12 @@ func (s *Store) SetLadoAutomationAccess(ctx context.Context, id domain.Automatio
 	err := s.inTx(ctx, "set LADO automation access", func(q *gen.Queries) error {
 		stored, err := ladoAutomationAccessTx(ctx, q, id)
 		if err != nil {
+			return err
+		}
+		if access == domain.LadoAutomationWorker && stored.Access != domain.LadoAutomationWorker && proof == nil {
+			return domain.ErrLadoAutomationAccessNeedsPresence
+		}
+		if err := insertLadoPresenceProofIfAny(ctx, q, proof); err != nil {
 			return err
 		}
 		if stored.Access == access {
@@ -110,7 +127,7 @@ func (s *Store) SetLadoAutomationAccess(ctx context.Context, id domain.Automatio
 		return nil
 	})
 	if err != nil {
-		return false, err
+		return false, unwrapLadoAutomationSentinel(err)
 	}
 	return changed, nil
 }
@@ -185,7 +202,9 @@ func ladoAutomationAudit(audit domain.LadoAuditEvent, id domain.AutomationID, ac
 }
 
 func unwrapLadoAutomationSentinel(err error) error {
-	for _, sentinel := range []error{domain.ErrLadoAutomationAllowancesChanged, domain.ErrLadoPresenceReplayed} {
+	for _, sentinel := range []error{
+		domain.ErrLadoAutomationAllowancesChanged, domain.ErrLadoPresenceReplayed, domain.ErrLadoAutomationAccessNeedsPresence,
+	} {
 		if errors.Is(err, sentinel) {
 			return sentinel
 		}
@@ -193,11 +212,19 @@ func unwrapLadoAutomationSentinel(err error) error {
 	return err
 }
 
-// RecordLadoAutomationLaunch records a read-only automation session's start.
-// A session started again keeps one record, with the latest sha256 and time.
+// RecordLadoAutomationLaunch records an automation session's start with the
+// access it started with, read_only or worker; an empty access is read_only.
+// A session started again keeps one record, with the latest access, sha256
+// and time.
 func (s *Store) RecordLadoAutomationLaunch(ctx context.Context, launch domain.LadoAutomationLaunch) error {
 	if launch.SessionID == "" || launch.AutomationID == "" {
 		return errors.New("record LADO automation launch: a session and an automation are required")
+	}
+	if launch.Access == "" {
+		launch.Access = domain.LadoAutomationReadOnly
+	}
+	if launch.Access != domain.LadoAutomationReadOnly && launch.Access != domain.LadoAutomationWorker {
+		return fmt.Errorf("record LADO automation launch: access %q does not start a session", launch.Access)
 	}
 	if len(launch.AllowancesSHA256) != 64 {
 		return fmt.Errorf("record LADO automation launch: allowances sha256 %q is not one", launch.AllowancesSHA256)
@@ -212,6 +239,7 @@ func (s *Store) RecordLadoAutomationLaunch(ctx context.Context, launch domain.La
 	if err := s.qw.UpsertLadoAutomationLaunch(ctx, gen.UpsertLadoAutomationLaunchParams{
 		SessionID:        string(launch.SessionID),
 		AutomationID:     string(launch.AutomationID),
+		Access:           string(launch.Access),
 		AllowancesSha256: strings.ToLower(launch.AllowancesSHA256),
 		LaunchedAt:       launch.LaunchedAt.UTC(),
 	}); err != nil {
@@ -233,9 +261,92 @@ func (s *Store) LadoAutomationLaunch(ctx context.Context, sessionID domain.Sessi
 	return domain.LadoAutomationLaunch{
 		SessionID:        domain.SessionID(row.SessionID),
 		AutomationID:     domain.AutomationID(row.AutomationID),
+		Access:           domain.LadoAutomationAccess(row.Access),
 		AllowancesSHA256: row.AllowancesSha256,
 		LaunchedAt:       row.LaunchedAt.UTC(),
 	}, true, nil
+}
+
+// LadoAutomationSessionReport returns the newest report a session made at or
+// after since, as a run report without its run, automation and settle time;
+// false when there is none.
+func (s *Store) LadoAutomationSessionReport(ctx context.Context, sessionID domain.SessionID, since time.Time) (domain.LadoAutomationRunReport, bool, error) {
+	row, err := s.qr.GetLadoAutomationSessionReport(ctx, gen.GetLadoAutomationSessionReportParams{
+		SessionID: string(sessionID),
+		Since:     since.UTC(),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.LadoAutomationRunReport{}, false, nil
+	}
+	if err != nil {
+		return domain.LadoAutomationRunReport{}, false, fmt.Errorf("read LADO automation session report: %w", err)
+	}
+	return domain.LadoAutomationRunReport{
+		SessionID:  sessionID,
+		ReportID:   row.ID,
+		State:      domain.ReportState(row.State),
+		Note:       row.Note,
+		ReportedAt: row.CreatedAt.UTC(),
+	}, true, nil
+}
+
+// RecordLadoAutomationRunReport records the report LADO closed a run with and
+// reports whether it wrote it: the first record of a run wins, so a settle
+// tried again keeps the report it first closed the run with.
+func (s *Store) RecordLadoAutomationRunReport(ctx context.Context, report domain.LadoAutomationRunReport) (bool, error) {
+	if report.RunID == "" || report.AutomationID == "" || report.SessionID == "" || report.ReportID == "" {
+		return false, errors.New("record LADO automation run report: a run, an automation, a session and a report are required")
+	}
+	if !domain.LadoAutomationReportClosesRun(report.State) {
+		return false, fmt.Errorf("record LADO automation run report: state %q does not close a run", report.State)
+	}
+	if report.ReportedAt.IsZero() || report.SettledAt.IsZero() {
+		return false, errors.New("record LADO automation run report: the report and settle times are required")
+	}
+	if err := s.writeMu.LockContext(ctx); err != nil {
+		return false, err
+	}
+	defer s.writeMu.Unlock()
+	n, err := s.qw.InsertLadoAutomationRunReport(ctx, gen.InsertLadoAutomationRunReportParams{
+		RunID:        string(report.RunID),
+		AutomationID: string(report.AutomationID),
+		SessionID:    string(report.SessionID),
+		ReportID:     report.ReportID,
+		State:        string(report.State),
+		Note:         report.Note,
+		ReportedAt:   report.ReportedAt.UTC(),
+		SettledAt:    report.SettledAt.UTC(),
+	})
+	if err != nil {
+		return false, fmt.Errorf("record LADO automation run report: %w", err)
+	}
+	return n > 0, nil
+}
+
+// ListLadoAutomationRunReports lists an automation's run reports, newest
+// settled first, at most limit (at least 1).
+func (s *Store) ListLadoAutomationRunReports(ctx context.Context, id domain.AutomationID, limit int) ([]domain.LadoAutomationRunReport, error) {
+	rows, err := s.qr.ListLadoAutomationRunReports(ctx, gen.ListLadoAutomationRunReportsParams{
+		AutomationID: string(id),
+		RowLimit:     int64(max(limit, 1)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list LADO automation run reports: %w", err)
+	}
+	out := make([]domain.LadoAutomationRunReport, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, domain.LadoAutomationRunReport{
+			RunID:        domain.AutomationRunID(row.RunID),
+			AutomationID: domain.AutomationID(row.AutomationID),
+			SessionID:    domain.SessionID(row.SessionID),
+			ReportID:     row.ReportID,
+			State:        domain.ReportState(row.State),
+			Note:         row.Note,
+			ReportedAt:   row.ReportedAt.UTC(),
+			SettledAt:    row.SettledAt.UTC(),
+		})
+	}
+	return out, nil
 }
 
 // ListLadoAutomationFailureNoticeFacts lists the failed runs of automations

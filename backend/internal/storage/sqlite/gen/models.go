@@ -580,6 +580,18 @@ type LadoAutomationLaunch struct {
 	AutomationID     string
 	AllowancesSha256 string
 	LaunchedAt       time.Time
+	Access           string
+}
+
+type LadoAutomationRunReport struct {
+	RunID        string
+	AutomationID string
+	SessionID    string
+	ReportID     string
+	State        string
+	Note         string
+	ReportedAt   time.Time
+	SettledAt    time.Time
 }
 
 type LadoChatRetention struct {

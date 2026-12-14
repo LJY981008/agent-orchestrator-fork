@@ -161,7 +161,7 @@ func (s *Service) dispatch(ctx context.Context, store schedulerStore, run domain
 		Prompt:         prompt, DisplayName: definition.DisplayName, DisplayNameExplicit: definition.DisplayName != "", AutomationRunID: &run.ID,
 		AutomationID: definition.ID, ManualStart: run.Manual,
 	}
-	if settled, err := s.ladoPreflight(ctx, store, run, cfg, now); settled { // LADO fork (#135)
+	if settled, err := s.ladoPreflight(ctx, store, run, &cfg, now); settled { // LADO fork (#135, #164: worker ceiling)
 		return err
 	}
 	if id, ok := s.lastRunSession(ctx, store, definition); ok {
@@ -367,6 +367,9 @@ func (s *Service) completeAndAdoptActive(ctx context.Context, store schedulerSto
 			if _, err := store.MarkAutomationRunRunning(ctx, run.ID, session.ID, now); err != nil {
 				problems = append(problems, err)
 			}
+		}
+		if s.ladoSettleReported(ctx, store, run, session, now, &problems) { // LADO fork (#164): a reported automation session closes its run
+			continue
 		}
 		if !session.IsTerminated && (session.Kind == domain.KindWorker || run.Manual) && session.Activity.State == domain.ActivityIdle {
 			definition, _, err := s.store.GetAutomation(ctx, run.AutomationID)

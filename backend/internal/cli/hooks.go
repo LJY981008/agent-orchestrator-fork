@@ -969,6 +969,11 @@ func (c *commandContext) runHook(ctx context.Context, agent, event string) error
 			return err
 		}
 	}
+	if domain.AgentHarness(agent) == domain.HarnessClaudeCode && ladoWorkerAutomationSession() { // LADO fork (#164): a worker automation exports no code, moves no session
+		if done, err := answerLadoWorkerAutomationGuard(c.deps.Out, event, payload); err != nil || done {
+			return err
+		}
+	}
 	if domain.AgentHarness(agent) == domain.HarnessClaudeCode && ladoOrchestratorSession() { // LADO fork (#134): no write to a planned task's issue
 		if done, err := c.answerLadoIssueGuard(ctx, agent, event, sessionID, payload); err != nil || done {
 			return err

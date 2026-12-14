@@ -192,6 +192,11 @@ const KEYS = [
 	"lado.presence.automationAllowances.kindHttpGet",
 	"lado.presence.automationAllowances.kindTool",
 	"lado.presence.automationAllowances.warning",
+	// LADO fork: raising an automation's access to worker (#164).
+	"lado.presence.automationAccess.title",
+	"lado.presence.automationAccess.detail",
+	"lado.presence.automationAccess.warning",
+	"lado.presence.automationAccess.confirm",
 ];
 
 const catalogs = {};

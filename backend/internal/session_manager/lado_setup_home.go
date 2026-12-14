@@ -32,7 +32,8 @@ func (m *Manager) SetLadoSetupHome(home ports.LadoSetupHome) {
 // its tool lists (docs/LJY-PRD/TDD.md §5.1). A knowledge gardener is a
 // read-only session too and is marked the same way (markLadoReadOnlyEnv), and
 // so is a read-only automation session, with its artifact folder and extra
-// allowances (markLadoAutomationEnv, issue #135). An execution worker's is marked
+// allowances (markLadoAutomationEnv, issue #135); a worker automation session
+// gets its own mark instead (issue #164). An execution worker's is marked
 // with its base branches (applyLadoWorkerEnv), so the hook command refuses
 // its pushes to them. LADO's other launch values
 // (applyLadoLaunchEnv) go on first, for the agent being started: during a
@@ -52,7 +53,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 		}
 		return nil
 	}
-	// Issue #135: a read-only automation session is marked whether or not
+	// Issues #135, #164: an automation session is marked whether or not
 	// LADO manages the project's Claude setup, so before the return below. A
 	// session the gate cannot tell about does not launch.
 	if err := m.markLadoAutomationEnvFor(ctx, id, env); err != nil {

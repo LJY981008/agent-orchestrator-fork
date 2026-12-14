@@ -1,5 +1,7 @@
 // LADO fork: the automation form's LADO run mode (issue #135). A local
 // automation of a project in LADO mode runs as a read-only session by default;
+// "worker access" runs it up to the project's permission ceiling without an
+// allowance list, which only the desktop app's confirmation turns on (#164);
 // "changes code" makes LADO mode refuse to start it. The value lives in LADO's
 // own table, so the form keeps it apart from the automation's AO body and the
 // view saves it with its own call after the automation is saved.
@@ -60,9 +62,17 @@ export function useLadoAutomationAccessDraft({
 	};
 }
 
+/** Each run mode's name and what it means, in the order the form offers them. */
+const ACCESS_OPTIONS = [
+	{ value: "read_only", label: "automations.lado.accessReadOnly", hint: "automations.lado.accessHint" },
+	{ value: "worker", label: "automations.lado.accessWorker", hint: "automations.lado.accessWorkerHint" },
+	{ value: "writes", label: "automations.lado.accessWrites", hint: "automations.lado.accessWritesHint" },
+] as const satisfies readonly { value: LadoAutomationAccessValue; label: string; hint: string }[];
+
 /**
  * Saves a form's changed run mode after the automation itself is saved, so a
- * new automation has its id. Nothing to save is a no-op. A refusal goes to
+ * new automation has its id. Nothing to save is a no-op. A refusal, a
+ * cancelled confirmation or a renderer without the desktop app goes to
  * onError in the developer's language rather than failing the saved form,
  * since saving the automation again would create it twice.
  */
@@ -73,7 +83,9 @@ export function useSaveLadoAutomationAccess(onError: (message: string) => void) 
 		async (automationId: string, access: LadoAutomationAccessValue | undefined) => {
 			if (!access) return;
 			try {
-				await mutateAsync({ automationId, access });
+				const outcome = await mutateAsync({ automationId, access });
+				if (outcome.status === "cancelled") onError(t("automations.lado.accessCancelled"));
+				else if (outcome.status !== "changed") onError(outcome.message);
 			} catch (error) {
 				onError(ladoErrorText(t, error));
 			}
@@ -82,11 +94,12 @@ export function useSaveLadoAutomationAccess(onError: (message: string) => void) 
 	);
 }
 
-/** The run mode section of the form, with what read-only means; nothing when the automation has no run mode. */
+/** The run mode section of the form, with what the picked mode means; nothing when the automation has no run mode. */
 export function LadoAutomationAccessField({ draft, disabled = false }: { draft: LadoAutomationAccessDraft; disabled?: boolean }) {
 	const { t } = useTranslation();
 	if (!draft.visible) return null;
 	const label = t("automations.lado.accessLabel");
+	const picked = ACCESS_OPTIONS.find((option) => option.value === draft.value) ?? ACCESS_OPTIONS[0];
 	return (
 		<section className="flex flex-col gap-2" aria-labelledby="automation-lado-access" data-testid="lado-automation-access-field">
 			<h3 id="automation-lado-access" className="text-xs font-medium text-muted-foreground">{label}</h3>
@@ -98,11 +111,12 @@ export function LadoAutomationAccessField({ draft, disabled = false }: { draft: 
 					</span>
 				</SelectTrigger>
 				<SelectContent position="popper" side="bottom" align="start" sideOffset={4} className="max-h-64">
-					<SelectItem value="read_only">{t("automations.lado.accessReadOnly")}</SelectItem>
-					<SelectItem value="writes">{t("automations.lado.accessWrites")}</SelectItem>
+					{ACCESS_OPTIONS.map((option) => (
+						<SelectItem key={option.value} value={option.value}>{t(option.label)}</SelectItem>
+					))}
 				</SelectContent>
 			</Select>
-			<p className={onboardingFieldHintClass}>{t("automations.lado.accessHint")}</p>
+			<p className={onboardingFieldHintClass} data-testid="lado-automation-access-hint">{t(picked.hint)}</p>
 		</section>
 	);
 }

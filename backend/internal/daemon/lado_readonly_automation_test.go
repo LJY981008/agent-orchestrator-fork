@@ -182,7 +182,7 @@ func TestReadOnlyAutomationGateAdmitsAndRefusesThroughTheStore(t *testing.T) {
 
 	audit := domain.LadoAuditEvent{Actor: "api", At: f.base}
 	for _, id := range []domain.AutomationID{"auto-lado", "auto-plain"} {
-		if _, err := f.store.SetLadoAutomationAccess(ctx, id, domain.LadoAutomationWrites, audit); err != nil {
+		if _, err := f.store.SetLadoAutomationAccess(ctx, id, domain.LadoAutomationWrites, nil, audit); err != nil {
 			t.Fatalf("SetLadoAutomationAccess(%s): %v", id, err)
 		}
 	}
@@ -234,7 +234,7 @@ func TestReadOnlyAutomationContinuesOnlyRecordedLaunches(t *testing.T) {
 		t.Fatalf("spawns = %+v, want one new session for auto-lado", spawner.spawns)
 	}
 
-	allowances, readOnly, err := f.gate.LaunchReadOnlyAutomation(ctx, old.ID)
+	_, allowances, readOnly, err := f.gate.LaunchLadoAutomation(ctx, old.ID)
 	if err != nil || !readOnly || len(allowances) != 0 {
 		t.Fatalf("LaunchReadOnlyAutomation = %v, %v, %v; want no allowances, read-only", allowances, readOnly, err)
 	}
@@ -253,7 +253,7 @@ func TestReadOnlyAutomationContinuesOnlyRecordedLaunches(t *testing.T) {
 	if f.gate.ContinuableAutomationSession(ctx, old.ID) {
 		t.Fatal("a session launched before the allowances changed is continuable")
 	}
-	allowances, readOnly, err = f.gate.LaunchReadOnlyAutomation(ctx, old.ID)
+	_, allowances, readOnly, err = f.gate.LaunchLadoAutomation(ctx, old.ID)
 	if err != nil || !readOnly || len(allowances) != 1 || allowances[0] != list[0] || !f.gate.ContinuableAutomationSession(ctx, old.ID) {
 		t.Fatalf("relaunch = %v, %v; want the new list and a continuable session", allowances, readOnly)
 	}
@@ -266,7 +266,7 @@ func TestAutomationGateWiringFailsRefusedRuns(t *testing.T) {
 	ctx := context.Background()
 	f := newReadOnlyAutomationFixture(t)
 	f.automation(t, "lado", "auto-writes", false)
-	if _, err := f.store.SetLadoAutomationAccess(ctx, "auto-writes", domain.LadoAutomationWrites, domain.LadoAuditEvent{Actor: "api", At: f.base}); err != nil {
+	if _, err := f.store.SetLadoAutomationAccess(ctx, "auto-writes", domain.LadoAutomationWrites, nil, domain.LadoAuditEvent{Actor: "api", At: f.base}); err != nil {
 		t.Fatalf("SetLadoAutomationAccess: %v", err)
 	}
 	now := f.base.Add(time.Hour)
