@@ -63,7 +63,7 @@ func wantAll(t *testing.T, name, prompt string, want, absent []string) {
 // options against the base branch the dispatch resolved (#20).
 func TestSpawnConfigTellsAGitLabWorkerHowToOpenTheMergeRequest(t *testing.T) {
 	content := ladopolicy.SnapshotContent{Agent: ladopolicy.SnapshotAgent{Harness: "claude-code"}}
-	cfg := spawnConfig(gitlabTask(t), domain.LadoQueueEntry{ID: "entry-1"}, mrRunInput(mrPlanText), content, "develop", false, nil)
+	cfg := spawnConfig(gitlabTask(t), domain.LadoQueueEntry{ID: "entry-1"}, mrRunInput(mrPlanText), content, "develop", false, nil, verifySkills{})
 	wantAll(t, "worker", cfg.Prompt, append([]string{
 		"`git push -o merge_request.create -o merge_request.target=develop -o merge_request.title=\"<title>\" -o merge_request.description=\"Closes #7\" origin HEAD`",
 	}, mrGuidance...), []string{"commit message rule", "gh` is not installed"})
@@ -74,7 +74,7 @@ func TestSpawnConfigTellsAGitLabWorkerHowToOpenTheMergeRequest(t *testing.T) {
 	}
 
 	// Without a base branch the target option is left out.
-	prompt := workerPrompt(gitlabTask(t), mrRunInput(mrPlanText), "", false, nil)
+	prompt := workerPrompt(gitlabTask(t), mrRunInput(mrPlanText), "", false, nil, verifySkills{})
 	wantAll(t, "no base", prompt, []string{"`git push -o merge_request.create -o merge_request.title="}, []string{"merge_request.target="})
 }
 
@@ -100,8 +100,8 @@ func TestWorkerPromptOfAGitHubTaskHasNoMergeRequestOptions(t *testing.T) {
 	want := []string{"If `gh` is not installed or not logged in, push the branch you work on and run " +
 		"`ao report --needs-input --note \"<branch> pushed; gh unavailable, please open the pull request\"`"}
 	for name, prompt := range map[string]string{
-		"worker":      workerPrompt(task, in, "main", false, nil),
-		"integration": integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, nil, nil),
+		"worker":      workerPrompt(task, in, "main", false, nil, verifySkills{}),
+		"integration": integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}),
 	} {
 		wantAll(t, name, prompt, want, []string{"merge_request.", "glab"})
 	}
@@ -111,7 +111,7 @@ func TestWorkerPromptOfAGitHubTaskHasNoMergeRequestOptions(t *testing.T) {
 // it leaves the target out, and names the issue in full so every repository's
 // merge request links it.
 func TestWorkerPromptInSeveralGitLabReposLeavesTheMergeRequestTargetOut(t *testing.T) {
-	prompt := workerPrompt(gitlabTask(t), mrRunInput(mrMultiRepoPlanText), "develop", false, nil)
+	prompt := workerPrompt(gitlabTask(t), mrRunInput(mrMultiRepoPlanText), "develop", false, nil, verifySkills{})
 	wantAll(t, "multi-repo worker", prompt, append([]string{
 		"`back/`, then `front/`",
 		"-o merge_request.description=\"Closes group/proj#7\" origin HEAD`",
@@ -127,14 +127,14 @@ func TestIntegrationPromptTellsHowToOpenTheMergeRequest(t *testing.T) {
 	run := domain.LadoPartRun{Branch: "lado/abc/root", BaseBranch: "develop", HeadSHA: "def"}
 	part := domain.LadoTaskPart{PartID: "a", Title: "A", Steps: []int{1}}
 
-	single := integrationPrompt(task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, nil)
+	single := integrationPrompt(task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{})
 	wantAll(t, "single-repo integration", single, append([]string{
 		"`git push -o merge_request.create -o merge_request.target=develop -o merge_request.title=\"<title>\" " +
 			"-o merge_request.description=\"Closes #7\" origin HEAD:refs/heads/lado/abc/root`",
 	}, mrGuidance...), []string{"Closes group/proj#7"})
 
 	run.BaseBranch = ""
-	noBase := integrationPrompt(task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, nil)
+	noBase := integrationPrompt(task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{})
 	wantAll(t, "no-base integration", noBase, []string{"origin HEAD:refs/heads/lado/abc/root`"}, []string{"merge_request.target="})
 
 	run.BaseBranch = "develop"
@@ -142,7 +142,7 @@ func TestIntegrationPromptTellsHowToOpenTheMergeRequest(t *testing.T) {
 		{Relative: "back", BaseBranch: "develop", BaseSHA: "1", HeadSHA: "2"},
 		{Relative: "front", BaseSHA: "3", HeadSHA: "4"},
 	}
-	multi := integrationPrompt(task, mrRunInput(mrMultiRepoPlanText), nil, run, []domain.LadoTaskPart{part}, repos, nil)
+	multi := integrationPrompt(task, mrRunInput(mrMultiRepoPlanText), nil, run, []domain.LadoTaskPart{part}, repos, nil, verifySkills{})
 	wantAll(t, "multi-repo integration", multi, append([]string{
 		"`back/` against `develop`, then `front/` against its default branch",
 		"-o merge_request.target=<its base branch>",
