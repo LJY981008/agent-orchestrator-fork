@@ -1,7 +1,7 @@
 package specgen
 
 // LADO fork: the Ask list routes (issue #129,
-// docs/LJY-PRD/adr/0016-ask-list.md). Their schema names join schemaNames
+// docs/LJY-PRD/adr/0019-ask-list.md). Their schema names join schemaNames
 // here, as lado_operations.go does.
 
 import (

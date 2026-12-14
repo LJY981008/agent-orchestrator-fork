@@ -1,5 +1,5 @@
 // LADO fork: the inspector's Ask tab (issue #129,
-// docs/LJY-PRD/adr/0016-ask-list.md). A local LADO project's workers ask the
+// docs/LJY-PRD/adr/0019-ask-list.md). A local LADO project's workers ask the
 // developer through `ao report --needs-input` and their chat's approval and
 // input requests; the daemon works out which of those are still open, and the
 // tab answers them in place. An answer goes the way the app's composer goes,

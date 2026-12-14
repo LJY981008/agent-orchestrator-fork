@@ -1,7 +1,7 @@
 package controllers
 
 // LADO fork: DTOs of the Ask list (issue #129,
-// docs/LJY-PRD/adr/0016-ask-list.md). Times are RFC 3339 in UTC.
+// docs/LJY-PRD/adr/0019-ask-list.md). Times are RFC 3339 in UTC.
 
 import "time"
 

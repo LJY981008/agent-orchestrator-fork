@@ -1,7 +1,7 @@
 package controllers
 
 // LADO fork: the Ask list routes (issue #129,
-// docs/LJY-PRD/adr/0016-ask-list.md). The app's Ask tab reads a project's
+// docs/LJY-PRD/adr/0019-ask-list.md). The app's Ask tab reads a project's
 // open questions of LADO workers and answers them here. An answer goes the
 // way the app's composer goes: a needs_input answer reaches the worker as a
 // message the developer wrote, a chat request is resolved as the

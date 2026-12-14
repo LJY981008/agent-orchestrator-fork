@@ -1,5 +1,5 @@
 // LADO fork: the inspector's Ask tab (issue #129,
-// docs/LJY-PRD/adr/0016-ask-list.md): a local LADO project's open worker
+// docs/LJY-PRD/adr/0019-ask-list.md): a local LADO project's open worker
 // questions, answered in place. From the top: the questions of workers that
 // ended (always open, since upstream's list folds ended workers under Done),
 // upstream's Workers list fed with the project's LADO workers, each asking

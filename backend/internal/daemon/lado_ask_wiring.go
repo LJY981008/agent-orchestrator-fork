@@ -1,7 +1,7 @@
 package daemon
 
 // LADO fork: wiring of the Ask list (issue #129,
-// docs/LJY-PRD/adr/0016-ask-list.md). The service reads AO's reports,
+// docs/LJY-PRD/adr/0019-ask-list.md). The service reads AO's reports,
 // conversation activities and messages and LADO's relays, answers through
 // the session manager and the chat service, and is the report coordinator's
 // Brief hook, so a LADO worker's needs-input report reaches the orchestrator
