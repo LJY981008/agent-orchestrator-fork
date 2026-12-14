@@ -166,14 +166,16 @@ func automationCheckFailed(cfg ports.SpawnConfig, cause error) error {
 
 // AutomationSessionAccess reports whether rec is an automation session of a
 // project in LADO mode (domain.IsLadoAutomationWorker) and the access it runs
-// with: the access its launch was recorded with, or for a session without a
-// record the automation's current access. Only read_only and worker come
-// back; any other stored access reads read_only, the narrower one.
+// with: the access its launch was recorded with. The launch record is written
+// where the launch environment gets its marks, so only a session launched
+// with the worker mark reads worker. A session without a record (one started
+// before LADO mode was on, or whose read-only launch was not recorded) reads
+// read_only, whatever the automation's access is now: it never got the
+// worker guard (issue #164 review). Only read_only and worker come back; any
+// other stored access reads read_only, the narrower one. The gate's
+// permission decisions (execution) ask this.
 func (g *Gate) AutomationSessionAccess(ctx context.Context, rec domain.SessionRecord) (domain.LadoAutomationAccess, bool, error) {
-	if !domain.IsLadoAutomationWorker(rec) {
-		return "", false, nil
-	}
-	on, err := g.ladoMode(ctx, rec.ProjectID)
+	on, err := g.automationSessionInLadoMode(ctx, rec)
 	if err != nil || !on {
 		return "", false, err
 	}
@@ -184,8 +186,27 @@ func (g *Gate) AutomationSessionAccess(ctx context.Context, rec domain.SessionRe
 	if err != nil {
 		return "", false, errors.Errorf("LADO gate: read the launch of session %s: %w", rec.ID, err)
 	}
-	if found {
-		return sessionAccess(launch.Access), true, nil
+	if !found {
+		return domain.LadoAutomationReadOnly, true, nil
+	}
+	return sessionAccess(launch.Access), true, nil
+}
+
+// AutomationLaunchAccess reports whether rec is an automation session of a
+// project in LADO mode and the access its next launch records
+// (LaunchLadoAutomation): the automation's current access. It is for what is
+// decided right before a launch, from the session record that exists by
+// then: the standing instructions and a Chat start's read-only mode. The
+// gate's permission decisions read the launch record instead
+// (AutomationSessionAccess), so a session that was never launched with the
+// worker mark never gets the worker ceiling.
+func (g *Gate) AutomationLaunchAccess(ctx context.Context, rec domain.SessionRecord) (domain.LadoAutomationAccess, bool, error) {
+	on, err := g.automationSessionInLadoMode(ctx, rec)
+	if err != nil || !on {
+		return "", false, err
+	}
+	if g.automations == nil {
+		return domain.LadoAutomationReadOnly, true, nil
 	}
 	run, found, err := g.automations.GetAutomationRun(ctx, *rec.AutomationRunID)
 	if err != nil {
@@ -201,6 +222,15 @@ func (g *Gate) AutomationSessionAccess(ctx context.Context, rec domain.SessionRe
 	return sessionAccess(access.Access), true, nil
 }
 
+// automationSessionInLadoMode reports whether rec is an automation session
+// of a project in LADO mode.
+func (g *Gate) automationSessionInLadoMode(ctx context.Context, rec domain.SessionRecord) (bool, error) {
+	if !domain.IsLadoAutomationWorker(rec) {
+		return false, nil
+	}
+	return g.ladoMode(ctx, rec.ProjectID)
+}
+
 // sessionAccess is the access a session runs with for a stored access:
 // worker stays worker, everything else is read_only.
 func sessionAccess(access domain.LadoAutomationAccess) domain.LadoAutomationAccess {
@@ -211,8 +241,10 @@ func sessionAccess(access domain.LadoAutomationAccess) domain.LadoAutomationAcce
 }
 
 // readOnlyAutomation reports whether rec is a read-only automation session.
+// It is asked right before a launch (a Chat start's read-only mode), so it
+// reads the access that launch records.
 func (g *Gate) readOnlyAutomation(ctx context.Context, rec domain.SessionRecord) (bool, error) {
-	access, ok, err := g.AutomationSessionAccess(ctx, rec)
+	access, ok, err := g.AutomationLaunchAccess(ctx, rec)
 	return ok && access == domain.LadoAutomationReadOnly, err
 }
 

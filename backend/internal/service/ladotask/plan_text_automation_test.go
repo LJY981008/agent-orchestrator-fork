@@ -110,13 +110,13 @@ func TestReadOnlyAutomationSectionText(t *testing.T) {
 	}
 }
 
-// automationAccesses answers AutomationSessionAccess from a map.
+// automationAccesses answers AutomationLaunchAccess from a map.
 type automationAccesses struct {
 	access map[domain.SessionID]domain.LadoAutomationAccess
 	err    error
 }
 
-func (a automationAccesses) AutomationSessionAccess(_ context.Context, rec domain.SessionRecord) (domain.LadoAutomationAccess, bool, error) {
+func (a automationAccesses) AutomationLaunchAccess(_ context.Context, rec domain.SessionRecord) (domain.LadoAutomationAccess, bool, error) {
 	if a.err != nil {
 		return "", false, a.err
 	}

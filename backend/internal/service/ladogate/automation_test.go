@@ -515,10 +515,18 @@ func TestWorkerAutomationSessionRunsAtTheCeiling(t *testing.T) {
 	}
 
 	// The session keeps the access it started with when the automation's
-	// access changes, and is no longer continued.
+	// access changes, and is no longer continued; its next launch, a Chat
+	// start, records the new access.
 	automations.access["auto-1"] = domain.LadoAutomationAccessRecord{AutomationID: "auto-1", Access: domain.LadoAutomationReadOnly}
-	if gate.ReadOnlySession(ctx, "auto-1") {
-		t.Fatal("a session launched as worker became read-only")
+	rec := automationSession("auto-1", "lado", domain.KindWorker)
+	if access, ok, err := gate.AutomationSessionAccess(ctx, rec); err != nil || !ok || access != domain.LadoAutomationWorker {
+		t.Fatalf("AutomationSessionAccess = %q, %v, %v; want the launched worker", access, ok, err)
+	}
+	if access, ok, err := gate.AutomationLaunchAccess(ctx, rec); err != nil || !ok || access != domain.LadoAutomationReadOnly {
+		t.Fatalf("AutomationLaunchAccess = %q, %v, %v; want the next launch read-only", access, ok, err)
+	}
+	if !gate.ReadOnlySession(ctx, "auto-1") {
+		t.Fatal("a Chat start after the access was lowered does not start read-only")
 	}
 	if gate.ContinuableAutomationSession(ctx, "auto-1") {
 		t.Fatal("a worker session is continued as read-only")
@@ -555,8 +563,51 @@ func TestReadOnlySessionIsNotContinuedAsWorker(t *testing.T) {
 	if gate.ContinuableAutomationSession(ctx, "auto-1") {
 		t.Fatal("a read-only session is continued as worker")
 	}
-	if !gate.ReadOnlySession(ctx, "auto-1") {
-		t.Fatal("a session launched read-only is no longer read-only")
+	// Until it is launched again, its turns stay at the read-only ceiling.
+	gate.SetCeilings(fakeCeilings{ceiling: domain.PermissionModeBypassPermissions})
+	got, err := gate.ClampTurnSettings(ctx, "auto-1", ports.ChatTurnSettings{Approval: domain.PermissionModeBypassPermissions})
+	if err != nil || got.Approval != domain.PermissionModeAuto {
+		t.Fatalf("ClampTurnSettings = %+v, %v; want auto, the read-only launch's ceiling", got, err)
+	}
+}
+
+// Issue #164 review: a session with no launch record never got the worker
+// mark (it started before LADO mode was on, or its read-only launch was not
+// recorded), so raising the automation to worker does not give its turns the
+// worker ceiling; only its next launch, which records worker and sets the
+// mark, does.
+func TestUnrecordedSessionDoesNotGetTheWorkerCeiling(t *testing.T) {
+	ctx := context.Background()
+	automations := newFakeAutomations()
+	automations.runs["run-auto-1"] = domain.AutomationRun{ID: "run-auto-1", AutomationID: "auto-1"}
+	automations.access["auto-1"] = domain.LadoAutomationAccessRecord{AutomationID: "auto-1", Access: domain.LadoAutomationWorker}
+	gate := automationGate(automationSessions(), automations, claudeProjects())
+	gate.SetCeilings(fakeCeilings{ceiling: domain.PermissionModeBypassPermissions})
+	rec := automationSession("auto-1", "lado", domain.KindWorker)
+
+	if access, ok, err := gate.AutomationSessionAccess(ctx, rec); err != nil || !ok || access != domain.LadoAutomationReadOnly {
+		t.Fatalf("AutomationSessionAccess = %q, %v, %v; want read_only without a launch record", access, ok, err)
+	}
+	got, err := gate.ClampTurnSettings(ctx, "auto-1", ports.ChatTurnSettings{Approval: domain.PermissionModeBypassPermissions})
+	if err != nil || got.Approval != domain.PermissionModeAuto {
+		t.Fatalf("ClampTurnSettings = %+v, %v; want auto, not the worker ceiling", got, err)
+	}
+	requireRefusal(t, gate.AuthorizeConfigMode(ctx, "auto-1", domain.PermissionModeBypassPermissions), "LADO_APPROVAL_ABOVE_CEILING")
+	if gate.ContinuableAutomationSession(ctx, "auto-1") {
+		t.Fatal("a session without a launch record is continued")
+	}
+
+	// What is decided right before its next launch reads worker, and that
+	// launch records worker: from then on its turns get the worker ceiling.
+	if access, ok, err := gate.AutomationLaunchAccess(ctx, rec); err != nil || !ok || access != domain.LadoAutomationWorker {
+		t.Fatalf("AutomationLaunchAccess = %q, %v, %v; want worker", access, ok, err)
+	}
+	if access, _, ok, err := gate.LaunchLadoAutomation(ctx, "auto-1"); err != nil || !ok || access != domain.LadoAutomationWorker {
+		t.Fatalf("LaunchLadoAutomation = %q, %v, %v", access, ok, err)
+	}
+	got, err = gate.ClampTurnSettings(ctx, "auto-1", ports.ChatTurnSettings{Approval: domain.PermissionModeBypassPermissions})
+	if err != nil || got.Approval != domain.PermissionModeBypassPermissions {
+		t.Fatalf("ClampTurnSettings after the worker launch = %+v, %v; want the ceiling", got, err)
 	}
 }
 
