@@ -251,6 +251,9 @@ func accessAuditPayloads(t *testing.T, dir string) []string {
 		}
 		out = append(out, line)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 

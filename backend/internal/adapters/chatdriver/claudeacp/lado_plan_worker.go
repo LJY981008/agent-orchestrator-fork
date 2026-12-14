@@ -25,7 +25,7 @@ func withLadoPlanWorkerTools(cfg acpdriver.LaunchConfig, meta map[string]any) ma
 	if !readOnly && cfg.Env[domain.LadoWorkerAutomationEnv] != "1" {
 		return meta
 	}
-	options := ladoClaudeCodeOptions(&meta)
+	meta, options := ladoClaudeCodeOptions(meta)
 	if !readOnly {
 		// Issue #164: a worker automation keeps AO's allowed tools and gets
 		// its refused tools on top of any the meta already names.
@@ -45,10 +45,9 @@ func withLadoPlanWorkerTools(cfg acpdriver.LaunchConfig, meta map[string]any) ma
 	return meta
 }
 
-// ladoClaudeCodeOptions returns meta's claudeCode.options, making each level
-// it lacks.
-func ladoClaudeCodeOptions(metaRef *map[string]any) map[string]any {
-	meta := *metaRef
+// ladoClaudeCodeOptions returns meta, made when it is nil, and its
+// claudeCode.options, making each level it lacks.
+func ladoClaudeCodeOptions(meta map[string]any) (map[string]any, map[string]any) {
 	if meta == nil {
 		meta = map[string]any{}
 	}
@@ -62,8 +61,7 @@ func ladoClaudeCodeOptions(metaRef *map[string]any) map[string]any {
 		options = map[string]any{}
 		claudeCode["options"] = options
 	}
-	*metaRef = meta
-	return options
+	return meta, options
 }
 
 // ladoPlanWorkerToolLists are a marked session's tool lists. A read-only
