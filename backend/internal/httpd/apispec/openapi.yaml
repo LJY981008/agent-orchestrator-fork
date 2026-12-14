@@ -7853,6 +7853,14 @@ paths:
         schema:
           description: Automation identifier.
           type: string
+      - description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the
+          AO desktop app over the method, path and body.
+        in: header
+        name: X-LADO-Presence
+        schema:
+          description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by
+            the AO desktop app over the method, path and body.
+          type: string
       requestBody:
         content:
           application/json:
@@ -7872,6 +7880,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/APIError'
           description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
         "404":
           content:
             application/json:
@@ -7891,7 +7905,8 @@ paths:
                 $ref: '#/components/schemas/APIError'
           description: Not Implemented
       summary: Change an automation's access; writes makes LADO mode refuse to start
-        it. It needs no human-presence proof
+        it. Raising it to worker needs a human-presence proof for automation.access
+        on the automation id; other changes need none
       tags:
       - lado
   /api/v1/lado/automations/{automationId}/allowances:
@@ -7965,6 +7980,60 @@ paths:
       summary: Replace the extra commands, URL prefixes and tools of an automation's
         read-only sessions; a change needs a human-presence proof for automation.allowances
         on the automation id, and the same list as stored answers without one
+      tags:
+      - lado
+  /api/v1/lado/automations/{automationId}/run-reports:
+    get:
+      operationId: listLadoAutomationRunReports
+      parameters:
+      - description: Automation identifier.
+        in: path
+        name: automationId
+        required: true
+        schema:
+          description: Automation identifier.
+          type: string
+      - description: At most this many, newest first; 50 when omitted.
+        in: query
+        name: limit
+        schema:
+          description: At most this many, newest first; 50 when omitted.
+          maximum: 200
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoAutomationRunReportsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: List the reports LADO closed an automation's runs with in a project
+        in LADO mode, newest first
       tags:
       - lado
   /api/v1/lado/bindings:
@@ -37062,10 +37131,13 @@ components:
       properties:
         access:
           description: 'read_only, the default: in LADO mode the automation starts
-            as a read-only Claude Code worker session. writes: the automation changes
-            code, so LADO mode refuses to start it.'
+            as a read-only Claude Code worker session. worker: it starts as a Claude
+            Code worker with the rules'' permission ceiling and no allowance list,
+            whose hook refuses pushing, pull requests and moving other sessions. writes:
+            the automation changes code, so LADO mode refuses to start it.'
           enum:
           - read_only
+          - worker
           - writes
           type: string
         allowances:
@@ -37121,6 +37193,51 @@ components:
       required:
       - kind
       - value
+      type: object
+    LadoAutomationRunReportBody:
+      properties:
+        note:
+          description: The report's note.
+          type: string
+        reportId:
+          type: string
+        reportedAt:
+          format: date-time
+          type: string
+        runId:
+          type: string
+        sessionId:
+          description: The run's session, ended but kept with its conversation and
+            reports.
+          type: string
+        settledAt:
+          description: When LADO closed the run with the report.
+          format: date-time
+          type: string
+        state:
+          description: done completed the run; stuck and needs_input failed it.
+          enum:
+          - done
+          - stuck
+          - needs_input
+          type: string
+      required:
+      - runId
+      - sessionId
+      - reportId
+      - state
+      - note
+      - reportedAt
+      - settledAt
+      type: object
+    LadoAutomationRunReportsResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/LadoAutomationRunReportBody'
+          type: array
+      required:
+      - items
       type: object
     LadoBranchProtectionResponse:
       properties:
@@ -51096,8 +51213,11 @@ components:
       properties:
         access:
           description: Another value refuses with 400 LADO_AUTOMATION_ACCESS_INVALID.
+            worker without a valid proof refuses with 403 LADO_PRESENCE_REQUIRED,
+            a proof used before with 403 LADO_PRESENCE_REPLAYED.
           enum:
           - read_only
+          - worker
           - writes
           type: string
       required:

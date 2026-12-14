@@ -2793,7 +2793,7 @@ export interface paths {
         };
         /** Get how an automation runs in a project in LADO mode: its access (read_only by default) and the extra allowances of its read-only sessions (none by default) */
         get: operations["getLadoAutomationAccess"];
-        /** Change an automation's access; writes makes LADO mode refuse to start it. It needs no human-presence proof */
+        /** Change an automation's access; writes makes LADO mode refuse to start it. Raising it to worker needs a human-presence proof for automation.access on the automation id; other changes need none */
         put: operations["updateLadoAutomationAccess"];
         post?: never;
         delete?: never;
@@ -2812,6 +2812,23 @@ export interface paths {
         get?: never;
         /** Replace the extra commands, URL prefixes and tools of an automation's read-only sessions; a change needs a human-presence proof for automation.allowances on the automation id, and the same list as stored answers without one */
         put: operations["updateLadoAutomationAllowances"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/automations/{automationId}/run-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the reports LADO closed an automation's runs with in a project in LADO mode, newest first */
+        get: operations["listLadoAutomationRunReports"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -12589,10 +12606,10 @@ export interface components {
         };
         LadoAutomationAccessResponse: {
             /**
-             * @description read_only, the default: in LADO mode the automation starts as a read-only Claude Code worker session. writes: the automation changes code, so LADO mode refuses to start it.
+             * @description read_only, the default: in LADO mode the automation starts as a read-only Claude Code worker session. worker: it starts as a Claude Code worker with the rules' permission ceiling and no allowance list, whose hook refuses pushing, pull requests and moving other sessions. writes: the automation changes code, so LADO mode refuses to start it.
              * @enum {string}
              */
-            access: "read_only" | "writes";
+            access: "read_only" | "worker" | "writes";
             /** @description The extra allowances of the automation's read-only sessions, always an array; empty by default. */
             allowances: components["schemas"]["LadoAutomationAllowanceBody"][];
             /** @description The sha256 of the allowances' canonical JSON; a change sends it back as allowancesBase. */
@@ -12612,6 +12629,29 @@ export interface components {
             kind: "command" | "http_get" | "tool";
             /** @description The prefix or tool name. A command has at most 256 characters and 16 words of [A-Za-z0-9._/:=@%+,-], and no shell, wrapper, git, gh, ao, curl or file-changing command first; a URL has at most 512 characters, no user info, query, fragment, dot segment or encoded dot or slash; a tool is [A-Za-z0-9_-]{1,128}, not Bash, a writing tool, Task, Agent or an mcp__ao__ tool. */
             value: string;
+        };
+        LadoAutomationRunReportBody: {
+            /** @description The report's note. */
+            note: string;
+            reportId: string;
+            /** Format: date-time */
+            reportedAt: string;
+            runId: string;
+            /** @description The run's session, ended but kept with its conversation and reports. */
+            sessionId: string;
+            /**
+             * Format: date-time
+             * @description When LADO closed the run with the report.
+             */
+            settledAt: string;
+            /**
+             * @description done completed the run; stuck and needs_input failed it.
+             * @enum {string}
+             */
+            state: "done" | "stuck" | "needs_input";
+        };
+        LadoAutomationRunReportsResponse: {
+            items: components["schemas"]["LadoAutomationRunReportBody"][];
         };
         LadoBranchProtectionResponse: {
             /** @description The base branch workers start from; empty when LADO could not tell it. */
@@ -18204,10 +18244,10 @@ export interface components {
         };
         UpdateLadoAutomationAccessRequest: {
             /**
-             * @description Another value refuses with 400 LADO_AUTOMATION_ACCESS_INVALID.
+             * @description Another value refuses with 400 LADO_AUTOMATION_ACCESS_INVALID. worker without a valid proof refuses with 403 LADO_PRESENCE_REQUIRED, a proof used before with 403 LADO_PRESENCE_REPLAYED.
              * @enum {string}
              */
-            access: "read_only" | "writes";
+            access: "read_only" | "worker" | "writes";
         };
         UpdateLadoAutomationAllowancesRequest: {
             /** @description The whole list, at most 20 items, none twice; values are trimmed. An invalid list refuses with 400 LADO_AUTOMATION_ALLOWANCES_INVALID and details.problems, each with its index (-1 for the list), field and reason. */
@@ -29149,7 +29189,10 @@ export interface operations {
     updateLadoAutomationAccess: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the AO desktop app over the method, path and body. */
+                "X-LADO-Presence"?: string;
+            };
             path: {
                 /** @description Automation identifier. */
                 automationId: string;
@@ -29173,6 +29216,15 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -29266,6 +29318,68 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    listLadoAutomationRunReports: {
+        parameters: {
+            query?: {
+                /** @description At most this many, newest first; 50 when omitted. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Automation identifier. */
+                automationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoAutomationRunReportsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
