@@ -13,6 +13,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/lifecycle"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
+	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/store"
 )
 
@@ -365,4 +366,33 @@ func TestLadoInteractionReplayReusedIDInNewTurnReportsBlocked(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// ladoAnsweredFirstStore reads no pending interaction, as if a person answered
+// the request between its projection and any later read.
+type ladoAnsweredFirstStore struct{ chatsvc.Store }
+
+func (ladoAnsweredFirstStore) HasPendingConversationInteractions(context.Context, string) (bool, error) {
+	return false, nil
+}
+
+// (e) Whether a request is a settled replay is decided as it is projected,
+// not by a later read of pending rows: a request answered at once (CI caught
+// this as a race with Resolve) still reports blocked.
+func TestLadoInteractionReplayNewRequestReportsBlockedEvenIfAnsweredAtOnce(t *testing.T) {
+	h := newHarnessWithConversationAndStore(t, nil, func(st *sqlite.Store) chatsvc.Store {
+		return ladoAnsweredFirstStore{Store: st}
+	})
+	ctx := context.Background()
+	turn, err := h.svc.Send(ctx, testSession, ports.ChatUserMessage{Text: "go", ClientMessageID: "c1"})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	h.conv.emit(
+		ports.ChatEvent{Kind: ports.ChatEventTurnStarted, ProviderTurnID: turn.ProviderTurnID},
+		ladoApproval(turn.ProviderTurnID, "0"),
+		ladoACPQuestion(turn.ProviderTurnID, "acp-request:host:4"),
+	)
+	awaitActivitySignal(t, h, domain.ActivityBlocked, "chat.approval.requested")
+	awaitActivitySignal(t, h, domain.ActivityBlocked, "chat.input.requested")
 }

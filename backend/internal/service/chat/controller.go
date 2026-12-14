@@ -25,6 +25,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
@@ -32,6 +33,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/filesnapshot"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
+	sqlitestore "github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/store"
 )
 
 const (
@@ -231,6 +233,11 @@ type Controller struct {
 	// skillSharing reports the skill sharing setting; nil is off.
 	skillSharing func(context.Context) bool
 	started      time.Time
+
+	// interactionReplayed is what the last approval or question projection
+	// reported: it left a request that settled in the same turn as it was
+	// (LADO #105), so the request asks nobody anything.
+	interactionReplayed atomic.Bool
 
 	conv                   ports.ChatConversation
 	backgroundMu           sync.Mutex
@@ -4207,7 +4214,9 @@ func (c *Controller) apply(ctx context.Context, event ports.ChatEvent) error {
 
 	case ports.ChatEventApprovalRequested:
 		detail := mergeApprovalDetail(event)
-		return c.store.UpsertActivity(ctx, c.conversation.ID, event.ProviderTurnID,
+		replayed := false
+		defer func() { c.interactionReplayed.Store(replayed) }()
+		return c.store.UpsertActivity(sqlitestore.WithInteractionReplay(ctx, &replayed), c.conversation.ID, event.ProviderTurnID,
 			domain.ConversationActivity{
 				ID:             c.newID(),
 				Kind:           domain.ActivityKindApproval,
@@ -4241,7 +4250,9 @@ func (c *Controller) apply(ctx context.Context, event ports.ChatEvent) error {
 			"url":           event.Input.URL,
 			"elicitationId": event.Input.ElicitationID,
 		})
-		return c.store.UpsertActivity(ctx, c.conversation.ID, event.ProviderTurnID,
+		replayed := false
+		defer func() { c.interactionReplayed.Store(replayed) }()
+		return c.store.UpsertActivity(sqlitestore.WithInteractionReplay(ctx, &replayed), c.conversation.ID, event.ProviderTurnID,
 			domain.ConversationActivity{
 				ID:             c.newID(),
 				Kind:           domain.ActivityKindUserInput,
@@ -4473,17 +4484,13 @@ func (c *Controller) reportProviderState(ctx context.Context, state *ports.ChatT
 	}
 }
 
-// reportInteractionRequested reports blocked for an approval or question the
-// store holds pending. A chat host replays a request after a reconnect, and the
-// store leaves one that already settled in the same turn as it was (LADO
-// #105), so that replay reports nothing. A failed lookup still reports blocked:
-// missing a real question would show the session as working while it waits.
+// reportInteractionRequested reports blocked for an approval or question,
+// unless its projection left a request that already settled in the same turn
+// as it was (LADO #105): a chat host replays requests after a reconnect, and
+// that replay asks nobody anything. The projection decides this as it writes,
+// so a person answering a real request at once cannot hide its blocked signal.
 func (c *Controller) reportInteractionRequested(ctx context.Context, event string, now time.Time) {
-	pending, err := c.store.HasPendingConversationInteractions(ctx, c.conversation.ID)
-	if err != nil {
-		c.log.Debug("chat pending-interaction check failed",
-			"session", c.sessionID, "event", event, "error", err)
-	} else if !pending {
+	if c.interactionReplayed.Load() {
 		c.log.Debug("chat interaction request replayed after it settled",
 			"session", c.sessionID, "event", event)
 		return

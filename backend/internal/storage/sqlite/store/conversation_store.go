@@ -3698,6 +3698,23 @@ func aoActionStatusSettled(status domain.ActivityStatus) bool {
 	}
 }
 
+type interactionReplayKey struct{}
+
+// WithInteractionReplay returns a context through which UpsertActivity reports
+// that it left a settled approval or question as it was, because the incoming
+// pending request replays it (LADO #105). The projection that stored the
+// request knows this as it writes; a later read of pending rows cannot, since a
+// person may answer a real request before that read runs.
+func WithInteractionReplay(ctx context.Context, replayed *bool) context.Context {
+	return context.WithValue(ctx, interactionReplayKey{}, replayed)
+}
+
+func markInteractionReplay(ctx context.Context) {
+	if replayed, ok := ctx.Value(interactionReplayKey{}).(*bool); ok && replayed != nil {
+		*replayed = true
+	}
+}
+
 // settledInteractionReplay reports whether a pending approval or question
 // arrives for a request that already settled (LADO #105). The request id path
 // below keeps an answered or failed question as it is (#7944); this applies the
@@ -3762,6 +3779,7 @@ func (s *Store) UpsertActivity(
 			}
 			if settledInteractionReplay(row, activity) &&
 				s.replayedInRowTurn(ctx, conversationID, providerTurnID, row) {
+				markInteractionReplay(ctx)
 				return nil
 			}
 			if settleErr := q.SettleConversationActivity(ctx,
@@ -3801,11 +3819,14 @@ func (s *Store) UpsertActivity(
 	// revived it would sit pending on a failed turn, where the dock never
 	// shows it.
 	if activity.RequestID != "" {
-		if _, err := q.SelectConversationActivityByRequest(ctx,
+		if row, err := q.SelectConversationActivityByRequest(ctx,
 			gen.SelectConversationActivityByRequestParams{
 				ConversationID: conversationID,
 				RequestID:      activity.RequestID,
 			}); err == nil {
+			if settledInteractionReplay(row, activity) {
+				markInteractionReplay(ctx)
+			}
 			if settleErr := q.SettleConversationActivityByRequest(ctx,
 				gen.SettleConversationActivityByRequestParams{
 					Status:         activity.Status,
