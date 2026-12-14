@@ -373,6 +373,108 @@ test("evidence about another head reads as stale", () => {
 	expect(within(row("evidence")).getByText("The evidence file describes another head")).toBeInTheDocument();
 });
 
+// The run evidence the worker reported (issue #123).
+function runEvidence(fields: Partial<lado.LadoRunEvidence> = {}): lado.LadoRunEvidence {
+	return { state: "none", reported: false, verifySkill: "", skill: "", steps: [], result: "", reason: "", artifacts: [], ...fields };
+}
+
+function withRun(run: lado.LadoRunEvidence) {
+	return execution({
+		verification: verification({
+			items: items({ evidence: { outcome: "info", details: { fileVersion: 2, fileSha256: "f".repeat(64), fileHead: HEAD, run } } }),
+		}),
+	});
+}
+
+test("an evidence record from before the run evidence shows no run line", () => {
+	renderSection();
+
+	const evidence = row("evidence");
+	expect(within(evidence).queryByTestId("lado-verify-run")).not.toBeInTheDocument();
+	expect(within(evidence).queryByRole("button", { name: "Run report (the worker's words)" })).not.toBeInTheDocument();
+});
+
+test("names the run evidence the worker reported, then folds its steps, result and attachments", () => {
+	renderSection(
+		withRun(
+			runEvidence({
+				state: "present",
+				reported: true,
+				verifySkill: ".claude/skills/verify/SKILL.md",
+				skill: "verify",
+				steps: ["npm run dev", "sign in as demo"],
+				result: "The dashboard opened after sign-in",
+				artifacts: [
+					{ path: "lado/verify/signin.png", state: "found", version: 3, sha256: "a".repeat(64) },
+					{ path: "lado/verify/server.log", state: "missing", version: 0, sha256: "" },
+					{ path: "lado/verify/trace.txt", state: "unread", version: 0, sha256: "" },
+				],
+			}),
+		),
+	);
+
+	const evidence = row("evidence");
+	// The item stays information: the run evidence never stops the integration.
+	expect(evidence).toHaveAttribute("data-outcome", "info");
+	const line = within(evidence).getByTestId("lado-verify-run");
+	expect(line).toHaveAttribute("data-state", "present");
+	expect(line).toHaveTextContent(/^Run evidence: present$/);
+
+	const toggle = within(evidence).getByRole("button", { name: "Run report (the worker's words)" });
+	expect(toggle).toHaveAttribute("aria-expanded", "false");
+	expect(within(evidence).queryByTestId("lado-verify-run-report")).not.toBeInTheDocument();
+	fireEvent.click(toggle);
+
+	const report = within(evidence).getByTestId("lado-verify-run-report");
+	expect(report).toHaveTextContent("Skill: verify");
+	expect(report).toHaveTextContent("Steps: 2");
+	expect(within(report).getAllByRole("listitem").slice(0, 2).map((step) => step.textContent)).toEqual(["npm run dev", "sign in as demo"]);
+	expect(report).toHaveTextContent("Result: The dashboard opened after sign-in");
+	expect(report).toHaveTextContent("Attachments: 3");
+	const artifacts = within(within(report).getByTestId("lado-verify-run-artifacts")).getAllByRole("listitem");
+	expect(artifacts.map((artifact) => [artifact.dataset.state, artifact.textContent])).toEqual([
+		["found", "lado/verify/signin.png v3"],
+		["missing", "lado/verify/server.log no AO record"],
+		["unread", "lado/verify/trace.txt could not check"],
+	]);
+	expect(within(artifacts[0]!).getByText("lado/verify/signin.png")).toHaveClass("font-mono");
+});
+
+test("says no run was reported, and that the head holds a verify skill it skipped", () => {
+	renderSection(withRun(runEvidence({ verifySkill: ".claude/skills/verify/SKILL.md" })));
+
+	const evidence = row("evidence");
+	expect(evidence).toHaveAttribute("data-outcome", "info");
+	const line = within(evidence).getByTestId("lado-verify-run");
+	expect(line).toHaveAttribute("data-state", "none");
+	expect(line).toHaveTextContent("Run evidence: none · the head holds .claude/skills/verify/SKILL.md");
+	// Nothing the worker wrote, so nothing to fold.
+	expect(within(evidence).queryByRole("button", { name: "Run report (the worker's words)" })).not.toBeInTheDocument();
+});
+
+test("says no run was reported without naming a skill the head does not hold", () => {
+	renderSection(withRun(runEvidence()));
+
+	expect(within(row("evidence")).getByTestId("lado-verify-run")).toHaveTextContent(/^Run evidence: none$/);
+});
+
+test("names a run that does not apply with the worker's reason", () => {
+	renderSection(withRun(runEvidence({ state: "not_applicable", reported: true, reason: "Only the docs changed" })));
+
+	const evidence = row("evidence");
+	const line = within(evidence).getByTestId("lado-verify-run");
+	expect(line).toHaveAttribute("data-state", "not_applicable");
+	expect(line).toHaveTextContent(/^Run evidence: not applicable$/);
+	fireEvent.click(within(evidence).getByRole("button", { name: "Run report (the worker's words)" }));
+	expect(within(evidence).getByTestId("lado-verify-run-report")).toHaveTextContent(/^Reason: Only the docs changed$/);
+});
+
+test("says LADO could not look for a verify skill on the head", () => {
+	renderSection(withRun(runEvidence({ verifySkillUnread: true })));
+
+	expect(within(row("evidence")).getByTestId("lado-verify-run")).toHaveTextContent("Run evidence: none · could not check for a verify skill");
+});
+
 test("offers the integration approval only while it is pending; a cancel says nothing, a refusal says why", async () => {
 	let answer: (result: lado.LadoIntegrationResult | null) => void = () => undefined;
 	vi.mocked(lado.approveLadoIntegration).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));

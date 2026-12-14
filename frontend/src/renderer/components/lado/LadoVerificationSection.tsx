@@ -2,7 +2,8 @@
 // inspector under its snapshot (docs/LJY-PRD/TDD.md §8, PRD §6 "Review and
 // evidence"): where the integration stands, one row per verification item,
 // the check commands with their output, the evidence per acceptance
-// criterion, the run's production SQL (issue #97), and the developer's next
+// criterion with what the worker reported of running the change (issue #123),
+// the run's production SQL (issue #97), and the developer's next
 // decision on the head: approve its integration, which the desktop app
 // confirms, then merge it.
 import { InspectorSection } from "@aoagents/product-ui";
@@ -23,6 +24,8 @@ import type {
 	LadoEvidenceCriterion,
 	LadoExecution,
 	LadoExecutionTrackedPR,
+	LadoRunArtifact,
+	LadoRunEvidence,
 	LadoVerification,
 	LadoVerifyCommandRun,
 	LadoVerifyItem,
@@ -400,9 +403,11 @@ function VerifyItemRow({
 			{item.kind === "base_branch" && item.code === "base_overlap" ? <OverlapFiles item={item} /> : null}
 			{item.kind === "commands" && item.code === "worktree_dirty" ? <DirtyFiles item={item} /> : null}
 			{runs.length > 0 ? <CommandRuns projectId={projectId} sessionId={execution.sessionId} runs={runs} canRun={canRun} /> : null}
+			{item.kind === "evidence" && item.details.run ? <RunEvidenceLine run={item.details.run} /> : null}
 			{item.kind === "evidence" && verification.evidence.length > 0 ? (
 				<EvidenceList execution={execution} verification={verification} />
 			) : null}
+			{item.kind === "evidence" && item.details.run && runReported(item.details.run) ? <RunEvidenceList run={item.details.run} /> : null}
 		</li>
 	);
 }
@@ -881,6 +886,109 @@ function EvidenceList({ execution, verification }: { execution: LadoExecution; v
 			) : null}
 		</div>
 	);
+}
+
+const runStateKeys: Record<LadoRunEvidence["state"], MessageKey> = {
+	present: "lado.verify.runEvidence.present",
+	none: "lado.verify.runEvidence.none",
+	not_applicable: "lado.verify.runEvidence.notApplicable",
+};
+
+/**
+ * The run evidence's one line under the evidence item (issue #123): whether
+ * the worker reported running the change, that the head holds a verify skill
+ * it reported no run of, or that LADO could not look for one. A record from
+ * before the run evidence has no run and shows no line.
+ */
+function runEvidenceText(t: TFunction, run: LadoRunEvidence): string {
+	const parts = [t(runStateKeys[run.state])];
+	if (run.verifySkillUnread) parts.push(t("lado.verify.runEvidence.skillUnread"));
+	else if (run.state === "none" && run.verifySkill) parts.push(t("lado.verify.runEvidence.skillNotRun", { path: run.verifySkill }));
+	return parts.join(" · ");
+}
+
+function RunEvidenceLine({ run }: { run: LadoRunEvidence }) {
+	const { t } = useTranslation();
+	const text = runEvidenceText(t, run);
+	return (
+		<p className="truncate pl-3.5 text-xs text-muted-foreground" title={text} data-testid="lado-verify-run" data-state={run.state}>
+			{text}
+		</p>
+	);
+}
+
+/** Whether the run section holds anything the worker wrote. */
+function runReported(run: LadoRunEvidence): boolean {
+	return Boolean(run.skill || run.result || run.reason || run.steps.length > 0 || run.artifacts.length > 0);
+}
+
+/**
+ * What the worker wrote in the evidence file's run section, folded until asked
+ * for: the skill it ran, its steps, the result, why there was nothing to run,
+ * and its screenshots and logs with the version AO holds of each. These are
+ * the worker's words, not LADO's finding, and the toggle says so.
+ */
+function RunEvidenceList({ run }: { run: LadoRunEvidence }) {
+	const { t } = useTranslation();
+	const [open, setOpen] = useState(false);
+	return (
+		<div className="flex flex-col gap-1.5 pt-1 pl-3.5">
+			<button
+				type="button"
+				aria-expanded={open}
+				onClick={() => setOpen((current) => !current)}
+				className="flex w-fit items-center gap-1 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+			>
+				{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
+				<span className="text-xs">{t("lado.verify.runEvidence.toggle")}</span>
+				<ChevronDown aria-hidden="true" className={cn("size-icon-2xs transition-transform duration-fast", open && "rotate-180")} />
+			</button>
+			{open ? (
+				<div className="flex min-w-0 flex-col gap-1 text-xs" data-testid="lado-verify-run-report">
+					{run.skill ? <p className="break-words text-muted-foreground">{t("lado.verify.runEvidence.skill", { skill: run.skill })}</p> : null}
+					{run.steps.length > 0 ? (
+						<>
+							<p className="text-muted-foreground">{t("lado.verify.runEvidence.steps", { count: run.steps.length })}</p>
+							<ol className="flex list-decimal flex-col gap-0.5 pl-4 text-foreground" data-testid="lado-verify-run-steps">
+								{run.steps.map((step, index) => (
+									<li key={`${index}:${step}`} className="break-words">
+										{step}
+									</li>
+								))}
+							</ol>
+						</>
+					) : null}
+					{run.result ? <p className="break-words text-foreground">{t("lado.verify.runEvidence.result", { result: run.result })}</p> : null}
+					{run.reason ? <p className="break-words text-foreground">{t("lado.verify.runEvidence.reason", { reason: run.reason })}</p> : null}
+					{run.artifacts.length > 0 ? (
+						<>
+							<p className="text-muted-foreground">{t("lado.verify.runEvidence.artifacts", { count: run.artifacts.length })}</p>
+							<ul className="flex flex-col gap-0.5 pl-4" data-testid="lado-verify-run-artifacts">
+								{run.artifacts.map((artifact) => (
+									<li key={artifact.path} className="min-w-0 break-all" data-state={artifact.state}>
+										<span className="font-mono text-foreground">{artifact.path}</span>{" "}
+										<span className="text-muted-foreground">{artifactStateText(t, artifact)}</span>
+									</li>
+								))}
+							</ul>
+						</>
+					) : null}
+				</div>
+			) : null}
+		</div>
+	);
+}
+
+/** The version AO holds of an attachment, or why there is none to name. */
+function artifactStateText(t: TFunction, artifact: LadoRunArtifact): string {
+	switch (artifact.state) {
+		case "found":
+			return t("lado.verify.runEvidence.artifactVersion", { version: artifact.version });
+		case "missing":
+			return t("lado.verify.runEvidence.artifactMissing");
+		case "unread":
+			return t("lado.verify.runEvidence.artifactUnread");
+	}
 }
 
 function refValue(reference: LadoEvidenceCriterion["refs"][number], commandNames: ReadonlyMap<string, string>): string {
