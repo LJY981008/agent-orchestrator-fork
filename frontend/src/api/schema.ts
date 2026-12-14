@@ -2784,6 +2784,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/asks/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer an open question: a needs-input answer reaches the worker as a message the developer wrote, a chat request is resolved with the decision or form; recorded only once delivered. 404 LADO_ASK_NOT_OPEN, 409 LADO_ASK_WORKER_GONE, 400 LADO_ASK_INVALID, 502 LADO_ASK_DELIVERY_FAILED (the question stays open) */
+        post: operations["answerLadoAsk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/asks/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count the open questions of every LADO mode project, those of ended workers included until they are moved to resolved */
+        get: operations["getLadoAskCounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/asks/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move an open needs-input question, or any question of an ended worker, to resolved without sending anything, with a record; a pending chat request of a live worker is refused with LADO_ASK_INVALID */
+        post: operations["resolveLadoAsk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/automations/{automationId}/access": {
         parameters: {
             query?: never;
@@ -3411,6 +3462,23 @@ export interface paths {
         };
         /** Count each of a project's tasks' alerts nobody marked seen, over all of them, for the board's badges */
         get: operations["countLadoUnseenAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/asks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a LADO mode project's Ask list: its LADO workers, the open questions of their needs-input reports and pending chat requests, those of workers that ended, and the recently closed ones; a project without LADO mode answers an empty list */
+        get: operations["listLadoProjectAsks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9426,6 +9494,24 @@ export interface components {
             /** @description Sessions that run this harness or own a reviewer that does. */
             sessionIds?: string[];
         };
+        AnswerLadoAskRequest: {
+            /**
+             * @description A chat input request's answer.
+             * @enum {string}
+             */
+            action?: "accept" | "decline" | "cancel";
+            /** @description The form content of a chat input request answered with accept. */
+            content?: {
+                [key: string]: unknown;
+            };
+            /** @description A chat approval's answer: one of the decisions its activity offers. */
+            decisionId?: string;
+            key: string;
+            projectId: string;
+            sessionId: string;
+            /** @description A needs_input answer, 1 to 4000 characters; it reaches the worker as a message the developer wrote. */
+            text?: string;
+        };
         AppMemoryResponse: {
             /** @description False when there was no earlier sample to measure against: cpuPercent is unknown, not zero. */
             cpuMeasured: boolean;
@@ -12620,6 +12706,92 @@ export interface components {
             setupRemoved: string[];
             /** @description Hash of the rule snapshot fixed in the approval. */
             snapshotSha256: string;
+        };
+        LadoAskClosedResponse: {
+            /** @description The answer the Ask list sent; omitted for a resolve. */
+            answer?: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description How it closed outside the Ask list; omitted for an Ask list record.
+             * @enum {string}
+             */
+            by?: "relay" | "chat_message";
+            issue: number;
+            key: string;
+            /** @enum {string} */
+            kind?: "needs_input" | "chat_approval" | "chat_input";
+            /**
+             * @description How the Ask list closed it; omitted when it closed some other way.
+             * @enum {string}
+             */
+            outcome?: "answered" | "resolved";
+            question: string;
+            sessionId: string;
+            taskId: string;
+        };
+        LadoAskCountsResponse: {
+            projects: components["schemas"]["LadoAskProjectCountResponse"][];
+        };
+        LadoAskListResponse: {
+            /** @description The open questions of workers that ended, oldest first: they take no answer, only a move to resolved. */
+            gone: components["schemas"]["LadoAskResponse"][];
+            /** @description False for a project without LADO mode; its list is empty. */
+            ladoMode: boolean;
+            /** @description The questions the developer can answer, oldest first. */
+            open: components["schemas"]["LadoAskResponse"][];
+            projectId: string;
+            /** @description The Ask list's recent answers and resolves and the questions answered by a relay or a developer chat message in the last seven days, newest first. */
+            resolved: components["schemas"]["LadoAskClosedResponse"][];
+            /** @description The project's LADO execution, part, merge and integration workers seen in the last seven days, oldest first. */
+            workers: components["schemas"]["LadoAskWorkerResponse"][];
+        };
+        LadoAskProjectCountResponse: {
+            /** @description Open questions, those of ended workers included until they are moved to resolved. */
+            open: number;
+            projectId: string;
+        };
+        LadoAskResponse: {
+            /** @description A chat request's pending approval or input activity, the shape the conversation timeline uses. */
+            activity?: components["schemas"]["ConversationActivityResponse"];
+            /** Format: date-time */
+            firstAskedAt: string;
+            /** @description The worker ended: the question takes no answer, only a move to resolved. */
+            gone: boolean;
+            issue: number;
+            /** @description Names the question within its session: ni:<hash> for a needs-input note, chat:<requestId> for a chat request. */
+            key: string;
+            /** @enum {string} */
+            kind: "needs_input" | "chat_approval" | "chat_input";
+            /** Format: date-time */
+            lastAskedAt: string;
+            projectId: string;
+            /** @description The latest note as the worker wrote it, or the chat request's summary. */
+            question: string;
+            /** @description How many times the worker asked it since it was last closed; 1 for a chat request. */
+            repeatCount: number;
+            /** @description A chat request's provider request id. */
+            requestId?: string;
+            sessionId: string;
+            taskId: string;
+        };
+        LadoAskWorkerResponse: {
+            /** @description The session's activity state. */
+            activity: string;
+            /** Format: date-time */
+            createdAt: string;
+            displayName: string;
+            harness: string;
+            isTerminated: boolean;
+            /** @description The task's issue number; 0 when there is none. */
+            issue: number;
+            /** @description False once the session ended or its agent exited; its open questions are then gone. */
+            live: boolean;
+            sessionId: string;
+            /** @description The worker's LADO task; empty when LADO cannot tell. */
+            taskId: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         LadoAutomationAccessResponse: {
             /**
@@ -16796,6 +16968,11 @@ export interface components {
             side?: string;
             /** @enum {string} */
             state: "unchanged" | "changed" | "unavailable" | "moved";
+        };
+        ResolveLadoAskRequest: {
+            key: string;
+            projectId: string;
+            sessionId: string;
         };
         ResolveLadoSetupDriftRequest: {
             /**
@@ -29205,6 +29382,182 @@ export interface operations {
             };
         };
     };
+    answerLadoAsk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerLadoAskRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoAskListResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoAskCounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoAskCountsResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    resolveLadoAsk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveLadoAskRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoAskListResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     getLadoAutomationAccess: {
         parameters: {
             query?: never;
@@ -31805,6 +32158,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    listLadoProjectAsks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoAskListResponse"];
                 };
             };
             /** @description Internal Server Error */
