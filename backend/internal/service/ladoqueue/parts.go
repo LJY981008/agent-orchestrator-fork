@@ -862,7 +862,7 @@ func (s *Service) startIntegration(ctx context.Context, r *partRun, settings dom
 	}
 	r.run.IntegrationAttempts = attempt
 	req := domain.LadoRunRequest{Entry: r.entry.ID, Role: domain.LadoRoleIntegration, Attempt: attempt}
-	prompt := integrationPrompt(r.task, in, checks, r.run, r.parts, r.repos, s.runKnowledge(ctx, r))
+	prompt := integrationPrompt(r.task, in, checks, r.run, r.parts, r.repos, s.runKnowledge(ctx, r), s.integrationVerifySkills(ctx, r.repos))
 	started, err := s.startRunWorker(ctx, r, req, in, r.run.Branch, r.run.HeadSHA, nil, prompt, settings, nil, "")
 	if started {
 		load.Workers++
