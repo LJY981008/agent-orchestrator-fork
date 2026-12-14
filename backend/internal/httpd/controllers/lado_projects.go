@@ -66,6 +66,8 @@ type LadoController struct {
 	// WorkspaceAssets lists the non-repository folders a workspace
 	// project's sessions get (issues #22, #137).
 	WorkspaceAssets LadoWorkspaceAssetsService
+	// Asks is the Ask list of LADO workers' questions (issue #129).
+	Asks LadoAskService
 	// Sessions reads the model and effort a LADO worker session resolved to
 	// at spawn, for the execution reads (issue #103). Nil leaves them out.
 	Sessions LadoSessionRecordReader
@@ -133,6 +135,7 @@ func (c *LadoController) Register(r chi.Router) {
 	c.registerChatRetention(r)
 	c.registerUpstreamSync(r)
 	c.registerWorkspaceAssets(r)
+	c.registerAsks(r) // LADO fork: the Ask list (issue #129)
 }
 
 func (c *LadoController) getProjectSettings(w http.ResponseWriter, r *http.Request) {
