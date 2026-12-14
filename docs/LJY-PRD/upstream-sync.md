@@ -872,6 +872,20 @@ cd backend && go test ./internal/service/ladoautomation/ ./internal/domain/ -cou
 cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoAPI_Automation'
 cd backend && go test ./internal/daemon/ -count=1 -run 'ReadOnlyAutomation|AutomationGate'
 npm --prefix frontend test -- src/main/lado-presence.test.ts src/renderer/components/AutomationsView.test.tsx src/renderer/components/lado/LadoAutomationAccessField.test.tsx src/renderer/components/lado/LadoAutomationAllowancesSection.test.tsx src/renderer/lib/lado-automations.test.ts
+# 74. 자동화 워커 권한·보고 후 닫기 (#164)
+cd backend && go test ./internal/domain/ -count=1 -run '^(TestLadoAutomationReportClosesRun|TestLadoAutomationReportedFailure|TestLadoWorkerAutomationLists)$'
+cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^TestLadoMigrate002[67]'
+cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^(TestLadoAutomationAccessWorkerNeedsPresence|TestLadoAutomationRunReports)$'
+cd backend && go test ./internal/service/ladogate/ -count=1 -run 'Automation|Worker'
+cd backend && go test ./internal/session_manager/ -count=1 -run 'Automation'
+cd backend && go test ./internal/cli/ -count=1 -run 'WorkerAutomation'
+cd backend && go test ./internal/adapters/chatdriver/claudeacp/ -count=1 -run '^TestClaudeSessionMetaGivesWorkerAutomationsRefusedTools$'
+cd backend && go test ./internal/service/ladotask/ -count=1 -run 'WorkerAutomation'
+cd backend && go test ./internal/service/automation/ -count=1 -run '^TestLado|^TestNoLadoGateKeepsUpstreamScheduling$'
+cd backend && go test ./internal/service/ladoautomation/ -count=1 -run '^(TestSetAccessWorkerNeedsPresence|TestRunReports)$'
+cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoAPI_Automation'
+cd backend && go test ./internal/daemon/ -count=1 -run 'WorkerAutomation|ReadOnlyAutomation|AutomationGate'
+npm --prefix frontend test -- src/main/lado-presence.test.ts src/renderer/components/AutomationsView.test.tsx src/renderer/components/lado/LadoAutomationAccessField.test.tsx src/renderer/components/lado/LadoAutomationAllowancesSection.test.tsx src/renderer/components/lado/LadoAutomationRunReport.test.tsx src/renderer/lib/lado-automations.test.ts
 ```
 
 </details>
