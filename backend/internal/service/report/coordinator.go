@@ -95,6 +95,9 @@ type Coordinator struct {
 	earlyHold map[domain.ProjectID]time.Time
 	// started prevents immediate retries of batches recovered after restart.
 	started time.Time
+	// LADO fork: brief swaps a claimed report's note for a short notice in
+	// memory only (#129). Nil leaves every report as stored.
+	brief func(context.Context, domain.ReportRecord) (string, bool)
 }
 
 // CoordinatorDeps configures durable scheduling and delivery.
@@ -110,6 +113,14 @@ type CoordinatorDeps struct {
 	// failed state. It executes under the coordinator mutex; implementations
 	// must not call Coordinator methods or perform blocking operations.
 	OnBatchFailed func(context.Context, PreparedBatch, error)
+	// LADO fork: Brief may replace a claimed report's note with a short line
+	// for the orchestrator (#129: a LADO worker's needs-input question goes to
+	// the app's Ask tab, the orchestrator gets a one-line notice). It changes
+	// only the in-memory copy used to render the batch; the stored report,
+	// the batch token and acknowledgement stay as they are. It runs under the
+	// coordinator mutex; implementations may only read the store and must not
+	// call Coordinator methods. Returning false keeps the original note.
+	Brief func(context.Context, domain.ReportRecord) (string, bool)
 }
 
 // NewCoordinator constructs an idle report delivery coordinator.
@@ -140,6 +151,7 @@ func NewCoordinator(d CoordinatorDeps) *Coordinator {
 		maxDeliveryAttempts: d.MaxDeliveryAttempts,
 		expiry:              d.Expiry,
 		onBatchFailed:       d.OnBatchFailed,
+		brief:               d.Brief,
 		failureSeq:          make(map[domain.ProjectID]int),
 		failureAckedSeq:     make(map[domain.ProjectID]int),
 		wake:                make(chan struct{}, 1),
@@ -458,6 +470,12 @@ func (c *Coordinator) claim(ctx context.Context, projectID domain.ProjectID) (Pr
 		session, found, lookupErr := c.store.GetSession(ctx, reports[i].SessionID)
 		if lookupErr == nil && found {
 			reports[i].SessionDisplayName = strings.TrimSpace(session.DisplayName)
+		}
+		// LADO fork: one-line notice in place of an Ask question (#129).
+		if c.brief != nil {
+			if note, ok := c.brief(ctx, reports[i]); ok {
+				reports[i].Note = note
+			}
 		}
 	}
 	batchID := ""
