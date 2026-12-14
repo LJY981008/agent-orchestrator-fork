@@ -23,6 +23,7 @@ vi.mock("../../lib/lado", async (original) => ({
 	...(await original<typeof import("../../lib/lado")>()),
 	fetchLadoProjectSettings: vi.fn(),
 	fetchLadoProtection: vi.fn(),
+	fetchLadoVerifySkill: vi.fn(),
 	fetchLadoWatchSettings: vi.fn(),
 	fetchLadoKnowledge: vi.fn(),
 }));
@@ -106,6 +107,7 @@ describe("LadoProjectSection", () => {
 		vi.resetAllMocks();
 		vi.mocked(lado.fetchLadoProjectSettings).mockResolvedValue(off);
 		vi.mocked(lado.fetchLadoProtection).mockResolvedValue({ projectId: "demo", repositories: [] });
+		vi.mocked(lado.fetchLadoVerifySkill).mockResolvedValue({ repositories: [] });
 		vi.mocked(lado.fetchLadoWatchSettings).mockResolvedValue(watchSettings);
 		vi.mocked(lado.fetchLadoKnowledge).mockResolvedValue({
 			projectId: "demo",
@@ -164,6 +166,12 @@ describe("LadoProjectSection", () => {
 				{ repository: "github:acme/demo", branch: "main", state: "unprotected", missing: ["deletion"], requiredChecks: [], checkedAt: "2026-10-27T09:00:00Z" },
 			],
 		});
+		vi.mocked(lado.fetchLadoVerifySkill).mockResolvedValue({
+			repositories: [
+				{ repo: "github:acme/demo", folder: "", path: ".claude/skills/verify/SKILL.md" },
+				{ repo: "github:acme/api", folder: "", path: "" },
+			],
+		});
 		renderSection();
 
 		await screen.findByRole("switch", { name: "LADO mode" });
@@ -177,6 +185,14 @@ describe("LadoProjectSection", () => {
 		expect(within(protection).getByRole("heading", { name: "Branch protection" })).toBeInTheDocument();
 		expect(await within(protection).findByText("Missing: Deletion blocked")).toBeInTheDocument();
 		expect(lado.fetchLadoProtection).toHaveBeenCalledWith("demo");
+		// Whether each repository holds a verify skill (issue #123) follows the protection.
+		const verifySkill = screen.getByTestId("lado-verify-skill");
+		expect(protection.compareDocumentPosition(verifySkill) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(protection.nextElementSibling).toBe(verifySkill);
+		expect(within(verifySkill).getByRole("heading", { name: "Verify skill" })).toBeInTheDocument();
+		expect(await within(verifySkill).findByText(".claude/skills/verify/SKILL.md")).toBeInTheDocument();
+		expect(within(verifySkill).getByRole("button", { name: "Create task: add a verify skill to acme/api" })).toBeInTheDocument();
+		expect(lado.fetchLadoVerifySkill).toHaveBeenCalledWith("demo");
 		// The project's knowledge folder (issue #24) closes the page.
 		const knowledge = screen.getByTestId("lado-project-knowledge");
 		expect(await within(knowledge).findByText("/home/u/.ao/data/lado/knowledge/demo")).toBeInTheDocument();

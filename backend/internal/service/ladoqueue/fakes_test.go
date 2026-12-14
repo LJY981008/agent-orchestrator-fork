@@ -1135,6 +1135,26 @@ type fakeGit struct {
 	files   map[string][]string
 	listErr error
 	lists   int
+	// TreePaths reads the same files (#123); treeErr fails it, and trees
+	// records the revisions it was asked for.
+	treeErr error
+	trees   []string
+}
+
+func (f *fakeGit) TreePaths(_ context.Context, _, rev string, paths []string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.trees = append(f.trees, rev)
+	if f.treeErr != nil {
+		return nil, f.treeErr
+	}
+	var held []string
+	for _, path := range paths {
+		if slices.Contains(f.files[rev], path) {
+			held = append(held, path)
+		}
+	}
+	return held, nil
 }
 
 func (f *fakeGit) ListFiles(_ context.Context, _, rev, prefix string) ([]string, error) {

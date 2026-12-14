@@ -20,8 +20,9 @@ import (
 // carries the snapshot's rule text. base is the branch the dispatch resolved
 // as the task's base, which a GitLab merge request targets (#20). workspace
 // says the task's project is a workspace, whose child repositories each have
-// their own session branch (#71).
-func workerPrompt(task domain.LadoTask, in ladotask.RunInput, base string, workspace bool, checks []domain.LadoCheckCommand) string {
+// their own session branch (#71). skills is what LADO read of the verify
+// skill at the commit the worker starts from (#123).
+func workerPrompt(task domain.LadoTask, in ladotask.RunInput, base string, workspace bool, checks []domain.LadoCheckCommand, skills verifySkills) string {
 	example := ""
 	if id, err := domain.ParseLadoIssueRef(task.IssueRef); err == nil {
 		if n := domain.LadoIssueNumber(id); n > 0 {
@@ -48,7 +49,7 @@ func workerPrompt(task domain.LadoTask, in ladotask.RunInput, base string, works
 	}
 	b.WriteString(planFileNote(in))
 	b.WriteString("\n## Verification and evidence\n\n")
-	b.WriteString(verificationParagraph(in.Snapshot, checks))
+	b.WriteString(verificationParagraph(in.Snapshot, checks, skills))
 	b.WriteString("\n\n" + evidenceForm)
 	b.WriteString(sharedFilesParagraph(in, roleSingle))
 	return b.String()
@@ -110,7 +111,8 @@ func planFileNote(in ladotask.RunInput) string {
 }
 
 // evidenceForm is the front matter of the evidence file a worker writes, the
-// form ladoverify.ParseEvidence reads.
+// form ladoverify.ParseEvidence reads. Its run section is what the worker
+// ran of the change for real (#123).
 const evidenceForm = "```markdown\n" +
 	"---\n" +
 	"head: <the full SHA of the commit this evidence describes>\n" +
@@ -121,6 +123,15 @@ const evidenceForm = "```markdown\n" +
 	"      - command: <a LADO check command name>\n" +
 	"      - commit: <a commit SHA in this branch>\n" +
 	"    note: <one line>\n" +
+	"run:\n" +
+	"  status: done              # done | none | not_applicable\n" +
+	"  skill: <the verify skill you ran, by its path, or empty>\n" +
+	"  steps:\n" +
+	"    - <one step you took, one line>\n" +
+	"  result: <what you saw, one line>\n" +
+	"  artifacts:\n" +
+	"    - lado/verify/<file>     # a screenshot or log you registered with ao artifact add\n" +
+	"  reason: <why you ran nothing, for none or not_applicable>\n" +
 	"---\n" +
 	"```\n"
 
@@ -128,8 +139,9 @@ const evidenceForm = "```markdown\n" +
 // request's head, so a failure report does not come as a surprise: the
 // required CI checks, the project's check commands by name, the commit
 // messages and protected paths when the snapshot holds their validators,
-// and the changed paths. It then asks for the evidence file.
-func verificationParagraph(snapshot domain.LadoPolicySnapshot, checks []domain.LadoCheckCommand) string {
+// and the changed paths. It then asks for the evidence file, and what to run
+// of the change and record in its run section (verifySkillParagraph).
+func verificationParagraph(snapshot domain.LadoPolicySnapshot, checks []domain.LadoCheckCommand, skills verifySkills) string {
 	validators := snapshotValidators(snapshot)
 	var b strings.Builder
 	b.WriteString("Before the developer approves the integration, LADO verifies your pull request's head. ")
@@ -157,6 +169,7 @@ func verificationParagraph(snapshot domain.LadoPolicySnapshot, checks []domain.L
 		"listing for each acceptance criterion of the approved plan the CI checks, LADO check commands or commits that show it is met. "+
 		"LADO matches every entry against its records, shows the developer the entries it cannot match as claims, "+
 		"and marks evidence written for another head as stale, so write the file again whenever you push again.", domain.LadoEvidencePath)
+	b.WriteString("\n\n" + verifySkillParagraph(skills))
 	return b.String()
 }
 

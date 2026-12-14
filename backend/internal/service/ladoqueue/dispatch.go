@@ -237,7 +237,8 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 		}
 		return s.startParts(ctx, entry, task, in, plan, repos)
 	}
-	cfg := spawnConfig(task, entry, in, content, base.Branch, children != nil, checks)
+	skills := s.singleVerifySkills(ctx, dir, dispatchSHA, children != nil)
+	cfg := spawnConfig(task, entry, in, content, base.Branch, children != nil, checks, skills)
 	session, _, _, err := s.deps.Sessions.Spawn(ctx, cfg)
 	exec := domain.LadoExecution{
 		SessionID: session.ID, PlanRevisionID: in.Revision.ID, DispatchBaseSHA: dispatchSHA, BaseCommitsAhead: ahead,
@@ -291,9 +292,10 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 // by. The branch is left to AO's naming, so the prompt has the worker read it
 // when it starts (#71); baseBranch is the one the worker's pull request
 // targets, and workspace says the project is a workspace, whose child
-// repositories each have a session branch.
+// repositories each have a session branch; skills is what LADO read of the
+// verify skill at the dispatch's base (#123).
 func spawnConfig(task domain.LadoTask, entry domain.LadoQueueEntry, in ladotask.RunInput, content ladopolicy.SnapshotContent, baseBranch string,
-	workspace bool, checks []domain.LadoCheckCommand) ports.SpawnConfig {
+	workspace bool, checks []domain.LadoCheckCommand, skills verifySkills) ports.SpawnConfig {
 	return ports.SpawnConfig{
 		ProjectID:         task.ProjectID,
 		IssueID:           task.IssueRef,
@@ -302,7 +304,7 @@ func spawnConfig(task domain.LadoTask, entry domain.LadoQueueEntry, in ladotask.
 		IssueContext:      in.IssueContext,
 		Kind:              domain.KindWorker,
 		Harness:           content.Agent.Harness,
-		Prompt:            workerPrompt(task, in, baseBranch, workspace, checks),
+		Prompt:            workerPrompt(task, in, baseBranch, workspace, checks, skills),
 		AgentConfig:       stageAgentConfig(content, domain.LadoStageExecution),
 		RequestedMode:     domain.SessionModeChat,
 		DisplayName:       displayName(task.Issue.Title),

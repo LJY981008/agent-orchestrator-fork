@@ -243,6 +243,12 @@ func normalizeLadoVerifyDetails(details any) (LadoVerifyKind, any) {
 			criteria[i] = criterion
 		}
 		d.Criteria = criteria
+		if d.Run != nil {
+			// Copy the run: the caller's stays as it was.
+			run := *d.Run
+			run.Steps, run.Artifacts = ladoOrEmpty(run.Steps), ladoOrEmpty(run.Artifacts)
+			d.Run = &run
+		}
 		return LadoVerifyEvidence, d
 	case LadoDBChangesDetails:
 		d.Files, d.Modified = ladoOrEmpty(d.Files), ladoOrEmpty(d.Modified)
@@ -489,12 +495,82 @@ type LadoReviewDetails struct {
 
 // LadoEvidenceDetails are the details of evidence: the pinned evidence file's
 // version, sha256 and the head it describes, and what each acceptance
-// criterion links to.
+// criterion links to. Run (#123) is the run evidence the worker reported in
+// the file's run section; it comes last and is left out while nil, so a
+// record without it keeps the hash it had before.
 type LadoEvidenceDetails struct {
 	FileVersion int                     `json:"fileVersion"`
 	FileSHA256  string                  `json:"fileSha256"`
 	FileHead    string                  `json:"fileHead"`
 	Criteria    []LadoEvidenceCriterion `json:"criteria"`
+	Run         *LadoRunEvidence        `json:"run,omitempty"`
+}
+
+// LadoVerifySkillPaths returns the paths, from a repository's root, where a
+// project keeps its verify skill (#123), in the order of the repository skill
+// roots AO's chat scans (service/chat/skill_scan.go): Claude Code's, then
+// Codex's two. The first one a tree holds is the project's verify skill.
+func LadoVerifySkillPaths() []string {
+	return []string{
+		".claude/skills/verify/SKILL.md",
+		".agents/skills/verify/SKILL.md",
+		".codex/skills/verify/SKILL.md",
+	}
+}
+
+// LadoRunEvidenceState is what a head's run evidence amounts to (#123):
+// whether the worker ran the change for real and said how.
+type LadoRunEvidenceState string
+
+// Run evidence states. Present: the worker reported it ran the change, with
+// a step or a result. None: no such report, the worker's or the file's.
+// NotApplicable: the worker reported the change has nothing to run, such as
+// documentation or tests only.
+const (
+	LadoRunEvidencePresent       LadoRunEvidenceState = "present"
+	LadoRunEvidenceNone          LadoRunEvidenceState = "none"
+	LadoRunEvidenceNotApplicable LadoRunEvidenceState = "not_applicable"
+)
+
+// LadoRunEvidence is the run evidence of a head (#123). State is LADO's
+// reading of the evidence file's run section, and Reported says the file
+// had a run section LADO could read. VerifySkill is the verify skill path
+// (LadoVerifySkillPaths) the head holds, empty for none;
+// VerifySkillUnread says LADO could not read the head's tree, and is left
+// out while false. Skill, Steps, Result and Reason are what the worker
+// wrote, and Artifacts the files it named, each with what AO recorded of it.
+// Field order is the format.
+type LadoRunEvidence struct {
+	State             LadoRunEvidenceState `json:"state"`
+	Reported          bool                 `json:"reported"`
+	VerifySkill       string               `json:"verifySkill"`
+	VerifySkillUnread bool                 `json:"verifySkillUnread,omitempty"`
+	Skill             string               `json:"skill"`
+	Steps             []string             `json:"steps"`
+	Result            string               `json:"result"`
+	Reason            string               `json:"reason"`
+	Artifacts         []LadoRunArtifact    `json:"artifacts"`
+}
+
+// LadoRunArtifactState is what AO recorded of a file the run evidence names.
+type LadoRunArtifactState string
+
+// Run artifact states. Found: AO holds a version of the file in the
+// session's artifacts. Missing: it holds none. Unread: LADO could not ask.
+const (
+	LadoRunArtifactFound   LadoRunArtifactState = "found"
+	LadoRunArtifactMissing LadoRunArtifactState = "missing"
+	LadoRunArtifactUnread  LadoRunArtifactState = "unread"
+)
+
+// LadoRunArtifact is one file the run evidence names, by its path in the
+// session's artifact folder, with the newest version AO holds of it and
+// that version's sha256 (zero and empty unless found).
+type LadoRunArtifact struct {
+	Path    string               `json:"path"`
+	State   LadoRunArtifactState `json:"state"`
+	Version int                  `json:"version"`
+	SHA256  string               `json:"sha256"`
 }
 
 // LadoEvidenceCriterion is one acceptance criterion, by its 1-based index in

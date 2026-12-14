@@ -5,6 +5,7 @@ import {
 	changeLadoProtectedPaths,
 	fetchLadoCheckLog,
 	fetchLadoProtection,
+	fetchLadoVerifySkill,
 	LadoApiError,
 	mergeLadoPR,
 	runLadoChecks,
@@ -248,6 +249,15 @@ describe("check commands", () => {
 });
 
 describe("protection and merge", () => {
+	it("reads whether each repository's base branch holds a verify skill (issue #123)", async () => {
+		const skill = { repositories: [{ repo: "github:acme/demo", folder: "", path: ".claude/skills/verify/SKILL.md" }] };
+		get.mockResolvedValue({ data: skill, error: undefined });
+		await expect(fetchLadoVerifySkill("demo")).resolves.toEqual(skill);
+		expect(get).toHaveBeenCalledWith("/api/v1/lado/projects/{projectId}/verify-skill", { params: { path: { projectId: "demo" } } });
+		get.mockResolvedValue({ data: undefined, error: { code: "PROJECT_NOT_FOUND", message: "No such project." } });
+		await expect(fetchLadoVerifySkill("gone")).rejects.toMatchObject({ code: "PROJECT_NOT_FOUND" });
+	});
+
 	it("reads the protection, from the host again only when asked", async () => {
 		const protection = { projectId: "demo", repositories: [] };
 		get.mockResolvedValue({ data: protection, error: undefined });

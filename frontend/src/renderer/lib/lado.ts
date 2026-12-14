@@ -109,12 +109,18 @@ export type LadoVerifyOutcome = LadoVerifyItem["outcome"];
 export type LadoVerifyCode = NonNullable<LadoVerifyItem["code"]>;
 export type LadoVerifyCommandRun = components["schemas"]["LadoVerifyCommandRunResponse"];
 export type LadoEvidenceCriterion = components["schemas"]["LadoEvidenceCriterionResponse"];
+/** What the worker reported of running the change (issue #123): the evidence item's run, absent on a record from before it. */
+export type LadoRunEvidence = components["schemas"]["LadoRunEvidenceResponse"];
+export type LadoRunArtifact = components["schemas"]["LadoRunArtifactResponse"];
 /** The current head's integration approval, with how posting its status went. */
 export type LadoIntegrationApproval = components["schemas"]["LadoIntegrationApprovalResponse"];
 export type LadoIntegrationResult = components["schemas"]["LadoIntegrationApproveResponse"];
 export type LadoRunChecksResult = components["schemas"]["LadoRunChecksResponse"];
 export type LadoProjectProtection = components["schemas"]["LadoProjectProtectionResponse"];
 export type LadoBranchProtection = components["schemas"]["LadoBranchProtectionResponse"];
+/** Whether each of a project's repositories holds a verify skill on its base branch (issue #123). */
+export type LadoProjectVerifySkill = components["schemas"]["LadoProjectVerifySkillResponse"];
+export type LadoVerifySkillRepo = components["schemas"]["LadoProjectVerifySkillRepoResponse"];
 export type LadoCheckCommand = components["schemas"]["LadoCheckCommandBody"];
 type LadoIntegrationInput = components["schemas"]["ApproveLadoIntegrationRequest"];
 /** A project's knowledge folder: its notes, its owner and the folders it can import from (issue #24). */
@@ -205,6 +211,7 @@ export const ladoExecutionQueryKey = (sessionId: string) => ["lado", "execution"
 export const ladoCheckLogSessionQueryKey = (sessionId: string) => ["lado", "check-log", sessionId] as const;
 export const ladoCheckLogQueryKey = (sessionId: string, checkRunId: string, status = "") => ["lado", "check-log", sessionId, checkRunId, status] as const;
 export const ladoProtectionQueryKey = (projectId: string) => ["lado", "protection", projectId] as const;
+export const ladoVerifySkillQueryKey = (projectId: string) => ["lado", "verify-skill", projectId] as const;
 export const ladoKnowledgeQueryKey = (projectId: string) => ["lado", "knowledge", projectId] as const;
 export const ladoDispatchSettingsQueryKey = ["lado", "dispatch-settings"] as const;
 /** Under the task view's key, so LADO's task events refresh it as well. */
@@ -779,6 +786,19 @@ export async function fetchLadoProtection(projectId: string, refresh = false): P
 		params: { path: { projectId }, query: refresh ? { refresh: true } : {} },
 	});
 	if (error) throw ladoError(error, "Could not read the branch protection");
+	return data;
+}
+
+/**
+ * Whether the base branch of each of the project's repositories holds a verify
+ * skill (issue #123), in the project's repository order. Repositories without
+ * an origin on a host LADO supports are left out, so the list can be empty.
+ */
+export async function fetchLadoVerifySkill(projectId: string): Promise<LadoProjectVerifySkill> {
+	const { data, error } = await apiClient.GET("/api/v1/lado/projects/{projectId}/verify-skill", {
+		params: { path: { projectId } },
+	});
+	if (error) throw ladoError(error, "Could not read the verify skill");
 	return data;
 }
 

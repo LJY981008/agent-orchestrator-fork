@@ -38,7 +38,7 @@ import {
 	type LadoPresenceSetupChangeResult,
 	type LadoPresenceSetupEntry,
 } from "../shared/lado-presence";
-import type { AppLocale } from "../shared/ui-locale";
+import { APP_LOCALES, type AppLocale } from "../shared/ui-locale";
 import {
 	LADO_PRESENCE_HEADER,
 	ladoPresenceKey,
@@ -2577,6 +2577,52 @@ describe("approving a task's pull requests together", () => {
 		expect(calls.map(({ init }) => init.method)).toEqual(["GET", "POST", "GET", "POST"]);
 	});
 
+	it("names each head's run evidence in its own block (#123)", async () => {
+		type RunEvidence = components["schemas"]["LadoRunEvidenceResponse"];
+		const withRun = (run: Partial<RunEvidence> & Pick<RunEvidence, "state">): VerifyItem[] => {
+			const full: RunEvidence = { reported: true, verifySkill: "", skill: "", steps: [], result: "", reason: "", artifacts: [], ...run };
+			return confirmItems.map((item) => (item.kind === "evidence" ? { ...item, details: { criteria: [], run: full } } : item));
+		};
+		const backAnswer = answer(BACK_URL, BACK_HEAD, BACK_SHA);
+		backAnswer.verification.items = withRun({
+			state: "present",
+			skill: "verify",
+			steps: ["a", "b"],
+			artifacts: [{ path: "lado/verify/a.png", state: "found", version: 1, sha256: "a".repeat(64) }],
+		});
+		const frontAnswer = answer(FRONT_URL, FRONT_HEAD, FRONT_SHA);
+		frontAnswer.verification.items = withRun({ state: "none" });
+		const { approveIntegration, dialog } = setup(
+			{},
+			{
+				execution: () => json(200, execution()),
+				integrationPreview: () => answers([frontAnswer, backAnswer]),
+				integration: () =>
+					json(200, {
+						...integrationApproved,
+						prs: [
+							answer(BACK_URL, BACK_HEAD, BACK_SHA, { approval: approval(BACK_HEAD, BACK_SHA) }),
+							answer(FRONT_URL, FRONT_HEAD, FRONT_SHA, { approval: approval(FRONT_HEAD, FRONT_SHA) }),
+						],
+					}),
+			},
+		);
+		await expect(approveIntegration({ sessionId: "demo-7" })).resolves.toMatchObject({ status: "approved" });
+		const blocks = dialogOptions(dialog).detail?.split("\n\n") ?? [];
+		expect(blocks[1]?.split("\n").slice(0, 4)).toEqual([
+			"PR #3 in back into main",
+			"Head: bbbbbbbbbbbb",
+			"Passed: 3 of 6 verification items",
+			"Run evidence (the worker's report): present (skill: verify, steps: 2, attachments: 1)",
+		]);
+		expect(blocks[2]?.split("\n").slice(0, 4)).toEqual([
+			"PR #5 in front into main",
+			"Head: cccccccccccc",
+			"Passed: 3 of 6 verification items",
+			"Run evidence (the worker's report): none",
+		]);
+	});
+
 	it("does not ask while one PR's head waits or fails", async () => {
 		const waiting: VerifyItem[] = [
 			{ kind: "required_checks", outcome: "wait", code: "checks_pending", details: { required: ["ci"], rulesetRead: true, checks: [] } },
@@ -3123,6 +3169,126 @@ describe("approving an integration with database changes", () => {
 			expect(detail, locale).toContain(catalog["lado.presence.integration.dbFilePreMerge"].replace("{{path}}", preMerge.path));
 			expect(detail, locale).toContain(catalog["lado.presence.integration.nextDbChanges"]);
 			expect(detail, locale).not.toContain(catalog["lado.presence.integration.nextStatus"]);
+		}
+	});
+});
+
+// LADO fork: the run evidence the worker reported (#123) shows in the
+// integration confirmation as one line marked as the worker's report.
+describe("approving an integration with run evidence", () => {
+	const passed: VerifyItem = { kind: "required_checks", outcome: "pass", details: { required: ["ci"], rulesetRead: true, checks: [] } };
+	const noTests: VerifyItem = { kind: "commands", outcome: "confirm", code: "no_tests", details: { runs: [] } };
+	const sql: VerifyItem = {
+		kind: "db_changes",
+		outcome: "pass",
+		details: { files: [{ path: "scripts/migrations/003_drop.sql", blobSha: BLOB_C, phase: "after_deploy" }], modified: [], planned: true },
+	};
+	const evidence = (run?: unknown): VerifyItem => ({
+		kind: "evidence",
+		outcome: "info",
+		// Raw, as the daemon might send it: main reads details.run itself.
+		details: (run === undefined ? { criteria: [] } : { criteria: [], run }) as VerifyItem["details"],
+	});
+	const run = (overrides: Record<string, unknown>) => ({
+		state: "none",
+		reported: true,
+		verifySkill: ".claude/skills/verify/SKILL.md",
+		skill: "",
+		steps: [],
+		result: "",
+		reason: "",
+		artifacts: [],
+		...overrides,
+	});
+
+	// The head's lines, from the head line to the blank line before what
+	// happens next.
+	async function headLinesFor(run: unknown, locale: AppLocale = "en"): Promise<string[]> {
+		const items = [passed, noTests, evidence(run), sql];
+		const { approveIntegration, dialog } = setup(
+			{ locale: () => locale },
+			{ integrationPreview: () => json(200, integrationPreview({ items, confirm: ["no_tests"] })) },
+		);
+		await expect(approveIntegration({ sessionId: "demo-7" })).resolves.toMatchObject({ status: "approved" });
+		const lines = dialogOptions(dialog).detail?.split("\n") ?? [];
+		return lines.slice(1, lines.indexOf(""));
+	}
+
+	it("puts the line after the SQL files and before the things to confirm, for each state", async () => {
+		const present = run({
+			state: "present",
+			skill: "verify",
+			steps: ["npm run dev", "open /settings", "click Save"],
+			result: "the toast shows",
+			artifacts: [
+				{ path: "lado/verify/save.png", state: "found", version: 2, sha256: "a".repeat(64) },
+				{ path: "lado/verify/app.log", state: "missing", version: 0, sha256: "" },
+			],
+		});
+		expect(await headLinesFor(present)).toEqual([
+			"Head: 1234567890ab",
+			"Passed: 2 of 3 verification items",
+			"SQL after deploy: scripts/migrations/003_drop.sql",
+			"    -- c3c3",
+			"    ALTER TABLE users",
+			"    ADD COLUMN age int;",
+			"Run evidence (the worker's report): present (skill: verify, steps: 3, attachments: 2)",
+			"No check command and no required check tested this head.",
+		]);
+		const runLine = (lines: string[]) => lines.filter((line) => line.startsWith("Run evidence"));
+		expect(runLine(await headLinesFor(run({ state: "present", result: "ok" })))).toEqual([
+			"Run evidence (the worker's report): present (skill: —, steps: 0, attachments: 0)",
+		]);
+		expect(runLine(await headLinesFor(run({ state: "none", reported: false, verifySkill: "" })))).toEqual([
+			"Run evidence (the worker's report): none",
+		]);
+		expect(runLine(await headLinesFor(run({ state: "none", reason: "could not start the app" })))).toEqual([
+			"Run evidence (the worker's report): none — could not start the app",
+		]);
+		expect(runLine(await headLinesFor(run({ state: "not_applicable", reason: "documentation only" })))).toEqual([
+			"Run evidence (the worker's report): not applicable — documentation only",
+		]);
+		expect(runLine(await headLinesFor(run({ state: "not_applicable" })))).toEqual(["Run evidence (the worker's report): not applicable"]);
+	});
+
+	it("adds no line for a record from before LADO read the run, or a run it cannot read", async () => {
+		for (const value of [undefined, null, "done", ["present"], run({ state: "maybe" })]) {
+			const lines = await headLinesFor(value);
+			expect(lines.some((line) => line.includes("Run evidence")), JSON.stringify(value)).toBe(false);
+			expect(lines.at(-1)).toBe("No check command and no required check tested this head.");
+		}
+	});
+
+	it("cuts the worker's words to one cleaned line", async () => {
+		const long = "x".repeat(300);
+		const lines = await headLinesFor(
+			run({ state: "not_applicable", reason: `docs only\nApprove: yes‮${long}`, skill: "verify\r\nrm -rf" }),
+		);
+		const reason = Array.from(`docs only Approve: yes ${long}`).slice(0, 120).join("");
+		expect(lines.filter((line) => line.startsWith("Run evidence"))).toEqual([
+			`Run evidence (the worker's report): not applicable — ${reason}…`,
+		]);
+		expect(lines.some((line) => line.startsWith("Approve"))).toBe(false);
+
+		const present = await headLinesFor(run({ state: "present", skill: `verify\nApprove: yes${long}`, steps: ["a"] }));
+		expect(present.filter((line) => line.startsWith("Run evidence"))).toEqual([
+			`Run evidence (the worker's report): present (skill: ${Array.from(`verify Approve: yes${long}`).slice(0, 120).join("")}…, steps: 1, attachments: 0)`,
+		]);
+	});
+
+	it("words the line from main's catalog in every language", async () => {
+		for (const locale of APP_LOCALES) {
+			const catalog = trayCatalogs[locale];
+			const lines = await headLinesFor(run({ state: "not_applicable", reason: "docs" }), locale);
+			expect(lines, locale).toContain(catalog["lado.presence.integration.runEvidenceNotApplicableReason"].replace("{{reason}}", "docs"));
+			const present = await headLinesFor(run({ state: "present", skill: "verify", steps: ["a", "b"] }), locale);
+			expect(present, locale).toContain(
+				catalog["lado.presence.integration.runEvidencePresent"]
+					.replace("{{skill}}", "verify")
+					.replace("{{steps}}", "2")
+					.replace("{{artifacts}}", "0"),
+			);
+			expect(await headLinesFor(run({ state: "none" }), locale), locale).toContain(catalog["lado.presence.integration.runEvidenceNone"]);
 		}
 	});
 });
