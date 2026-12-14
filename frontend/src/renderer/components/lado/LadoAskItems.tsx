@@ -6,6 +6,7 @@
 // (no raw HTML, images inert).
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
 import { formatTimeCompact } from "../../lib/format-time";
 import { LadoApiError } from "../../lib/lado";
 import { type LadoAsk, ladoAskActivity, useAnswerLadoAsk, useResolveLadoAsk } from "../../lib/lado-asks";
@@ -159,7 +160,7 @@ function ChatInputAnswer({ ask, harness, projectId }: { ask: LadoAsk; harness?: 
 					await answer.mutateAsync({ projectId, sessionId: ask.sessionId, key: ask.key, action, ...(content ? { content } : {}) });
 				} catch (reason) {
 					// The form shows the error's message: the daemon's reason in the app's language.
-					throw new Error(ladoErrorText(t, reason));
+					throw new AoError((reason instanceof LadoApiError && reason.code) || "LADO_ASK_ANSWER_FAILED", ladoErrorText(t, reason), { cause: reason });
 				}
 			}}
 		/>
