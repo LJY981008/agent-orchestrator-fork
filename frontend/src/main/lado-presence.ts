@@ -3,8 +3,8 @@
 // restoring and changing local setup, approving a run's integration,
 // turning Claude in Chrome on, and changing a repository's production
 // database change settings or applying a pull request's SQL by hand (#97),
-// or changing an automation's extra allowances (#135), through the human at
-// the desktop app
+// or changing an automation's extra allowances (#135) or raising its access
+// to worker (#164), through the human at the desktop app
 // (docs/LJY-PRD/adr/0002-human-presence-approval-channel.md).
 // Any local process can call the daemon's loopback API, so these must come
 // from here. The renderer names a plan revision, the ceiling and a mode or the
@@ -26,6 +26,7 @@ import {
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
+	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
@@ -40,6 +41,7 @@ import {
 	type LadoPresenceApproval,
 	type LadoPresenceApproveResult,
 	type LadoPresenceAutomationAccess,
+	type LadoPresenceAutomationAccessResult,
 	type LadoPresenceAutomationAllowance,
 	type LadoPresenceAutomationAllowanceKind,
 	type LadoPresenceAutomationAllowancesResult,
@@ -402,6 +404,7 @@ export function registerLadoPresenceIpc(deps: LadoPresenceDeps): void {
 	handle(LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL, changeDbChanges, "The database change settings change failed.");
 	handle(LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL, applyDbChanges, "Applying the database changes failed.");
 	handle(LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL, changeAutomationAllowances, "The automation's allowances change failed.");
+	handle(LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL, changeAutomationAccess, "The automation's access change failed.");
 }
 
 async function approvePlan(
@@ -1301,6 +1304,57 @@ async function changeAutomationAllowances(
 	if (!sent.ok) return sent.failure;
 	const changed = automationAccess(sent.body, automationId);
 	if (!changed) return failure(ANSWER_UNREADABLE, "The allowances were changed, but the AO daemon's answer could not be read.");
+	return { status: "changed", view: changed };
+}
+
+// A LADO mode automation with worker access runs its Claude Code sessions up
+// to the project's permission ceiling without an allowance list (#164), and
+// any local process can call the daemon, so only the human may raise it.
+// Main reads the automation from the daemon, warns what its sessions may do
+// and what the hook does not block, then signs the change. Lowering the
+// access needs no proof and does not come here.
+async function changeAutomationAccess(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceAutomationAccessResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can change an automation's access.");
+	}
+	// The automation is all the renderer names, and worker the only access
+	// this channel raises to; anything else it sends is ignored.
+	const request = record(input);
+	const automationId = request?.automationId;
+	if (typeof automationId !== "string" || !PROJECT_ID.test(automationId) || automationId.includes("..")) {
+		return failure("LADO_AUTOMATION_ID_INVALID", "Invalid automation id.");
+	}
+	if (request?.access !== "worker") {
+		return failure("LADO_AUTOMATION_ACCESS_INVALID", "Only raising the access to worker needs the desktop app.");
+	}
+	const accessPath = `/api/v1/lado/automations/${encodeURIComponent(automationId)}/access`;
+	const read = await callDaemon(deps, accessPath, { method: "GET", headers: { accept: "application/json" } });
+	if (!read.ok) return read.failure;
+	const view = automationAccess(read.body, automationId);
+	if (!view) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this automation could not be read.");
+	// Already worker: nothing is raised, so there is nothing to confirm.
+	if (view.access === "worker") return { status: "changed", view };
+	const t = await translator(deps);
+	const blocks = [
+		t("lado.presence.automationAccess.detail", { project: excerpt(view.projectId, MAX_AUTOMATION_NAME), id: automationId }),
+		t("lado.presence.automationAccess.warning"),
+	];
+	const title = t("lado.presence.automationAccess.title", { name: excerpt(view.name, MAX_AUTOMATION_NAME) || automationId });
+	if (!(await confirm(deps, t, title, blocks.join("\n\n"), t("lado.presence.automationAccess.confirm")))) {
+		return { status: "cancelled" };
+	}
+
+	// The daemon checks the proof against exactly these bytes, and checks
+	// again in its transaction whether the stored access is already worker.
+	const body = JSON.stringify({ access: "worker" });
+	const sent = await callDaemon(deps, accessPath, signed(deps, "PUT", accessPath, body));
+	if (!sent.ok) return sent.failure;
+	const changed = automationAccess(sent.body, automationId);
+	if (!changed) return failure(ANSWER_UNREADABLE, "The access was changed, but the AO daemon's answer could not be read.");
 	return { status: "changed", view: changed };
 }
 
@@ -2429,7 +2483,7 @@ function automationAccess(body: unknown, automationId: string): LadoPresenceAuto
 		typeof view.name !== "string" ||
 		typeof view.projectId !== "string" ||
 		typeof view.ladoMode !== "boolean" ||
-		(view.access !== "read_only" && view.access !== "writes") ||
+		(view.access !== "read_only" && view.access !== "worker" && view.access !== "writes") ||
 		typeof view.allowancesSha256 !== "string" ||
 		!SHA256_HEX.test(view.allowancesSha256) ||
 		!Array.isArray(view.allowances)

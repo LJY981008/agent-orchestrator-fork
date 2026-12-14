@@ -5,7 +5,8 @@
 // adoption to restore, the setup change, the run whose integration to
 // approve, the Claude in Chrome setting, or a repository's production
 // database change settings and a pull request's SQL to apply (#97), or an
-// automation's extra allowances (#135), and nothing else.
+// automation's extra allowances (#135) or raising its access to worker
+// (#164), and nothing else.
 // Main reads the subject from the daemon, asks the human in a native dialog,
 // and signs the request itself, so the renderer never holds the key.
 import type { components } from "../api/schema";
@@ -22,6 +23,7 @@ export const LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL = "lado:presence:changeC
 export const LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL = "lado:presence:changeDbChanges";
 export const LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL = "lado:presence:applyDbChanges";
 export const LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL = "lado:presence:changeAutomationAllowances";
+export const LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL = "lado:presence:changeAutomationAccess";
 
 /**
  * acceptIssueChanges asks main to approve while accepting the issue's changes
@@ -240,12 +242,26 @@ export type LadoPresenceAutomationAccess = {
 	name: string;
 	projectId: string;
 	ladoMode: boolean;
-	access: "read_only" | "writes";
+	access: "read_only" | "worker" | "writes";
 	allowances: LadoPresenceAutomationAllowance[];
 	allowancesSha256: string;
 };
 
 export type LadoPresenceAutomationAllowancesResult =
+	| { status: "changed"; view: LadoPresenceAutomationAccess }
+	| { status: "cancelled" }
+	| LadoPresenceFailure;
+
+/**
+ * Raising an automation's access to worker (#164). Its LADO mode sessions
+ * then run up to the project's permission ceiling without an allowance list,
+ * so only the human may raise it; lowering the access needs no proof and
+ * goes through the plain API. Main reads the automation from the daemon,
+ * warns what the sessions may and may not do, and signs the change.
+ */
+export type LadoPresenceAutomationAccessRequest = { automationId: string; access: "worker" };
+
+export type LadoPresenceAutomationAccessResult =
 	| { status: "changed"; view: LadoPresenceAutomationAccess }
 	| { status: "cancelled" }
 	| LadoPresenceFailure;

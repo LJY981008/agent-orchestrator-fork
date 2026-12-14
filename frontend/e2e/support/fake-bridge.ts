@@ -592,6 +592,7 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 						changeDbChanges: async () => null,
 						applyDbChanges: async () => null,
 						changeAutomationAllowances: async () => null,
+						changeAutomationAccess: async () => null,
 					},
 				},
 			} satisfies AoBridge;
@@ -1686,6 +1687,7 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 						changeDbChanges: async () => null,
 						applyDbChanges: async () => null,
 						changeAutomationAllowances: async () => null,
+						changeAutomationAccess: async () => null,
 					},
 				},
 			} satisfies AoBridge;

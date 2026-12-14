@@ -7,6 +7,7 @@ import {
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
+	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
@@ -20,6 +21,7 @@ import {
 	type LadoPresenceApproval,
 	type LadoPresenceApproveResult,
 	type LadoPresenceAutomationAccess,
+	type LadoPresenceAutomationAccessResult,
 	type LadoPresenceAutomationAllowancesResult,
 	type LadoPresenceChecksResult,
 	type LadoPresenceClaudeChromeResult,
@@ -597,6 +599,7 @@ type Routes = {
 	dbApply?: Route;
 	automationAccess?: Route;
 	automationAllowances?: Route;
+	automationAccessPut?: Route;
 };
 
 // The daemon's access view of an automation (#135).
@@ -633,6 +636,11 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 		}
 		if (pathname.startsWith("/api/v1/lado/automations/")) {
 			if (init.method === "GET") return routes.automationAccess ? routes.automationAccess() : json(200, automationView());
+			if (pathname.endsWith("/access")) {
+				if (routes.automationAccessPut) return routes.automationAccessPut();
+				const sent = JSON.parse(String(init.body)) as Pick<LadoPresenceAutomationAccess, "access">;
+				return json(200, automationView({ access: sent.access }));
+			}
 			if (routes.automationAllowances) return routes.automationAllowances();
 			const sent = JSON.parse(String(init.body)) as Pick<LadoPresenceAutomationAccess, "allowances">;
 			return json(200, automationView({ allowances: sent.allowances, allowancesSha256: "e".repeat(64) }));
@@ -716,6 +724,7 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 	const dbChangesHandler = handlers.get(LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL);
 	const dbApplyHandler = handlers.get(LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL);
 	const allowancesHandler = handlers.get(LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL);
+	const accessHandler = handlers.get(LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL);
 	if (
 		!approveHandler ||
 		!changeRuleHandler ||
@@ -728,7 +737,8 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 		!chromeHandler ||
 		!dbChangesHandler ||
 		!dbApplyHandler ||
-		!allowancesHandler
+		!allowancesHandler ||
+		!accessHandler
 	) {
 		throw new Error("a presence channel is not registered");
 	}
@@ -757,6 +767,8 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			dbApplyHandler({ sender }, input) as Promise<LadoPresenceApplyDbChangesResult>,
 		changeAllowances: (input: unknown, sender: unknown = shell) =>
 			allowancesHandler({ sender }, input) as Promise<LadoPresenceAutomationAllowancesResult>,
+		changeAccess: (input: unknown, sender: unknown = shell) =>
+			accessHandler({ sender }, input) as Promise<LadoPresenceAutomationAccessResult>,
 		calls,
 		dialog,
 		fetch,
@@ -3650,5 +3662,101 @@ describe("changing an automation's extra allowances", () => {
 			.replace("{{value}}", psql.value)}`);
 		expect(options.detail).toContain(trayCatalogs.ko["lado.presence.automationAllowances.warning"]);
 		expect(options.buttons).toEqual([trayCatalogs.ko["lado.presence.cancel"], trayCatalogs.ko["lado.presence.change"]]);
+	});
+});
+
+// LADO fork: an automation with worker access runs up to the project's
+// permission ceiling without an allowance list (#164), so only the human may
+// raise it.
+describe("raising an automation's access to worker", () => {
+	const accessPath = "/api/v1/lado/automations/auto-1/access";
+
+	it("names the automation and warns what the hook does not block, then signs exactly the change", async () => {
+		const { changeAccess, calls, dialog, window } = setup();
+		// The renderer cannot add anything to the request.
+		const result = await changeAccess({ automationId: "auto-1", access: "worker", allowances: [{ kind: "tool", value: "x" }] });
+
+		expect(result).toEqual({ status: "changed", view: automationView({ access: "worker" }) });
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({
+				message: "Let the automation Morning report run with worker access?",
+				buttons: ["Cancel", "Allow worker access"],
+			}),
+		);
+		const detail = dialogOptions(dialog).detail ?? "";
+		expect(detail).toBe(
+			[
+				"LADO mode sessions this automation starts from now on run with worker access. Sessions already running keep their access.",
+				"Project ID: demo",
+				"Automation ID: auto-1",
+				"",
+				trayCatalogs.en["lado.presence.automationAccess.warning"],
+			].join("\n"),
+		);
+		// The warning says what the hook does not block.
+		expect(detail).toContain("It does not block writes to a production database or changes to files outside the repository.");
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["GET", `${BASE}${accessPath}`],
+			["PUT", `${BASE}${accessPath}`],
+		]);
+		expectSigned(calls[1]!, "PUT", JSON.stringify({ access: "worker" }));
+	});
+
+	it("sends nothing when the human cancels or the access is already worker", async () => {
+		const cancelled = setup();
+		cancelled.dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(cancelled.changeAccess({ automationId: "auto-1", access: "worker" })).resolves.toEqual({ status: "cancelled" });
+		expect(cancelled.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+
+		const current = automationView({ access: "worker" });
+		const already = setup({}, { automationAccess: () => json(200, current) });
+		await expect(already.changeAccess({ automationId: "auto-1", access: "worker" })).resolves.toEqual({ status: "changed", view: current });
+		expect(already.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(already.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+	});
+
+	it("refuses an untrusted sender, another access and a bad id, before reading anything", async () => {
+		for (const [input, sender, code] of [
+			[{ automationId: "auto-1", access: "worker" }, { id: 99 }, "LADO_PRESENCE_UNTRUSTED_SENDER"],
+			[{ automationId: "auto-1", access: "writes" }, undefined, "LADO_AUTOMATION_ACCESS_INVALID"],
+			[{ automationId: "auto-1", access: "read_only" }, undefined, "LADO_AUTOMATION_ACCESS_INVALID"],
+			[{ automationId: "auto-1" }, undefined, "LADO_AUTOMATION_ACCESS_INVALID"],
+			[{ automationId: "../auto-1", access: "worker" }, undefined, "LADO_AUTOMATION_ID_INVALID"],
+		] as const) {
+			const { changeAccess, fetch, dialog } = setup();
+			await expect(changeAccess(input, sender ?? undefined), code).resolves.toMatchObject({ status: "error", code });
+			expect(fetch, code).not.toHaveBeenCalled();
+			expect(dialog.showMessageBox, code).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not ask when the daemon's view cannot be read, and returns its refusals", async () => {
+		const unreadable = setup({}, { automationAccess: () => json(200, { ...automationView(), access: "admin" }) });
+		await expect(unreadable.changeAccess({ automationId: "auto-1", access: "worker" })).resolves.toMatchObject({
+			code: "LADO_PRESENCE_ANSWER_UNREADABLE",
+		});
+		expect(unreadable.dialog.showMessageBox).not.toHaveBeenCalled();
+
+		const refusal = { error: "forbidden", code: "LADO_PRESENCE_REPLAYED", message: "The presence proof was already used." };
+		const refused = setup({}, { automationAccessPut: () => json(403, refusal) });
+		await expect(refused.changeAccess({ automationId: "auto-1", access: "worker" })).resolves.toEqual({
+			status: "error",
+			code: refusal.code,
+			message: refusal.message,
+		});
+	});
+
+	it("words the confirmation from main's catalog in every language", async () => {
+		for (const locale of ["en", "zh-CN", "ja", "ko", "es", "fr", "de", "pt-BR", "ru", "tr"] as const) {
+			const { changeAccess, dialog } = setup({ locale: () => locale });
+			await changeAccess({ automationId: "auto-1", access: "worker" });
+			const catalog = trayCatalogs[locale];
+			expect(dialogOptions(dialog), locale).toMatchObject({
+				message: catalog["lado.presence.automationAccess.title"].replace("{{name}}", "Morning report"),
+				buttons: [catalog["lado.presence.cancel"], catalog["lado.presence.automationAccess.confirm"]],
+			});
+			expect(dialogOptions(dialog).detail, locale).toContain(catalog["lado.presence.automationAccess.warning"]);
+		}
 	});
 });

@@ -683,6 +683,7 @@ if (typeof window !== "undefined") {
 				changeDbChanges: async () => null,
 				applyDbChanges: async () => null,
 				changeAutomationAllowances: async () => null,
+				changeAutomationAccess: async () => null,
 			},
 		},
 	};
