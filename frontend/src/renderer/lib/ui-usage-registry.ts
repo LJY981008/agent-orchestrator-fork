@@ -61,6 +61,8 @@ export const UI_CONTROLS = [
 	"inspector.tab_subagents",
 	"inspector.tab_background_tasks",
 	"inspector.tab_pr",
+	// LADO fork: the inspector's Ask tab (#129).
+	"inspector.tab_lado_ask",
 	// Inspector contents
 	"inspector.pr_link",
 	"inspector.comment_send_to_agent",

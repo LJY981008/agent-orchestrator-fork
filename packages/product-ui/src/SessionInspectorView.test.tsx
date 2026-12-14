@@ -125,6 +125,29 @@ describe("SessionInspectorShellView", () => {
     expect(body).not.toHaveClass("overflow-y-auto");
     expect(screen.getByRole("tab", { name: "Artifacts" })).toHaveAttribute("aria-selected", "true");
   });
+  // LADO fork: the Ask tab's slot and telemetry names (#129).
+  it("renders the LADO Ask view under its own tab with its telemetry names", () => {
+    const withAsk = [...tabs, { count: 2, id: "ask" as const, icon: <svg />, label: "Ask" }];
+    const { rerender } = render(<SessionInspectorShellView
+      activeView="ask" ariaLabel="Session inspector" browserPoppedOut={false}
+      askView={<div data-testid="ask-slot" />} summaryView={<div data-testid="summary-slot" />}
+      tabs={withAsk} onViewChange={vi.fn()}
+    />);
+    const body = screen.getByTestId("ask-slot").parentElement;
+    expect(body).toHaveClass("select-text");
+    expect(body).toHaveAttribute("data-telemetry-surface", "inspector_lado_ask");
+    expect(screen.queryByTestId("summary-slot")).not.toBeInTheDocument();
+    const askTab = screen.getByRole("tab", { name: /Ask/ });
+    expect(askTab).toHaveAttribute("aria-selected", "true");
+    expect(askTab).toHaveAttribute("data-telemetry-id", "inspector.tab_lado_ask");
+    rerender(<SessionInspectorShellView
+      activeView="summary" ariaLabel="Session inspector" browserPoppedOut={false}
+      askView={<div data-testid="ask-slot" />} summaryView={<div data-testid="summary-slot" />}
+      tabs={withAsk} onViewChange={vi.fn()}
+    />);
+    expect(screen.queryByTestId("ask-slot")).not.toBeInTheDocument();
+    expect(screen.getByTestId("summary-slot")).toBeInTheDocument();
+  });
   it("preserves the tab semantics, responsive labels, badge, and host slots", () => {
     const onViewChange = vi.fn();
     const { rerender } = render(

@@ -97,15 +97,30 @@ function elapsedText(iso: string, now: number, t: TFunction): string {
 }
 
 /**
+ * LADO fork: another source of workers for the list (#129), such as a local
+ * LADO project's workers for the inspector's Ask tab. The list reads `query`
+ * instead of the cloud control plane, hides the cloud-only actions (send a
+ * message, Kill) and their telemetry, and draws `rowDetail` under each row.
+ */
+export type OrchestratorChildrenSource = {
+	query: { data?: OrchestratorChildView[]; isLoading: boolean; isError: boolean };
+	rowDetail?: (child: OrchestratorChildView) => ReactNode;
+};
+
+/**
  * The Workers section of a cloud orchestrator's Summary tab: every session the
  * orchestrator spawned, grouped by who owns the next step (Needs you first,
  * Done folded), with one status mark per row, compact PR chips, search,
  * filters, sort, density and row actions. Rows navigate to the worker session.
  */
-export function OrchestratorChildrenSection({ session }: { session: WorkspaceSession }) {
+export function OrchestratorChildrenSection({ session, source }: { session: WorkspaceSession; source?: OrchestratorChildrenSource }) {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
-	const query = useOrchestratorChildren(session);
+	const cloudQuery = useOrchestratorChildren(session);
+	// LADO fork: a given source replaces the cloud query (#129); the cloud hook
+	// still runs, and is already off for a local session.
+	const query = source?.query ?? cloudQuery;
+	const cloudActions = source === undefined;
 	const children = useMemo(() => query.data ?? [], [query.data]);
 	const options = useWorkerListOptions();
 	const [filters, setFilters] = useState<WorkerFilters>(NO_WORKER_FILTERS);
@@ -119,12 +134,12 @@ export function OrchestratorChildrenSection({ session }: { session: WorkspaceSes
 
 	const viewedRef = useRef(false);
 	useEffect(() => {
-		if (viewedRef.current || query.data === undefined) return;
+		if (viewedRef.current || query.data === undefined || !cloudActions) return;
 		viewedRef.current = true;
 		void captureRendererEvent("ao.renderer.cloud_workers_viewed", {
 			worker_count: query.data.length,
 		});
-	}, [query.data]);
+	}, [query.data, cloudActions]);
 
 	const classified = useMemo(() => children.map(classifyWorker), [children]);
 	const repositories = useMemo(() => workerRepositories(children), [children]);
@@ -144,7 +159,7 @@ export function OrchestratorChildrenSection({ session }: { session: WorkspaceSes
 
 	const openWorker = (child: OrchestratorChildView) => {
 		recordManualWorkerOpen(child.id);
-		void captureRendererEvent("ao.renderer.cloud_worker_opened", { has_pr: child.prs.length > 0 });
+		if (cloudActions) void captureRendererEvent("ao.renderer.cloud_worker_opened", { has_pr: child.prs.length > 0 });
 		void navigate({
 			to: "/projects/$projectId/sessions/$sessionId",
 			params: { projectId: session.workspaceId, sessionId: child.id },
@@ -292,7 +307,9 @@ export function OrchestratorChildrenSection({ session }: { session: WorkspaceSes
 									{group.workers.map((worker, index) => (
 										<WorkerRow
 											active={worker.child.id === activeId}
-											composing={composeFor === worker.child.id}
+											actions={cloudActions}
+											composing={cloudActions && composeFor === worker.child.id}
+											detail={source?.rowDetail?.(worker.child)}
 											density={options.density}
 											divider={index > 0}
 											key={worker.child.id}
@@ -581,7 +598,9 @@ export function WorkerPrChip({ pr, showRepository, compact = false }: { pr: Pull
 function WorkerRow({
 	worker,
 	active,
+	actions = true,
 	composing,
+	detail,
 	density,
 	divider,
 	now,
@@ -595,7 +614,11 @@ function WorkerRow({
 }: {
 	worker: ClassifiedWorker;
 	active: boolean;
+	/** LADO fork: false hides the cloud-only actions (send a message, Kill) and their M shortcut (#129). */
+	actions?: boolean;
 	composing: boolean;
+	/** LADO fork: drawn under the row's reason line, outside its button (#129). */
+	detail?: ReactNode;
 	density: WorkerListDensity;
 	divider: boolean;
 	now: number;
@@ -622,6 +645,7 @@ function WorkerRow({
 		time: new Date(since).toLocaleString(),
 	});
 	const actionTab = active ? 0 : -1;
+	const canMessage = actions && !child.isTerminated;
 	return (
 		<li
 			className={cn("group/row relative hover:bg-foreground/[0.04]", divider && "border-t border-foreground/[0.06]", menuOpen && "bg-foreground/[0.04]")}
@@ -640,7 +664,7 @@ function WorkerRow({
 				onFocus={onFocus}
 				onKeyDown={(event) => {
 					if (event.metaKey || event.ctrlKey || event.altKey) return;
-					if (event.key === "m" || event.key === "M") {
+					if ((event.key === "m" || event.key === "M") && canMessage) {
 						event.preventDefault();
 						onCompose(true);
 					} else if (event.key === "." || (event.key === "F10" && event.shiftKey)) {
@@ -701,6 +725,12 @@ function WorkerRow({
 					</Tooltip>
 				</span>
 			</Pressable>
+			{/* LADO fork: the source's detail under the row (#129). */}
+			{detail ? (
+				<div className="flex min-w-0 flex-col gap-2 px-2.5 pb-2 pl-7" data-worker-detail="">
+					{detail}
+				</div>
+			) : null}
 			{/* One fixed action slot over the time, so the title never moves. */}
 			<div
 				className={cn(
@@ -710,7 +740,7 @@ function WorkerRow({
 				)}
 				data-worker-actions=""
 			>
-				{child.isTerminated ? null : (
+				{!canMessage ? null : (
 					<Tooltip>
 						<TooltipTrigger asChild>
 							<Button aria-label={t("inspector.workersSendMessageTo", { name: child.title })} onClick={() => onCompose(true)} size="icon-xs" tabIndex={actionTab} variant="quiet">
@@ -743,7 +773,7 @@ function WorkerRow({
 							{t("inspector.workersOpenSession")}
 							<DropdownMenuShortcut>↵</DropdownMenuShortcut>
 						</DropdownMenuItem>
-						{child.isTerminated ? null : (
+						{!canMessage ? null : (
 							<DropdownMenuItem onSelect={() => onCompose(true)}>
 								{t("inspector.workersSendMessage")}
 								<DropdownMenuShortcut>M</DropdownMenuShortcut>
@@ -756,7 +786,7 @@ function WorkerRow({
 							</DropdownMenuItem>
 						) : null}
 						{child.branch ? <DropdownMenuItem onSelect={() => copy(child.branch)}>{t("inspector.workersCopyBranch")}</DropdownMenuItem> : null}
-						{child.isTerminated ? null : (
+						{!canMessage ? null : (
 							<>
 								<DropdownMenuSeparator />
 								<DropdownMenuItem onSelect={onKill} variant="destructive">

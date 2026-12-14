@@ -171,6 +171,8 @@ const INSPECTOR_SURFACES: Record<InspectorPanel, UiSurface> = {
 	task: "inspector_background_tasks",
 	computerUse: "inspector_computer_use",
 	pr: "pr_tab",
+	// LADO fork: the Ask tab (#129); the tab itself is shown by components/lado.
+	ask: "inspector_lado_ask",
 };
 
 type ProjectConfig = components["schemas"]["ProjectConfig"];
