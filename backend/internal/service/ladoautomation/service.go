@@ -1,9 +1,15 @@
 // Package ladoautomation serves how an AO automation runs in a project in
-// LADO mode (issue #135): its access (read_only or writes) and the extra
-// commands, URL prefixes and tools its read-only sessions may use.
+// LADO mode (issue #135): its access (read_only, worker or writes), the extra
+// commands, URL prefixes and tools its read-only sessions may use, and the
+// reports LADO closed its runs with (#164).
 //
-// The access needs no presence: writes only makes LADO mode refuse the
-// automation, it opens nothing. The extra allowances widen what a session may
+// Lowering the access needs no presence: read_only narrows the session and
+// writes only makes LADO mode refuse the automation. Raising it to worker
+// (#164) runs the automation's sessions without an allowance list at the
+// rules' permission ceiling, so only the developer does it, through the
+// desktop app's confirmation (automation.access on the automation id); the
+// store decides again in its transaction whether the stored value needs the
+// proof, and keeps the proof with the change. The extra allowances widen what a session may
 // do, so only the developer changes them, through the desktop app's
 // confirmation (automation.allowances on the automation id,
 // docs/LJY-PRD/adr/0002-human-presence-approval-channel.md); the proof is
@@ -45,7 +51,14 @@ type Store interface {
 	// LadoAutomationAccess is read_only with no allowances for an
 	// automation without a row.
 	LadoAutomationAccess(ctx context.Context, id domain.AutomationID) (domain.LadoAutomationAccessRecord, error)
+	// SetLadoAutomationAccess fails with
+	// domain.ErrLadoAutomationAccessNeedsPresence when it raises the stored
+	// access to worker without proof, and domain.ErrLadoPresenceReplayed for
+	// a proof used before.
 	SetLadoAutomationAccess(ctx context.Context, id domain.AutomationID, access domain.LadoAutomationAccess, proof *domain.LadoPresenceProof, audit domain.LadoAuditEvent) (bool, error)
+	// ListLadoAutomationRunReports lists the reports LADO closed the
+	// automation's runs with, newest first.
+	ListLadoAutomationRunReports(ctx context.Context, id domain.AutomationID, limit int) ([]domain.LadoAutomationRunReport, error)
 	// SetLadoAutomationAllowances fails with
 	// domain.ErrLadoAutomationAllowancesChanged when the stored list no
 	// longer hashes to base, and domain.ErrLadoPresenceReplayed for a proof
@@ -106,23 +119,90 @@ func (s *Service) Access(ctx context.Context, id domain.AutomationID) (View, err
 }
 
 // SetAccess stores an automation's access and returns its settings. The same
-// access as stored changes nothing.
-func (s *Service) SetAccess(ctx context.Context, id domain.AutomationID, access domain.LadoAutomationAccess) (View, error) {
+// access as stored changes nothing. Raising the access to worker from another
+// value needs the desktop app's proof for automation.access on the
+// automation id: none is 403 LADO_PRESENCE_REQUIRED, one used before 403
+// LADO_PRESENCE_REPLAYED. Every other change needs none.
+func (s *Service) SetAccess(ctx context.Context, id domain.AutomationID, access domain.LadoAutomationAccess,
+	presence func(action, subject string) (domain.LadoPresenceProof, error),
+) (View, error) {
 	if err := access.Validate(); err != nil {
-		return View{}, apierr.Invalid(CodeAccessInvalid, "The access must be read_only or writes.",
+		return View{}, apierr.Invalid(CodeAccessInvalid, "The access must be read_only, worker or writes.",
 			map[string]any{"access": string(access)})
 	}
 	automation, err := s.automation(ctx, id)
 	if err != nil {
 		return View{}, err
 	}
-	// The route needs no presence, so whoever called it is the actor.
+	// The route needs no presence to lower the access, so whoever called it
+	// is the actor.
 	audit := domain.LadoAuditEvent{At: s.deps.Now(), Actor: "api"}
-	if _, err := s.deps.Store.SetLadoAutomationAccess(ctx, id, access, nil, audit); err != nil {
+	var proof *domain.LadoPresenceProof
+	if access == domain.LadoAutomationWorker {
+		current, err := s.deps.Store.LadoAutomationAccess(ctx, id)
+		if err != nil {
+			s.deps.Log.Error("LADO could not read an automation's access", "automation", id, "err", err)
+			return View{}, apierr.Internal(CodeReadFailed, "Failed to read the automation's LADO settings")
+		}
+		if current.Access != domain.LadoAutomationWorker {
+			given, err := s.presence(ctx, presence, domain.LadoPresenceAutomationAccess, id, presenceAccessReason)
+			if err != nil {
+				return View{}, err
+			}
+			proof = &given
+			audit = accessAudit(given, current.Access, access, audit.At)
+		}
+	}
+	switch _, err := s.deps.Store.SetLadoAutomationAccess(ctx, id, access, proof, audit); {
+	case errors.Is(err, domain.ErrLadoAutomationAccessNeedsPresence):
+		// The stored value changed between the read and the write.
+		return View{}, apierr.Forbidden(CodePresenceRequired, presenceAccessReason)
+	case errors.Is(err, domain.ErrLadoPresenceReplayed):
+		return View{}, ladopresence.Replayed()
+	case err != nil:
 		s.deps.Log.Error("LADO could not save an automation's access", "automation", id, "err", err)
 		return View{}, apierr.Internal(CodeUpdateFailed, "Failed to save the automation's access")
 	}
 	return s.view(ctx, automation)
+}
+
+// presenceAccessReason is the 403 of a worker access change without proof.
+const presenceAccessReason = "Change an automation to worker access in the AO desktop app. It asks you to confirm, then sends the change itself."
+
+// accessAudit is the audit event of a change to worker access: the values
+// before and after, and the proof.
+func accessAudit(proof domain.LadoPresenceProof, from, to domain.LadoAutomationAccess, now time.Time) domain.LadoAuditEvent {
+	actor := "human"
+	if proof.Dev {
+		actor = "human:dev-presence"
+	}
+	payload, _ := json.Marshal(map[string]any{"from": string(from), "to": string(to), "proof": proof.Nonce, "dev": proof.Dev})
+	return domain.LadoAuditEvent{At: now, Actor: actor, Action: domain.LadoAuditAutomationAccessChanged, Payload: payload}
+}
+
+// Run report list limits.
+const (
+	DefaultRunReportsLimit = 50
+	MaxRunReportsLimit     = 200
+)
+
+// RunReports lists the reports LADO closed the automation's runs with, newest
+// first, at most limit (DefaultRunReportsLimit for 0, at most
+// MaxRunReportsLimit).
+func (s *Service) RunReports(ctx context.Context, id domain.AutomationID, limit int) ([]domain.LadoAutomationRunReport, error) {
+	if _, err := s.automation(ctx, id); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = DefaultRunReportsLimit
+	}
+	limit = min(limit, MaxRunReportsLimit)
+	reports, err := s.deps.Store.ListLadoAutomationRunReports(ctx, id, limit)
+	if err != nil {
+		s.deps.Log.Error("LADO could not list an automation's run reports", "automation", id, "err", err)
+		return nil, apierr.Internal(CodeReadFailed, "Failed to read the automation's run reports")
+	}
+	return reports, nil
 }
 
 // SetAllowances stores an automation's extra allowances and returns its
@@ -160,7 +240,7 @@ func (s *Service) SetAllowances(ctx context.Context, id domain.AutomationID, lis
 		return s.view(ctx, automation)
 	}
 
-	proof, err := s.presence(ctx, presence, id)
+	proof, err := s.presence(ctx, presence, domain.LadoPresenceAutomationAllowances, id, presenceRequiredReason)
 	if err != nil {
 		return View{}, err
 	}
@@ -227,11 +307,13 @@ func (s *Service) view(ctx context.Context, automation domain.Automation) (View,
 
 // presence asks for the desktop app's proof and refuses one used before, so
 // a replayed proof changes nothing.
-func (s *Service) presence(ctx context.Context, presence func(action, subject string) (domain.LadoPresenceProof, error), id domain.AutomationID) (domain.LadoPresenceProof, error) {
+func (s *Service) presence(ctx context.Context, presence func(action, subject string) (domain.LadoPresenceProof, error),
+	action string, id domain.AutomationID, reason string,
+) (domain.LadoPresenceProof, error) {
 	if presence == nil {
-		return domain.LadoPresenceProof{}, apierr.Forbidden(CodePresenceRequired, presenceRequiredReason)
+		return domain.LadoPresenceProof{}, apierr.Forbidden(CodePresenceRequired, reason)
 	}
-	proof, err := presence(domain.LadoPresenceAutomationAllowances, string(id))
+	proof, err := presence(action, string(id))
 	if err != nil {
 		return domain.LadoPresenceProof{}, err
 	}
