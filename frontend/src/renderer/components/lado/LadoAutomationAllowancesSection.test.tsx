@@ -64,6 +64,20 @@ describe("LadoAutomationAllowancesSection", () => {
 		expect(screen.getByText("No extra allowances")).toBeInTheDocument();
 	});
 
+	it("says a worker access automation's sessions do not use the extra allowances", () => {
+		mocks.view = { ...view, access: "worker", allowances: [{ kind: "command", value: "psql -X -h db.internal -U readonly app" }] };
+		renderSection();
+		expect(screen.getByTestId("lado-automation-access")).toHaveTextContent("Worker access — up to the project's permission ceiling");
+		expect(screen.getByTestId("lado-automation-allowances-unused")).toHaveTextContent(
+			"With worker access these allowances are not used: the sessions run up to the project's permission ceiling.",
+		);
+	});
+
+	it("does not say so for a read-only automation", () => {
+		renderSection();
+		expect(screen.queryByTestId("lado-automation-allowances-unused")).not.toBeInTheDocument();
+	});
+
 	it("lists the stored allowances with their kinds and a code-changing run mode", () => {
 		mocks.view = {
 			...view,

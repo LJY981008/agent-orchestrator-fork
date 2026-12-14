@@ -116,6 +116,7 @@ import { cn } from "../lib/utils";
 // LADO fork: a LADO mode project's automation run mode and extra allowances (#135).
 import { LadoAutomationAccessField, useLadoAutomationAccessDraft, useSaveLadoAutomationAccess } from "./lado/LadoAutomationAccessField";
 import { LadoAutomationAllowancesSection } from "./lado/LadoAutomationAllowancesSection";
+import { LadoAutomationRunReport, useLadoAutomationRunReportsByRun } from "./lado/LadoAutomationRunReport";
 import type { LadoAutomationAccessValue } from "../lib/lado-automations";
 
 type StatusFilter = "all" | "enabled" | "paused";
@@ -748,6 +749,7 @@ function RunNowButton({ name, running, pending, onRun }: { name: string; running
 /** The selected automation beside the list: its actions, schedule, runs and prompt. */
 function AutomationDetails({ item, projectName, busy, runNowPending, onClose, onEdit, onDelete, onToggle, onRunNow }: { item: Automation; projectName: string; busy: boolean; runNowPending: boolean; onClose: () => void; onEdit: () => void; onDelete: () => void; onToggle: (enabled: boolean) => Promise<void>; onRunNow: () => void }) {
 	const runs = useAutomationRuns(item.id);
+	const ladoRunReports = useLadoAutomationRunReportsByRun(item); // LADO fork (#164)
 	const navigate = useNavigate();
 	const { t, i18n } = useTranslation();
 	const locale = i18n.resolvedLanguage;
@@ -839,6 +841,7 @@ function AutomationDetails({ item, projectName, busy, runNowPending, onClose, on
 												{displayRelativeTime(new Date(run.scheduledFor), t, locale)}
 												{run.manual ? <span className="ms-2 text-xs text-muted-foreground">{t("automations.cloud.manual")}</span> : null}
 											</p>
+											<LadoAutomationRunReport report={ladoRunReports.get(run.id)} />
 											{run.errorMessage ? (
 												// The error stays one hover or focus away, so a long message never stretches the row.
 												<Tooltip>

@@ -1,6 +1,7 @@
 // LADO fork: a LADO mode project's local automation in the details panel
 // (issue #135): its run mode, and the extra commands, HTTP GET URL prefixes and
-// tools its read-only sessions may also run. The list is empty by default.
+// tools its read-only sessions may also run. The list is empty by default, and
+// a worker access automation's sessions do not use it (#164).
 // Saving goes only through the desktop main process, which shows what changes
 // and signs the list; this panel never sends the list to the daemon itself.
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import {
 	LADO_AUTOMATION_ALLOWANCE_KINDS,
 	LADO_AUTOMATION_MAX_ALLOWANCES,
 	type LadoAutomationAllowance,
+	type LadoAutomationAccessValue,
 	type LadoAutomationAllowanceKind,
 } from "../../lib/lado-automations";
 import { ladoErrorText } from "../../lib/lado-errors";
@@ -35,6 +37,12 @@ const VALUE_PLACEHOLDER_KEYS = {
 	http_get: "automations.lado.allowanceValueHttpGet",
 	tool: "automations.lado.allowanceValueTool",
 } as const satisfies Record<LadoAutomationAllowanceKind, string>;
+
+const ACCESS_LABEL_KEYS = {
+	read_only: "automations.lado.accessReadOnly",
+	worker: "automations.lado.accessWorker",
+	writes: "automations.lado.accessWrites",
+} as const satisfies Record<LadoAutomationAccessValue, string>;
 
 type DraftRow = LadoAutomationAllowance & { key: number };
 
@@ -91,7 +99,7 @@ function AllowancesBody({ automationId }: { automationId: string }) {
 				{access.error ? (
 					<p role="alert" className="text-xs text-destructive">{ladoErrorText(t, access.error)}</p>
 				) : view ? (
-					<p className="text-sm text-foreground">{t(view.access === "writes" ? "automations.lado.accessWrites" : "automations.lado.accessReadOnly")}</p>
+					<p className="text-sm text-foreground">{t(ACCESS_LABEL_KEYS[view.access])}</p>
 				) : null}
 			</section>
 			{view ? (
@@ -130,6 +138,10 @@ function AllowancesBody({ automationId }: { automationId: string }) {
 							))}
 						</ul>
 					)}
+					{view.access === "worker" ? (
+						// Worker sessions run up to the project's ceiling, so the list adds nothing to them.
+						<p className={onboardingFieldHintClass} data-testid="lado-automation-allowances-unused">{t("automations.lado.allowancesUnusedWorker")}</p>
+					) : null}
 					{message ? <p role="alert" className="text-xs text-destructive">{message}</p> : null}
 				</section>
 			) : null}
