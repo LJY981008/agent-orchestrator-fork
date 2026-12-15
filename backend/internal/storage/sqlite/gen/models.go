@@ -557,6 +557,29 @@ type LadoAlert struct {
 	SeenAt    sql.NullTime
 }
 
+type LadoApprovalBundle struct {
+	ID                    string
+	ProjectID             string
+	OrchestratorSessionID string
+	Note                  string
+	AfterTaskIds          string
+	State                 string
+	SupersededBy          string
+	CreatedAt             time.Time
+	DecidedAt             sql.NullTime
+	ProofNonce            string
+}
+
+type LadoApprovalBundleItem struct {
+	BundleID       string
+	Position       int64
+	TaskID         string
+	RevisionID     string
+	RevisionSha256 string
+	Stage          int64
+	ApprovalID     sql.NullString
+}
+
 type LadoAskAnswer struct {
 	ID        string
 	ProjectID string
@@ -997,6 +1020,12 @@ type LadoPlanApproval struct {
 	ProofNonce                  string
 	ApprovedAt                  time.Time
 	AcceptedIssueSnapshotSha256 string
+}
+
+type LadoPlanApprovalWait struct {
+	ApprovalID string
+	WaitTaskID string
+	Position   int64
 }
 
 type LadoPlanCritique struct {
