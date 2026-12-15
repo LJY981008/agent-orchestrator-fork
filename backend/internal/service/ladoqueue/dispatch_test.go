@@ -2,6 +2,7 @@ package ladoqueue
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -52,6 +53,47 @@ func wantPrompt() string {
 		"  steps:\n    - <one step you took, one line>\n  result: <what you saw, one line>\n" +
 		"  artifacts:\n    - lado/verify/<file>     # a screenshot or log you registered with ao artifact add\n" +
 		"  reason: <why you ran nothing, for none or not_applicable>\n---\n```\n"
+}
+
+// A plan that leaves permission_ceiling out gets the rules' ceiling in its
+// snapshot (ladopolicy taskMode, #171). Under a bypass ceiling its worker
+// spawns in bypass-permissions, with a LADO execution's client request id,
+// which the session manager marks for the base branch push guard
+// (domain.IsLadoRunClientRequestID). Under an auto ceiling it runs in auto.
+func TestDispatchSpawnsAPlanWithoutACeilingInTheRulesCeiling(t *testing.T) {
+	for _, ceiling := range []domain.PermissionMode{domain.PermissionModeBypassPermissions, domain.PermissionModeAuto} {
+		t.Run(string(ceiling), func(t *testing.T) {
+			f := newFixture(t)
+			agent := claudeAgent()
+			agent.PermissionMode = ceiling
+			snapshot := testSnapshot(agent, false)
+			var content ladopolicy.SnapshotContent
+			if err := json.Unmarshal(snapshot.Content, &content); err != nil {
+				t.Fatal(err)
+			}
+			content.PermissionCeiling = ceiling
+			raw, err := json.Marshal(content)
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshot.Content = raw
+			f.tasks.input.Snapshot = snapshot
+			f.store.add(testEntry("entry-1", t0.Add(-10*time.Minute)))
+
+			f.tick(t, t0)
+
+			spawned := f.sessions.spawned()
+			if len(spawned) != 1 {
+				t.Fatalf("spawned %+v, want one spawn", spawned)
+			}
+			if got := spawned[0].AgentConfig.Permissions; got != ceiling {
+				t.Fatalf("worker runs in %q, want the rules' ceiling %q", got, ceiling)
+			}
+			if id := spawned[0].ClientRequestID; id != "lado:entry-1/1" || !domain.IsLadoRunClientRequestID(id) {
+				t.Fatalf("client request id %q, want a LADO execution's, which the push guard marks", id)
+			}
+		})
+	}
 }
 
 func TestDispatchSpawnsAnApprovedTask(t *testing.T) {

@@ -109,10 +109,16 @@ func TestCriticMessageListsTheProjectsOpenTasks(t *testing.T) {
 	if got, err := os.ReadFile(filepath.FromSlash(planPath)); err != nil || string(got) != string(pinned) {
 		t.Fatalf("open plan file = %q, %v; want the approved plan", got, err)
 	}
-	// The section comes after the sizing check and before the draft.
+	// The section comes after the sizing check and before the draft; the
+	// permission mode check (#171) comes before the sizing check.
+	mode := strings.Index(message, "## Permission mode")
 	sizing, open, draftAt := strings.Index(message, "## Part sizing"), strings.Index(message, "## Open tasks"), strings.Index(message, "## Draft")
-	if sizing < 0 || sizing > open || open > draftAt {
-		t.Fatalf("sections out of order (sizing %d, open tasks %d, draft %d):\n%s", sizing, open, draftAt, message)
+	if mode < 0 || mode > sizing || sizing < 0 || sizing > open || open > draftAt {
+		t.Fatalf("sections out of order (mode %d, sizing %d, open tasks %d, draft %d):\n%s", mode, sizing, open, draftAt, message)
+	}
+	if !strings.Contains(message[mode:sizing], "accept-edits or auto and the prose does not say why") ||
+		!strings.Contains(message[mode:sizing], "minor finding") {
+		t.Fatalf("the permission mode section lacks its check:\n%s", message[mode:sizing])
 	}
 }
 

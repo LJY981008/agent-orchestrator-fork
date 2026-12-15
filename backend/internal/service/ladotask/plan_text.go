@@ -78,7 +78,7 @@ repos:
 test_commands:
   - <a command that checks the work; write [] when none applies>
 risk: <low, medium or high>
-permission_ceiling: <default, accept-edits, auto or bypass-permissions: the most the work needs>
+permission_ceiling: <leave permission_ceiling out to run at the rules' permission ceiling; write accept-edits or auto only when a person must see each command, and give the reason in the plan's prose>
 review:
   required: <true or false>
   reviewer: <an agent name, or leave it out>

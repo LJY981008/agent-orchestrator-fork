@@ -33,6 +33,27 @@ func (s *Service) ladoReadOnly(ctx context.Context, id domain.SessionID) bool {
 	return ok && id != "" && gate.ReadOnlySession(ctx, id)
 }
 
+// ladoStartsReadOnly reports whether a Chat start runs read-only for LADO.
+// It fails closed (#171): a launch environment the session manager marked
+// as a read-only LADO session's (domain.LadoPlanWorkerEnv, on plan workers,
+// critics, gardeners and read-only automations) starts read-only even when
+// the gate cannot read the session, so a plan worker in the rules' ceiling,
+// bypass-permissions included, never starts with its workspace writable.
+func (s *Service) ladoStartsReadOnly(ctx context.Context, cfg StartConfig) bool {
+	return ladoReadOnlyMarked(cfg.Env) || s.ladoReadOnly(ctx, cfg.SessionID)
+}
+
+// ladoReadOnlyMarked reads domain.LadoPlanWorkerEnv in a launch environment.
+// The key compares without case, as Windows reads environment keys.
+func ladoReadOnlyMarked(env map[string]string) bool {
+	for key, value := range env {
+		if strings.EqualFold(key, domain.LadoPlanWorkerEnv) && strings.TrimSpace(value) == "1" {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) authorizeLadoMessage(ctx context.Context, id domain.SessionID, msg ports.ChatUserMessage) error {
 	if s.workGate == nil {
 		return nil

@@ -136,6 +136,10 @@ type Policy interface {
 	// Summary is what a plan worker learns of the rules the task's worker
 	// follows now.
 	Summary(ctx context.Context, task domain.LadoTask) (domain.LadoRuleSummary, error)
+	// Ceiling is the rules' permission ceiling, which plan workers, critics
+	// and gardeners run in (#171); Chat's read-only start, not the mode,
+	// keeps them read-only.
+	Ceiling(ctx context.Context) (domain.PermissionMode, error)
 }
 
 // Killer stops the session of a running execution. LADO's dispatcher

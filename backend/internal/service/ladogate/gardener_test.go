@@ -98,15 +98,17 @@ func TestAuthorizeSpawnGrantsGardenersOnlyToLADO(t *testing.T) {
 	}
 }
 
-// A gardener runs read-only in auto at most, as a plan worker does: its turns
-// and config cannot ask for bypass and it keeps its agent and interface.
-func TestGardenersStayBelowBypassAndReadOnly(t *testing.T) {
+// A gardener runs read-only in the rules' ceiling at most (#171), as a plan
+// worker does: its turns and config cannot ask for more and it keeps its
+// agent and interface. Without the ceiling it gets accept-edits.
+func TestGardenersStayAtTheRulesCeilingAndReadOnly(t *testing.T) {
 	ctx := context.Background()
 	sessions := fakeSessions{records: map[domain.SessionID]domain.SessionRecord{
 		"garden-1": {ID: "garden-1", ProjectID: "lado", Kind: domain.KindWorker, ClientRequestID: domain.LadoGardenerClientRequestID("lado", "run-1", 1)},
 		"fake-1":   {ID: "fake-1", ProjectID: "lado", Kind: domain.KindWorker, ClientRequestID: "lado:garden/lado/run-1"},
 	}}
 	g := ladogate.New(ladoProject(), sessions, fakeGrants{}, fakePolicies{}, fakeExecutions{})
+	g.SetCeilings(fakeCeilings{ceiling: domain.PermissionModeAuto})
 	if !g.ReadOnlySession(ctx, "garden-1") {
 		t.Fatal("a gardener is not read-only")
 	}
@@ -115,7 +117,7 @@ func TestGardenersStayBelowBypassAndReadOnly(t *testing.T) {
 	}
 	turn, err := g.ClampTurnSettings(ctx, "garden-1", ports.ChatTurnSettings{Approval: domain.PermissionModeBypassPermissions})
 	if err != nil || turn.Approval != domain.PermissionModeAuto {
-		t.Fatalf("a gardener's bypass turn = %+v, %v; want auto", turn, err)
+		t.Fatalf("a gardener's bypass turn under an auto ceiling = %+v, %v; want auto", turn, err)
 	}
 	var apiErr *apierr.Error
 	if err := g.AuthorizeConfigMode(ctx, "garden-1", domain.PermissionModeBypassPermissions); !errors.As(err, &apiErr) || apiErr.Code != "LADO_APPROVAL_ABOVE_CEILING" {
@@ -123,5 +125,14 @@ func TestGardenersStayBelowBypassAndReadOnly(t *testing.T) {
 	}
 	if err := g.AuthorizeExecutionChange(ctx, "garden-1"); !errors.As(err, &apiErr) || apiErr.Code != "LADO_EXECUTION_FIXED" {
 		t.Fatalf("switching a gardener's agent = %v", err)
+	}
+
+	g.SetCeilings(fakeCeilings{ceiling: domain.PermissionModeBypassPermissions})
+	if turn, err := g.ClampTurnSettings(ctx, "garden-1", ports.ChatTurnSettings{Approval: domain.PermissionModeBypassPermissions}); err != nil || turn.Approval != domain.PermissionModeBypassPermissions {
+		t.Fatalf("a gardener's bypass turn under a bypass ceiling = %+v, %v; want it kept", turn, err)
+	}
+	unwired := ladogate.New(ladoProject(), sessions, fakeGrants{}, fakePolicies{}, fakeExecutions{})
+	if turn, err := unwired.ClampTurnSettings(ctx, "garden-1", ports.ChatTurnSettings{Approval: domain.PermissionModeAuto}); err != nil || turn.Approval != domain.PermissionModeAcceptEdits {
+		t.Fatalf("a gardener's auto turn without the ceiling = %+v, %v; want accept-edits", turn, err)
 	}
 }

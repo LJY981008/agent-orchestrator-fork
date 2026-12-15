@@ -59,6 +59,40 @@ func TestTickProtectsPathsInAWorkspaceRepository(t *testing.T) {
 	}
 }
 
+// A worker that ran in bypass-permissions (#171) gets no pass on protected
+// paths: the paths item reads the snapshot's validator, not the mode, so a
+// change the plan does not name still fails as protected_path, in a single
+// repository and in a workspace one.
+func TestTickProtectsPathsOfABypassWorker(t *testing.T) {
+	f := newVerifyFixture(t)
+	f.git.setBranch(verifyHead2, nil, []string{".github/workflows/deploy.yml", "src/login.go"})
+	single := f.addExecution("2", verifyHead2)
+	ws, _ := f.addWorkspaceExecution("3", verifyHead2)
+	for _, exec := range []domain.LadoExecution{single, ws} {
+		var content map[string]any
+		if err := json.Unmarshal(verifySnapshotContent(t), &content); err != nil {
+			t.Fatal(err)
+		}
+		content["agent"] = map[string]any{"harness": "claude-code", "permissionMode": string(domain.PermissionModeBypassPermissions)}
+		content["permissionCeiling"] = string(domain.PermissionModeBypassPermissions)
+		raw, err := json.Marshal(content)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.reads.mu.Lock()
+		f.reads.snapshots[exec.PlanApprovalID] = domain.LadoPolicySnapshot{ID: exec.PolicySnapshotID, ApprovalID: exec.PlanApprovalID, Content: raw}
+		f.reads.mu.Unlock()
+	}
+
+	f.tick()
+	for session, want := range map[domain.SessionID]string{single.SessionID: `"protected":[".github/workflows/deploy.yml"]`, ws.SessionID: `"protected":["api/.github/workflows/deploy.yml"]`} {
+		paths := verifyItemOf(t, f.record(session, verifyHead2), domain.LadoVerifyPaths)
+		if paths.Outcome != domain.LadoVerifyFail || paths.Code != domain.LadoCodeProtectedPath || !strings.Contains(string(paths.Details), want) {
+			t.Errorf("%s: paths item = %s %s %s, want protected_path fail with %s", session, paths.Outcome, paths.Code, paths.Details, want)
+		}
+	}
+}
+
 func TestTickBuildsARecordForTheHead(t *testing.T) {
 	f := newVerifyFixture(t)
 	exec := f.addExecution("1", verifyHead1)

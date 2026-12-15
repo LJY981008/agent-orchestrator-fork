@@ -160,6 +160,28 @@ type fakePolicy struct {
 	// CurrentSHA256s call.
 	singles int
 	batches [][]domain.LadoTaskID
+	// ceiling is the rules' permission ceiling, auto when empty, and
+	// ceilingErr fails Ceiling (#171).
+	ceiling    domain.PermissionMode
+	ceilingErr error
+}
+
+func (p *fakePolicy) Ceiling(context.Context) (domain.PermissionMode, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ceilingErr != nil {
+		return "", p.ceilingErr
+	}
+	if p.ceiling == "" {
+		return domain.PermissionModeAuto, nil
+	}
+	return p.ceiling, nil
+}
+
+func (p *fakePolicy) setCeiling(mode domain.PermissionMode, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ceiling, p.ceilingErr = mode, err
 }
 
 func (p *fakePolicy) set(sha string, blocking bool) {
@@ -1225,6 +1247,27 @@ func TestPlansNeedAnOpenTaskInALadoProject(t *testing.T) {
 	}
 	if _, err := pf.svc.RequestPlan(ctx, PlanRequestInput{TaskID: pf.task.ID}); apiCode(err) != "LADO_TASK_CANCELLED" {
 		t.Fatalf("a cancelled task = %v, want LADO_TASK_CANCELLED", err)
+	}
+}
+
+// The plan format leaves permission_ceiling to the rules' ceiling, and asks
+// for a lower mode only with a reason in the prose (#171).
+func TestPlanFormatLeavesThePermissionCeilingToTheRules(t *testing.T) {
+	message := planRequestMessage(domain.LadoTask{ID: "lado-task-1"}, domain.LadoPlanRequest{ID: "req-1"},
+		domain.LadoIssueSnapshot{ID: "github:acme/demo#1"}, "/artifacts", domain.LadoPlanRevision{})
+	for _, want := range []string{
+		"permission_ceiling: <leave permission_ceiling out to run at the rules' permission ceiling",
+		"write accept-edits or auto only when a person must see each command, and give the reason in the plan's prose>",
+	} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("plan request lacks %q:\n%s", want, message)
+		}
+	}
+	// The old wording is split so a search of the source finds it nowhere.
+	for _, gone := range []string{"the most the work " + "needs", "<default, accept-edits"} {
+		if strings.Contains(message, gone) {
+			t.Fatalf("plan request still says %q:\n%s", gone, message)
+		}
 	}
 }
 

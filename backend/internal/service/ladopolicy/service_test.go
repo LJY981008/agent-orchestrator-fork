@@ -1413,6 +1413,46 @@ func TestEffectiveBlocksAnUnsupportedAgent(t *testing.T) {
 	}
 }
 
+// A plan that leaves permission_ceiling out runs its worker in the rules'
+// ceiling (#171): bypass-permissions under a bypass ceiling, auto under the
+// default auto one, with no problem that blocks the approval.
+func TestSnapshotOfAPlanWithoutACeilingTakesTheRulesCeiling(t *testing.T) {
+	fx := newServiceFixture(t)
+	ctx := context.Background()
+	read := func(task domain.LadoTask, rev domain.LadoPlanRevision) SnapshotContent {
+		t.Helper()
+		snapshot, err := fx.svc.Snapshot(ctx, task, rev)
+		if err != nil || snapshot.Blocking {
+			t.Fatalf("Snapshot = %+v, %v; want one that does not block", snapshot, err)
+		}
+		var content SnapshotContent
+		if err := json.Unmarshal(snapshot.Content, &content); err != nil {
+			t.Fatal(err)
+		}
+		return content
+	}
+	task, rev := fx.plan(t, fx.task(t, "claude-code"), "")
+	if content := read(task, rev); content.Agent.PermissionMode != domain.PermissionModeAuto || content.PermissionCeiling != domain.PermissionModeAuto {
+		t.Fatalf("under an auto ceiling: agent %+v, ceiling %q; want auto", content.Agent, content.PermissionCeiling)
+	}
+
+	bypass := domain.PermissionModeBypassPermissions
+	if _, err := fx.svc.Update(ctx, domain.LadoRulePermissionCeiling, UpdateInput{
+		BaseVersion: 1, CeilingMode: &bypass, Presence: fx.presence("ceiling-171-AAAAAAAAAAAAAAAA", false, nil),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, rev = fx.plan(t, fx.task(t, "claude-code"), "")
+	if content := read(task, rev); content.Agent.PermissionMode != bypass || content.PermissionCeiling != bypass {
+		t.Fatalf("under a bypass ceiling: agent %+v, ceiling %q; want bypass-permissions", content.Agent, content.PermissionCeiling)
+	}
+	// A plan that names a lower mode keeps it.
+	task, rev = fx.plan(t, fx.task(t, "claude-code"), domain.PermissionModeAcceptEdits)
+	if content := read(task, rev); content.Agent.PermissionMode != domain.PermissionModeAcceptEdits {
+		t.Fatalf("a plan asking for accept-edits runs in %q", content.Agent.PermissionMode)
+	}
+}
+
 func TestSnapshotMatchesCurrentSHA(t *testing.T) {
 	fx := newServiceFixture(t)
 	ctx := context.Background()
