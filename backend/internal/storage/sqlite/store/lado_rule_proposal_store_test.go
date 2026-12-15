@@ -1,0 +1,466 @@
+package store_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
+)
+
+var ladoProposalAt = time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+
+const (
+	ladoRulePRA  = "https://github.com/acme/back/pull/1"
+	ladoRulePRA2 = "https://github.com/acme/front/pull/1"
+	ladoRulePRB  = "https://github.com/acme/back/pull/2"
+	ladoRulePRX  = "https://github.com/acme/other/pull/9"
+	ladoRuleOld  = "https://github.com/acme/back/pull/0"
+)
+
+type ladoRuleFixture struct {
+	s       *sqlite.Store
+	raw     *sql.DB
+	session domain.SessionID
+}
+
+func newLadoRuleFixture(t *testing.T) *ladoRuleFixture {
+	t.Helper()
+	s, raw := openLadoAuditStore(t)
+	seedProject(t, s, "rp")
+	seedProject(t, s, "other")
+	session, err := s.CreateSession(context.Background(), sampleRecord("rp"))
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	return &ladoRuleFixture{s: s, raw: raw, session: session.ID}
+}
+
+func (f *ladoRuleFixture) exec(t *testing.T, query string, args ...any) {
+	t.Helper()
+	if _, err := f.raw.Exec(query, args...); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
+func (f *ladoRuleFixture) count(t *testing.T, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := f.raw.QueryRow(query, args...).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return n
+}
+
+// task, execution and verification write the rows straight: the raw
+// connection does not check foreign keys, so a test needs no plan chain.
+func (f *ladoRuleFixture) task(t *testing.T, id, project string) {
+	t.Helper()
+	f.exec(t, `INSERT INTO lado_tasks (id, project_id, issue_repo, created_at, updated_at) VALUES (?, ?, 'github:acme/back', ?, ?)`,
+		id, project, ladoProposalAt, ladoProposalAt)
+}
+
+func (f *ladoRuleFixture) execution(t *testing.T, session, task string) {
+	t.Helper()
+	f.exec(t, `INSERT INTO lado_executions (session_id, task_id, queue_entry_id, plan_revision_id, plan_approval_id, policy_snapshot_id, attempt, started_at)
+		VALUES (?, ?, ?, 'rev', 'approval', 'snapshot', 1, ?)`, session, task, "entry-"+session, ladoProposalAt)
+}
+
+func (f *ladoRuleFixture) verification(t *testing.T, session, head, pr, outcome, content string, at time.Time) {
+	t.Helper()
+	f.exec(t, `INSERT INTO lado_verifications (execution_session_id, head_sha, pr_url, outcome, content_json, sha256, computed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, session, strings.Repeat(head, 40), pr, outcome, content, strings.Repeat("a", 64), at)
+}
+
+func (f *ladoRuleFixture) pr(t *testing.T, url string) {
+	t.Helper()
+	f.exec(t, `INSERT INTO pr (url, session_id, updated_at) VALUES (?, ?, ?)`, url, f.session, ladoProposalAt)
+}
+
+func (f *ladoRuleFixture) comment(t *testing.T, pr, id, thread, file, body string, bot bool, at time.Time) {
+	t.Helper()
+	f.exec(t, `INSERT INTO pr_comment (pr_url, comment_id, author, file, line, body, created_at, thread_id, url, is_bot)
+		VALUES (?, ?, 'dev', ?, 4, ?, ?, ?, ?, ?)`, pr, id, file, body, at, thread, pr+"#"+id, bot)
+}
+
+func ladoRuleAddProposal(project, key string) domain.LadoRuleProposal {
+	return domain.LadoRuleProposal{
+		ProjectID: domain.ProjectID(project), Kind: domain.LadoRuleProposalAdd, Key: key,
+		Scope: domain.LadoScopeProject, ScopeID: project, Name: "Wrap errors", Category: "errors",
+		Instruction: "Wrap every returned error with context.",
+		Evidence: []domain.LadoRuleEvidence{{Kind: domain.LadoRuleEvidenceReviewComment,
+			SignalKey: domain.LadoRuleReviewSignalKey(ladoRulePRA, "c1"), TaskID: "task-a", PRURL: ladoRulePRA, File: "a.go", Excerpt: "wrap"}},
+		Critiques: []domain.LadoRuleCritique{{Lens: domain.LadoRuleLensPrevents, Verdict: domain.LadoRuleVerdictHold, Reason: "yes"}},
+		RunID:     "run-1",
+		CreatedAt: ladoProposalAt,
+	}
+}
+
+func TestLadoRuleProposalMaterialsPickThreadFirstComments(t *testing.T) {
+	f := newLadoRuleFixture(t)
+	ctx := context.Background()
+	for _, task := range [][2]string{{"task-a", "rp"}, {"task-b", "rp"}, {"task-x", "other"}} {
+		f.task(t, task[0], task[1])
+	}
+	f.execution(t, "exec-a", "task-a")
+	f.execution(t, "exec-a2", "task-a")
+	f.execution(t, "exec-b", "task-b")
+	f.execution(t, "exec-x", "task-x")
+	since := ladoProposalAt.Add(-30 * 24 * time.Hour)
+	fail := `{"items":[{"kind":"commands","outcome":"fail","code":"command_failed"}]}`
+	f.verification(t, "exec-a", "1", ladoRulePRA, "pass", `{}`, ladoProposalAt.Add(-2*time.Hour))
+	f.verification(t, "exec-a", "2", ladoRulePRA, "fail", fail, ladoProposalAt.Add(-time.Hour))
+	f.verification(t, "exec-a2", "3", ladoRulePRA2, "pass", `{}`, ladoProposalAt.Add(-3*time.Hour))
+	f.verification(t, "exec-b", "4", ladoRulePRB, "fail", fail, ladoProposalAt)
+	f.verification(t, "exec-b", "5", ladoRuleOld, "fail", fail, since.Add(-time.Hour))
+	f.verification(t, "exec-x", "6", ladoRulePRX, "fail", fail, ladoProposalAt)
+	for _, url := range []string{ladoRulePRA, ladoRulePRA2, ladoRulePRB, ladoRulePRX, ladoRuleOld} {
+		f.pr(t, url)
+	}
+	t0 := ladoProposalAt.Add(-5 * time.Hour)
+	// GitHub node ids: the reply's id sorts before the first comment's.
+	f.comment(t, ladoRulePRA, "PRRC_kwDOzz9", "PRRT_1", "a.go", "wrap the error", false, t0)
+	f.comment(t, ladoRulePRA, "PRRC_kwDOaa1", "PRRT_1", "a.go", "done", false, t0.Add(time.Minute))
+	// The same time for both, as rows stored before the provider's time:
+	// the row stored first is the first comment.
+	f.comment(t, ladoRulePRA, "PRRC_kwDOyy2", "PRRT_2", "b.go", "check the length", false, t0)
+	f.comment(t, ladoRulePRA, "PRRC_kwDOaa2", "PRRT_2", "b.go", "fixed", false, t0)
+	// The provider's time wins over the row order: the reply was stored first.
+	f.comment(t, ladoRulePRA2, "PRRC_reply3", "PRRT_3", "c.ts", "ok", false, t0.Add(time.Hour))
+	f.comment(t, ladoRulePRA2, "PRRC_first3", "PRRT_3", "c.ts", "name the type", false, t0)
+	// A bot's thread is left out with its human reply, and so is a bot's
+	// comment without a thread.
+	f.comment(t, ladoRulePRB, "PRRC_bot4", "PRRT_4", "a.go", "lint says", true, t0)
+	f.comment(t, ladoRulePRB, "PRRC_human4", "PRRT_4", "a.go", "fixed", false, t0.Add(time.Minute))
+	f.comment(t, ladoRulePRB, "IC_bot", "", "", "coverage dropped", true, t0)
+	f.comment(t, ladoRulePRB, "IC_human", "", "", "please split this", false, t0)
+	f.comment(t, ladoRulePRB, "PRRC_b5", "PRRT_5", "a.go", "wrap the error", false, t0)
+	f.comment(t, ladoRuleOld, "PRRC_old", "PRRT_6", "a.go", "too old", false, t0)
+	f.comment(t, ladoRulePRX, "PRRC_x", "PRRT_7", "a.go", "other project", false, t0)
+	f.exec(t, `INSERT INTO lado_plan_requests (id, task_id, session_id, issue_snapshot_sha256, note, requested_at) VALUES
+		('req-1', 'task-a', 's', ?, 'split the parts', ?),
+		('req-2', 'task-a', 's', ?, '', ?),
+		('req-3', 'task-b', 's', ?, 'too old', ?),
+		('req-4', 'task-x', 's', ?, 'other project', ?)`,
+		strings.Repeat("b", 64), ladoProposalAt, strings.Repeat("b", 64), ladoProposalAt,
+		strings.Repeat("b", 64), since.Add(-time.Hour), strings.Repeat("b", 64), ladoProposalAt)
+
+	m, err := f.s.LadoRuleProposalMaterials(ctx, "rp", since)
+	if err != nil {
+		t.Fatalf("materials: %v", err)
+	}
+	var prs []string
+	for _, pr := range m.PRs {
+		prs = append(prs, pr.PRURL+"@"+string(pr.TaskID))
+	}
+	if want := []string{ladoRulePRA2 + "@task-a", ladoRulePRA + "@task-a", ladoRulePRB + "@task-b"}; !slices.Equal(prs, want) {
+		t.Fatalf("PRs = %v, want %v", prs, want)
+	}
+	if !m.PRs[1].LastVerifiedAt.Equal(ladoProposalAt.Add(-time.Hour)) {
+		t.Errorf("PR A last verified %v, want its latest verification", m.PRs[1].LastVerifiedAt)
+	}
+	var comments []string
+	for _, c := range m.Comments {
+		comments = append(comments, c.CommentID+"@"+string(c.TaskID))
+	}
+	want := []string{"PRRC_first3@task-a", "PRRC_kwDOzz9@task-a", "PRRC_kwDOyy2@task-a", "IC_human@task-b", "PRRC_b5@task-b"}
+	if !slices.Equal(comments, want) {
+		t.Fatalf("comments = %v, want %v", comments, want)
+	}
+	if c := m.Comments[1]; c.File != "a.go" || c.Line != 4 || c.Body != "wrap the error" || c.URL != ladoRulePRA+"#PRRC_kwDOzz9" ||
+		c.ThreadID != "PRRT_1" || !c.CreatedAt.Equal(t0) {
+		t.Errorf("first comment = %+v", c)
+	}
+	var failures []string
+	for _, fl := range m.Failures {
+		failures = append(failures, fl.PRURL+"@"+string(fl.TaskID))
+		if !json.Valid(fl.Content) || len(fl.HeadSHA) != 40 {
+			t.Errorf("failure %+v", fl)
+		}
+	}
+	if want := []string{ladoRulePRA + "@task-a", ladoRulePRB + "@task-b"}; !slices.Equal(failures, want) {
+		t.Fatalf("failures = %v, want %v", failures, want)
+	}
+	if len(m.PlanNotes) != 1 || m.PlanNotes[0].Note != "split the parts" || m.PlanNotes[0].TaskID != "task-a" {
+		t.Fatalf("plan notes = %+v", m.PlanNotes)
+	}
+
+	all, err := f.s.LadoRuleProposalMaterials(ctx, "rp", time.Time{})
+	if err != nil || len(all.PRs) != 4 || len(all.PlanNotes) != 2 {
+		t.Fatalf("materials without a window: %d PRs %d notes, %v", len(all.PRs), len(all.PlanNotes), err)
+	}
+	empty, err := f.s.LadoRuleProposalMaterials(ctx, "nothing", since)
+	if err != nil || len(empty.PRs) != 0 || empty.Comments == nil || empty.Failures == nil {
+		t.Fatalf("materials of a project without PRs = %+v, %v", empty, err)
+	}
+}
+
+func TestLadoRuleProposalInsertAndTransition(t *testing.T) {
+	f := newLadoRuleFixture(t)
+	ctx := context.Background()
+
+	p, err := f.s.InsertLadoRuleProposal(ctx, ladoRuleAddProposal("rp", "wrap-errors"), domain.LadoAuditEvent{})
+	if err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	if !strings.HasPrefix(string(p.ID), "lado-rprop-") || p.State != domain.LadoRuleProposalPending ||
+		p.Enforcement != domain.LadoEnforcementPrompt || len(p.Evidence) != 1 || len(p.Critiques) != 1 ||
+		p.RelatedRules == nil || p.DecidedAt != nil || !p.CreatedAt.Equal(ladoProposalAt) {
+		t.Fatalf("stored proposal = %+v", p)
+	}
+	if got := f.count(t, `SELECT COUNT(*) FROM lado_audit_events WHERE action = ? AND subject_kind = 'rule_proposal' AND subject_id = ?
+		AND actor = 'lado' AND json_extract(payload_json, '$.key') = 'wrap-errors'`, domain.LadoAuditRuleProposalCreated, p.ID); got != 1 {
+		t.Fatalf("created audit events = %d", got)
+	}
+
+	_, err = f.s.InsertLadoRuleProposal(ctx, ladoRuleAddProposal("rp", "wrap-errors"), domain.LadoAuditEvent{})
+	if !errors.Is(err, domain.ErrLadoRuleProposalDuplicateKey) {
+		t.Fatalf("second pending key: err = %v, want ErrLadoRuleProposalDuplicateKey", err)
+	}
+	if got := f.count(t, `SELECT COUNT(*) FROM lado_audit_events WHERE action = ?`, domain.LadoAuditRuleProposalCreated); got != 1 {
+		t.Fatalf("a refused insert left an audit event: %d", got)
+	}
+	if _, err := f.s.InsertLadoRuleProposal(ctx, ladoRuleAddProposal("other", "wrap-errors"), domain.LadoAuditEvent{}); err != nil {
+		t.Fatalf("the same key in another project: %v", err)
+	}
+	bad := ladoRuleAddProposal("rp", "bad")
+	bad.Scope = domain.LadoScopeTask
+	if _, err := f.s.InsertLadoRuleProposal(ctx, bad, domain.LadoAuditEvent{}); !errors.Is(err, domain.ErrLadoRuleProposalInvalid) {
+		t.Fatalf("task scope: err = %v", err)
+	}
+
+	got, err := f.s.LadoRuleProposal(ctx, p.ID)
+	if err != nil || got.Key != "wrap-errors" || got.Evidence[0].File != "a.go" {
+		t.Fatalf("read back = %+v, %v", got, err)
+	}
+	if _, err := f.s.LadoRuleProposal(ctx, "missing"); !errors.Is(err, domain.ErrLadoRuleProposalNotFound) {
+		t.Fatalf("missing: err = %v", err)
+	}
+
+	rejected, err := f.s.TransitionLadoRuleProposal(ctx, domain.LadoRuleProposalTransition{
+		ID: p.ID, To: domain.LadoRuleProposalRejected, Actor: "api", Reason: "too strict", At: ladoProposalAt.Add(time.Hour)})
+	if err != nil || rejected.State != domain.LadoRuleProposalRejected || rejected.DecisionReason != "too strict" ||
+		rejected.DecidedActor != "api" || rejected.DecidedAt == nil || !rejected.DecidedAt.Equal(ladoProposalAt.Add(time.Hour)) {
+		t.Fatalf("reject = %+v, %v", rejected, err)
+	}
+	_, err = f.s.TransitionLadoRuleProposal(ctx, domain.LadoRuleProposalTransition{
+		ID: p.ID, To: domain.LadoRuleProposalApproved, Actor: "api", At: ladoProposalAt.Add(2 * time.Hour)})
+	if !errors.Is(err, domain.ErrLadoRuleProposalDecided) {
+		t.Fatalf("approve a rejected proposal: err = %v, want ErrLadoRuleProposalDecided", err)
+	}
+	if got := f.count(t, `SELECT COUNT(*) FROM lado_audit_events WHERE action = ?`, domain.LadoAuditRuleProposalApproved); got != 0 {
+		t.Fatalf("a refused transition left %d audit events", got)
+	}
+	if _, err := f.s.TransitionLadoRuleProposal(ctx, domain.LadoRuleProposalTransition{
+		ID: "missing", To: domain.LadoRuleProposalRejected, Actor: "api", At: ladoProposalAt}); !errors.Is(err, domain.ErrLadoRuleProposalNotFound) {
+		t.Fatalf("missing: err = %v", err)
+	}
+	if _, err := f.s.TransitionLadoRuleProposal(ctx, domain.LadoRuleProposalTransition{
+		ID: p.ID, To: domain.LadoRuleProposalPending, Actor: "api", At: ladoProposalAt}); !errors.Is(err, domain.ErrLadoRuleProposalInvalid) {
+		t.Fatalf("to pending: err = %v", err)
+	}
+	if _, err := f.s.TransitionLadoRuleProposal(ctx, domain.LadoRuleProposalTransition{
+		ID: p.ID, To: domain.LadoRuleProposalRejected, Actor: "api", Reason: strings.Repeat("x", 501), At: ladoProposalAt}); !errors.Is(err, domain.ErrLadoRuleProposalInvalid) {
+		t.Fatalf("long reason: err = %v", err)
+	}
+	// A rejected proposal still holds its key.
+	if _, err := f.s.InsertLadoRuleProposal(ctx, ladoRuleAddProposal("rp", "wrap-errors"), domain.LadoAuditEvent{}); !errors.Is(err, domain.ErrLadoRuleProposalDuplicateKey) {
+		t.Fatalf("key of a rejected proposal: err = %v", err)
+	}
+
+	// An approved one does not.
+	q, err := f.s.InsertLadoRuleProposal(ctx, ladoRuleAddProposal("rp", "check-length"), domain.LadoAuditEvent{Actor: "lado-rules"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, err := f.s.TransitionLadoRuleProposal(ctx, domain.LadoRuleProposalTransition{
+		ID: q.ID, To: domain.LadoRuleProposalApproved, Actor: "api", RuleID: domain.LadoRuleProposalRuleID(q.ID), At: ladoProposalAt.Add(time.Hour)})
+	if err != nil || approved.RuleID != domain.LadoRuleProposalRuleID(q.ID) {
+		t.Fatalf("approve = %+v, %v", approved, err)
+	}
+	if got := f.count(t, `SELECT COUNT(*) FROM lado_audit_events WHERE action = ? AND subject_id = ?
+		AND json_extract(payload_json, '$.ruleId') = ?`, domain.LadoAuditRuleProposalApproved, q.ID, approved.RuleID); got != 1 {
+		t.Fatalf("approved audit events = %d", got)
+	}
+	if _, err := f.s.InsertLadoRuleProposal(ctx, ladoRuleAddProposal("rp", "check-length"), domain.LadoAuditEvent{}); err != nil {
+		t.Fatalf("key of an approved proposal: %v", err)
+	}
+
+	retire := domain.LadoRuleProposal{Kind: domain.LadoRuleProposalRetire, Key: domain.LadoRuleRetireKey("lado-rule-x", 2),
+		Scope: domain.LadoScopeGlobal, Name: "Old rule", TargetRuleID: "lado-rule-x", TargetVersion: 2}
+	r, err := f.s.InsertLadoRuleProposal(ctx, retire, domain.LadoAuditEvent{At: ladoProposalAt.Add(3 * time.Hour)})
+	if err != nil || r.ProjectID != "" || !r.CreatedAt.Equal(ladoProposalAt.Add(3*time.Hour)) {
+		t.Fatalf("retire = %+v, %v", r, err)
+	}
+	if _, err := f.s.TransitionLadoRuleProposal(ctx, domain.LadoRuleProposalTransition{
+		ID: r.ID, To: domain.LadoRuleProposalStale, Actor: "lado", At: ladoProposalAt.Add(4 * time.Hour)}); err != nil {
+		t.Fatalf("stale: %v", err)
+	}
+
+	list, err := f.s.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{})
+	if err != nil || len(list) != 5 || list[0].ID != r.ID {
+		t.Fatalf("list = %d (first %v), %v; want 5, newest first", len(list), list[0].ID, err)
+	}
+	pending, err := f.s.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{State: domain.LadoRuleProposalPending, ProjectID: "rp"})
+	if err != nil || len(pending) != 1 || pending[0].Key != "check-length" {
+		t.Fatalf("pending of rp = %+v, %v", pending, err)
+	}
+	limited, err := f.s.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{Limit: 2})
+	if err != nil || len(limited) != 2 {
+		t.Fatalf("limited = %d, %v", len(limited), err)
+	}
+}
+
+func TestLadoRuleProposalSettingsInTheStore(t *testing.T) {
+	f := newLadoRuleFixture(t)
+	ctx := context.Background()
+	got, err := f.s.LadoRuleProposalSettings(ctx)
+	if err != nil || got != domain.DefaultLadoRuleProposalSettings() {
+		t.Fatalf("defaults = %+v, %v", got, err)
+	}
+	on := domain.DefaultLadoRuleProposalSettings()
+	on.Enabled, on.MaxCandidates = true, 5
+	enabledAt := ladoProposalAt
+	on.EnabledAt = &enabledAt
+	if _, err := f.s.SetLadoRuleProposalSettings(ctx, on, ladoProposalAt); err != nil {
+		t.Fatal(err)
+	}
+	off := on
+	off.Enabled, off.EnabledAt = false, nil
+	stored, err := f.s.SetLadoRuleProposalSettings(ctx, off, ladoProposalAt.Add(time.Hour))
+	if err != nil || stored.Enabled || stored.EnabledAt == nil || !stored.EnabledAt.Equal(ladoProposalAt) {
+		t.Fatalf("stored = %+v, %v; want enabledAt kept", stored, err)
+	}
+	got, err = f.s.LadoRuleProposalSettings(ctx)
+	if err != nil || got.MaxCandidates != 5 || got.Enabled || got.EnabledAt == nil {
+		t.Fatalf("read back = %+v, %v", got, err)
+	}
+	bad := on
+	bad.WindowDays = 1
+	if _, err := f.s.SetLadoRuleProposalSettings(ctx, bad, ladoProposalAt); !errors.Is(err, domain.ErrLadoRuleProposalSettingsInvalid) {
+		t.Fatalf("out of range: err = %v", err)
+	}
+	// A field the stored JSON lacks reads as its default.
+	f.exec(t, `UPDATE lado_rule_proposal_settings SET settings_json = '{"enabled":true}'`)
+	if got, err := f.s.LadoRuleProposalSettings(ctx); err != nil || !got.Enabled || got.RetireAfterDays != 120 {
+		t.Fatalf("partial JSON = %+v, %v", got, err)
+	}
+}
+
+func TestLadoRuleProposalRunsInTheStore(t *testing.T) {
+	f := newLadoRuleFixture(t)
+	ctx := context.Background()
+	start := func(project string, at time.Time) domain.LadoRuleProposalRun {
+		t.Helper()
+		run, err := f.s.StartLadoRuleProposalRun(ctx, domain.LadoRuleProposalRun{ProjectID: domain.ProjectID(project),
+			Trigger: domain.LadoRuleRunSchedule, StartedAt: at})
+		if err != nil || run.State != domain.LadoRuleRunRunning || run.FinishedAt != nil || run.Refuted == nil {
+			t.Fatalf("start = %+v, %v", run, err)
+		}
+		return run
+	}
+	finish := func(run domain.LadoRuleProposalRun, state domain.LadoRuleProposalRunState, sha string, calls int, at time.Time) domain.LadoRuleProposalRun {
+		t.Helper()
+		run.State, run.SignalsSHA256, run.Calls, run.FinishedAt = state, sha, calls, &at
+		run.Refuted = []domain.LadoRuleRefutedCandidate{{Key: "k", Name: "n", Lens: domain.LadoRuleLensCheckable, Reason: "same"}}
+		stored, err := f.s.FinishLadoRuleProposalRun(ctx, run)
+		if err != nil {
+			t.Fatalf("finish: %v", err)
+		}
+		return stored
+	}
+	if _, ok, err := f.s.LastJudgedLadoRuleProposalRun(ctx, "rp"); ok || err != nil {
+		t.Fatalf("last judged without runs = %v, %v", ok, err)
+	}
+	shaDone := domain.LadoRuleSignalsSHA256([]string{"a"})
+	shaNothing := domain.LadoRuleSignalsSHA256([]string{"b"})
+	done := finish(start("rp", ladoProposalAt), domain.LadoRuleRunDone, shaDone, 4, ladoProposalAt.Add(time.Minute))
+	if len(done.Refuted) != 1 || done.Refuted[0].Lens != domain.LadoRuleLensCheckable || done.Calls != 4 {
+		t.Fatalf("done = %+v", done)
+	}
+	nothing := finish(start("rp", ladoProposalAt.Add(time.Hour)), domain.LadoRuleRunNothingToDo, shaNothing, 0, ladoProposalAt.Add(time.Hour+time.Minute))
+	finish(start("rp", ladoProposalAt.Add(2*time.Hour)), domain.LadoRuleRunFailed, domain.LadoRuleSignalsSHA256([]string{"c"}), 1,
+		ladoProposalAt.Add(2*time.Hour+time.Minute))
+	finish(start("other", ladoProposalAt.Add(3*time.Hour)), domain.LadoRuleRunDone, shaDone, 4, ladoProposalAt.Add(3*time.Hour+time.Minute))
+	last, ok, err := f.s.LastJudgedLadoRuleProposalRun(ctx, "rp")
+	if err != nil || !ok || last.ID != nothing.ID || last.SignalsSHA256 != shaNothing {
+		t.Fatalf("last judged = %+v, %v, %v; want the nothing_to_do run, not the later failed one", last, ok, err)
+	}
+
+	if _, err := f.s.FinishLadoRuleProposalRun(ctx, done); err == nil {
+		t.Fatal("a finished run finished again")
+	}
+	if _, err := f.s.FinishLadoRuleProposalRun(ctx, domain.LadoRuleProposalRun{ID: done.ID, State: domain.LadoRuleRunRunning}); err == nil {
+		t.Fatal("a run finished as running")
+	}
+
+	if n, err := f.s.CountLadoRuleProposalRunsSince(ctx, ladoProposalAt); err != nil || n != 3 {
+		t.Fatalf("runs since the first = %d, %v; want 3 that called the agent", n, err)
+	}
+	if n, err := f.s.CountLadoRuleProposalRunsSince(ctx, ladoProposalAt.Add(90*time.Minute)); err != nil || n != 2 {
+		t.Fatalf("runs since 90 minutes later = %d, %v", n, err)
+	}
+
+	if _, ok, _ := f.s.RunningLadoRuleProposalRun(ctx); ok {
+		t.Fatal("a run is running")
+	}
+	running := start("rp", ladoProposalAt.Add(4*time.Hour))
+	if got, ok, err := f.s.RunningLadoRuleProposalRun(ctx); err != nil || !ok || got.ID != running.ID {
+		t.Fatalf("running = %+v, %v, %v", got, ok, err)
+	}
+	if n, err := f.s.FailInterruptedLadoRuleProposalRuns(ctx, ladoProposalAt.Add(5*time.Hour)); err != nil || n != 1 {
+		t.Fatalf("interrupted = %d, %v", n, err)
+	}
+	failed, err := f.s.LadoRuleProposalRun(ctx, running.ID)
+	if err != nil || failed.State != domain.LadoRuleRunFailed || failed.Reason != domain.LadoRuleRunReasonInterrupted || failed.FinishedAt == nil {
+		t.Fatalf("interrupted run = %+v, %v", failed, err)
+	}
+	if last, _, _ := f.s.LastJudgedLadoRuleProposalRun(ctx, "rp"); last.ID != nothing.ID {
+		t.Fatalf("last judged after an interrupted run = %s", last.ID)
+	}
+
+	runs, err := f.s.ListLadoRuleProposalRuns(ctx, "rp", 0)
+	if err != nil || len(runs) != 4 || runs[0].ID != running.ID {
+		t.Fatalf("runs of rp = %d, %v; want 4, newest first", len(runs), err)
+	}
+	if all, err := f.s.ListLadoRuleProposalRuns(ctx, "", 2); err != nil || len(all) != 2 {
+		t.Fatalf("all runs limited = %d, %v", len(all), err)
+	}
+	if _, err := f.s.StartLadoRuleProposalRun(ctx, domain.LadoRuleProposalRun{ProjectID: "rp", Trigger: "cron", StartedAt: ladoProposalAt}); err == nil {
+		t.Fatal("an unknown trigger was accepted")
+	}
+}
+
+func TestLadoRuleProposalHitsInTheStore(t *testing.T) {
+	f := newLadoRuleFixture(t)
+	ctx := context.Background()
+	f.exec(t, `INSERT INTO lado_rules (id, builtin, protected, created_at) VALUES ('lado-rule-a', 0, 0, ?), ('lado-rule-b', 0, 0, ?)`, ladoProposalAt, ladoProposalAt)
+	if err := f.s.RecordLadoRuleProposalHits(ctx, []domain.LadoRuleID{"lado-rule-a", "lado-rule-a", "missing", "lado-rule-b"}, ladoProposalAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.RecordLadoRuleProposalHits(ctx, []domain.LadoRuleID{"lado-rule-a"}, ladoProposalAt.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.RecordLadoRuleProposalHits(ctx, []domain.LadoRuleID{"lado-rule-b"}, ladoProposalAt.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := f.s.LadoRuleProposalHits(ctx)
+	if err != nil || len(hits) != 2 {
+		t.Fatalf("hits = %+v, %v", hits, err)
+	}
+	if a := hits["lado-rule-a"]; a.HitCount != 2 || !a.LastHitAt.Equal(ladoProposalAt.Add(time.Hour)) {
+		t.Errorf("rule a = %+v", a)
+	}
+	if b := hits["lado-rule-b"]; b.HitCount != 2 || !b.LastHitAt.Equal(ladoProposalAt) {
+		t.Errorf("rule b = %+v, want the later time kept", b)
+	}
+	if err := f.s.RecordLadoRuleProposalHits(ctx, nil, time.Time{}); err != nil {
+		t.Fatalf("no rules: %v", err)
+	}
+}
