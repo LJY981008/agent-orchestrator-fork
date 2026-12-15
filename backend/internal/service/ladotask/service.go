@@ -64,6 +64,11 @@ type Store interface {
 	ListLadoPlanApprovals(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoPlanApproval, error)
 	ApproveLadoPlan(ctx context.Context, approval domain.LadoPlanApproval, proof domain.LadoPresenceProof, event domain.LadoAuditEvent, snapshot *domain.LadoPolicySnapshot, entry *domain.LadoQueueEntry) (domain.LadoPlanApproval, domain.LadoAuditEvent, error)
 	LadoPolicySnapshot(ctx context.Context, approvalID domain.LadoPlanApprovalID) (domain.LadoPolicySnapshot, bool, error)
+	// ApproveLadoPlanBundle and LadoValidApprovalWaits serve the approval of
+	// a bundle (approve_bundle.go, #141).
+	ApproveLadoPlanBundle(ctx context.Context, bundleID domain.LadoApprovalBundleID, approvals []domain.LadoBundleItemApproval,
+		proof domain.LadoPresenceProof, at time.Time, event domain.LadoAuditEvent) error
+	LadoValidApprovalWaits(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoTaskID, error)
 	// ListLadoMigrationReservations reads open migration number
 	// reservations (#128): a task's for its worker's prompt (RunInput), or
 	// every one of a project for a plan critic's open tasks.

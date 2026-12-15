@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	githubtracker "github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/github"
@@ -229,84 +230,21 @@ func (s *Service) ApprovePlan(ctx context.Context, revisionID domain.LadoPlanRev
 // approval's accepted snapshot over; the dispatcher still refuses an issue
 // that changed after it.
 func (s *Service) ApprovePlanAcceptingIssue(ctx context.Context, revisionID domain.LadoPlanRevisionID, sha256, policySHA256, acceptIssueSHA256 string, proof domain.LadoPresenceProof) (domain.LadoPlanApproval, error) {
-	if acceptIssueSHA256 != "" && !isSHA256Hex(acceptIssueSHA256) {
-		return domain.LadoPlanApproval{}, apierr.Invalid("LADO_ISSUE_SNAPSHOT_SHA_INVALID", "acceptIssueSnapshotSha256 must be a lowercase hex sha256.", nil)
-	}
-	rev, err := s.revision(ctx, revisionID)
-	if err != nil {
-		return domain.LadoPlanApproval{}, err
-	}
-	task, err := s.openTask(ctx, rev.TaskID)
-	if err != nil {
-		return domain.LadoPlanApproval{}, err
-	}
-	switch {
-	case sha256 != rev.SHA256:
-		return domain.LadoPlanApproval{}, apierr.Conflict("LADO_PLAN_CHANGED", "This is not the plan you reviewed. Open the latest plan and review it again.", nil)
-	case task.Plan.Latest.ID != rev.ID:
-		return domain.LadoPlanApproval{}, superseded()
-	case !rev.Valid():
-		return domain.LadoPlanApproval{}, apierr.Conflict("LADO_PLAN_INVALID", "This plan has problems and cannot be approved. Ask for changes first.", nil)
-	}
-	// The state shows whether the rules changed since the last approval.
-	if err := approvable(s.withPolicy(ctx, task)); err != nil {
-		return domain.LadoPlanApproval{}, err
-	}
-	if _, err := s.deps.Blobs.Get(rev.SHA256, domain.LadoPlanMaxBytes); err != nil {
-		s.deps.Log.Error("LADO could not read a pinned plan before approval", "revision", rev.ID, "err", err)
-		return domain.LadoPlanApproval{}, apierr.Conflict("LADO_PLAN_BLOB_MISSING", "The pinned copy of this plan is missing or changed on disk, so it cannot be approved.", nil)
-	}
-	snapshot, err := s.ruleSnapshot(ctx, task, rev, policySHA256)
-	if err != nil {
-		return domain.LadoPlanApproval{}, err
-	}
-	accepted, err := s.issueAcceptance(ctx, task, rev, acceptIssueSHA256)
+	prep, err := s.prepareApproval(ctx, revisionID, sha256, policySHA256, acceptIssueSHA256)
 	if err != nil {
 		return domain.LadoPlanApproval{}, err
 	}
 	now := s.deps.Clock().UTC()
-	actor := "human"
-	if proof.Dev {
-		actor = "human:dev-presence"
-	}
-	approval := domain.LadoPlanApproval{
-		ID:         domain.LadoPlanApprovalID("lado-approval-" + s.deps.NewID()),
-		RevisionID: rev.ID,
-		TaskID:     task.ID,
-		SHA256:     rev.SHA256,
-		ProofNonce: proof.Nonce,
-		ApprovedAt: now,
-		// AcceptedIssueSHA256 is the issue the developer accepted, or
-		// carried over from the same revision's newest approval.
-		AcceptedIssueSHA256: accepted.sha256,
-	}
-	entry := domain.LadoQueueEntry{
-		ID:         domain.LadoQueueEntryID("lado-queue-" + s.deps.NewID()),
-		TaskID:     task.ID,
-		ProjectID:  task.ProjectID,
-		EnqueuedAt: now,
-	}
-	fields := map[string]any{
-		"task":           task.ID,
-		"issue":          task.IssueRef,
-		"revision":       rev.Number,
-		"sha256":         rev.SHA256,
-		"issueSnapshot":  rev.IssueSnapshotSHA256,
-		"policySnapshot": snapshot.SHA256,
-		"blocking":       snapshot.Blocking,
-		"queueEntry":     entry.ID,
-		"proof":          proof.Nonce,
-		"dev":            proof.Dev,
-	}
-	accepted.audit(fields)
+	approval, entry, fields := s.approvalRecords(prep, proof, now)
 	payload, _ := json.Marshal(fields)
+	snapshot := prep.snapshot
 	snapshot.ApprovalID = approval.ID
 	approval, _, err = s.deps.Store.ApproveLadoPlan(ctx, approval, proof, domain.LadoAuditEvent{
 		At:          now,
-		Actor:       actor,
+		Actor:       presenceActor(proof),
 		Action:      "plan.approved",
 		SubjectKind: "plan_revision",
-		SubjectID:   string(rev.ID),
+		SubjectID:   string(prep.rev.ID),
 		Payload:     payload,
 	}, &snapshot, &entry)
 	switch {
@@ -318,10 +256,109 @@ func (s *Service) ApprovePlanAcceptingIssue(ctx context.Context, revisionID doma
 		// A rule the snapshot used was deleted after it was resolved.
 		return domain.LadoPlanApproval{}, rulesChanged()
 	case err != nil:
-		s.deps.Log.Error("LADO could not record a plan approval", "revision", rev.ID, "err", err)
+		s.deps.Log.Error("LADO could not record a plan approval", "revision", prep.rev.ID, "err", err)
 		return domain.LadoPlanApproval{}, apierr.Internal("LADO_PLAN_APPROVE_FAILED", "Failed to save the approval")
 	}
 	return approval, nil
+}
+
+// preparedApproval is what approving one revision checked and fixed before
+// anything is written: the revision, its task, the rule snapshot and the
+// issue acceptance.
+type preparedApproval struct {
+	task     domain.LadoTask
+	rev      domain.LadoPlanRevision
+	snapshot domain.LadoPolicySnapshot
+	accepted issueAcceptance
+}
+
+// prepareApproval runs the checks of approving one revision, in their
+// order: the sha256 the developer saw, the task's latest revision, a valid
+// plan, a task that may be approved (approvable), the pinned blob, the rules
+// the developer reviewed (ruleSnapshot) and the issue acceptance
+// (issueAcceptance). A single approval and each item of a bundle's approval
+// (ApprovePlans) take the same checks.
+func (s *Service) prepareApproval(ctx context.Context, revisionID domain.LadoPlanRevisionID, sha256, policySHA256, acceptIssueSHA256 string) (preparedApproval, error) {
+	if acceptIssueSHA256 != "" && !isSHA256Hex(acceptIssueSHA256) {
+		return preparedApproval{}, apierr.Invalid("LADO_ISSUE_SNAPSHOT_SHA_INVALID", "acceptIssueSnapshotSha256 must be a lowercase hex sha256.", nil)
+	}
+	rev, err := s.revision(ctx, revisionID)
+	if err != nil {
+		return preparedApproval{}, err
+	}
+	task, err := s.openTask(ctx, rev.TaskID)
+	if err != nil {
+		return preparedApproval{}, err
+	}
+	switch {
+	case sha256 != rev.SHA256:
+		return preparedApproval{}, apierr.Conflict("LADO_PLAN_CHANGED", "This is not the plan you reviewed. Open the latest plan and review it again.", nil)
+	case task.Plan.Latest.ID != rev.ID:
+		return preparedApproval{}, superseded()
+	case !rev.Valid():
+		return preparedApproval{}, apierr.Conflict("LADO_PLAN_INVALID", "This plan has problems and cannot be approved. Ask for changes first.", nil)
+	}
+	// The state shows whether the rules changed since the last approval.
+	if err := approvable(s.withPolicy(ctx, task)); err != nil {
+		return preparedApproval{}, err
+	}
+	if _, err := s.deps.Blobs.Get(rev.SHA256, domain.LadoPlanMaxBytes); err != nil {
+		s.deps.Log.Error("LADO could not read a pinned plan before approval", "revision", rev.ID, "err", err)
+		return preparedApproval{}, apierr.Conflict("LADO_PLAN_BLOB_MISSING", "The pinned copy of this plan is missing or changed on disk, so it cannot be approved.", nil)
+	}
+	snapshot, err := s.ruleSnapshot(ctx, task, rev, policySHA256)
+	if err != nil {
+		return preparedApproval{}, err
+	}
+	accepted, err := s.issueAcceptance(ctx, task, rev, acceptIssueSHA256)
+	if err != nil {
+		return preparedApproval{}, err
+	}
+	return preparedApproval{task: task, rev: rev, snapshot: snapshot, accepted: accepted}, nil
+}
+
+// approvalRecords makes the approval, the queue entry and the plan.approved
+// audit fields of a prepared approval at now, with proof's nonce.
+func (s *Service) approvalRecords(p preparedApproval, proof domain.LadoPresenceProof, now time.Time) (domain.LadoPlanApproval, domain.LadoQueueEntry, map[string]any) {
+	approval := domain.LadoPlanApproval{
+		ID:         domain.LadoPlanApprovalID("lado-approval-" + s.deps.NewID()),
+		RevisionID: p.rev.ID,
+		TaskID:     p.task.ID,
+		SHA256:     p.rev.SHA256,
+		ProofNonce: proof.Nonce,
+		ApprovedAt: now,
+		// AcceptedIssueSHA256 is the issue the developer accepted, or
+		// carried over from the same revision's newest approval.
+		AcceptedIssueSHA256: p.accepted.sha256,
+	}
+	entry := domain.LadoQueueEntry{
+		ID:         domain.LadoQueueEntryID("lado-queue-" + s.deps.NewID()),
+		TaskID:     p.task.ID,
+		ProjectID:  p.task.ProjectID,
+		EnqueuedAt: now,
+	}
+	fields := map[string]any{
+		"task":           p.task.ID,
+		"issue":          p.task.IssueRef,
+		"revision":       p.rev.Number,
+		"sha256":         p.rev.SHA256,
+		"issueSnapshot":  p.rev.IssueSnapshotSHA256,
+		"policySnapshot": p.snapshot.SHA256,
+		"blocking":       p.snapshot.Blocking,
+		"queueEntry":     entry.ID,
+		"proof":          proof.Nonce,
+		"dev":            proof.Dev,
+	}
+	p.accepted.audit(fields)
+	return approval, entry, fields
+}
+
+// presenceActor is the audit actor of an action a presence proof allowed.
+func presenceActor(proof domain.LadoPresenceProof) string {
+	if proof.Dev {
+		return "human:dev-presence"
+	}
+	return "human"
 }
 
 // issueAcceptance is the issue snapshot an approval accepts beyond the one
