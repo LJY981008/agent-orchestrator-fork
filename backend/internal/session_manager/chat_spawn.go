@@ -172,6 +172,8 @@ func (m *Manager) runRecordBackgroundTask(ctx context.Context, rec domain.Sessio
 		Permissions:   config.Permissions,
 		SystemPrompt:  systemPrompt,
 	}, prompt)
+	// LADO fork: a LADO background call runs under a synthetic record no
+	// session has, so it records no session usage (issue #125).
 	if m.backgroundTaskUsage != nil && !isLadoBackgroundTaskID(rec.ID) {
 		if usageErr := m.backgroundTaskUsage.RecordBackgroundTask(
 			context.WithoutCancel(ctx), rec.ID, rec.Harness, workspace,
