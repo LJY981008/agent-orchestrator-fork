@@ -188,7 +188,7 @@ func printLadoBundle(out io.Writer, res ladoBundleResponse) error {
 		}
 		lines = append(lines, "  every task waits for "+strings.Join(waits, ", "))
 	}
-	lines = append(lines, "개발자가 채팅의 승인 카드에서 승인한다. Do not say the plans are approved.")
+	lines = append(lines, "The developer approves it from the approval card in the chat. Do not say the plans are approved.")
 	_, err := fmt.Fprintln(out, strings.Join(lines, "\n"))
 	return err
 }

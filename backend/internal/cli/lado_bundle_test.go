@@ -40,7 +40,7 @@ func TestLadoBundleProposeSendsTheStagesAsTheSession(t *testing.T) {
 		t.Fatalf("body = %+v, want %+v", body, want)
 	}
 	for _, s := range []string{"lado-bundle-1", "nothing is approved", "replaces your 1 earlier",
-		"stage 2  github:o/r#150", "the issue changed", "waits for github:o/r#139", "개발자가 채팅의 승인 카드에서 승인한다"} {
+		"stage 2  github:o/r#150", "the issue changed", "waits for github:o/r#139", "The developer approves it from the approval card in the chat"} {
 		if !strings.Contains(out, s) {
 			t.Fatalf("out = %q, lacks %q", out, s)
 		}
