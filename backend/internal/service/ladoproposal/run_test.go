@@ -551,3 +551,29 @@ func mustJSON(t *testing.T, v any) string {
 	}
 	return string(data)
 }
+
+// TestRunExcludesSignalsOfOldProposals: a signal an old proposal cites stays
+// out even when newer proposals push it past the list limit, so the run asks
+// the agent nothing.
+func TestRunExcludesSignalsOfOldProposals(t *testing.T) {
+	f := newFixture(t)
+	repeatedComments(f)
+	old := domain.LadoRuleProposal{ID: "prop-old", ProjectID: testProject, Kind: domain.LadoRuleProposalAdd,
+		State: domain.LadoRuleProposalApproved, Key: "use-internal-errors", Scope: domain.LadoScopeProject,
+		ScopeID: string(testProject), Name: "old", Instruction: "old", Enforcement: domain.LadoEnforcementPrompt,
+		Evidence: []domain.LadoRuleEvidence{
+			{Kind: domain.LadoRuleEvidenceReviewComment, SignalKey: reviewKey(1, "c1")},
+			{Kind: domain.LadoRuleEvidenceReviewComment, SignalKey: reviewKey(2, "c2")},
+		}}
+	f.store.proposals = append(f.store.proposals, old)
+	for i := range domain.LadoRuleProposalListMax {
+		f.store.proposals = append(f.store.proposals, domain.LadoRuleProposal{ID: domain.LadoRuleProposalID(fmt.Sprintf("prop-%d", i)),
+			ProjectID: testProject, Kind: domain.LadoRuleProposalAdd, State: domain.LadoRuleProposalRejected, Key: fmt.Sprintf("other-%d", i)})
+	}
+
+	run := runOnce(t, f, domain.LadoRuleRunManual)
+
+	if run.State != domain.LadoRuleRunNothingToDo || run.Reason != domain.LadoRuleRunReasonTooFewPRs || f.runner.calls() != 0 {
+		t.Fatalf("run = %+v, runner calls %d; want too_few_prs and none", run, f.runner.calls())
+	}
+}

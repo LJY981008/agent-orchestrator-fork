@@ -95,7 +95,7 @@ func (s *Service) proposeRetires(ctx context.Context, settings domain.LadoRulePr
 func (s *Service) heldRetireKeys(ctx context.Context) (map[string]bool, error) {
 	held := map[string]bool{}
 	for _, state := range []domain.LadoRuleProposalState{domain.LadoRuleProposalPending, domain.LadoRuleProposalRejected} {
-		proposals, err := s.deps.Store.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{State: state})
+		proposals, err := s.deps.Store.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{State: state, All: true})
 		if err != nil {
 			return nil, errors.Errorf("list the %s rule proposals: %w", state, err)
 		}
@@ -115,7 +115,7 @@ func (s *Service) heldRetireKeys(ctx context.Context) (map[string]bool, error) {
 func (s *Service) settleRetires(ctx context.Context) (int, error) {
 	s.decideMu.Lock()
 	defer s.decideMu.Unlock()
-	proposals, err := s.deps.Store.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{State: domain.LadoRuleProposalPending})
+	proposals, err := s.deps.Store.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{State: domain.LadoRuleProposalPending, All: true})
 	if err != nil {
 		return 0, errors.Errorf("list the pending rule proposals: %w", err)
 	}

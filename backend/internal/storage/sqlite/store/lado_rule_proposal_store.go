@@ -201,7 +201,7 @@ func (s *Store) ListLadoRuleProposals(ctx context.Context, filter domain.LadoRul
 	rows, err := s.qr.ListLadoRuleProposals(ctx, gen.ListLadoRuleProposalsParams{
 		State:     string(filter.State),
 		ProjectID: string(filter.ProjectID),
-		RowLimit:  int64(ladoRuleListLimit(filter.Limit)),
+		RowLimit:  int64(ladoRuleProposalListLimit(filter)),
 	})
 	if err != nil {
 		return nil, errors.Errorf("list LADO rule proposals: %w", err)
@@ -673,6 +673,16 @@ func ladoRuleProposalAudit(ev domain.LadoAuditEvent, id domain.LadoRuleProposalI
 	return ev
 }
 
+// ladoRuleProposalListLimit is the filter's limit; All has none.
+func ladoRuleProposalListLimit(filter domain.LadoRuleProposalFilter) int {
+	if filter.All {
+		// SQLite reads a negative LIMIT as none.
+		return -1
+	}
+	return ladoRuleListLimit(filter.Limit)
+}
+
+// ladoRuleListLimit is limit within 1..LadoRuleProposalListMax; 0 is the most.
 func ladoRuleListLimit(limit int) int {
 	if limit <= 0 || limit > domain.LadoRuleProposalListMax {
 		return domain.LadoRuleProposalListMax

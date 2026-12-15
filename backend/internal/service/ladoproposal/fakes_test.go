@@ -124,6 +124,13 @@ func (f *fakeStore) ListLadoRuleProposals(_ context.Context, filter domain.LadoR
 			out = append(out, p)
 		}
 	}
+	// The store's limit, so a check that misses old proposals fails here too.
+	if limit := filter.Limit; !filter.All {
+		if limit <= 0 || limit > domain.LadoRuleProposalListMax {
+			limit = domain.LadoRuleProposalListMax
+		}
+		out = out[:min(limit, len(out))]
+	}
 	return out, nil
 }
 

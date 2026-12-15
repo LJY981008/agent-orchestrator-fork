@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -527,5 +528,29 @@ func TestLadoRuleProposalMaterialsLeaveOutAOReviewer(t *testing.T) {
 	}
 	if want := []string{"PRRC_human2"}; !slices.Equal(ids, want) {
 		t.Fatalf("comments = %v, want only the person's thread %v", ids, want)
+	}
+}
+
+// TestListLadoRuleProposalsAllPastTheLimit: the API's list stops at
+// LadoRuleProposalListMax, newest first; All reads the older ones too, which
+// the service's checks need.
+func TestListLadoRuleProposalsAllPastTheLimit(t *testing.T) {
+	f := newLadoRuleFixture(t)
+	ctx := context.Background()
+	n := domain.LadoRuleProposalListMax + 1
+	for i := range n {
+		p := ladoRuleAddProposal("rp", fmt.Sprintf("key-%03d", i))
+		p.CreatedAt = ladoProposalAt.Add(time.Duration(i) * time.Minute)
+		if _, err := f.s.InsertLadoRuleProposal(ctx, p, domain.LadoAuditEvent{}); err != nil {
+			t.Fatalf("insert %d: %v", i, err)
+		}
+	}
+	limited, err := f.s.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{ProjectID: "rp"})
+	if err != nil || len(limited) != domain.LadoRuleProposalListMax || limited[0].Key != fmt.Sprintf("key-%03d", n-1) {
+		t.Fatalf("limited list: %d proposals, %v", len(limited), err)
+	}
+	all, err := f.s.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{ProjectID: "rp", All: true})
+	if err != nil || len(all) != n || all[n-1].Key != "key-000" {
+		t.Fatalf("all: %d proposals, %v; want %d with the oldest last", len(all), err, n)
 	}
 }

@@ -93,7 +93,7 @@ func (s *Service) work(ctx context.Context, run *domain.LadoRuleProposalRun) err
 	if err != nil {
 		return errors.Errorf("read the rule proposal materials: %w", err)
 	}
-	proposals, err := s.deps.Store.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{ProjectID: run.ProjectID})
+	proposals, err := s.deps.Store.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{ProjectID: run.ProjectID, All: true})
 	if err != nil {
 		return errors.Errorf("list the rule proposals: %w", err)
 	}

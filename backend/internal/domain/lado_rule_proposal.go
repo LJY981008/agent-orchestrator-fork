@@ -492,6 +492,10 @@ type LadoRuleProposalFilter struct {
 	ProjectID ProjectID
 	// Limit is at most LadoRuleProposalListMax; 0 means that much.
 	Limit int
+	// All reads every matching proposal, past LadoRuleProposalListMax. The
+	// service's own checks use it (cited signals, taken keys, open retire
+	// keys), so an old proposal is never missed; the API's list never does.
+	All bool
 }
 
 // LadoRuleProposalTransition moves a pending proposal to a final state.
