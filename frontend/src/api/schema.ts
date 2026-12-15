@@ -2784,6 +2784,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/approval-bundles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List an orchestrator's open approval bundles and those decided in the last 24 hours, newest first, each item read again: whether its revision is still the latest, may be approved now and whether its issue changed */
+        get: operations["listLadoApprovalBundles"];
+        put?: never;
+        /** Propose an approval bundle: the order in which the developer may approve several tasks' latest plans, as stages, and tasks outside it to wait for. Only a live Chat orchestrator of a project in LADO mode may propose (403 LADO_BUNDLE_NOT_ORCHESTRATOR, 409 LADO_BUNDLE_TERMINAL_ORCHESTRATOR, 409 LADO_BUNDLE_NOT_LADO_PROJECT); each task's latest plan must be approvable now (409 LADO_BUNDLE_TASK_NOT_APPROVABLE). Proposing approves and queues nothing and replaces the orchestrator's open proposal */
+        post: operations["proposeLadoApprovalBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/approval-bundles/{bundleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one approval bundle with its items read again */
+        get: operations["getLadoApprovalBundle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/approval-bundles/{bundleId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve the items the developer keeps of an open bundle with one human-presence proof from the AO desktop app (action plan.bundle_approve, subject the bundle id): all of them or none. Each item takes the checks of a single plan approval; a task waits for the after tasks and the tasks of every earlier stage of the bundle, left out or not, minus dropWaits. 409 LADO_BUNDLE_NOT_PROPOSED, 400 LADO_BUNDLE_ITEM_UNKNOWN or LADO_BUNDLE_WAIT_UNKNOWN for a choice outside the bundle, 409 LADO_BUNDLE_WAIT_CYCLE when the waits would loop through another bundle's approval */
+        post: operations["approveLadoApprovalBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/approval-bundles/{bundleId}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss an open approval bundle; nothing is approved. 409 LADO_BUNDLE_NOT_PROPOSED once it was decided */
+        post: operations["dismissLadoApprovalBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/asks/answer": {
         parameters: {
             query?: never;
@@ -9714,6 +9783,21 @@ export interface components {
             connector: components["schemas"]["ConnectorResponse"];
             proposal: components["schemas"]["ConnectorProposalResponse"];
         };
+        ApproveLadoApprovalBundleItemRequest: {
+            /** @description The project's effective rules sha256 as the effective read answered it. */
+            policySha256: string;
+            revisionId: string;
+            /** @description The revision's sha256 as the plan read answered it. */
+            sha256: string;
+            /** @description The stage the developer chose for the item. */
+            stage: number;
+        };
+        ApproveLadoApprovalBundleRequest: {
+            /** @description Task ids the developer stops waiting for: after tasks or tasks of the bundle. Every other wait stays, even one on an item left out. */
+            dropWaits?: string[];
+            /** @description The items the developer keeps, each an item of the bundle at most once. */
+            items: components["schemas"]["ApproveLadoApprovalBundleItemRequest"][];
+        };
         ApproveLadoIntegrationPR: {
             /** @description The head record's confirm codes the developer acknowledged, from the dry run's confirm. A dry run needs none. */
             acknowledge?: string[];
@@ -12113,6 +12197,16 @@ export interface components {
         CreateConversationSideChatResponse: {
             side: components["schemas"]["SideConversation"];
         };
+        CreateLadoApprovalBundleRequest: {
+            /** @description Tasks outside the bundle, such as ones already running, that every task of the bundle waits for. At most 20. */
+            after?: string[];
+            /** @description Why this order, at most 2000 characters; the approval card shows it. */
+            note?: string;
+            /** @description The orchestrator proposing (AO_SESSION_ID); it must be a live Chat orchestrator of a project in LADO mode. */
+            sessionId: string;
+            /** @description The tasks of each stage, stage 1 first: task ids (lado-task-…), issue numbers (#141 or 141) or canonical issue ids of the orchestrator's project. A task of stage k starts only after every task of the earlier stages merged. At most 20 tasks. */
+            stages: string[][];
+        };
         CreateLadoConnectionRequest: {
             /** @description Directory to clone into, or for new_workspace the directory to create the workspace folder in. */
             destinationParent?: string;
@@ -12781,6 +12875,77 @@ export interface components {
              * @description Cents for a cost, a count for compactions, minutes for a stall, the reset's Unix seconds for limited, the failed resolve workers in a row for conflict_unresolved.
              */
             value: number;
+        };
+        LadoApprovalBundleApprovalResponse: {
+            approvalId: string;
+            revisionId: string;
+            taskId: string;
+            /** @description The tasks that must merge before the task starts. */
+            waitsFor: string[];
+        };
+        LadoApprovalBundleApproveResponse: {
+            approvals: components["schemas"]["LadoApprovalBundleApprovalResponse"][];
+            bundle: components["schemas"]["LadoApprovalBundleResponse"];
+        };
+        LadoApprovalBundleItemResponse: {
+            /** @description The item may be approved now. */
+            approvable: boolean;
+            /** @description The approval an approved bundle gave the item; omitted for an item the developer left out. */
+            approvalId?: string;
+            /** @description The pinned revision is still the task's latest. */
+            current: boolean;
+            /** @description The task's canonical issue id. */
+            issue?: string;
+            /** @description The issue reads otherwise than the plan expects; approving the item anyway sends the task back to review when it would start. */
+            issueChanged: boolean;
+            /** @description How many parts the plan splits into; 0 for one worker. */
+            parts: number;
+            position: number;
+            /** @description The plan revision the proposal pinned. */
+            revisionId: string;
+            revisionNumber: number;
+            /** @description The plan's risk level (low, medium or high). */
+            risk?: string;
+            /** @description The pinned revision's sha256. */
+            sha256: string;
+            stage: number;
+            taskId: string;
+            /** @description The task's derived state, as a task read answers it. */
+            taskState?: string;
+            title?: string;
+        };
+        LadoApprovalBundleListResponse: {
+            bundles: components["schemas"]["LadoApprovalBundleResponse"][];
+        };
+        LadoApprovalBundleResponse: {
+            after: components["schemas"]["LadoApprovalBundleTaskResponse"][];
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When it was approved, dismissed or replaced.
+             */
+            decidedAt?: null | string;
+            id: string;
+            items: components["schemas"]["LadoApprovalBundleItemResponse"][];
+            note?: string;
+            /** @description The orchestrator that proposed it, as it named itself. */
+            orchestratorSessionId: string;
+            projectId: string;
+            /** @enum {string} */
+            state: "proposed" | "approved" | "dismissed" | "superseded";
+            /** @description The newer proposal of the same orchestrator that replaced it. */
+            supersededBy?: string;
+            /** @description How many earlier proposals of the orchestrator this one replaced. */
+            supersededCount: number;
+        };
+        LadoApprovalBundleTaskResponse: {
+            /** @description The task's canonical issue id. */
+            issue?: string;
+            /** @description The task's derived state, as a task read answers it. */
+            state?: string;
+            taskId: string;
+            title?: string;
         };
         LadoApprovedRulesResponse: {
             /** @description The setup warnings accepted at the approval. */
@@ -14546,7 +14711,7 @@ export interface components {
              * @description Why the entry waits, needs review or is blocked, for the app to translate.
              * @enum {string}
              */
-            reason?: "rules_changed" | "issue_edited" | "plan_superseded" | "blocking_snapshot" | "base_ref_mismatch" | "agent_unsupported" | "slot_global" | "slot_project" | "slot_workers" | "memory_tight" | "disk_low" | "paths_overlap" | "issue_unreadable" | "retry" | "lado_mode_off" | "run_live" | "account_limited" | "agent_unavailable";
+            reason?: "rules_changed" | "issue_edited" | "plan_superseded" | "blocking_snapshot" | "base_ref_mismatch" | "agent_unsupported" | "slot_global" | "slot_project" | "slot_workers" | "memory_tight" | "disk_low" | "paths_overlap" | "issue_unreadable" | "retry" | "lado_mode_off" | "run_live" | "account_limited" | "agent_unavailable" | "predecessors" | "predecessor_failed" | "wait_cycle";
             /**
              * @description Derived entry state. The queue lists open entries: queued, waiting (reason says why) and dispatching, while LADO starts the worker.
              * @enum {string}
@@ -14555,7 +14720,7 @@ export interface components {
             taskId: string;
             /** @description The issue's title as LADO last read it. */
             title: string;
-            /** @description What the entry waits for where its reason names something: the issue of the other task whose live run may touch the same files, for paths_overlap. */
+            /** @description What the entry waits for where its reason names something: the issue of the other task whose live run may touch the same files, for paths_overlap; the issue of the first task it waits for that has not merged, for predecessors (issue #141). */
             waitingDetail?: string;
         };
         LadoQueueResponse: {
@@ -15723,10 +15888,10 @@ export interface components {
              * @description Why the entry waits, needs review or is blocked.
              * @enum {string}
              */
-            reason?: "rules_changed" | "issue_edited" | "plan_superseded" | "blocking_snapshot" | "base_ref_mismatch" | "agent_unsupported" | "slot_global" | "slot_project" | "slot_workers" | "memory_tight" | "disk_low" | "paths_overlap" | "issue_unreadable" | "retry" | "lado_mode_off" | "run_live" | "account_limited" | "agent_unavailable";
+            reason?: "rules_changed" | "issue_edited" | "plan_superseded" | "blocking_snapshot" | "base_ref_mismatch" | "agent_unsupported" | "slot_global" | "slot_project" | "slot_workers" | "memory_tight" | "disk_low" | "paths_overlap" | "issue_unreadable" | "retry" | "lado_mode_off" | "run_live" | "account_limited" | "agent_unavailable" | "predecessors" | "predecessor_failed" | "wait_cycle";
             /** @enum {string} */
             state: "queued" | "waiting" | "dispatching" | "running_parts" | "dispatched" | "failed" | "review_required" | "blocked" | "superseded" | "cancelled";
-            /** @description The issue of the other task whose live run may touch the same files, for paths_overlap. */
+            /** @description The issue of the other task whose live run may touch the same files, for paths_overlap; the issue of the first task it waits for that has not merged, for predecessors. */
             waitingDetail?: string;
         };
         LadoTaskResponse: {
@@ -15763,10 +15928,10 @@ export interface components {
              */
             state: "draft" | "planned" | "review_required" | "blocked" | "approved" | "queued" | "dispatching" | "running" | "validating" | "integration_pending" | "integrating" | "failed" | "completed" | "cancelled" | "closed_unmerged";
             /**
-             * @description Why the task needs review, is blocked or failed, or what its queued plan waits for; reported_pr_untracked for running while the worker reported a pull request its session does not track, and for validating while LADO still tries to track one before an approval; for validating, pr_missing while a repository the task is expected to open a pull request in has none yet (a workspace task across repositories), conflict_unresolved when LADO's resolve workers could not resolve the open PR, resolving while one takes the base into it, merge_conflict while the PR conflicts with its base and base_overlap when the base moved under the head with a change to the same paths, all four before an approval; else verifying while LADO has not verified the head yet, checks_with_review while its checks wait and LADO's AO review of it runs alongside (#107), else the code of the verification item that fails or waits; status_not_posted for integrating while LADO could not post the lado/integration status; merged_without_approval for completed when the merged head had no integration approval. For the app to translate.
+             * @description Why the task needs review, is blocked or failed, or what its queued plan waits for; reported_pr_untracked for running while the worker reported a pull request its session does not track, and for validating while LADO still tries to track one before an approval; for validating, pr_missing while a repository the task is expected to open a pull request in has none yet (a workspace task across repositories), conflict_unresolved when LADO's resolve workers could not resolve the open PR, resolving while one takes the base into it, merge_conflict while the PR conflicts with its base and base_overlap when the base moved under the head with a change to the same paths, all four before an approval; else verifying while LADO has not verified the head yet, checks_with_review while its checks wait and LADO's AO review of it runs alongside (#107), else the code of the verification item that fails or waits; status_not_posted for integrating while LADO could not post the lado/integration status; merged_without_approval for completed when the merged head had no integration approval. For a queued task, predecessors while the tasks its approval waits for have not merged (issue #141); predecessor_failed and wait_cycle for review_required when one of them ended without merging or the waits loop. For the app to translate.
              * @enum {string}
              */
-            stateReason?: "rules_changed" | "issue_edited" | "plan_superseded" | "approved_before_queue" | "blocking_snapshot" | "base_ref_mismatch" | "agent_unsupported" | "attempts_exhausted" | "timed_out" | "ended_without_pr" | "reported_pr_untracked" | "slot_global" | "slot_project" | "slot_workers" | "memory_tight" | "disk_low" | "paths_overlap" | "issue_unreadable" | "retry" | "lado_mode_off" | "run_live" | "account_limited" | "agent_unavailable" | "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved" | "pr_missing" | "checks_with_review";
+            stateReason?: "rules_changed" | "issue_edited" | "plan_superseded" | "approved_before_queue" | "blocking_snapshot" | "base_ref_mismatch" | "agent_unsupported" | "attempts_exhausted" | "timed_out" | "ended_without_pr" | "reported_pr_untracked" | "slot_global" | "slot_project" | "slot_workers" | "memory_tight" | "disk_low" | "paths_overlap" | "issue_unreadable" | "retry" | "lado_mode_off" | "run_live" | "account_limited" | "agent_unavailable" | "predecessors" | "predecessor_failed" | "wait_cycle" | "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved" | "pr_missing" | "checks_with_review";
         };
         LadoTaskTimelineResponse: {
             approvals: number;
@@ -29672,6 +29837,336 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    listLadoApprovalBundles: {
+        parameters: {
+            query?: {
+                /** @description The orchestrator session whose bundles to list. */
+                sessionId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoApprovalBundleListResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    proposeLadoApprovalBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLadoApprovalBundleRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoApprovalBundleResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoApprovalBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Approval bundle id (lado-bundle-…). */
+                bundleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoApprovalBundleResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    approveLadoApprovalBundle: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the AO desktop app over the method, path and body. */
+                "X-LADO-Presence"?: string;
+            };
+            path: {
+                /** @description Approval bundle id (lado-bundle-…). */
+                bundleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveLadoApprovalBundleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoApprovalBundleApproveResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    dismissLadoApprovalBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Approval bundle id (lado-bundle-…). */
+                bundleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoApprovalBundleResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -24,6 +24,7 @@ import {
 	LADO_CEILING_MODES,
 	LADO_PRESENCE_ADOPT_SETUP_CHANNEL,
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
+	LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
@@ -35,16 +36,21 @@ import {
 	LADO_PRESENCE_CHANGE_SETUP_CHANNEL,
 	LADO_PRESENCE_RESTORE_SETUP_CHANNEL,
 	LADO_PRESENCE_SET_LADO_MODE_CHANNEL,
+	ladoBundleWaits,
 	type LadoCeilingMode,
 	type LadoPresenceAdoptSetupResult,
 	type LadoPresenceApplyDbChangesResult,
 	type LadoPresenceApproval,
+	type LadoPresenceApproveBundleRequest,
+	type LadoPresenceApproveBundleResult,
 	type LadoPresenceApproveResult,
 	type LadoPresenceAutomationAccess,
 	type LadoPresenceAutomationAccessResult,
 	type LadoPresenceAutomationAllowance,
 	type LadoPresenceAutomationAllowanceKind,
 	type LadoPresenceAutomationAllowancesResult,
+	type LadoPresenceBundleApproval,
+	type LadoPresenceBundleItemChoice,
 	type LadoPresenceCheckCommand,
 	type LadoPresenceChecksResult,
 	type LadoPresenceClaudeChromeResult,
@@ -94,6 +100,12 @@ const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/;
 // AO's session ids take the project's prefix and the same alphabet.
 const SESSION_ID = PROJECT_ID;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
+// An approval bundle id (#141) and a task id, as the daemon writes them.
+const BUNDLE_ID = /^lado-bundle-[A-Za-z0-9_-]{1,128}$/;
+const TASK_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const MAX_BUNDLE_ITEMS = 20;
+// The after tasks (at most 20) and the bundle's own tasks (at most 20).
+const MAX_BUNDLE_WAITS = 40;
 // The rules whose change needs the human (docs/LJY-PRD/HARNESS.md §14).
 const CEILING_RULE_ID = "agent.permission.ceiling";
 const PROTECTED_PATHS_RULE_ID = "paths.protected";
@@ -203,6 +215,18 @@ type PlanSubject = {
 };
 // What the task's rules give right now, from LadoEffectiveResponse.
 type RulesSubject = { sha256: string; on: number; ceiling: LadoCeilingMode; blocking: number };
+type BundleItem = {
+	position: number;
+	stage: number;
+	taskId: string;
+	revisionId: string;
+	sha256: string;
+	issue: string;
+	risk: string;
+	issueChanged: boolean;
+};
+type BundleTask = { taskId: string; issue: string };
+type BundleSubject = { id: string; state: string; supersededCount: number; items: BundleItem[]; after: BundleTask[] };
 // The permission ceiling as the daemon has it, from LadoRuleDetailResponse.
 type CeilingSubject = { rule: LadoPresenceRule; version: number; mode: LadoCeilingMode | null };
 type SetupTool = (typeof SETUP_TOOLS)[number];
@@ -405,6 +429,7 @@ export function registerLadoPresenceIpc(deps: LadoPresenceDeps): void {
 	handle(LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL, applyDbChanges, "Applying the database changes failed.");
 	handle(LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL, changeAutomationAllowances, "The automation's allowances change failed.");
 	handle(LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL, changeAutomationAccess, "The automation's access change failed.");
+	handle(LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL, approveBundle, "The bundle approval failed.");
 }
 
 async function approvePlan(
@@ -1356,6 +1381,218 @@ async function changeAutomationAccess(
 	const changed = automationAccess(sent.body, automationId);
 	if (!changed) return failure(ANSWER_UNREADABLE, "The access was changed, but the AO daemon's answer could not be read.");
 	return { status: "changed", view: changed };
+}
+
+// An approval bundle an orchestrator proposed (#141): the renderer names the
+// bundle, the items the developer keeps with their stages and the waits the
+// developer releases. Main reads the bundle from the daemon and refuses a
+// choice outside it before asking, reads each item's plan and rules hashes
+// from the daemon itself (the renderer's are never signed), shows each
+// item's waits over the whole bundle, and signs one approval of all of them.
+async function approveBundle(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceApproveBundleResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can ask for an approval.");
+	}
+	const request = bundleRequest(input);
+	if (!request) return failure("LADO_BUNDLE_INVALID", "Invalid approval bundle choice.");
+	const bundlePath = `/api/v1/lado/approval-bundles/${encodeURIComponent(request.bundleId)}`;
+	const read = await callDaemon(deps, bundlePath, { method: "GET", headers: { accept: "application/json" } });
+	if (!read.ok) return read.failure;
+	const bundle = bundleSubject(read.body, request.bundleId);
+	if (!bundle) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this bundle could not be read.");
+	if (bundle.state !== "proposed") {
+		return failure("LADO_BUNDLE_NOT_PROPOSED", "This bundle was already approved, dismissed or replaced by a newer proposal.");
+	}
+	// The renderer may only keep, move and release what the bundle names: it
+	// can add no item and release no wait of its own.
+	const byRevision = new Map(bundle.items.map((item) => [item.revisionId, item]));
+	for (const choice of request.items) {
+		if (!byRevision.has(choice.revisionId)) {
+			return failure("LADO_BUNDLE_ITEM_UNKNOWN", "Approve only the bundle's own items, each once.", { revisionId: choice.revisionId });
+		}
+	}
+	const known = new Set([...bundle.after.map((task) => task.taskId), ...bundle.items.map((item) => item.taskId)]);
+	for (const task of request.dropWaits) {
+		if (!known.has(task)) return failure("LADO_BUNDLE_WAIT_UNKNOWN", "Release only the waits the bundle names.", { taskId: task });
+	}
+	const subjects: { choice: LadoPresenceBundleItemChoice; item: BundleItem; plan: PlanSubject; rules: RulesSubject }[] = [];
+	for (const choice of request.items) {
+		const item = byRevision.get(choice.revisionId) as BundleItem;
+		const planRead = await callDaemon(deps, `/api/v1/lado/plans/${encodeURIComponent(choice.revisionId)}`, {
+			method: "GET",
+			headers: { accept: "application/json" },
+		});
+		if (!planRead.ok) return planRead.failure;
+		const plan = planSubject(planRead.body, choice.revisionId);
+		if (!plan || plan.taskId !== item.taskId || plan.sha256 !== item.sha256) {
+			return failure(ANSWER_UNREADABLE, "The AO daemon's answer about a plan of this bundle could not be read.", { revisionId: choice.revisionId });
+		}
+		if (!plan.latest) {
+			return failure("LADO_PLAN_SUPERSEDED", "A newer version of a plan in this bundle exists. Ask the orchestrator to propose again.", {
+				revisionId: choice.revisionId,
+				taskId: item.taskId,
+			});
+		}
+		if (!plan.valid) {
+			return failure("LADO_PLAN_INVALID", "A plan in this bundle has problems and cannot be approved.", {
+				revisionId: choice.revisionId,
+				taskId: item.taskId,
+			});
+		}
+		const effective = await callDaemon(deps, `/api/v1/lado/effective?taskId=${encodeURIComponent(item.taskId)}`, {
+			method: "GET",
+			headers: { accept: "application/json" },
+		});
+		if (!effective.ok) return effective.failure;
+		const rules = rulesSubject(effective.body, item.taskId);
+		if (!rules) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about a task's rules could not be read.", { taskId: item.taskId });
+		subjects.push({ choice, item, plan, rules });
+	}
+	const waits = ladoBundleWaits(bundle.items, bundle.after.map((task) => task.taskId), request.items, request.dropWaits);
+	const t = await translator(deps);
+	const label = bundleTaskLabels(bundle);
+	const order = subjects
+		.map((subject, i) => ({ ...subject, waits: waits[i] ?? [] }))
+		.sort((a, b) => a.choice.stage - b.choice.stage || a.item.position - b.item.position);
+	const sections: string[] = [];
+	if (bundle.supersededCount > 0) sections.push(t("lado.presence.bundle.superseded", { count: bundle.supersededCount }));
+	for (const one of order) {
+		sections.push(
+			[
+				t("lado.presence.bundle.item", {
+					stage: one.choice.stage,
+					issue: one.plan.issue,
+					task: one.plan.title,
+					revision: one.plan.revision,
+					risk: one.item.risk || "—",
+					sha: one.plan.sha256.slice(0, 12),
+				}),
+				one.waits.length > 0
+					? t("lado.presence.bundle.waits", { tasks: one.waits.map(label).join(", ") })
+					: t("lado.presence.bundle.noWaits"),
+				...(one.item.issueChanged ? [t("lado.presence.bundle.issueChanged")] : []),
+			].join("\n"),
+		);
+	}
+	if (request.dropWaits.length > 0) sections.push(t("lado.presence.bundle.released", { tasks: request.dropWaits.map(label).join(", ") }));
+	// One line for the rules when every task reads the same snapshot, as they
+	// do within one project; one per hash otherwise.
+	const rules = [...new Map(subjects.map((subject) => [subject.rules.sha256, subject.rules])).values()];
+	sections.push(
+		rules
+			.flatMap((one) => [
+				t("lado.presence.approveRules", { on: one.on, ceiling: t(MODE_KEYS[one.ceiling]), sha: one.sha256.slice(0, 12) }),
+				...(one.blocking > 0 ? [t("lado.presence.approveRulesBlocking", { blocking: one.blocking })] : []),
+			])
+			.join("\n"),
+	);
+	sections.push(t("lado.presence.bundle.footer"));
+	const count = subjects.length;
+	if (!(await confirm(deps, t, t("lado.presence.bundle.title", { count }), sections.join("\n\n"), t("lado.presence.bundle.approve", { count })))) {
+		return { status: "cancelled" };
+	}
+
+	const approvePath = `${bundlePath}/approve`;
+	// The daemon checks the proof against exactly these bytes: the hashes it
+	// answered main, the stages and releases the developer confirmed.
+	const body = JSON.stringify({
+		items: subjects.map((subject) => ({
+			revisionId: subject.choice.revisionId,
+			sha256: subject.plan.sha256,
+			policySha256: subject.rules.sha256,
+			stage: subject.choice.stage,
+		})),
+		dropWaits: request.dropWaits,
+	});
+	const sent = await callDaemon(deps, approvePath, signed(deps, "POST", approvePath, body));
+	if (!sent.ok) return sent.failure;
+	const approval = record(sent.body);
+	if (!approval || !record(approval.bundle) || !Array.isArray(approval.approvals)) {
+		return failure(ANSWER_UNREADABLE, "The approval was sent, but the AO daemon's answer could not be read.");
+	}
+	return { status: "approved", approval: approval as LadoPresenceBundleApproval };
+}
+
+// The renderer's choice: a bundle id, 1 to 20 items each once with a stage
+// from 1 to 20, and at most 40 released waits. Anything else it sends is
+// ignored.
+function bundleRequest(input: unknown): LadoPresenceApproveBundleRequest | null {
+	const value = record(input);
+	const bundleId = value?.bundleId;
+	const items = value?.items;
+	const dropWaits = value?.dropWaits ?? [];
+	if (typeof bundleId !== "string" || !BUNDLE_ID.test(bundleId) || !Array.isArray(items) || !Array.isArray(dropWaits)) return null;
+	if (items.length === 0 || items.length > MAX_BUNDLE_ITEMS || dropWaits.length > MAX_BUNDLE_WAITS) return null;
+	const choices: LadoPresenceBundleItemChoice[] = [];
+	for (const raw of items) {
+		const item = record(raw);
+		const revisionId = item?.revisionId;
+		const stage = item?.stage;
+		if (typeof revisionId !== "string" || !REVISION_ID.test(revisionId)) return null;
+		if (typeof stage !== "number" || !Number.isInteger(stage) || stage < 1 || stage > MAX_BUNDLE_ITEMS) return null;
+		if (choices.some((choice) => choice.revisionId === revisionId)) return null;
+		choices.push({ revisionId, stage });
+	}
+	const drops: string[] = [];
+	for (const task of dropWaits) {
+		if (typeof task !== "string" || !TASK_ID.test(task)) return null;
+		if (!drops.includes(task)) drops.push(task);
+	}
+	return { bundleId, items: choices, dropWaits: drops };
+}
+
+// The bundle as the confirmation and the subset checks read it, from
+// LadoApprovalBundleResponse.
+function bundleSubject(body: unknown, bundleId: string): BundleSubject | null {
+	const bundle = record(body);
+	if (!bundle || bundle.id !== bundleId || typeof bundle.state !== "string" || !Array.isArray(bundle.items) || !Array.isArray(bundle.after)) {
+		return null;
+	}
+	const items: BundleItem[] = [];
+	for (const raw of bundle.items) {
+		const item = record(raw);
+		const { position, stage, taskId, revisionId, sha256, risk, issueChanged } = item ?? {};
+		if (
+			typeof position !== "number" ||
+			typeof stage !== "number" ||
+			typeof taskId !== "string" ||
+			taskId === "" ||
+			typeof revisionId !== "string" ||
+			typeof sha256 !== "string" ||
+			!SHA256_HEX.test(sha256)
+		) {
+			return null;
+		}
+		items.push({
+			position,
+			stage,
+			taskId,
+			revisionId,
+			sha256,
+			issue: oneLine(text(item?.issue) ?? ""),
+			risk: oneLine(typeof risk === "string" ? risk : ""),
+			issueChanged: issueChanged === true,
+		});
+	}
+	const after: BundleTask[] = [];
+	for (const raw of bundle.after) {
+		const task = record(raw);
+		if (typeof task?.taskId !== "string" || task.taskId === "") return null;
+		after.push({ taskId: task.taskId, issue: oneLine(text(task.issue) ?? "") });
+	}
+	const supersededCount = typeof bundle.supersededCount === "number" ? bundle.supersededCount : 0;
+	return { id: bundleId, state: bundle.state, supersededCount, items, after };
+}
+
+// A task the confirmation names: its issue, or its id without one.
+function bundleTaskLabels(bundle: BundleSubject): (taskId: string) => string {
+	const issues = new Map<string, string>();
+	for (const task of [...bundle.after, ...bundle.items]) if (task.issue) issues.set(task.taskId, task.issue);
+	return (taskId) => issues.get(taskId) ?? oneLine(taskId);
 }
 
 // A request carrying a fresh proof. Signed after the confirmation, which can

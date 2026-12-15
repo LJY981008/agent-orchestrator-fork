@@ -204,6 +204,16 @@ const KEYS = [
 	"lado.presence.automationAccess.detail",
 	"lado.presence.automationAccess.warning",
 	"lado.presence.automationAccess.confirm",
+	// LADO fork: approving an approval bundle from the chat card (#141).
+	"lado.presence.bundle.title",
+	"lado.presence.bundle.item",
+	"lado.presence.bundle.waits",
+	"lado.presence.bundle.noWaits",
+	"lado.presence.bundle.issueChanged",
+	"lado.presence.bundle.released",
+	"lado.presence.bundle.superseded",
+	"lado.presence.bundle.footer",
+	"lado.presence.bundle.approve",
 ];
 
 const catalogs = {};

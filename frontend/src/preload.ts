@@ -7,6 +7,7 @@ import { LADO_DESKTOP_GET_CHANNEL, LADO_DESKTOP_SET_CHANNEL, type LadoDesktopSet
 import {
 	LADO_PRESENCE_ADOPT_SETUP_CHANNEL,
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
+	LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
@@ -22,6 +23,8 @@ import {
 	type LadoPresenceAdoptSetupResult,
 	type LadoPresenceApplyDbChangesRequest,
 	type LadoPresenceApplyDbChangesResult,
+	type LadoPresenceApproveBundleRequest,
+	type LadoPresenceApproveBundleResult,
 	type LadoPresenceApproveRequest,
 	type LadoPresenceApproveResult,
 	type LadoPresenceAutomationAccessRequest,
@@ -1390,6 +1393,15 @@ const api = {
 					automationId: request.automationId,
 					access: "worker",
 				} satisfies LadoPresenceAutomationAccessRequest) as Promise<LadoPresenceAutomationAccessResult | null>,
+			// An approval bundle from the chat card (#141); only the bundle id,
+			// the kept items' revisions and stages and the released waits cross,
+			// and main reads every hash it signs from the daemon.
+			approveBundle: (request: LadoPresenceApproveBundleRequest) =>
+				ipcRenderer.invoke(LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL, {
+					bundleId: request.bundleId,
+					items: request.items.map((item) => ({ revisionId: item.revisionId, stage: item.stage })),
+					dropWaits: [...request.dropWaits],
+				} satisfies LadoPresenceApproveBundleRequest) as Promise<LadoPresenceApproveBundleResult | null>,
 		},
 	},
 };

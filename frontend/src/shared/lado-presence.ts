@@ -6,7 +6,8 @@
 // approve, the Claude in Chrome setting, or a repository's production
 // database change settings and a pull request's SQL to apply (#97), or an
 // automation's extra allowances (#135) or raising its access to worker
-// (#164), and nothing else.
+// (#164), or an approval bundle's items and released waits (#141), and
+// nothing else.
 // Main reads the subject from the daemon, asks the human in a native dialog,
 // and signs the request itself, so the renderer never holds the key.
 import type { components } from "../api/schema";
@@ -24,6 +25,7 @@ export const LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL = "lado:presence:changeDbCh
 export const LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL = "lado:presence:applyDbChanges";
 export const LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL = "lado:presence:changeAutomationAllowances";
 export const LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL = "lado:presence:changeAutomationAccess";
+export const LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL = "lado:presence:approveBundle";
 
 /**
  * acceptIssueChanges asks main to approve while accepting the issue's changes
@@ -265,3 +267,63 @@ export type LadoPresenceAutomationAccessResult =
 	| { status: "changed"; view: LadoPresenceAutomationAccess }
 	| { status: "cancelled" }
 	| LadoPresenceFailure;
+
+/**
+ * Approving an approval bundle an orchestrator proposed (#141). The renderer
+ * names the bundle, the items the developer keeps with the stage chosen for
+ * each, and the waits the developer releases; nothing else crosses. Main
+ * checks the choice is a subset of the bundle as the daemon reads it, reads
+ * each item's plan and rules hashes from the daemon itself, shows each item's
+ * waits, and signs one approval of all of them.
+ */
+export type LadoPresenceBundleItemChoice = { revisionId: string; stage: number };
+
+export type LadoPresenceApproveBundleRequest = {
+	bundleId: string;
+	items: LadoPresenceBundleItemChoice[];
+	dropWaits: string[];
+};
+
+export type LadoPresenceBundleApproval = components["schemas"]["LadoApprovalBundleApproveResponse"];
+
+export type LadoPresenceApproveBundleResult =
+	| { status: "approved"; approval: LadoPresenceBundleApproval }
+	| { status: "cancelled" }
+	| LadoPresenceFailure;
+
+/** An item of a bundle as the waits rule reads it. */
+export type LadoBundleWaitItem = { taskId: string; revisionId: string; stage: number; position: number };
+
+/**
+ * The tasks each approved item waits for, the daemon's rule
+ * (domain.LadoApprovalBundleWaits): the after tasks, then the tasks of every
+ * item of the whole bundle at an earlier stage, left out or not, ordered by
+ * stage and position, without the item's own task, the released waits and
+ * repeats. A chosen stage moves an approved item; an item left out keeps the
+ * bundle's stage. Main shows these in the confirmation and the card on each
+ * item.
+ */
+export function ladoBundleWaits(
+	items: readonly LadoBundleWaitItem[],
+	after: readonly string[],
+	approve: readonly LadoPresenceBundleItemChoice[],
+	dropWaits: readonly string[],
+): string[][] {
+	const chosen = new Map(approve.map((choice) => [choice.revisionId, choice.stage]));
+	const all = items
+		.map((item) => ({ taskId: item.taskId, stage: chosen.get(item.revisionId) ?? item.stage, position: item.position }))
+		.sort((a, b) => a.stage - b.stage || a.position - b.position);
+	const taskOf = new Map(items.map((item) => [item.revisionId, item.taskId]));
+	return approve.map((choice) => {
+		const self = taskOf.get(choice.revisionId);
+		if (self === undefined) return [];
+		const waits: string[] = [];
+		const add = (task: string) => {
+			if (task === "" || task === self || dropWaits.includes(task) || waits.includes(task)) return;
+			waits.push(task);
+		};
+		for (const task of after) add(task);
+		for (const other of all) if (other.stage < choice.stage) add(other.taskId);
+		return waits;
+	});
+}
