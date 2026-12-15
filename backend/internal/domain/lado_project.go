@@ -41,8 +41,12 @@ type LadoProjectSettings struct {
 // for every check to pass first, as before #107.
 type LadoReviewStart string
 
+// The review starts.
 const (
-	LadoReviewStartWithChecks  LadoReviewStart = "with_checks"
+	// LadoReviewStartWithChecks starts the review alongside the CI and the
+	// check commands; the default.
+	LadoReviewStartWithChecks LadoReviewStart = "with_checks"
+	// LadoReviewStartAfterChecks starts the review once every check passed.
 	LadoReviewStartAfterChecks LadoReviewStart = "after_checks"
 )
 

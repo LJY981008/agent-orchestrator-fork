@@ -476,7 +476,7 @@ func TestReviewPolicyWithTheChecks(t *testing.T) {
 		},
 		{
 			name: "three rounds superseded by new heads are inconclusive after the checks", start: domain.LadoReviewStartAfterChecks,
-			items: with(checksGoOn, item(domain.LadoVerifyRequiredChecks, domain.LadoVerifyPass, ""), item(domain.LadoVerifyCommands, domain.LadoVerifyPass, "")),
+			items:  with(checksGoOn, item(domain.LadoVerifyRequiredChecks, domain.LadoVerifyPass, ""), item(domain.LadoVerifyCommands, domain.LadoVerifyPass, "")),
 			rounds: superseded3, runs: supersededRuns3,
 			outcome: domain.LadoVerifyConfirm, code: domain.LadoCodeReviewInconclusive,
 			details: domain.LadoReviewDetails{Rounds: 3, Harness: "codex"},
