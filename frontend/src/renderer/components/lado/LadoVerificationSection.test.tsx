@@ -299,6 +299,21 @@ test("words passes, waits and confirms from the item's details", () => {
 	expect(screen.getByTestId("lado-verify-state")).toHaveTextContent(/^Integration pending$/);
 });
 
+// #107: a review that runs alongside the checks says so.
+test("says when the review runs alongside the checks", () => {
+	renderSection(
+		execution({
+			verification: verification({
+				items: items({
+					required_checks: { outcome: "wait", code: "checks_pending", details: {} },
+					review: { outcome: "wait", code: "review_pending", details: { rounds: 1, harness: "codex", running: true } },
+				}),
+			}),
+		}),
+	);
+	expect(within(row("review")).getByText("Waiting for the review · Round 1 of 3 · Reviewing alongside CI")).toBeInTheDocument();
+});
+
 test("opens a command's output in mono and runs the commands again", async () => {
 	vi.mocked(lado.fetchLadoCheckLog).mockResolvedValue("ok 12 tests\nPASS");
 	let started: (result: lado.LadoRunChecksResult) => void = () => undefined;

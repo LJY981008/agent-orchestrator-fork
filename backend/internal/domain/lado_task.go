@@ -183,6 +183,9 @@ const (
 	// execution without a PR, or one with several PRs that LADO still
 	// attaches a reported PR to before it may be approved.
 	LadoRunningReportedPRUntracked = "reported_pr_untracked"
+	// LadoValidatingChecksWithReview means the PR's current head waits for
+	// its checks while LADO's AO review of it runs alongside (#107).
+	LadoValidatingChecksWithReview = "checks_with_review"
 )
 
 // State derives the task's state now, as StateAt does.
@@ -444,6 +447,10 @@ func (e LadoExecution) prState() (LadoTaskState, string) {
 		return LadoTaskValidating, LadoValidatingVerifying
 	case v.Outcome == LadoVerifyPass || v.Outcome == LadoVerifyConfirm:
 		return LadoTaskIntegrationPending, ""
+	case v.Outcome == LadoVerifyWait && v.ReviewRunning &&
+		(v.Reason == LadoCodeChecksPending || v.Reason == LadoCodeCommandsRunning):
+		// The checks and the review run at once (#107).
+		return LadoTaskValidating, LadoValidatingChecksWithReview
 	case v.Reason != "" && (v.Outcome == LadoVerifyWait || v.Outcome == LadoVerifyFail):
 		// A record that waits or fails names its first such item.
 		return LadoTaskValidating, v.Reason

@@ -89,6 +89,8 @@ type headInputs struct {
 	// generated are the project's generated files and the commands that
 	// write them (#128), which a base_overlap fix request names.
 	generated []domain.LadoGeneratedFiles
+	// reviewStart is the project's review start (#107), never empty.
+	reviewStart domain.LadoReviewStart
 	// headMissing says that the repository lacks the head and LADO could
 	// not fetch it (ensureHead).
 	headMissing bool
@@ -237,7 +239,7 @@ func (s *Service) verifyHeadIn(ctx context.Context, exec domain.LadoExecution, o
 	if _, err := s.deps.Store.UpsertLadoVerification(ctx, record); err != nil {
 		return domain.LadoVerification{}, in, errors.Errorf("store the record of head %s: %w", in.head, err)
 	}
-	s.markVerified(ctx, record)
+	s.markVerified(ctx, record, timingReviewStart(in))
 	return record, in, nil
 }
 
@@ -276,7 +278,7 @@ func (s *Service) storeRepoMissing(ctx context.Context, in headInputs, repo doma
 	if _, err := s.deps.Store.UpsertLadoVerification(ctx, record); err != nil {
 		return domain.LadoVerification{}, errors.Errorf("store the record of head %s: %w", in.head, err)
 	}
-	s.markVerified(ctx, record)
+	s.markVerified(ctx, record, timingReviewStart(in))
 	return record, nil
 }
 
@@ -321,6 +323,7 @@ func (s *Service) headInputs(ctx context.Context, exec domain.LadoExecution, for
 	// #128: the project's generated files never overlap either, even when
 	// it set its own ignore globs.
 	in.ignore, in.generated = settings.OverlapGlobs(), settings.GeneratedFiles()
+	in.reviewStart = settings.ReviewStart.OrDefault()
 	in.baseBranch = cmp.Or(exec.BaseBranch, in.target)
 	in.baseRemote = cmp.Or(exec.BaseRemote, "origin")
 	if in.crossRepo {
@@ -826,7 +829,8 @@ func (s *Service) reviewItem(ctx context.Context, in headInputs, opts verifyOpti
 		Reviewer: in.plan.Reviewer,
 		PRURL:    in.exec.PR.URL,
 		HeadSHA:  in.head,
-		Ready:    ReviewReady(ev.items),
+		Ready:    ReviewReady(ev.items, in.reviewStart),
+		Start:    in.reviewStart,
 		Now:      s.now(),
 	}
 	if review.Required {

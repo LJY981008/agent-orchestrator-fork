@@ -117,7 +117,7 @@ type Store interface {
 	ListLadoMigrationReservations(ctx context.Context, projectID domain.ProjectID, taskID domain.LadoTaskID) ([]domain.LadoMigrationReservation, error)
 	// The stage timings and investigation metrics (timings.go).
 	MarkLadoExecutionPRSeen(ctx context.Context, session domain.SessionID, prURL string, at time.Time) error
-	MarkLadoExecutionVerified(ctx context.Context, session domain.SessionID, at time.Time) error
+	MarkLadoExecutionVerified(ctx context.Context, session domain.SessionID, at time.Time, start domain.LadoReviewStart) error
 	LadoExecutionsForEntry(ctx context.Context, entryID domain.LadoQueueEntryID) ([]domain.LadoExecution, error)
 	LadoSessionActivityFacts(ctx context.Context, session domain.SessionID) ([]domain.LadoActivityFact, error)
 	UpsertLadoSessionMetrics(ctx context.Context, m domain.LadoSessionMetrics) error

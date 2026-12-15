@@ -3,11 +3,14 @@ package ladoverify
 // LADO fork: the review item (decision j of the step 8 plan; PRD VER-002,
 // VER-003; docs/LJY-PRD/TDD.md §8.5). AO's code review runs only when the
 // approved plan says review: required. LADO starts it through AO's review
-// service once the head's checks, commands, commit messages and paths
-// neither wait nor fail, at most LadoReviewRoundCap rounds per execution,
-// and a head still without an approval after the last round goes to the
-// developer as review_inconclusive. The newest verdict on the head decides,
-// whoever asked for the review.
+// service when the project's review start lets it (#107): with the checks,
+// once the head's commit messages and paths neither wait nor fail, or after
+// them, once its checks, commands, commit messages and paths neither wait
+// nor fail. It starts at most LadoReviewRoundCap counted rounds per
+// execution (reviewRoundsUsed) and LadoReviewRoundLimit rounds in all, and a
+// head still without an approval after the last round goes to the developer
+// as review_inconclusive. The newest verdict on the head decides, whoever
+// asked for the review.
 
 import (
 	"context"
@@ -41,9 +44,12 @@ type ReviewInput struct {
 	// head; Runs are the worker's review runs.
 	Rounds []domain.LadoExecutionReview
 	Runs   []domain.ReviewRun
-	// Ready says whether the head's required checks, commands, commit
-	// messages and paths neither wait nor fail (ReviewReady).
+	// Ready says whether the head's items let its review start under Start
+	// (ReviewReady).
 	Ready bool
+	// Start is the project's review start (#107); empty reads as
+	// LadoReviewStartWithChecks.
+	Start domain.LadoReviewStart
 	Now   time.Time
 }
 
@@ -56,15 +62,26 @@ type ReviewAction struct {
 	CancelRunID string
 }
 
-// ReviewReady reports whether a head's items let its review start: none of
-// required_checks, commands, commit_messages and paths waits or fails.
-func ReviewReady(items []domain.LadoVerifyItem) bool {
+// ReviewReady reports whether a head's items let its review start under the
+// project's review start (#107). After the checks, none of required_checks,
+// commands, commit_messages and paths waits or fails. With the checks (and
+// for an empty start), only commit_messages and paths count: those decide
+// fast and locally, and a head that fails them has to change anyway, while
+// the required CI checks and the check commands run alongside the review.
+func ReviewReady(items []domain.LadoVerifyItem, start domain.LadoReviewStart) bool {
+	afterChecks := start.OrDefault() == domain.LadoReviewStartAfterChecks
 	for _, item := range items {
 		switch item.Kind {
-		case domain.LadoVerifyRequiredChecks, domain.LadoVerifyCommands, domain.LadoVerifyCommitMessages, domain.LadoVerifyPaths:
-			if item.Outcome == domain.LadoVerifyWait || item.Outcome == domain.LadoVerifyFail {
-				return false
+		case domain.LadoVerifyRequiredChecks, domain.LadoVerifyCommands:
+			if !afterChecks {
+				continue
 			}
+		case domain.LadoVerifyCommitMessages, domain.LadoVerifyPaths:
+		default:
+			continue
+		}
+		if item.Outcome == domain.LadoVerifyWait || item.Outcome == domain.LadoVerifyFail {
+			return false
 		}
 	}
 	return true
@@ -78,8 +95,12 @@ func ReviewReady(items []domain.LadoVerifyItem) bool {
 // other items while the head is not ready, for a run still going on the
 // head, which LADO cancels when it is its own round and has run longer than
 // LadoReviewStallAfter, and for a new round, which it starts while fewer
-// than LadoReviewRoundCap were started. With every round used, the developer
-// confirms review_inconclusive.
+// than LadoReviewRoundCap rounds count (reviewRoundsUsed) and fewer than
+// LadoReviewRoundLimit were started. With every round used, the developer
+// confirms review_inconclusive. A required check that fails while a run goes
+// on does not cancel it (#107): its findings reach the worker with the
+// failure, and a new head supersedes it. With the checks, a record that
+// waits while a run goes on the head says so in its details (Running).
 //
 // The plan's reviewer, compared without case, picks the reviewer of a new
 // round when AO knows it; AO chooses otherwise, and the details note an
@@ -94,7 +115,7 @@ func EvaluateReview(in ReviewInput) (domain.LadoVerifyItem, ReviewAction, error)
 		return domain.LadoVerifyItem{}, ReviewAction{}, errors.New("evaluate the review: no PR head")
 	}
 	harness, note := planReviewer(in.Reviewer)
-	details := domain.LadoReviewDetails{Rounds: reviewRoundsUsed(in.Rounds), Harness: string(harness), Note: note}
+	details := domain.LadoReviewDetails{Rounds: reviewRoundsUsed(in.Rounds, in.Runs, in.HeadSHA, in.Start), Harness: string(harness), Note: note}
 	answer := func(outcome domain.LadoVerifyOutcome, code string, action ReviewAction) (domain.LadoVerifyItem, ReviewAction, error) {
 		item, err := domain.NewLadoVerifyItem(domain.LadoVerifyReview, outcome, code, details)
 		if err != nil {
@@ -120,18 +141,23 @@ func EvaluateReview(in ReviewInput) (domain.LadoVerifyItem, ReviewAction, error)
 			running = append(running, run)
 		}
 	}
-	switch {
-	case decided != nil:
+	if decided != nil {
 		details.RunID, details.Verdict, details.Harness = decided.ID, string(decided.Verdict), string(decided.Harness)
 		if decided.Verdict == domain.VerdictApproved {
 			return answer(domain.LadoVerifyPass, "", ReviewAction{})
 		}
 		return answer(domain.LadoVerifyFail, domain.LadoCodeChangesRequested, ReviewAction{})
+	}
+	// Only a record that waits says a run goes on alongside the checks: a
+	// record that passes, fails or asks for confirmation, and every record
+	// after the checks, keeps the hash it had before #107.
+	details.Running = len(running) > 0 && in.Start.OrDefault() == domain.LadoReviewStartWithChecks
+	switch {
 	case !in.Ready:
 		return answer(domain.LadoVerifyWait, domain.LadoCodeReviewPending, ReviewAction{})
 	case len(running) > 0:
 		return answer(domain.LadoVerifyWait, domain.LadoCodeReviewPending, ReviewAction{CancelRunID: stalledRound(in.Rounds, running, in.Now)})
-	case details.Rounds < domain.LadoReviewRoundCap:
+	case details.Rounds < domain.LadoReviewRoundCap && reviewRoundsStarted(in.Rounds) < domain.LadoReviewRoundLimit:
 		return answer(domain.LadoVerifyWait, domain.LadoCodeReviewPending, ReviewAction{Trigger: true, Harness: harness})
 	default:
 		return answer(domain.LadoVerifyConfirm, domain.LadoCodeReviewInconclusive, ReviewAction{})
@@ -152,13 +178,57 @@ func planReviewer(reviewer string) (domain.ReviewerHarness, string) {
 	return "", "unknown reviewer " + reviewer + "; AO chose"
 }
 
-// reviewRoundsUsed counts the rounds LADO started.
-func reviewRoundsUsed(rounds []domain.LadoExecutionReview) int {
+// reviewRoundsStarted counts the rounds LADO started, counted or not.
+func reviewRoundsStarted(rounds []domain.LadoExecutionReview) int {
 	seen := map[int]bool{}
 	for _, round := range rounds {
 		seen[round.Round] = true
 	}
 	return len(seen)
+}
+
+// reviewRoundsUsed counts the rounds that count toward LadoReviewRoundCap.
+// After the checks every round LADO started counts. With the checks (#107)
+// the review starts on heads the CI may fail, so only the rounds the review
+// made the head change count, or that may have: a round counts unless each
+// of its runs, on another head than head, either approved it or ended
+// superseded or still goes on without a verdict (a new head's trigger
+// supersedes it). So a round counts when a run of it requested changes,
+// reviewed head, was cancelled by LADO as stalled, failed or was cancelled
+// without a verdict, or is not among runs.
+func reviewRoundsUsed(rounds []domain.LadoExecutionReview, runs []domain.ReviewRun, head string, start domain.LadoReviewStart) int {
+	if start.OrDefault() == domain.LadoReviewStartAfterChecks {
+		return reviewRoundsStarted(rounds)
+	}
+	byID := make(map[string]domain.ReviewRun, len(runs))
+	for _, run := range runs {
+		byID[run.ID] = run
+	}
+	counted := map[int]bool{}
+	for _, round := range rounds {
+		if reviewRoundCounts(round, byID, head) {
+			counted[round.Round] = true
+		}
+	}
+	return len(counted)
+}
+
+// reviewRoundCounts reports whether one run of a round counts toward the
+// cap with the checks (reviewRoundsUsed).
+func reviewRoundCounts(round domain.LadoExecutionReview, runs map[string]domain.ReviewRun, head string) bool {
+	run, ok := runs[round.ReviewRunID]
+	switch {
+	case !ok, round.HeadSHA == head, run.TargetSHA == head, !round.CancelledAt.IsZero():
+		return true
+	case run.Verdict == domain.VerdictApproved:
+		return false
+	case run.Verdict == domain.VerdictChangesRequested:
+		return true
+	case run.Status == domain.ReviewRunSuperseded, run.Status.IsActive():
+		return false
+	default:
+		return true
+	}
 }
 
 // newerVerdict reports whether run's verdict is newer than than's. Of two

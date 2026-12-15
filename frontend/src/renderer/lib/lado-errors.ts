@@ -709,6 +709,8 @@ const reasonKeys: Record<LadoTaskStateReason | LadoQueueReason, LadoReasonKey> =
 	conflict_unresolved: "lado.reason.conflict_unresolved",
 	// A repository the workspace task is expected to open a PR in has none yet (#64).
 	pr_missing: "lado.reason.pr_missing",
+	// The checks wait while LADO's AO review of the head runs alongside (#107).
+	checks_with_review: "lado.reason.checks_with_review",
 };
 
 /**

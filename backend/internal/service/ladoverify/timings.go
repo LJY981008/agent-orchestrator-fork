@@ -26,19 +26,29 @@ func (s *Service) markPRSeen(ctx context.Context, exec domain.LadoExecution) {
 }
 
 // markVerified records the first time a head of the execution passed or
-// asked for confirmation.
-func (s *Service) markVerified(ctx context.Context, record domain.LadoVerification) {
+// asked for confirmation, with the review start it verified under (#107,
+// timingReviewStart).
+func (s *Service) markVerified(ctx context.Context, record domain.LadoVerification, start domain.LadoReviewStart) {
 	if outcome, _ := record.Overall(); outcome != domain.LadoVerifyPass && outcome != domain.LadoVerifyConfirm {
 		return
 	}
 	if s.timingMarked(s.verified, record.ExecutionSessionID) {
 		return
 	}
-	if err := s.deps.Store.MarkLadoExecutionVerified(ctx, record.ExecutionSessionID, record.ComputedAt); err != nil {
+	if err := s.deps.Store.MarkLadoExecutionVerified(ctx, record.ExecutionSessionID, record.ComputedAt, start); err != nil {
 		s.deps.Log.Warn("LADO could not record when a head verified", "session", record.ExecutionSessionID, "head", record.HeadSHA, "err", err)
 		return
 	}
 	s.setTimingMarked(s.verified, record.ExecutionSessionID)
+}
+
+// timingReviewStart is the review start a head's timing records (#107): the
+// project's for a plan that requires a review, else none.
+func timingReviewStart(in headInputs) domain.LadoReviewStart {
+	if !in.plan.ReviewRequired {
+		return ""
+	}
+	return in.reviewStart
 }
 
 // storeEntryMetrics stores the investigation metrics of every session of the

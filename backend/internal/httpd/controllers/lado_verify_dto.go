@@ -149,11 +149,12 @@ type LadoVerifyItemDetailsResponse struct {
 	ErrorClass     string   `json:"errorClass,omitempty" description:"protection: the class of a failed read of the rules, which the record's hash covers: http_<status>, rate_limited, transport or other."`
 	Error          string   `json:"error,omitempty" description:"protection: why the rules could not be read, without secrets; outside the record's hash."`
 	// review
-	Rounds  int    `json:"rounds,omitempty" description:"review: the review rounds LADO started for the execution, at most 3."`
+	Rounds  int    `json:"rounds,omitempty" description:"review: the review rounds that count toward LADO's cap of 3: every round LADO started after the checks, and with the checks only the rounds the review made the head change (LADO starts at most 10 rounds in all)."`
 	RunID   string `json:"runId,omitempty" description:"review: the review run that decides."`
 	Verdict string `json:"verdict,omitempty" description:"review: that run's verdict, approved or changes_requested."`
 	Harness string `json:"harness,omitempty" description:"review: the reviewer harness."`
 	Note    string `json:"note,omitempty" description:"review: what LADO noted, such as AO choosing the reviewer."`
+	Running bool   `json:"running,omitempty" description:"review: a review of the head runs alongside its checks (the project's reviewStart is with_checks); only a record that waits has it."`
 	// evidence
 	FileVersion int                             `json:"fileVersion,omitempty" description:"evidence: the pinned version of lado/evidence.md; omitted without one."`
 	FileSHA256  string                          `json:"fileSha256,omitempty"`

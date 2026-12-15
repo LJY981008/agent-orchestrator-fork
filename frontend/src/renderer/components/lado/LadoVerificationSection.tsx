@@ -628,6 +628,8 @@ function itemDetail(t: TFunction, item: LadoVerifyItem, verification: LadoVerifi
 			if (code === "review_pending" || code === "changes_requested") {
 				parts.push(fallback);
 				if (rounds > 0) parts.push(t("lado.verify.review.round", { round: rounds, max: REVIEW_ROUNDS }));
+				// The review runs alongside the checks (#107).
+				if (details.running) parts.push(t("lado.verify.review.running"));
 			} else if (code === "review_inconclusive") parts.push(t("lado.verify.review.inconclusive", { max: REVIEW_ROUNDS }));
 			else parts.push(code ? fallback : t("lado.verify.review.passed"));
 			const note = details.note ?? "";

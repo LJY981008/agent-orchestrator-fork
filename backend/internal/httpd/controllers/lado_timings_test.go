@@ -3,6 +3,7 @@ package controllers_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,7 +119,12 @@ func TestLadoAPI_ProjectTimings(t *testing.T) {
 		Investigation: []domain.LadoInvestigationSummary{
 			{Role: domain.LadoSessionCritic, Sessions: 4, MedianCalls: 9, MedianInvestigationCalls: 8, MedianInvestigate: 5 * time.Minute},
 		},
+		ReviewStartGaps: []domain.LadoReviewStartGap{
+			{ReviewStart: domain.LadoReviewStartWithChecks, Count: 2, Median: 10 * time.Minute, Max: 20 * time.Minute},
+			{ReviewStart: domain.LadoReviewStartAfterChecks, Count: 3, Median: 36 * time.Minute, Max: time.Hour},
+		},
 	}}
+	svc.summary.Tasks[0].Timeline.ReviewStart = domain.LadoReviewStartWithChecks
 	srv := newLadoTestServer(t, httpd.APIDeps{LadoTasks: svc})
 
 	body, status, _ := doRequest(t, srv, "GET", "/api/v1/lado/timings?projectId=mer", "")
@@ -136,6 +142,14 @@ func TestLadoAPI_ProjectTimings(t *testing.T) {
 		t.Fatalf("investigation = %+v", got.Investigation)
 	}
 
+	wantStarts := []controllers.LadoReviewStartGapResponse{
+		{ReviewStart: "with_checks", Count: 2, MedianMs: 600_000, MaxMs: 1_200_000},
+		{ReviewStart: "after_checks", Count: 3, MedianMs: 2_160_000, MaxMs: 3_600_000},
+	}
+	if !slices.Equal(got.ReviewStartGaps, wantStarts) || got.Tasks[0].Timeline.ReviewStart != "with_checks" {
+		t.Fatalf("review start gaps = %+v, task review start %q", got.ReviewStartGaps, got.Tasks[0].Timeline.ReviewStart)
+	}
+
 	if _, status, _ := doRequest(t, srv, "GET", "/api/v1/lado/timings?projectId=mer&limit=100", ""); status != http.StatusOK || svc.gotLimit != 100 {
 		t.Fatalf("limit 100 = %d, asked for %d", status, svc.gotLimit)
 	}
@@ -147,7 +161,7 @@ func TestLadoAPI_ProjectTimingsEmptyListsAreArrays(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("GET = %d %s", status, body)
 	}
-	for _, field := range []string{`"tasks":[]`, `"gaps":[]`, `"investigation":[]`} {
+	for _, field := range []string{`"tasks":[]`, `"gaps":[]`, `"investigation":[]`, `"reviewStartGaps":[]`} {
 		if !strings.Contains(string(body), field) {
 			t.Fatalf("body %s has no %s", body, field)
 		}

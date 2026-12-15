@@ -30,6 +30,9 @@ type Store interface {
 	// SetLadoProjectOverlap stores the overlap wait and the globs whose
 	// overlap does not count, nil for the defaults.
 	SetLadoProjectOverlap(ctx context.Context, projectID domain.ProjectID, wait bool, ignore []string, event domain.LadoAuditEvent) error
+	// SetLadoProjectReviewStart stores when LADO starts its AO review round
+	// on the project's PR heads (#107).
+	SetLadoProjectReviewStart(ctx context.Context, projectID domain.ProjectID, start domain.LadoReviewStart, event domain.LadoAuditEvent) error
 }
 
 // Projects reads AO's project registry.
@@ -98,6 +101,10 @@ type UpdateInput struct {
 	OverlapWait           *bool
 	OverlapIgnore         *[]string
 	OverlapIgnoreDefaults bool
+	// ReviewStart is when LADO starts its AO review round on the project's
+	// PR heads: with the checks or after them (#107, docs/LJY-PRD/TDD.md
+	// §8.5).
+	ReviewStart *domain.LadoReviewStart
 	// Presence checks the request's human-presence proof for an action. The
 	// service calls it only when the change turns LADO mode off or changes
 	// the check commands, which the daemon runs outside any agent sandbox
@@ -114,7 +121,8 @@ func (s *Service) Settings(ctx context.Context, projectID domain.ProjectID) (dom
 }
 
 // UpdateSettings changes the project's LADO mode, its cap on running
-// executions, its check time limit and its check commands, in that order: a
+// executions, its check time limit, its overlap wait, its review start and
+// its check commands, in that order: a
 // refused change leaves the ones after it as they were, and one that fails
 // to save after others leaves those. Every value is checked before anything
 // is written, and so is the presence a change of the check commands needs.
@@ -122,8 +130,8 @@ func (s *Service) Settings(ctx context.Context, projectID domain.ProjectID) (dom
 // without presence, audited as the API's.
 func (s *Service) UpdateSettings(ctx context.Context, projectID domain.ProjectID, in UpdateInput) (domain.LadoProjectSettings, error) {
 	if in.LadoMode == nil && in.MaxConcurrent == nil && in.CheckCommands == nil && in.CheckTimeoutMinutes == nil &&
-		in.OverlapWait == nil && in.OverlapIgnore == nil && !in.OverlapIgnoreDefaults {
-		return domain.LadoProjectSettings{}, apierr.Invalid("LADO_SETTINGS_EMPTY", "Send ladoMode, maxConcurrent, checkTimeoutMinutes, checkCommands, overlapWait or overlapIgnore.", nil)
+		in.OverlapWait == nil && in.OverlapIgnore == nil && !in.OverlapIgnoreDefaults && in.ReviewStart == nil {
+		return domain.LadoProjectSettings{}, apierr.Invalid("LADO_SETTINGS_EMPTY", "Send ladoMode, maxConcurrent, checkTimeoutMinutes, checkCommands, overlapWait, overlapIgnore or reviewStart.", nil)
 	}
 	if err := validate(in); err != nil {
 		return domain.LadoProjectSettings{}, err
@@ -185,6 +193,17 @@ func (s *Service) UpdateSettings(ctx context.Context, projectID domain.ProjectID
 			wrote = true
 		}
 	}
+	if in.ReviewStart != nil && *in.ReviewStart != current.ReviewStart.OrDefault() {
+		// Like the cap, it changes without presence: it does not make the
+		// daemon run anything (#107).
+		payload, _ := json.Marshal(map[string]any{"from": current.ReviewStart.OrDefault(), "to": *in.ReviewStart})
+		event := s.apiEvent(projectID, "project.review_start_changed", 0, 0)
+		event.Payload = payload
+		if err := s.deps.Store.SetLadoProjectReviewStart(ctx, projectID, *in.ReviewStart, event); err != nil {
+			return domain.LadoProjectSettings{}, apierr.Internal("LADO_SETTINGS_UPDATE_FAILED", "Failed to update LADO project settings")
+		}
+		wrote = true
+	}
 	if commandsProof != nil {
 		if err := s.setCheckCommands(ctx, projectID, current.CheckCommands, *in.CheckCommands, in.CheckCommandsBase, *commandsProof); err != nil {
 			return domain.LadoProjectSettings{}, err
@@ -218,6 +237,11 @@ const (
 
 // validate refuses an invalid value before anything is read or written.
 func validate(in UpdateInput) error {
+	if in.ReviewStart != nil && !in.ReviewStart.Valid() {
+		return apierr.Invalid("LADO_REVIEW_START_INVALID",
+			fmt.Sprintf("reviewStart must be %s or %s, got %q", domain.LadoReviewStartWithChecks, domain.LadoReviewStartAfterChecks, string(*in.ReviewStart)),
+			map[string]any{"allowed": []string{string(domain.LadoReviewStartWithChecks), string(domain.LadoReviewStartAfterChecks)}})
+	}
 	if in.OverlapIgnore != nil {
 		if len(*in.OverlapIgnore) > maxOverlapIgnore {
 			return apierr.Invalid("LADO_OVERLAP_IGNORE_INVALID", fmt.Sprintf("overlapIgnore takes at most %d globs", maxOverlapIgnore), map[string]any{"max": maxOverlapIgnore})

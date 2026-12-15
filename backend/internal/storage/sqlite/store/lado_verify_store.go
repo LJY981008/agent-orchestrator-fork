@@ -237,13 +237,13 @@ func (s *Store) GetLadoVerification(ctx context.Context, session domain.SessionI
 
 // AddLadoExecutionReview records a review run LADO started for an
 // execution's head as the execution's next round, from 1 to
-// domain.LadoReviewRoundCap. A round that is not the next one is refused.
+// domain.LadoReviewRoundLimit (#107). A round that is not the next one is refused.
 func (s *Store) AddLadoExecutionReview(ctx context.Context, r domain.LadoExecutionReview) error {
 	if r.ReviewRunID == "" || r.ExecutionSessionID == "" || r.CreatedAt.IsZero() {
 		return errors.New("add LADO execution review: a run, a session and a time are required")
 	}
-	if r.Round < 1 || r.Round > domain.LadoReviewRoundCap {
-		return fmt.Errorf("add LADO execution review: round %d is not 1 to %d", r.Round, domain.LadoReviewRoundCap)
+	if r.Round < 1 || r.Round > domain.LadoReviewRoundLimit {
+		return fmt.Errorf("add LADO execution review: round %d is not 1 to %d", r.Round, domain.LadoReviewRoundLimit)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -269,15 +269,15 @@ func (s *Store) AddLadoExecutionReview(ctx context.Context, r domain.LadoExecuti
 
 // AddLadoExecutionPRReview records a review run LADO started for the head of
 // one PR of an execution (issue #64) as that PR's next round, from 1 to
-// domain.LadoReviewRoundCap: the PR's own rounds count, and so do those
+// domain.LadoReviewRoundLimit (#107): the PR's own rounds count, and so do those
 // recorded before rounds named a PR, which count for every PR of the
 // execution. A round that is not the next one is refused.
 func (s *Store) AddLadoExecutionPRReview(ctx context.Context, r domain.LadoExecutionReview, prURL string) error {
 	if r.ReviewRunID == "" || r.ExecutionSessionID == "" || r.CreatedAt.IsZero() || prURL == "" {
 		return errors.New("add LADO execution review: a run, a session, a PR and a time are required")
 	}
-	if r.Round < 1 || r.Round > domain.LadoReviewRoundCap {
-		return fmt.Errorf("add LADO execution review: round %d is not 1 to %d", r.Round, domain.LadoReviewRoundCap)
+	if r.Round < 1 || r.Round > domain.LadoReviewRoundLimit {
+		return fmt.Errorf("add LADO execution review: round %d is not 1 to %d", r.Round, domain.LadoReviewRoundLimit)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err

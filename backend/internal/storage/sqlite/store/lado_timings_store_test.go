@@ -41,7 +41,7 @@ func TestLadoExecutionTimingsKeepTheFirstTimes(t *testing.T) {
 
 	// The head can verify before the loop records the PR: both keep their
 	// first time.
-	if err := s.MarkLadoExecutionVerified(ctx, exec.SessionID, at(30)); err != nil {
+	if err := s.MarkLadoExecutionVerified(ctx, exec.SessionID, at(30), domain.LadoReviewStartWithChecks); err != nil {
 		t.Fatalf("MarkLadoExecutionVerified: %v", err)
 	}
 	if err := s.MarkLadoExecutionPRSeen(ctx, exec.SessionID, "https://github.com/acme/demo/pull/7", at(10)); err != nil {
@@ -50,12 +50,16 @@ func TestLadoExecutionTimingsKeepTheFirstTimes(t *testing.T) {
 	if err := s.MarkLadoExecutionPRSeen(ctx, exec.SessionID, "https://github.com/acme/demo/pull/8", at(20)); err != nil {
 		t.Fatalf("MarkLadoExecutionPRSeen again: %v", err)
 	}
-	if err := s.MarkLadoExecutionVerified(ctx, exec.SessionID, at(40)); err != nil {
+	if err := s.MarkLadoExecutionVerified(ctx, exec.SessionID, at(40), domain.LadoReviewStartAfterChecks); err != nil {
 		t.Fatalf("MarkLadoExecutionVerified again: %v", err)
 	}
 	e := execution()
 	if !e.PRSeenAt.Equal(at(10)) || !e.VerifiedAt.Equal(at(30)) || e.PRSeenEstimated || e.VerifiedEstimated {
 		t.Fatalf("execution = %+v, want the PR seen at %v and verified at %v, not estimated", e, at(10), at(30))
+	}
+	// The first verification keeps the review start it recorded (#107).
+	if e.ReviewStart != domain.LadoReviewStartWithChecks {
+		t.Fatalf("review start = %q, want with_checks", e.ReviewStart)
 	}
 
 	if err := s.MarkLadoExecutionPRSeen(ctx, "mer-missing", "https://github.com/acme/demo/pull/9", at(1)); err == nil {
@@ -64,7 +68,7 @@ func TestLadoExecutionTimingsKeepTheFirstTimes(t *testing.T) {
 	if err := s.MarkLadoExecutionPRSeen(ctx, exec.SessionID, "", at(1)); err == nil {
 		t.Fatal("a PR without a URL was recorded")
 	}
-	if err := s.MarkLadoExecutionVerified(ctx, exec.SessionID, time.Time{}); err == nil {
+	if err := s.MarkLadoExecutionVerified(ctx, exec.SessionID, time.Time{}, ""); err == nil {
 		t.Fatal("a verification without a time was recorded")
 	}
 }

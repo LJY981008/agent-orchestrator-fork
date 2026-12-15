@@ -312,6 +312,17 @@ export async function updateLadoProjectSettings(projectId: string, input: { maxC
 	return putLadoProjectSettings(projectId, { maxConcurrent: input.maxConcurrent }, "Could not change the project's LADO settings");
 }
 
+/** When LADO starts its AO review round on a PR head (#107). */
+export type LadoReviewStart = LadoProjectSettings["reviewStart"];
+
+/**
+ * Changes when LADO starts its AO review round on the project's PR heads:
+ * with the checks or after them. It needs no confirmation.
+ */
+export async function updateLadoProjectReviewStart(projectId: string, reviewStart: LadoReviewStart): Promise<LadoProjectSettings> {
+	return putLadoProjectSettings(projectId, { reviewStart }, "Could not change the project's LADO settings");
+}
+
 /** Whether a task waits for another's overlapping run, and the globs whose overlap does not count. */
 export type LadoProjectOverlapInput = { overlapWait?: boolean; overlapIgnore?: string[]; overlapIgnoreDefaults?: boolean };
 

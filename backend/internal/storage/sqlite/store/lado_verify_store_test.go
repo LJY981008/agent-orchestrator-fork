@@ -371,8 +371,17 @@ func TestLadoExecutionReviewsCountRounds(t *testing.T) {
 			t.Fatalf("AddLadoExecutionReview round %d: %v", r.Round, err)
 		}
 	}
-	if err := s.AddLadoExecutionReview(ctx, review("review-4", 4, 'c', at.Add(3*time.Hour))); err == nil {
-		t.Fatal("a fourth round was accepted")
+	// Rounds 4 to LadoReviewRoundLimit are kept (#107); the next is refused.
+	later := []domain.LadoExecutionReview{}
+	for round := 4; round <= domain.LadoReviewRoundLimit; round++ {
+		r := review(fmt.Sprintf("review-%d", round), round, 'c', at.Add(time.Duration(round)*time.Hour))
+		if err := s.AddLadoExecutionReview(ctx, r); err != nil {
+			t.Fatalf("AddLadoExecutionReview round %d: %v", round, err)
+		}
+		later = append(later, r)
+	}
+	if err := s.AddLadoExecutionReview(ctx, review("review-11", domain.LadoReviewRoundLimit+1, 'c', at.Add(12*time.Hour))); err == nil {
+		t.Fatalf("round %d was accepted", domain.LadoReviewRoundLimit+1)
 	}
 
 	// A stalled run is marked once; it still counts as a round.
@@ -388,16 +397,16 @@ func TestLadoExecutionReviewsCountRounds(t *testing.T) {
 	}
 	second.CancelledAt = cancelled
 	got, err := s.ListLadoExecutionReviews(ctx, exec.SessionID)
-	if err != nil || !reflect.DeepEqual(got, []domain.LadoExecutionReview{first, second, third}) {
-		t.Fatalf("ListLadoExecutionReviews = %+v (%v), want rounds 1 to 3 with round 2 cancelled", got, err)
+	if err != nil || !reflect.DeepEqual(got, append([]domain.LadoExecutionReview{first, second, third}, later...)) {
+		t.Fatalf("ListLadoExecutionReviews = %+v (%v), want rounds 1 to 10 with round 2 cancelled", got, err)
 	}
 
 	// Another execution counts its own rounds.
 	other := mustLadoExecution(t, s, "2", at.Add(time.Minute), false)
-	if err := s.AddLadoExecutionReview(ctx, domain.LadoExecutionReview{ReviewRunID: "review-5", ExecutionSessionID: other.SessionID, HeadSHA: ladoHead('d'), Round: 1, CreatedAt: at}); err != nil {
+	if err := s.AddLadoExecutionReview(ctx, domain.LadoExecutionReview{ReviewRunID: "review-other", ExecutionSessionID: other.SessionID, HeadSHA: ladoHead('d'), Round: 1, CreatedAt: at}); err != nil {
 		t.Fatalf("round 1 of another execution: %v", err)
 	}
-	if got, err := s.ListLadoExecutionReviews(ctx, other.SessionID); err != nil || len(got) != 1 || got[0].ReviewRunID != "review-5" {
+	if got, err := s.ListLadoExecutionReviews(ctx, other.SessionID); err != nil || len(got) != 1 || got[0].ReviewRunID != "review-other" {
 		t.Fatalf("the other execution's rounds = %+v (%v), want review-5 alone", got, err)
 	}
 }
@@ -1157,5 +1166,31 @@ func TestLadoExecutionReadsHoldApprovalsToTheirPRAndTarget(t *testing.T) {
 	}
 	if state, reason := got.State(); state != domain.LadoTaskValidating || reason != domain.LadoValidatingVerifying || got.Verification.HeadSHA != "" {
 		t.Fatalf("with the head opened again as PR 8 = %s %s with record %+v, want validating without PR 7's record", state, reason, got.Verification)
+	}
+}
+
+// #107: an execution's verification reads ReviewRunning from the record's
+// review details, and the task reason follows it.
+func TestLadoExecutionVerificationReadsReviewRunning(t *testing.T) {
+	s := openLadoVerifyStore(t)
+	ctx := context.Background()
+	at := ladoVerifyAt
+	exec := mustLadoExecution(t, s, "1", at, false)
+	prURL := mustWriteLadoMergeablePR(t, s, exec.SessionID, 7, domain.PRStateOpen, ladoHead('a'), domain.MergeMergeable, at)
+	checks := mustLadoVerifyItem(t, domain.LadoVerifyRequiredChecks, domain.LadoVerifyWait, domain.LadoCodeChecksPending, nil)
+	running := mustLadoVerifyItem(t, domain.LadoVerifyReview, domain.LadoVerifyWait, domain.LadoCodeReviewPending,
+		domain.LadoReviewDetails{Rounds: 1, RunID: "run-1", Running: true})
+	mustUpsertLadoVerification(t, s, ladoVerification(t, exec.SessionID, prURL, ladoHead('a'), at, checks, running))
+	read, _, err := s.LadoExecution(ctx, exec.SessionID)
+	if err != nil || !read.Verification.ReviewRunning || read.Verification.Reason != domain.LadoCodeChecksPending {
+		t.Fatalf("verification = %+v (%v), want checks_pending with the review running", read.Verification, err)
+	}
+
+	// A record whose review is not running says so.
+	idle := mustLadoVerifyItem(t, domain.LadoVerifyReview, domain.LadoVerifyWait, domain.LadoCodeReviewPending, domain.LadoReviewDetails{})
+	mustUpsertLadoVerification(t, s, ladoVerification(t, exec.SessionID, prURL, ladoHead('a'), at.Add(time.Minute), checks, idle))
+	read, _, err = s.LadoExecution(ctx, exec.SessionID)
+	if err != nil || read.Verification.ReviewRunning {
+		t.Fatalf("verification = %+v (%v), want the review not running", read.Verification, err)
 	}
 }

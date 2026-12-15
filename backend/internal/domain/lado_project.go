@@ -27,7 +27,36 @@ type LadoProjectSettings struct {
 	// a project that turned it on keeps it.
 	OverlapWait   bool
 	OverlapIgnore []string
-	UpdatedAt     time.Time
+	// ReviewStart is when LADO starts its AO review round on a PR head
+	// (#107, docs/LJY-PRD/TDD.md §8.5): with the checks (the default) or
+	// after them. Empty reads as LadoReviewStartWithChecks.
+	ReviewStart LadoReviewStart
+	UpdatedAt   time.Time
+}
+
+// LadoReviewStart is when LADO starts its AO review round on a PR head
+// (#107). With LadoReviewStartWithChecks it waits only for the commit
+// message and path checks and runs the review alongside the required CI
+// checks and the check commands; with LadoReviewStartAfterChecks it waits
+// for every check to pass first, as before #107.
+type LadoReviewStart string
+
+const (
+	LadoReviewStartWithChecks  LadoReviewStart = "with_checks"
+	LadoReviewStartAfterChecks LadoReviewStart = "after_checks"
+)
+
+// Valid says the value is one of the review starts.
+func (s LadoReviewStart) Valid() bool {
+	return s == LadoReviewStartWithChecks || s == LadoReviewStartAfterChecks
+}
+
+// OrDefault reads an empty or unknown value as LadoReviewStartWithChecks.
+func (s LadoReviewStart) OrDefault() LadoReviewStart {
+	if s == LadoReviewStartAfterChecks {
+		return s
+	}
+	return LadoReviewStartWithChecks
 }
 
 // OverlapIgnoreOrDefault returns the project's ignore globs, or the defaults

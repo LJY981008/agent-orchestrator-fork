@@ -52,7 +52,8 @@ func (f *fakeStore) stored(projectID domain.ProjectID) domain.LadoProjectSetting
 	if settings, ok := f.settings[projectID]; ok {
 		return settings
 	}
-	return domain.LadoProjectSettings{ProjectID: projectID, MaxConcurrent: 1, CheckCommands: []domain.LadoCheckCommand{}, CheckTimeoutMinutes: domain.LadoCheckTimeoutDefault, OverlapWait: false}
+	return domain.LadoProjectSettings{ProjectID: projectID, MaxConcurrent: 1, CheckCommands: []domain.LadoCheckCommand{}, CheckTimeoutMinutes: domain.LadoCheckTimeoutDefault, OverlapWait: false,
+		ReviewStart: domain.LadoReviewStartWithChecks}
 }
 
 func (f *fakeStore) save(settings domain.LadoProjectSettings) {
@@ -147,6 +148,18 @@ func (f *fakeStore) SetLadoProjectOverlap(_ context.Context, projectID domain.Pr
 	}
 	settings := f.stored(projectID)
 	settings.OverlapWait, settings.OverlapIgnore, settings.UpdatedAt = wait, ignore, event.At
+	f.save(settings)
+	f.events = append(f.events, event)
+	return nil
+}
+
+func (f *fakeStore) SetLadoProjectReviewStart(_ context.Context, projectID domain.ProjectID, start domain.LadoReviewStart, event domain.LadoAuditEvent) error {
+	f.writes++
+	if f.writeErr != nil {
+		return f.writeErr
+	}
+	settings := f.stored(projectID)
+	settings.ReviewStart, settings.UpdatedAt = start, event.At
 	f.save(settings)
 	f.events = append(f.events, event)
 	return nil
@@ -709,4 +722,39 @@ func TestUpdateSettingsChangesTheOverlapWait(t *testing.T) {
 	bad := []string{"/etc/**"}
 	_, err = svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{OverlapIgnore: &bad})
 	requireAPIError(t, err, apierr.KindInvalid, "LADO_OVERLAP_IGNORE_INVALID")
+}
+
+// #107: the review start defaults to with_checks, changes without presence
+// with its audit event, and an unknown value is refused.
+func TestUpdateSettingsChangesTheReviewStart(t *testing.T) {
+	store := &fakeStore{}
+	svc := newService(store)
+	ctx := context.Background()
+	got, err := svc.Settings(ctx, "mer")
+	if err != nil || got.ReviewStart != domain.LadoReviewStartWithChecks {
+		t.Fatalf("defaults = %+v, %v; want with_checks", got, err)
+	}
+	after := domain.LadoReviewStartAfterChecks
+	got, err = svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{ReviewStart: &after, Presence: noPresence(t)})
+	if err != nil || got.ReviewStart != domain.LadoReviewStartAfterChecks {
+		t.Fatalf("UpdateSettings = %+v, %v", got, err)
+	}
+	if len(store.events) != 1 || store.events[0].Action != "project.review_start_changed" || store.events[0].Actor != "api" ||
+		string(store.events[0].Payload) != `{"from":"with_checks","to":"after_checks"}` {
+		t.Fatalf("events = %+v", store.events)
+	}
+	if _, err := svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{ReviewStart: &after}); err != nil || store.writes != 1 {
+		t.Fatalf("the same value wrote again: %v, %d writes", err, store.writes)
+	}
+	with := domain.LadoReviewStartWithChecks
+	if got, err = svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{ReviewStart: &with}); err != nil || got.ReviewStart != with || store.writes != 2 {
+		t.Fatalf("back to with_checks = %+v, %v; %d writes", got, err, store.writes)
+	}
+	for _, bad := range []domain.LadoReviewStart{"", "later"} {
+		_, err = svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{ReviewStart: &bad})
+		requireAPIError(t, err, apierr.KindInvalid, "LADO_REVIEW_START_INVALID")
+	}
+	if store.writes != 2 {
+		t.Fatalf("a refused value wrote: %d writes", store.writes)
+	}
 }

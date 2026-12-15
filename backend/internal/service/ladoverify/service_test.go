@@ -344,6 +344,9 @@ func TestTickSendsOneFixRequestPerHeadAndItem(t *testing.T) {
 
 func TestTickTriggersReviewWhenReady(t *testing.T) {
 	f := newVerifyFixture(t)
+	// #107: after the checks, as before; review_start_test.go has the
+	// default, with the checks.
+	f.store.setReviewStart(domain.LadoReviewStartAfterChecks)
 	one := f.addExecution("1", verifyHead1)
 	f.reads.updatePlan(one.PlanRevisionID, func(plan *domain.LadoPlan) { plan.ReviewRequired, plan.Reviewer = true, "Codex" })
 	// Another plan requires a review too, but a CI check failed on its head.
@@ -949,6 +952,16 @@ type verifyStore struct {
 	// has the default, off.
 	upstreams   map[domain.ProjectID]domain.LadoUpstreamSync
 	upstreamErr error
+	// reviewStart is every project's review start (#107); empty reads as
+	// with_checks, the default.
+	reviewStart domain.LadoReviewStart
+}
+
+// setReviewStart sets every project's review start (#107).
+func (s *verifyStore) setReviewStart(start domain.LadoReviewStart) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reviewStart = start
 }
 
 // setSourceBranch gives the PR at url its source branch.
@@ -1251,7 +1264,7 @@ func (s *verifyStore) AddLadoExecutionReview(_ context.Context, r domain.LadoExe
 			next++
 		}
 	}
-	if r.Round != next || r.Round > domain.LadoReviewRoundCap {
+	if r.Round != next || r.Round > domain.LadoReviewRoundLimit {
 		return fmt.Errorf("round %d is not the next one (%d)", r.Round, next)
 	}
 	s.reviews = append(s.reviews, r)

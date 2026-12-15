@@ -77,6 +77,13 @@ type ladoTimingsSummary struct {
 		MedianInvestigationCalls int    `json:"medianInvestigationCalls"`
 		MedianInvestigateMs      int64  `json:"medianInvestigateMs"`
 	} `json:"investigation"`
+	// ReviewStartGaps compares the review starts (#107).
+	ReviewStartGaps []struct {
+		ReviewStart string `json:"reviewStart"`
+		Count       int    `json:"count"`
+		MedianMs    int64  `json:"medianMs"`
+		MaxMs       int64  `json:"maxMs"`
+	} `json:"reviewStartGaps"`
 }
 
 const maxLadoTimingsLimit = 100
@@ -231,6 +238,24 @@ func writeLadoTimingsSummary(out io.Writer, res ladoTimingsSummary) error {
 		}
 		for _, r := range res.Investigation {
 			if _, err := fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%s\n", r.Role, r.Sessions, r.MedianCalls, r.MedianInvestigationCalls, ladoMillis(r.MedianInvestigateMs)); err != nil {
+				return err
+			}
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintln(out); err != nil {
+			return err
+		}
+	}
+	// #107: PR opened to verified by the review start; nothing before LADO
+	// recorded one.
+	if len(res.ReviewStartGaps) > 0 {
+		if _, err := fmt.Fprintln(tw, "REVIEW START\tTASKS\tPR OPENED TO VERIFIED MEDIAN\tLONGEST"); err != nil {
+			return err
+		}
+		for _, g := range res.ReviewStartGaps {
+			if _, err := fmt.Fprintf(tw, "%s\t%d\t%s\t%s\n", g.ReviewStart, g.Count, ladoMillis(g.MedianMs), ladoMillis(g.MaxMs)); err != nil {
 				return err
 			}
 		}

@@ -87,6 +87,7 @@ import {
 	updateLadoDispatchSettings,
 	updateLadoProjectChecks,
 	updateLadoProjectOverlap,
+	updateLadoProjectReviewStart,
 	updateLadoProjectSettings,
 	updateLadoWatchSettings,
 	type LadoAlertFilter,
@@ -95,6 +96,7 @@ import {
 	type LadoKnowledgeGardenSettings,
 	type LadoKnowledgeImportInput,
 	type LadoProjectOverlapInput,
+	type LadoReviewStart,
 	type LadoWatchSettingsValues,
 } from "../lib/lado";
 import {
@@ -206,6 +208,16 @@ export function useUpdateLadoProjectOverlap(projectId: string) {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: (input: LadoProjectOverlapInput) => updateLadoProjectOverlap(projectId, input),
+		onSuccess: (settings) => queryClient.setQueryData(ladoProjectSettingsQueryKey(projectId), settings),
+		retry: false,
+	});
+}
+
+/** Changes when LADO starts its AO review round on the project's PR heads (#107). */
+export function useUpdateLadoProjectReviewStart(projectId: string) {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (reviewStart: LadoReviewStart) => updateLadoProjectReviewStart(projectId, reviewStart),
 		onSuccess: (settings) => queryClient.setQueryData(ladoProjectSettingsQueryKey(projectId), settings),
 		retry: false,
 	});
