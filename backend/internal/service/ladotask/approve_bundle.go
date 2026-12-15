@@ -237,3 +237,41 @@ func nonNil(ids []domain.LadoTaskID) []domain.LadoTaskID {
 	}
 	return slices.Clone(ids)
 }
+
+// PlanFacts is what an approval card shows of a pinned revision: its risk
+// and how many parts it has. A pin that cannot be read gives neither.
+func (s *Service) PlanFacts(ctx context.Context, revisionID domain.LadoPlanRevisionID) (domain.LadoPlanRisk, int, error) {
+	rev, err := s.revision(ctx, revisionID)
+	if err != nil {
+		return "", 0, err
+	}
+	content, err := s.deps.Blobs.Get(rev.SHA256, domain.LadoPlanMaxBytes)
+	if err != nil {
+		s.deps.Log.Warn("LADO could not read a pinned plan", "revision", rev.ID, "err", err)
+		return "", 0, nil
+	}
+	plan, _ := domain.ParseLadoPlan(content, domain.LadoPlanExpectations{Task: rev.TaskID})
+	return plan.Risk, len(plan.Parts), nil
+}
+
+// Approvability returns a task with its rules as they are now, and nil when
+// its latest revision may be approved now: the task is open, the revision
+// valid, and approvable lets it. Otherwise the error says why not, as
+// approving would.
+func (s *Service) Approvability(ctx context.Context, id domain.LadoTaskID) (domain.LadoTask, error) {
+	task, err := s.task(ctx, id)
+	if err != nil {
+		return domain.LadoTask{}, err
+	}
+	if _, err := s.openTask(ctx, id); err != nil {
+		return task, err
+	}
+	task = s.withPolicy(ctx, task)
+	switch {
+	case task.Plan.Latest.ID == "":
+		return task, apierr.Conflict("LADO_PLAN_NOT_FOUND", "This task has no plan to approve yet.", nil)
+	case !task.Plan.Latest.Valid():
+		return task, apierr.Conflict("LADO_PLAN_INVALID", "This plan has problems and cannot be approved. Ask for changes first.", nil)
+	}
+	return task, approvable(task)
+}

@@ -80,19 +80,30 @@ func (s *Service) resolveTask(ctx context.Context, project domain.ProjectID, ref
 // issueMatcher reads ref as an issue number (#49 or 49) or a canonical issue
 // id and returns what matches a task's issue.
 func issueMatcher(ref string) (func(domain.IssueID) bool, error) {
-	if strings.Contains(ref, ":") {
-		return func(id domain.IssueID) bool { return string(id) == ref }, nil
-	}
-	n, err := strconv.Atoi(strings.TrimPrefix(ref, "#"))
-	if err != nil || n <= 0 {
+	match, ok := MatchIssue(ref)
+	if !ok {
 		return nil, apierr.Invalid(domain.LadoRelayInvalid,
 			fmt.Sprintf("%q names no task: give a task id (lado-task-…) or an issue number (#49).", ref),
 			map[string]any{"field": "task"})
 	}
+	return match, nil
+}
+
+// MatchIssue reads ref as an issue number (#49 or 49) or a canonical issue id
+// and returns what matches a task's issue; false when ref is neither. The
+// approval bundles name their tasks the same way (#141).
+func MatchIssue(ref string) (func(domain.IssueID) bool, bool) {
+	if strings.Contains(ref, ":") {
+		return func(id domain.IssueID) bool { return string(id) == ref }, true
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(ref, "#"))
+	if err != nil || n <= 0 {
+		return nil, false
+	}
 	return func(id domain.IssueID) bool {
 		tracker, err := domain.ParseLadoIssueRef(id)
 		return err == nil && domain.LadoIssueNumber(tracker) == n
-	}, nil
+	}, true
 }
 
 func taskNotFound(ref string) error {
