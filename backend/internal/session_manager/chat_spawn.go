@@ -172,7 +172,7 @@ func (m *Manager) runRecordBackgroundTask(ctx context.Context, rec domain.Sessio
 		Permissions:   config.Permissions,
 		SystemPrompt:  systemPrompt,
 	}, prompt)
-	if m.backgroundTaskUsage != nil {
+	if m.backgroundTaskUsage != nil && !isLadoBackgroundTaskID(rec.ID) {
 		if usageErr := m.backgroundTaskUsage.RecordBackgroundTask(
 			context.WithoutCancel(ctx), rec.ID, rec.Harness, workspace,
 		); usageErr != nil {
