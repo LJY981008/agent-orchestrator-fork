@@ -83,10 +83,11 @@ func (c *LadoController) getTimings(w http.ResponseWriter, r *http.Request) {
 
 func ladoTimingsSummaryResponse(summary domain.LadoTimingsSummary) LadoTimingsSummaryResponse {
 	resp := LadoTimingsSummaryResponse{
-		ProjectID:     string(summary.ProjectID),
-		Tasks:         make([]LadoTaskTimingsResponse, 0, len(summary.Tasks)),
-		Gaps:          make([]LadoTimingGapResponse, 0, len(summary.Gaps)),
-		Investigation: make([]LadoInvestigationSummaryResponse, 0, len(summary.Investigation)),
+		ProjectID:       string(summary.ProjectID),
+		Tasks:           make([]LadoTaskTimingsResponse, 0, len(summary.Tasks)),
+		Gaps:            make([]LadoTimingGapResponse, 0, len(summary.Gaps)),
+		Investigation:   make([]LadoInvestigationSummaryResponse, 0, len(summary.Investigation)),
+		ReviewStartGaps: make([]LadoReviewStartGapResponse, 0, len(summary.ReviewStartGaps)),
 	}
 	for _, task := range summary.Tasks {
 		resp.Tasks = append(resp.Tasks, ladoTaskTimingsResponse(task))
@@ -103,6 +104,12 @@ func ladoTimingsSummaryResponse(summary domain.LadoTimingsSummary) LadoTimingsSu
 			MedianInvestigationCalls: role.MedianInvestigationCalls, MedianInvestigateMs: role.MedianInvestigate.Milliseconds(),
 		})
 	}
+	for _, gap := range summary.ReviewStartGaps {
+		resp.ReviewStartGaps = append(resp.ReviewStartGaps, LadoReviewStartGapResponse{
+			ReviewStart: string(gap.ReviewStart), Count: gap.Count,
+			MedianMs: gap.Median.Milliseconds(), MaxMs: gap.Max.Milliseconds(),
+		})
+	}
 	return resp
 }
 
@@ -114,6 +121,7 @@ func ladoTaskTimingsResponse(task domain.LadoTaskTimings) LadoTaskTimingsRespons
 			Points:  make([]LadoTimingPointResponse, 0, len(timeline.Points)),
 			TotalMs: timeline.Total.Milliseconds(), PlanRequests: timeline.PlanRequests,
 			Revisions: timeline.Revisions, Approvals: timeline.Approvals, Runs: timeline.Runs,
+			ReviewStart: string(timeline.ReviewStart),
 		},
 		Sessions: make([]LadoSessionMetricsResponse, 0, len(task.Sessions)),
 	}

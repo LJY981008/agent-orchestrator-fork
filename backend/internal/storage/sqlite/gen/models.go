@@ -801,6 +801,7 @@ type LadoExecutionTiming struct {
 	PRSeenEstimated   int64
 	VerifiedAt        sql.NullTime
 	VerifiedEstimated int64
+	ReviewStart       string
 }
 
 type LadoIntegrationApproval struct {
@@ -1111,6 +1112,7 @@ type LadoProjectSetting struct {
 	CheckTimeoutMinutes int64
 	OverlapWait         int64
 	OverlapIgnoreJson   sql.NullString
+	ReviewStart         string
 }
 
 type LadoQueueEntry struct {

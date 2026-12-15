@@ -11172,6 +11172,16 @@ export interface components {
             callerSessionId?: string;
             deleteArtifacts?: boolean;
         };
+        ControllersLadoReviewStartGapResponse: {
+            /** @description The tasks with both points whose run verified under this review start. */
+            count: number;
+            /** Format: int64 */
+            maxMs: number;
+            /** Format: int64 */
+            medianMs: number;
+            /** @enum {string} */
+            reviewStart: "with_checks" | "after_checks";
+        };
         ControllersListKeptArtifactsResponse: {
             sets: components["schemas"]["ControllersKeptArtifactsView"][];
         };
@@ -13450,7 +13460,7 @@ export interface components {
              * @description Why the run is in its state, as the task's stateReason says it; reported_pr_untracked while the worker reported a pull request its session does not track.
              * @enum {string}
              */
-            stateReason?: "timed_out" | "ended_without_pr" | "reported_pr_untracked" | "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved" | "pr_missing";
+            stateReason?: "timed_out" | "ended_without_pr" | "reported_pr_untracked" | "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved" | "pr_missing" | "checks_with_review";
             task: components["schemas"]["LadoExecutionTaskResponse"];
             /**
              * Format: date-time
@@ -14362,6 +14372,11 @@ export interface components {
             /** @description Hold a task while a live run of another task of the project may touch the same files. */
             overlapWait: boolean;
             projectId: string;
+            /**
+             * @description When LADO starts its AO review round on a PR head: with_checks (the default) waits only for the commit message and path checks and runs the review alongside the required CI checks and the check commands; after_checks waits until every check passes.
+             * @enum {string}
+             */
+            reviewStart: "with_checks" | "after_checks";
         };
         LadoProjectStageAgentResponse: {
             /** @description What the stage's workers run with now. */
@@ -15477,16 +15492,21 @@ export interface components {
              */
             state: "draft" | "planned" | "review_required" | "blocked" | "approved" | "queued" | "dispatching" | "running" | "validating" | "integration_pending" | "integrating" | "failed" | "completed" | "cancelled" | "closed_unmerged";
             /**
-             * @description Why the task needs review, is blocked or failed, or what its queued plan waits for; reported_pr_untracked for running while the worker reported a pull request its session does not track, and for validating while LADO still tries to track one before an approval; for validating, pr_missing while a repository the task is expected to open a pull request in has none yet (a workspace task across repositories), conflict_unresolved when LADO's resolve workers could not resolve the open PR, resolving while one takes the base into it, merge_conflict while the PR conflicts with its base and base_overlap when the base moved under the head with a change to the same paths, all four before an approval; else verifying while LADO has not verified the head yet, else the code of the verification item that fails or waits; status_not_posted for integrating while LADO could not post the lado/integration status; merged_without_approval for completed when the merged head had no integration approval. For the app to translate.
+             * @description Why the task needs review, is blocked or failed, or what its queued plan waits for; reported_pr_untracked for running while the worker reported a pull request its session does not track, and for validating while LADO still tries to track one before an approval; for validating, pr_missing while a repository the task is expected to open a pull request in has none yet (a workspace task across repositories), conflict_unresolved when LADO's resolve workers could not resolve the open PR, resolving while one takes the base into it, merge_conflict while the PR conflicts with its base and base_overlap when the base moved under the head with a change to the same paths, all four before an approval; else verifying while LADO has not verified the head yet, checks_with_review while its checks wait and LADO's AO review of it runs alongside (#107), else the code of the verification item that fails or waits; status_not_posted for integrating while LADO could not post the lado/integration status; merged_without_approval for completed when the merged head had no integration approval. For the app to translate.
              * @enum {string}
              */
-            stateReason?: "rules_changed" | "issue_edited" | "plan_superseded" | "approved_before_queue" | "blocking_snapshot" | "base_ref_mismatch" | "agent_unsupported" | "attempts_exhausted" | "timed_out" | "ended_without_pr" | "reported_pr_untracked" | "slot_global" | "slot_project" | "slot_workers" | "memory_tight" | "disk_low" | "paths_overlap" | "issue_unreadable" | "retry" | "lado_mode_off" | "run_live" | "account_limited" | "agent_unavailable" | "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved" | "pr_missing";
+            stateReason?: "rules_changed" | "issue_edited" | "plan_superseded" | "approved_before_queue" | "blocking_snapshot" | "base_ref_mismatch" | "agent_unsupported" | "attempts_exhausted" | "timed_out" | "ended_without_pr" | "reported_pr_untracked" | "slot_global" | "slot_project" | "slot_workers" | "memory_tight" | "disk_low" | "paths_overlap" | "issue_unreadable" | "retry" | "lado_mode_off" | "run_live" | "account_limited" | "agent_unavailable" | "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved" | "pr_missing" | "checks_with_review";
         };
         LadoTaskTimelineResponse: {
             approvals: number;
             planRequests: number;
             /** @description A stage the task did not reach has no point. */
             points: components["schemas"]["LadoTimingPointResponse"][];
+            /**
+             * @description The project's review start when the run's head first verified, for a plan that requires a review (#107); omitted otherwise and for a run verified before LADO recorded it.
+             * @enum {string}
+             */
+            reviewStart?: "with_checks" | "after_checks";
             revisions: number;
             /** @description The executions that open the task's pull request. */
             runs: number;
@@ -15580,6 +15600,8 @@ export interface components {
             gaps: components["schemas"]["LadoTimingGapResponse"][];
             investigation: components["schemas"]["LadoInvestigationSummaryResponse"][];
             projectId: string;
+            /** @description pr_opened to verified by the review start each task's run verified under, with_checks first; tasks without a recorded review start are left out. */
+            reviewStartGaps: components["schemas"]["ControllersLadoReviewStartGapResponse"][];
             tasks: components["schemas"]["LadoTaskTimingsResponse"][];
         };
         LadoTokenCheckResponse: {
@@ -15859,7 +15881,7 @@ export interface components {
             required?: string[];
             /** @description protection: the checks the rules require. */
             requiredChecks?: string[];
-            /** @description review: the review rounds LADO started for the execution, at most 3. */
+            /** @description review: the review rounds that count toward LADO's cap of 3: every round LADO started after the checks, and with the checks only the rounds the review made the head change (LADO starts at most 10 rounds in all). */
             rounds?: number;
             /** @description required_checks: LADO read the rules, now or before. */
             rulesetRead?: boolean;
@@ -15867,6 +15889,8 @@ export interface components {
             run?: components["schemas"]["LadoRunEvidenceResponse"];
             /** @description review: the review run that decides. */
             runId?: string;
+            /** @description review: a review of the head runs alongside its checks (the project's reviewStart is with_checks); only a record that waits has it. */
+            running?: boolean;
             /** @description commands: each check command's newest run on the head. */
             runs?: components["schemas"]["LadoVerifyCommandRunResponse"][];
             /** @description commit_messages: how the project's upstream shaped the commits; omitted for a PR it did not touch, which also keeps the record's hash. */
@@ -18603,6 +18627,11 @@ export interface components {
             overlapIgnoreDefaults?: boolean;
             /** @description Hold a task while a live run of another task of the project may touch the same files. It changes without a presence proof. */
             overlapWait?: null | boolean;
+            /**
+             * @description When LADO starts its AO review round on a PR head: with_checks or after_checks. Another value refuses with LADO_REVIEW_START_INVALID. It changes without a presence proof.
+             * @enum {null|string}
+             */
+            reviewStart?: "with_checks" | "after_checks" | null;
         };
         UpdateLadoRuleRequest: {
             /** @description Archive or unarchive the rule. */

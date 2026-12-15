@@ -469,6 +469,9 @@ type LadoExecutionVerification struct {
 	// LadoVerification.UpstreamSync). The app merges such a PR with a merge
 	// commit by default.
 	UpstreamSync bool
+	// ReviewRunning says the record's review details say a review of the
+	// head is in progress (#107, LadoReviewDetails.Running).
+	ReviewRunning bool
 }
 
 // LadoExecutionIntegration is what an execution's integration approvals say:

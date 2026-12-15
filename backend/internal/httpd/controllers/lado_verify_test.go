@@ -500,6 +500,30 @@ func TestLadoAPI_ExecutionCarriesVerification(t *testing.T) {
 		t.Fatalf("base_branch item = %+v, want the default and dispatch branches to confirm", base)
 	}
 
+	// #107: the checks wait while LADO's review of the head runs alongside:
+	// the review item says it runs (the head's approval above keeps the run
+	// integrating; domain tests cover checks_with_review).
+	alongside := ladoVerifyRecord(t, worker, prURL, ladoVerifyHead, now)
+	alongside.Items[0] = mustLadoItem(t, domain.LadoVerifyRequiredChecks, domain.LadoVerifyWait, domain.LadoCodeChecksPending, domain.LadoRequiredChecksDetails{
+		Required: []string{"ci/test"}, RulesetRead: true, Checks: []domain.LadoVerifyCheck{{Name: "ci/test", Status: "pending", Required: true}},
+	})
+	alongside.Items[6] = mustLadoItem(t, domain.LadoVerifyReview, domain.LadoVerifyWait, domain.LadoCodeReviewPending, domain.LadoReviewDetails{
+		Rounds: 1, Harness: "codex", Running: true,
+	})
+	if _, err := store.UpsertLadoVerification(ctx, alongside); err != nil {
+		t.Fatalf("store the record with the review running: %v", err)
+	}
+	got = get()
+	if v := got.Verification; v == nil || v.Outcome != "wait" || v.Reason != domain.LadoCodeChecksPending {
+		t.Fatalf("verification = %+v, want it to wait on checks_pending", got.Verification)
+	}
+	if review := got.Verification.Items[6]; review.Kind != "review" || !review.Details.Running || review.Details.Rounds != 1 {
+		t.Fatalf("review item = %+v, want round 1 running", review)
+	}
+	if review := got.Verification.Items[2]; review.Details.Running {
+		t.Fatalf("commit_messages item says running: %+v", review)
+	}
+
 	// Without verification wired, the execution has neither.
 	bare := newLadoTestServer(t, httpd.APIDeps{LadoQueue: ladoqueue.New(ladoqueue.Deps{Store: store})})
 	// The tracked PR keeps the short verification and integration the

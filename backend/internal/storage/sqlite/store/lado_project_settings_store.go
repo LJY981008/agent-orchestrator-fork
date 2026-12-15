@@ -17,8 +17,9 @@ import (
 
 // LadoProjectSettings returns the project's LADO settings. A project without a
 // stored row has LADO mode off, the default cap, no check commands, the
-// default check time limit and overlap wait off (#101; the queries that create
-// a row store overlap_wait 0 to match).
+// default check time limit, overlap wait off (#101; the queries that create
+// a row store overlap_wait 0 to match) and the review starting with the
+// checks (#107; the column default matches).
 func (s *Store) LadoProjectSettings(ctx context.Context, projectID domain.ProjectID) (domain.LadoProjectSettings, error) {
 	row, err := s.qr.GetLadoProjectSettings(ctx, string(projectID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -28,6 +29,7 @@ func (s *Store) LadoProjectSettings(ctx context.Context, projectID domain.Projec
 			CheckCommands:       []domain.LadoCheckCommand{},
 			CheckTimeoutMinutes: domain.LadoCheckTimeoutDefault,
 			OverlapWait:         false,
+			ReviewStart:         domain.LadoReviewStartWithChecks,
 		}, nil
 	}
 	if err != nil {
@@ -162,6 +164,7 @@ func ladoProjectSettingsFromGen(row gen.LadoProjectSetting) (domain.LadoProjectS
 		CheckTimeoutMinutes: int(row.CheckTimeoutMinutes),
 		OverlapWait:         row.OverlapWait == 1,
 		OverlapIgnore:       ignore,
+		ReviewStart:         domain.LadoReviewStart(row.ReviewStart),
 		UpdatedAt:           row.UpdatedAt,
 	}, nil
 }
@@ -190,6 +193,29 @@ func (s *Store) SetLadoProjectOverlap(ctx context.Context, projectID domain.Proj
 			OverlapWait:       boolInt(wait),
 			OverlapIgnoreJson: stored,
 			UpdatedAt:         event.At.UTC(),
+		}); err != nil {
+			return err
+		}
+		_, err := appendLadoAuditEventTx(ctx, q, event)
+		return err
+	})
+}
+
+// SetLadoProjectReviewStart stores when LADO starts its AO review round on
+// a project's PR heads (#107) with the audit event, in one transaction; the
+// change takes the event's time. A project without LADO settings gets them
+// with LADO mode off. The table refuses a value that is not a
+// domain.LadoReviewStart.
+func (s *Store) SetLadoProjectReviewStart(ctx context.Context, projectID domain.ProjectID, start domain.LadoReviewStart, event domain.LadoAuditEvent) error {
+	if err := s.writeMu.LockContext(ctx); err != nil {
+		return err
+	}
+	defer s.writeMu.Unlock()
+	return s.inTx(ctx, "set LADO project review start", func(q *gen.Queries) error {
+		if err := q.UpsertLadoProjectReviewStart(ctx, gen.UpsertLadoProjectReviewStartParams{
+			ProjectID:   string(projectID),
+			ReviewStart: string(start),
+			UpdatedAt:   event.At.UTC(),
 		}); err != nil {
 			return err
 		}

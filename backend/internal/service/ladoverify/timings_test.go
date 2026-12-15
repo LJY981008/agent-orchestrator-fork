@@ -18,6 +18,9 @@ type verifyTimings struct {
 	prSeenWrites   int
 	verified       map[domain.SessionID]time.Time
 	verifiedWrites int
+	// verifiedStarts are the review starts the first verifications
+	// recorded (#107).
+	verifiedStarts map[domain.SessionID]domain.LadoReviewStart
 	// others are executions of queue entries the loop does not verify, such
 	// as part workers; activities are the sessions' activities.
 	others     []domain.LadoExecution
@@ -45,7 +48,7 @@ func (s *verifyStore) MarkLadoExecutionPRSeen(_ context.Context, session domain.
 	return nil
 }
 
-func (s *verifyStore) MarkLadoExecutionVerified(_ context.Context, session domain.SessionID, at time.Time) error {
+func (s *verifyStore) MarkLadoExecutionVerified(_ context.Context, session domain.SessionID, at time.Time, start domain.LadoReviewStart) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.timings.err != nil {
@@ -55,8 +58,12 @@ func (s *verifyStore) MarkLadoExecutionVerified(_ context.Context, session domai
 	if s.timings.verified == nil {
 		s.timings.verified = map[domain.SessionID]time.Time{}
 	}
+	if s.timings.verifiedStarts == nil {
+		s.timings.verifiedStarts = map[domain.SessionID]domain.LadoReviewStart{}
+	}
 	if _, ok := s.timings.verified[session]; !ok {
 		s.timings.verified[session] = at
+		s.timings.verifiedStarts[session] = start
 	}
 	return nil
 }
@@ -105,6 +112,14 @@ func (s *verifyStore) timingsOf(session domain.SessionID) (prSeen, verified time
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.timings.prSeen[session], s.timings.verified[session], s.timings.prSeenWrites, s.timings.verifiedWrites
+}
+
+// verifiedStartOf is the review start the first verification of session
+// recorded (#107).
+func (s *verifyStore) verifiedStartOf(session domain.SessionID) domain.LadoReviewStart {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.timings.verifiedStarts[session]
 }
 
 func (s *verifyStore) metricsOf(session domain.SessionID) (domain.LadoSessionMetrics, bool) {
@@ -173,6 +188,10 @@ func TestTickRecordsWhenThePRWasSeenAndFirstVerified(t *testing.T) {
 	}
 	if _, verified, _, _ := f.store.timingsOf(confirm.SessionID); !verified.Equal(f.clock.Now()) {
 		t.Errorf("a confirming head verified at %s, want now", verified)
+	}
+	// A plan without a review records no review start (#107).
+	if start := f.store.verifiedStartOf(confirm.SessionID); start != "" {
+		t.Errorf("review start of a plan without a review = %q, want none", start)
 	}
 }
 

@@ -321,7 +321,7 @@ func (s *verifyStore) AddLadoExecutionPRReview(ctx context.Context, r domain.Lad
 	rounds, _ := s.ListLadoExecutionPRReviews(ctx, r.ExecutionSessionID, prURL)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if r.Round != len(rounds)+1 || r.Round > domain.LadoReviewRoundCap {
+	if r.Round != len(rounds)+1 || r.Round > domain.LadoReviewRoundLimit {
 		return errRoundNotNext
 	}
 	if s.multi.reviewPR == nil {

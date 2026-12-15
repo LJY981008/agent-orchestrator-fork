@@ -22,7 +22,8 @@ const ladoTaskTimingsBody = `{"taskId":"lado-task-1","issueRef":"github:acme/dem
 
 const ladoProjectTimingsBody = `{"projectId":"mer","tasks":[` + ladoTaskTimingsBody + `],
 "gaps":[{"from":"received","to":"plan_requested","count":3,"medianMs":120000,"maxMs":3600000}],
-"investigation":[{"role":"critic","sessions":4,"medianCalls":9,"medianInvestigationCalls":8,"medianInvestigateMs":300000}]}`
+"investigation":[{"role":"critic","sessions":4,"medianCalls":9,"medianInvestigationCalls":8,"medianInvestigateMs":300000}],
+"reviewStartGaps":[{"reviewStart":"with_checks","count":2,"medianMs":600000,"maxMs":1200000},{"reviewStart":"after_checks","count":3,"medianMs":2160000,"maxMs":3600000}]}`
 
 // ladoTimingsServer answers one GET and records its path and query.
 func ladoTimingsServer(t *testing.T, status int, body string) (*httptest.Server, *http.Request) {
@@ -81,9 +82,23 @@ func TestLadoTimingsProjectTable(t *testing.T) {
 		}
 	}
 
+	// #107: the review starts compare PR opened to verified.
+	for _, want := range []string{"REVIEW START", "with_checks", "10m0s", "20m0s", "after_checks", "36m0s"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("out has no %q:\n%s", want, out)
+		}
+	}
+
 	// Without --limit the daemon's default applies.
 	if _, _, err := executeCLI(t, aliveDeps(), "lado", "timings", "--project", "mer"); err != nil || req.URL.Query().Has("limit") {
 		t.Fatalf("no --limit: err %v, query %s", err, req.URL.RawQuery)
+	}
+
+	// Without review starts the table is left out.
+	bare, _ := ladoTimingsServer(t, http.StatusOK, strings.Replace(ladoProjectTimingsBody, `"reviewStartGaps":[`, `"none":[`, 1))
+	writeRunFileFor(t, cfg, bare)
+	if out, _, err := executeCLI(t, aliveDeps(), "lado", "timings", "--project", "mer"); err != nil || strings.Contains(out, "REVIEW START") {
+		t.Fatalf("without review starts: err %v\n%s", err, out)
 	}
 }
 

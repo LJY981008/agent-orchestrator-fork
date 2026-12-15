@@ -33474,6 +33474,29 @@ components:
         deleteArtifacts:
           type: boolean
       type: object
+    ControllersLadoReviewStartGapResponse:
+      properties:
+        count:
+          description: The tasks with both points whose run verified under this review
+            start.
+          type: integer
+        maxMs:
+          format: int64
+          type: integer
+        medianMs:
+          format: int64
+          type: integer
+        reviewStart:
+          enum:
+          - with_checks
+          - after_checks
+          type: string
+      required:
+      - reviewStart
+      - count
+      - medianMs
+      - maxMs
+      type: object
     ControllersListKeptArtifactsResponse:
       properties:
         sets:
@@ -39087,6 +39110,7 @@ components:
           - resolving
           - conflict_unresolved
           - pr_missing
+          - checks_with_review
           type: string
         task:
           $ref: '#/components/schemas/LadoExecutionTaskResponse'
@@ -41325,6 +41349,15 @@ components:
           type: boolean
         projectId:
           type: string
+        reviewStart:
+          description: 'When LADO starts its AO review round on a PR head: with_checks
+            (the default) waits only for the commit message and path checks and runs
+            the review alongside the required CI checks and the check commands; after_checks
+            waits until every check passes.'
+          enum:
+          - with_checks
+          - after_checks
+          type: string
       required:
       - projectId
       - ladoMode
@@ -41335,6 +41368,7 @@ components:
       - overlapWait
       - overlapIgnore
       - overlapIgnoreIsDefault
+      - reviewStart
       type: object
     LadoProjectStageAgentResponse:
       properties:
@@ -44104,10 +44138,12 @@ components:
             one takes the base into it, merge_conflict while the PR conflicts with
             its base and base_overlap when the base moved under the head with a change
             to the same paths, all four before an approval; else verifying while LADO
-            has not verified the head yet, else the code of the verification item
-            that fails or waits; status_not_posted for integrating while LADO could
-            not post the lado/integration status; merged_without_approval for completed
-            when the merged head had no integration approval. For the app to translate.
+            has not verified the head yet, checks_with_review while its checks wait
+            and LADO's AO review of it runs alongside (#107), else the code of the
+            verification item that fails or waits; status_not_posted for integrating
+            while LADO could not post the lado/integration status; merged_without_approval
+            for completed when the merged head had no integration approval. For the
+            app to translate.
           enum:
           - rules_changed
           - issue_edited
@@ -44156,6 +44192,7 @@ components:
           - resolving
           - conflict_unresolved
           - pr_missing
+          - checks_with_review
           type: string
       required:
       - id
@@ -44177,6 +44214,14 @@ components:
           items:
             $ref: '#/components/schemas/LadoTimingPointResponse'
           type: array
+        reviewStart:
+          description: The project's review start when the run's head first verified,
+            for a plan that requires a review (#107); omitted otherwise and for a
+            run verified before LADO recorded it.
+          enum:
+          - with_checks
+          - after_checks
+          type: string
         revisions:
           type: integer
         runs:
@@ -44400,6 +44445,13 @@ components:
           type: array
         projectId:
           type: string
+        reviewStartGaps:
+          description: pr_opened to verified by the review start each task's run verified
+            under, with_checks first; tasks without a recorded review start are left
+            out.
+          items:
+            $ref: '#/components/schemas/ControllersLadoReviewStartGapResponse'
+          type: array
         tasks:
           items:
             $ref: '#/components/schemas/LadoTaskTimingsResponse'
@@ -44409,6 +44461,7 @@ components:
       - tasks
       - gaps
       - investigation
+      - reviewStartGaps
       type: object
     LadoTokenCheckResponse:
       properties:
@@ -45031,8 +45084,10 @@ components:
             type: string
           type: array
         rounds:
-          description: 'review: the review rounds LADO started for the execution,
-            at most 3.'
+          description: 'review: the review rounds that count toward LADO''s cap of
+            3: every round LADO started after the checks, and with the checks only
+            the rounds the review made the head change (LADO starts at most 10 rounds
+            in all).'
           type: integer
         rulesetRead:
           description: 'required_checks: LADO read the rules, now or before.'
@@ -45045,6 +45100,10 @@ components:
         runId:
           description: 'review: the review run that decides.'
           type: string
+        running:
+          description: 'review: a review of the head runs alongside its checks (the
+            project''s reviewStart is with_checks); only a record that waits has it.'
+          type: boolean
         runs:
           description: 'commands: each check command''s newest run on the head.'
           items:
@@ -52134,6 +52193,16 @@ components:
           type:
           - "null"
           - boolean
+        reviewStart:
+          description: 'When LADO starts its AO review round on a PR head: with_checks
+            or after_checks. Another value refuses with LADO_REVIEW_START_INVALID.
+            It changes without a presence proof.'
+          enum:
+          - with_checks
+          - after_checks
+          type:
+          - "null"
+          - string
       type: object
     UpdateLadoRuleRequest:
       properties:

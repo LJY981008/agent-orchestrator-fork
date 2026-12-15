@@ -64,11 +64,14 @@ ON CONFLICT (execution_session_id, head_sha) DO UPDATE SET
 -- with the PR each record verified, whether its base_branch item failed
 -- with base_overlap (no other kind has that code), and whether its
 -- commit_messages details mark an upstream sync (issue #136; a commit
--- subject with the same characters is escaped in the JSON). The caller keeps
--- the (execution, head) pairs it asked for, of the PR it reads.
+-- subject with the same characters is escaped in the JSON), and whether its
+-- review details say a review of the head runs (issue #107; only the review
+-- item has the running key). The caller keeps the (execution, head) pairs it
+-- asked for, of the PR it reads.
 SELECT execution_session_id, head_sha, pr_url, outcome, reason,
     CAST(content_json LIKE '%"code":"base_overlap"%' AS INTEGER) AS base_overlap,
-    CAST(content_json LIKE '%"upstream":{"sync":true%' AS INTEGER) AS upstream_sync
+    CAST(content_json LIKE '%"upstream":{"sync":true%' AS INTEGER) AS upstream_sync,
+    CAST(content_json LIKE '%"running":true%' AS INTEGER) AS review_running
 FROM lado_verifications
 WHERE execution_session_id IN (sqlc.slice('session_ids'))
   AND head_sha IN (sqlc.slice('head_shas'));

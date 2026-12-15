@@ -186,6 +186,7 @@ func TestLadoVerificationContentIsTheFormat(t *testing.T) {
 		{domain.LadoVerifyProtection, domain.LadoProtectionDetails{Provider: "gitlab", Missing: []string{domain.LadoGitLabMissingIntegrationStatus}, CodeOwnerApproval: true},
 			`{"provider":"gitlab","repo":"","branch":"","missing":["integration_status"],"requiredChecks":[],"errorClass":"","codeOwnerApproval":true}`},
 		{domain.LadoVerifyReview, domain.LadoReviewDetails{}, `{"rounds":0,"runId":"","verdict":"","harness":"","note":""}`},
+		{domain.LadoVerifyReview, domain.LadoReviewDetails{Rounds: 1, RunID: "r1", Running: true}, `{"rounds":1,"runId":"r1","verdict":"","harness":"","note":"","running":true}`},
 		{domain.LadoVerifyEvidence, domain.LadoEvidenceDetails{Criteria: []domain.LadoEvidenceCriterion{{Index: 1, State: domain.LadoEvidenceClaimed}}}, `{"fileVersion":0,"fileSha256":"","fileHead":"","criteria":[{"index":1,"state":"claimed","refs":[]}]}`},
 		{domain.LadoVerifyEvidence, domain.LadoEvidenceDetails{}, `{"fileVersion":0,"fileSha256":"","fileHead":"","criteria":[]}`},
 	} {

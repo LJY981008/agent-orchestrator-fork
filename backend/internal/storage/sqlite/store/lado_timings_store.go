@@ -108,6 +108,7 @@ func (s *Store) LadoTaskTimingFacts(ctx context.Context, id domain.LadoTaskID) (
 			VerifiedEstimated: e.VerifiedEstimated != 0,
 			SettledAt:         ladoTimeFromNull(e.SettledAt),
 			SettledState:      e.SettledPRState,
+			ReviewStart:       domain.LadoReviewStart(e.ReviewStart),
 		})
 	}
 	integrations, err := s.qr.ListLadoIntegrationApprovalTimes(ctx, task)
@@ -160,8 +161,10 @@ func (s *Store) MarkLadoExecutionPRSeen(ctx context.Context, session domain.Sess
 }
 
 // MarkLadoExecutionVerified records that execution session's head passed or
-// asked for confirmation at at. The first time recorded stays.
-func (s *Store) MarkLadoExecutionVerified(ctx context.Context, session domain.SessionID, at time.Time) error {
+// asked for confirmation at at, under the project's review start (#107; empty
+// for a plan that requires no review). The first time recorded stays, with
+// its review start.
+func (s *Store) MarkLadoExecutionVerified(ctx context.Context, session domain.SessionID, at time.Time, start domain.LadoReviewStart) error {
 	if session == "" || at.IsZero() {
 		return errors.New("mark LADO execution verified: a session and a time are required")
 	}
@@ -170,7 +173,7 @@ func (s *Store) MarkLadoExecutionVerified(ctx context.Context, session domain.Se
 	}
 	defer s.writeMu.Unlock()
 	if err := s.qw.MarkLadoExecutionVerified(ctx, gen.MarkLadoExecutionVerifiedParams{
-		SessionID: string(session), VerifiedAt: ladoNullTime(at),
+		SessionID: string(session), VerifiedAt: ladoNullTime(at), ReviewStart: string(start),
 	}); err != nil {
 		return fmt.Errorf("mark LADO execution verified: %w", err)
 	}

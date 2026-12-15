@@ -484,13 +484,17 @@ const (
 
 // LadoReviewDetails are the details of review: the rounds LADO started, the
 // run that decides and its verdict, the reviewer used, and a note such as a
-// reviewer the plan named that AO does not know.
+// reviewer the plan named that AO does not know. Running (#107) says a
+// review of the head is in progress while the record waits; it is left out
+// otherwise, so a record that passes, fails or asks for confirmation keeps
+// the hash it had before.
 type LadoReviewDetails struct {
 	Rounds  int    `json:"rounds"`
 	RunID   string `json:"runId"`
 	Verdict string `json:"verdict"`
 	Harness string `json:"harness"`
 	Note    string `json:"note"`
+	Running bool   `json:"running,omitempty"`
 }
 
 // LadoEvidenceDetails are the details of evidence: the pinned evidence file's
@@ -1105,7 +1109,14 @@ type LadoExecutionReview struct {
 }
 
 // LadoReviewRoundCap is how many review rounds LADO starts for one execution.
+// With LadoReviewStartWithChecks only the rounds the review made the head
+// change count toward it (#107); LadoReviewRoundLimit caps every round.
 const LadoReviewRoundCap = 3
+
+// LadoReviewRoundLimit caps the review rounds LADO starts for one execution,
+// counted or not (#107): it bounds the tokens a review that starts with the
+// checks may spend on heads the CI fails.
+const LadoReviewRoundLimit = 10
 
 // LadoReviewStallAfter is how long a LADO review run may run before LADO
 // cancels it; the round still counts.
