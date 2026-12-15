@@ -978,6 +978,9 @@ func Run(buildVersion string) (retErr error) {
 	// LADO fork: the stage model settings (issue #103), checked against the
 	// agent service's model catalogs.
 	ladoStageAgents := wireLadoStageAgents(store, agentSvc)
+	// LADO fork: rule change proposals (issue #125), drafted from repeated
+	// review comments and verification failures in the plan stage's model.
+	ladoRuleProposals := wireLadoRuleProposals(store, ladoRules, sessMgr, ladoTasks, ladoKnowledge, ladoResponseLanguage(cfg, log), log)
 	ladoTasksDone := ladoTasks.Start(ctx)
 	ladoSetupDone := startLadoSetup(ctx, ladoSetup, log)
 	reportSessions, ok := sessMgr.(reportSemanticSession)
@@ -1405,6 +1408,7 @@ func Run(buildVersion string) (retErr error) {
 	ladoUpstreamSync := wireLadoUpstreamSync(cfg, store, ladoTasks, log)
 	ladoUpstreamSync.Start(ctx)
 	ladoChatRetention.Start(ctx) // LADO fork: cleans old chat events and output while on (issue #110)
+	ladoRuleProposals.Start(ctx) // LADO fork: drafts rule change proposals while on (issue #125)
 	autoReview := autoreview.New(store, reviewSvc, autoreview.Config{Logger: log})
 	lcStack.autoReviewDone = autoReview.Start(ctx)
 	lcStack.reviewDoneDone = lcStack.LCM.StartReviewDoneSweep(ctx, 0)
@@ -1602,6 +1606,7 @@ func Run(buildVersion string) (retErr error) {
 		LadoDBChanges:      ladoDBChanges,
 		LadoStageAgents:    ladoStageAgents,
 		LadoChatRetention:  ladoChatRetention,
+		LadoRuleProposals:  ladoRuleProposals,
 		LadoUpstreamSync:   ladoUpstreamSync,
 		LadoAsk:            ladoAsk, // LADO fork: the Ask list (issue #129)
 		LadoPresence:       newLadoPresence(browserRuntimeToken, os.Getenv(browserruntime.RuntimeTokenStdinEnv) == "1", log),
@@ -2019,6 +2024,8 @@ func Run(buildVersion string) (retErr error) {
 	ladoDBChanges.Wait()
 	// LADO fork: the chat history clean; it writes to the store.
 	ladoChatRetention.Wait()
+	// LADO fork: the rule proposal loop and its run; they write to the store.
+	ladoRuleProposals.Wait()
 	// LADO fork: the upstream sync loop; it writes to the store.
 	ladoUpstreamSync.Wait()
 	// Daemon replacement detaches providers. Desktop exit stops processes
