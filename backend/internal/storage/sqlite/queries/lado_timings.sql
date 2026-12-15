@@ -44,7 +44,8 @@ ORDER BY enqueued_at, id;
 SELECT e.session_id, e.role, e.part_id, e.plan_approval_id, e.queue_entry_id, e.started_at,
     e.settled_at, e.settled_pr_state,
     t.pr_seen_at, COALESCE(t.pr_seen_estimated, 0) AS pr_seen_estimated,
-    t.verified_at, COALESCE(t.verified_estimated, 0) AS verified_estimated
+    t.verified_at, COALESCE(t.verified_estimated, 0) AS verified_estimated,
+    CAST(COALESCE(t.review_start, '') AS TEXT) AS review_start
 FROM lado_executions e
 LEFT JOIN lado_execution_timings t ON t.session_id = e.session_id
 WHERE e.task_id = ?
@@ -78,12 +79,14 @@ WHERE lado_execution_timings.pr_seen_at IS NULL;
 
 -- name: MarkLadoExecutionVerified :exec
 -- The first time an execution's head passes or asks for confirmation; a time
--- already recorded stays.
-INSERT INTO lado_execution_timings (session_id, verified_at, verified_estimated)
-VALUES (sqlc.arg(session_id), sqlc.arg(verified_at), 0)
+-- already recorded stays, with the review start it recorded (issue #107:
+-- the project's review start for a plan that requires a review, else '').
+INSERT INTO lado_execution_timings (session_id, verified_at, verified_estimated, review_start)
+VALUES (sqlc.arg(session_id), sqlc.arg(verified_at), 0, sqlc.arg(review_start))
 ON CONFLICT (session_id) DO UPDATE SET
     verified_at = excluded.verified_at,
-    verified_estimated = 0
+    verified_estimated = 0,
+    review_start = excluded.review_start
 WHERE lado_execution_timings.verified_at IS NULL;
 
 -- name: ListLadoSessionActivityFacts :many

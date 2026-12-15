@@ -776,7 +776,8 @@ func TestLadoMigrateCreatesVerifyTables(t *testing.T) {
 		`UPDATE lado_verifications SET content_json = 'not json' WHERE execution_session_id = 'session'`,
 		`UPDATE lado_verifications SET notified_json = 'not json' WHERE execution_session_id = 'session'`,
 		`UPDATE lado_verifications SET sha256 = 'short' WHERE execution_session_id = 'session'`,
-		`UPDATE lado_execution_reviews SET round = 4 WHERE review_run_id = 'review-run'`,
+		// 0029 (#107) lifted the cap of 3 rounds; TestLadoMigrate0029ReviewStart
+		// checks that 0008's table refused round 4 and the rebuilt one takes it.
 		`UPDATE lado_execution_reviews SET round = 0 WHERE review_run_id = 'review-run'`,
 		`UPDATE lado_evidence_links SET criterion = -1 WHERE id = 'link'`,
 		`UPDATE lado_evidence_links SET state = 'missing' WHERE id = 'link'`,

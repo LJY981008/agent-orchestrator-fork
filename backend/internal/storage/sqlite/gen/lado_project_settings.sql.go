@@ -31,7 +31,7 @@ func (q *Queries) GetLadoProjectChecks(ctx context.Context, projectID string) (G
 
 const getLadoProjectSettings = `-- name: GetLadoProjectSettings :one
 SELECT project_id, lado_mode, updated_at, max_concurrent, check_commands, check_timeout_minutes,
-    overlap_wait, overlap_ignore_json
+    overlap_wait, overlap_ignore_json, review_start
 FROM lado_project_settings
 WHERE project_id = ?
 `
@@ -48,6 +48,7 @@ func (q *Queries) GetLadoProjectSettings(ctx context.Context, projectID string) 
 		&i.CheckTimeoutMinutes,
 		&i.OverlapWait,
 		&i.OverlapIgnoreJson,
+		&i.ReviewStart,
 	)
 	return i, err
 }
@@ -117,6 +118,25 @@ func (q *Queries) UpsertLadoProjectOverlap(ctx context.Context, arg UpsertLadoPr
 	return err
 }
 
+const upsertLadoProjectReviewStart = `-- name: UpsertLadoProjectReviewStart :exec
+INSERT INTO lado_project_settings (project_id, lado_mode, overlap_wait, review_start, updated_at)
+VALUES (?, 0, 0, ?, ?)
+ON CONFLICT (project_id) DO UPDATE SET review_start = excluded.review_start, updated_at = excluded.updated_at
+`
+
+type UpsertLadoProjectReviewStartParams struct {
+	ProjectID   string
+	ReviewStart string
+	UpdatedAt   time.Time
+}
+
+// When LADO starts its AO review round (#107). A project without a settings
+// row gets one with LADO mode off and overlap_wait 0 (#101).
+func (q *Queries) UpsertLadoProjectReviewStart(ctx context.Context, arg UpsertLadoProjectReviewStartParams) error {
+	_, err := q.db.ExecContext(ctx, upsertLadoProjectReviewStart, arg.ProjectID, arg.ReviewStart, arg.UpdatedAt)
+	return err
+}
+
 const upsertLadoProjectSettings = `-- name: UpsertLadoProjectSettings :one
 INSERT INTO lado_project_settings (project_id, lado_mode, overlap_wait, updated_at)
 VALUES (?, ?, 0, ?)
@@ -124,7 +144,7 @@ ON CONFLICT (project_id) DO UPDATE SET
     lado_mode = excluded.lado_mode,
     updated_at = excluded.updated_at
 RETURNING project_id, lado_mode, updated_at, max_concurrent, check_commands, check_timeout_minutes,
-    overlap_wait, overlap_ignore_json
+    overlap_wait, overlap_ignore_json, review_start
 `
 
 type UpsertLadoProjectSettingsParams struct {
@@ -147,6 +167,7 @@ func (q *Queries) UpsertLadoProjectSettings(ctx context.Context, arg UpsertLadoP
 		&i.CheckTimeoutMinutes,
 		&i.OverlapWait,
 		&i.OverlapIgnoreJson,
+		&i.ReviewStart,
 	)
 	return i, err
 }

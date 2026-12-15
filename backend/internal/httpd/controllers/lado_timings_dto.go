@@ -28,6 +28,7 @@ type LadoTaskTimelineResponse struct {
 	Revisions    int                       `json:"revisions"`
 	Approvals    int                       `json:"approvals"`
 	Runs         int                       `json:"runs" description:"The executions that open the task's pull request."`
+	ReviewStart  string                    `json:"reviewStart,omitempty" enum:"with_checks,after_checks" description:"The project's review start when the run's head first verified, for a plan that requires a review (#107); omitted otherwise and for a run verified before LADO recorded it."`
 }
 
 // LadoSessionMetricsResponse is what one session of a task spent on
@@ -68,6 +69,16 @@ type LadoTimingGapResponse struct {
 	MaxMs    int64  `json:"maxMs"`
 }
 
+// LadoReviewStartGapResponse is the time from a PR opening to its head
+// verifying over a project's tasks whose run verified under one review
+// start (#107).
+type LadoReviewStartGapResponse struct {
+	ReviewStart string `json:"reviewStart" enum:"with_checks,after_checks"`
+	Count       int    `json:"count" description:"The tasks with both points whose run verified under this review start."`
+	MedianMs    int64  `json:"medianMs"`
+	MaxMs       int64  `json:"maxMs"`
+}
+
 // LadoInvestigationSummaryResponse is the median investigation of one
 // session role over a project's tasks.
 type LadoInvestigationSummaryResponse struct {
@@ -85,4 +96,6 @@ type LadoTimingsSummaryResponse struct {
 	Tasks         []LadoTaskTimingsResponse          `json:"tasks"`
 	Gaps          []LadoTimingGapResponse            `json:"gaps"`
 	Investigation []LadoInvestigationSummaryResponse `json:"investigation"`
+	// ReviewStartGaps compares the review starts (#107).
+	ReviewStartGaps []LadoReviewStartGapResponse `json:"reviewStartGaps" description:"pr_opened to verified by the review start each task's run verified under, with_checks first; tasks without a recorded review start are left out."`
 }

@@ -623,15 +623,26 @@ func TestLadoExecutionPRReviewsCountPerPR(t *testing.T) {
 		{"front-2", "front", 2, true},
 		{"back-2b", "back", 2, false},
 		{"back-3", "back", 3, true},
-		{"back-4", "back", 4, false},
+		{"back-5", "back", 5, false},
+		{"back-4", "back", 4, true},
 	} {
 		err := s.AddLadoExecutionPRReview(ctx, review(tc.id, tc.round), tc.pr)
 		if (err == nil) != tc.ok {
 			t.Fatalf("round %d of %s = %v, want ok %v", tc.round, tc.pr, err, tc.ok)
 		}
 	}
+	// Rounds above 4 up to LadoReviewRoundLimit are kept (#107); the next is
+	// refused.
+	for round := 5; round <= domain.LadoReviewRoundLimit; round++ {
+		if err := s.AddLadoExecutionPRReview(ctx, review(fmt.Sprintf("back-%d", round), round), "back"); err != nil {
+			t.Fatalf("round %d of back: %v", round, err)
+		}
+	}
+	if err := s.AddLadoExecutionPRReview(ctx, review("back-11", domain.LadoReviewRoundLimit+1), "back"); err == nil {
+		t.Fatalf("round %d of back was accepted", domain.LadoReviewRoundLimit+1)
+	}
 	got, err := s.ListLadoExecutionPRReviews(ctx, exec.SessionID, "back")
-	if err != nil || len(got) != 3 || got[0].ReviewRunID != "legacy" || got[2].ReviewRunID != "back-3" {
+	if err != nil || len(got) != domain.LadoReviewRoundLimit || got[0].ReviewRunID != "legacy" || got[2].ReviewRunID != "back-3" {
 		t.Fatalf("back rounds = %+v (%v)", got, err)
 	}
 	if got, _ := s.ListLadoExecutionPRReviews(ctx, exec.SessionID, "front"); len(got) != 2 {

@@ -181,6 +181,10 @@ func (c *LadoController) putProjectSettings(w http.ResponseWriter, r *http.Reque
 		OverlapIgnoreDefaults: req.OverlapIgnoreDefaults,
 		Presence:              c.presenceCheck(r, body),
 	}
+	if req.ReviewStart != nil {
+		start := domain.LadoReviewStart(*req.ReviewStart)
+		in.ReviewStart = &start
+	}
 	if req.CheckCommands != nil {
 		commands := make([]domain.LadoCheckCommand, 0, len(*req.CheckCommands))
 		for _, command := range *req.CheckCommands {
@@ -215,5 +219,6 @@ func ladoProjectSettingsResponse(settings domain.LadoProjectSettings) LadoProjec
 		OverlapWait:            settings.OverlapWait,
 		OverlapIgnore:          settings.OverlapIgnoreOrDefault(),
 		OverlapIgnoreIsDefault: settings.OverlapIgnore == nil,
+		ReviewStart:            string(settings.ReviewStart.OrDefault()),
 	}
 }

@@ -57,8 +57,11 @@ func TestFailingRequiredCheckKeepsValidatingDespiteReport(t *testing.T) {
 	if outcome != domain.LadoVerifyFail || reason != domain.LadoCodeChecksFailed {
 		t.Fatalf("Overall() = %s %q, want fail checks_failed", outcome, reason)
 	}
-	if ReviewReady(record.Items) {
-		t.Fatal("ReviewReady = true with a failing required check")
+	if ReviewReady(record.Items, domain.LadoReviewStartAfterChecks) {
+		t.Fatal("ReviewReady = true with a failing required check after the checks")
+	}
+	if !ReviewReady(record.Items, domain.LadoReviewStartWithChecks) {
+		t.Fatal("ReviewReady = false with a failing required check with the checks (#107)")
 	}
 	stateOf := func() (domain.LadoTaskState, string) {
 		t.Helper()

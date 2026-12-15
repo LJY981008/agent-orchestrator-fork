@@ -58,6 +58,9 @@ type LadoTaskTimeline struct {
 	// How often the task went round: plan requests, revisions, approvals and
 	// the executions that open its pull request.
 	PlanRequests, Revisions, Approvals, Runs int
+	// ReviewStart is the review start its run verified under (#107,
+	// LadoTimingExecution.ReviewStart), empty when not recorded.
+	ReviewStart LadoReviewStart
 }
 
 // LadoTimingApproval is one plan approval of a task.
@@ -93,6 +96,10 @@ type LadoTimingExecution struct {
 	// then ("merged" or "closed").
 	SettledAt    time.Time
 	SettledState string
+	// ReviewStart is the project's review start (#107) when the head first
+	// verified, for a plan that requires a review; empty otherwise and for
+	// an execution verified before LADO recorded it.
+	ReviewStart LadoReviewStart
 }
 
 // LadoTimingIntegrationApproval is one integration approval of an execution.
@@ -176,6 +183,7 @@ func LadoTaskTimelineOf(f LadoTaskTimingFacts) LadoTaskTimeline {
 	if run != nil {
 		set(LadoTimingPROpened, run.PRSeenAt, run.PRSeenEstimated)
 		set(LadoTimingVerified, run.VerifiedAt, run.VerifiedEstimated)
+		t.ReviewStart = run.ReviewStart
 		var integration time.Time
 		for _, a := range f.IntegrationApprovals {
 			if a.SessionID == run.SessionID && (integration.IsZero() || a.At.Before(integration)) {
@@ -464,6 +472,15 @@ type LadoTimingGap struct {
 	Median, Max time.Duration
 }
 
+// LadoReviewStartGap is the time from a PR opening to its head verifying
+// over a project's tasks whose run verified under one review start (#107):
+// how many there were and the median and longest time.
+type LadoReviewStartGap struct {
+	ReviewStart LadoReviewStart
+	Count       int
+	Median, Max time.Duration
+}
+
 // LadoInvestigationSummary is the median investigation of one session role
 // over a project's tasks.
 type LadoInvestigationSummary struct {
@@ -481,6 +498,10 @@ type LadoTimingsSummary struct {
 	Tasks         []LadoTaskTimings
 	Gaps          []LadoTimingGap
 	Investigation []LadoInvestigationSummary
+	// ReviewStartGaps compares the review starts (#107): pr_opened to
+	// verified by the review start each task's run verified under, with_checks
+	// first. Tasks without a recorded review start are left out.
+	ReviewStartGaps []LadoReviewStartGap
 }
 
 // SummarizeLadoTimings sums tasks up: each gap between adjacent points, in
@@ -491,8 +512,12 @@ func SummarizeLadoTimings(projectID ProjectID, tasks []LadoTaskTimings) LadoTimi
 	type pair struct{ from, to LadoTimingStage }
 	gaps := map[pair][]time.Duration{}
 	roles := map[LadoSessionRole][]LadoSessionMetrics{}
+	starts := map[LadoReviewStart][]time.Duration{}
 	for _, task := range tasks {
 		points := task.Timeline.Points
+		if gap, ok := ladoPROpenedToVerified(points); ok && task.Timeline.ReviewStart != "" {
+			starts[task.Timeline.ReviewStart] = append(starts[task.Timeline.ReviewStart], gap)
+		}
 		for i := 1; i < len(points); i++ {
 			key := pair{points[i-1].Stage, points[i].Stage}
 			gaps[key] = append(gaps[key], points[i].SincePrev)
@@ -515,6 +540,14 @@ func SummarizeLadoTimings(projectID ProjectID, tasks []LadoTaskTimings) LadoTimi
 		}
 		return order(a.To) < order(b.To)
 	})
+	for _, start := range []LadoReviewStart{LadoReviewStartWithChecks, LadoReviewStartAfterChecks} {
+		if durations := starts[start]; len(durations) > 0 {
+			summary.ReviewStartGaps = append(summary.ReviewStartGaps, LadoReviewStartGap{
+				ReviewStart: start, Count: len(durations),
+				Median: medianLado(durations), Max: slices.Max(durations),
+			})
+		}
+	}
 	for _, role := range LadoSessionRoles {
 		sessions := roles[role]
 		if len(sessions) == 0 {
@@ -533,6 +566,24 @@ func SummarizeLadoTimings(projectID ProjectID, tasks []LadoTaskTimings) LadoTimi
 		})
 	}
 	return summary
+}
+
+// ladoPROpenedToVerified is the time from the pr_opened point to the
+// verified point, when the timeline has both.
+func ladoPROpenedToVerified(points []LadoTimingPoint) (time.Duration, bool) {
+	var opened, verified time.Time
+	for _, p := range points {
+		switch p.Stage {
+		case LadoTimingPROpened:
+			opened = p.At
+		case LadoTimingVerified:
+			verified = p.At
+		}
+	}
+	if opened.IsZero() || verified.IsZero() {
+		return 0, false
+	}
+	return max(verified.Sub(opened), 0), true
 }
 
 // medianLado is the middle value of values, the mean of the two middle ones

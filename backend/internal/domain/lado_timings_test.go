@@ -316,6 +316,61 @@ func TestSummarizeLadoTimings(t *testing.T) {
 	}
 }
 
+func TestSummarizeLadoTimingsComparesReviewStarts(t *testing.T) {
+	base := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	task := func(id string, start domain.LadoReviewStart, minutes int, verified bool) domain.LadoTaskTimings {
+		f := domain.LadoTaskTimingFacts{TaskID: domain.LadoTaskID(id), CreatedAt: base}
+		run := domain.LadoTimingExecution{SessionID: domain.SessionID(id + "-w"), Role: domain.LadoRoleSingle, StartedAt: base, PRSeenAt: base.Add(time.Minute), ReviewStart: start}
+		if verified {
+			run.VerifiedAt = run.PRSeenAt.Add(time.Duration(minutes) * time.Minute)
+		}
+		f.Executions = []domain.LadoTimingExecution{run}
+		return domain.LadoTaskTimings{TaskID: f.TaskID, Timeline: domain.LadoTaskTimelineOf(f)}
+	}
+	tasks := []domain.LadoTaskTimings{
+		task("a1", domain.LadoReviewStartAfterChecks, 36, true),
+		task("w1", domain.LadoReviewStartWithChecks, 10, true),
+		task("a2", domain.LadoReviewStartAfterChecks, 40, true),
+		task("w2", domain.LadoReviewStartWithChecks, 20, true),
+		task("w3", domain.LadoReviewStartWithChecks, 30, true),
+		// Not verified yet, and verified without a recorded review start:
+		// neither counts.
+		task("w4", domain.LadoReviewStartWithChecks, 0, false),
+		task("old", "", 5, true),
+	}
+	if got := tasks[1].Timeline.ReviewStart; got != domain.LadoReviewStartWithChecks {
+		t.Fatalf("timeline review start = %q", got)
+	}
+	got := domain.SummarizeLadoTimings("demo", tasks).ReviewStartGaps
+	want := []domain.LadoReviewStartGap{
+		{ReviewStart: domain.LadoReviewStartWithChecks, Count: 3, Median: 20 * time.Minute, Max: 30 * time.Minute},
+		{ReviewStart: domain.LadoReviewStartAfterChecks, Count: 2, Median: 38 * time.Minute, Max: 40 * time.Minute},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("review start gaps = %+v\nwant %+v", got, want)
+	}
+	if empty := domain.SummarizeLadoTimings("demo", nil); len(empty.ReviewStartGaps) != 0 {
+		t.Fatalf("empty review start gaps = %+v", empty.ReviewStartGaps)
+	}
+}
+
+func TestLadoReviewStart(t *testing.T) {
+	for _, tc := range []struct {
+		in        domain.LadoReviewStart
+		valid     bool
+		orDefault domain.LadoReviewStart
+	}{
+		{"", false, domain.LadoReviewStartWithChecks},
+		{domain.LadoReviewStartWithChecks, true, domain.LadoReviewStartWithChecks},
+		{domain.LadoReviewStartAfterChecks, true, domain.LadoReviewStartAfterChecks},
+		{"later", false, domain.LadoReviewStartWithChecks},
+	} {
+		if tc.in.Valid() != tc.valid || tc.in.OrDefault() != tc.orDefault {
+			t.Errorf("%q: Valid=%v OrDefault=%q, want %v %q", tc.in, tc.in.Valid(), tc.in.OrDefault(), tc.valid, tc.orDefault)
+		}
+	}
+}
+
 func TestLadoSessionRoleOfExecution(t *testing.T) {
 	for role, want := range map[string]domain.LadoSessionRole{
 		domain.LadoRoleSingle: domain.LadoSessionWorker, domain.LadoRolePart: domain.LadoSessionPart,

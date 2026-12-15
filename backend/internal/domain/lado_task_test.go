@@ -430,6 +430,12 @@ func TestLadoTaskStateFollowsVerification(t *testing.T) {
 			task.Execution.Verification = domain.LadoExecutionVerification{HeadSHA: head, Outcome: outcome, Reason: reason}
 		}
 	}
+	reviewing := func(head string, outcome domain.LadoVerifyOutcome, reason string) func(*domain.LadoTask) {
+		return func(task *domain.LadoTask) {
+			record(head, outcome, reason)(task)
+			task.Execution.Verification.ReviewRunning = true
+		}
+	}
 	approved := func(status domain.LadoIntegrationStatusState) func(*domain.LadoTask) {
 		return func(task *domain.LadoTask) {
 			record(head, domain.LadoVerifyPass, "")(task)
@@ -449,6 +455,11 @@ func TestLadoTaskStateFollowsVerification(t *testing.T) {
 			task.Execution.PR.HeadSHA = ""
 		}, domain.LadoTaskValidating, domain.LadoValidatingVerifying},
 		{"record waits", record(head, domain.LadoVerifyWait, domain.LadoCodeChecksPending), domain.LadoTaskValidating, domain.LadoCodeChecksPending},
+		{"checks wait while the review runs", reviewing(head, domain.LadoVerifyWait, domain.LadoCodeChecksPending), domain.LadoTaskValidating, domain.LadoValidatingChecksWithReview},
+		{"commands run while the review runs", reviewing(head, domain.LadoVerifyWait, domain.LadoCodeCommandsRunning), domain.LadoTaskValidating, domain.LadoValidatingChecksWithReview},
+		{"checks fail while the review runs", reviewing(head, domain.LadoVerifyFail, domain.LadoCodeChecksFailed), domain.LadoTaskValidating, domain.LadoCodeChecksFailed},
+		{"review alone waits", reviewing(head, domain.LadoVerifyWait, domain.LadoCodeReviewPending), domain.LadoTaskValidating, domain.LadoCodeReviewPending},
+		{"older head's review runs", reviewing(older, domain.LadoVerifyWait, domain.LadoCodeChecksPending), domain.LadoTaskValidating, domain.LadoValidatingVerifying},
 		{"record fails", record(head, domain.LadoVerifyFail, domain.LadoCodeCommandsFailed), domain.LadoTaskValidating, domain.LadoCodeCommandsFailed},
 		{"record fails without a reason", record(head, domain.LadoVerifyFail, ""), domain.LadoTaskValidating, domain.LadoValidatingVerifying},
 		{"record passes", record(head, domain.LadoVerifyPass, ""), domain.LadoTaskIntegrationPending, ""},

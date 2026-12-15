@@ -92,6 +92,7 @@ const settings: LadoProjectSettings = {
 	overlapWait: true,
 	overlapIgnore: [],
 	overlapIgnoreIsDefault: true,
+	reviewStart: "with_checks",
 };
 
 beforeEach(() => {

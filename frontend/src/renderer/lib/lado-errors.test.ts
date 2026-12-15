@@ -202,6 +202,8 @@ const reasons = [
 	"pr_missing",
 	"review_pending",
 	"changes_requested",
+	// The checks wait while the review runs alongside (#107).
+	"checks_with_review",
 	"status_not_posted",
 	"merged_without_approval",
 ];
@@ -894,6 +896,11 @@ describe("LADO multi-repository errors", () => {
 		expect(ladoErrorText(createFullAppI18n("en").t, error)).toBe(
 			"The task's pull requests changed. Review them again, then approve the task's integration.",
 		);
+	});
+
+	it("reads checks_with_review as checks and a review going on (#107)", () => {
+		expect(ladoReasonText(createFullAppI18n("en").t, "checks_with_review")).toBe("Checks and review running");
+		expect(ladoReasonText(createFullAppI18n("ko").t, "checks_with_review")).toBe("검사와 리뷰 진행 중");
 	});
 
 	it("reads pr_missing as a reason that holds the task", () => {

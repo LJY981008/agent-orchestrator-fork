@@ -65,7 +65,8 @@ func TestLadoAPI_GetProjectSettings(t *testing.T) {
 		t.Fatalf("status = %d, body %s", status, body)
 	}
 	if got := decodeLadoSettings(t, body); !reflect.DeepEqual(got, controllers.LadoProjectSettingsResponse{ProjectID: "mer", LadoMode: true, CheckCommands: []controllers.LadoCheckCommandBody{},
-		CheckCommandsSHA256: domain.LadoCheckCommandsSHA256(nil), OverlapIgnore: domain.LadoDefaultOverlapIgnore, OverlapIgnoreIsDefault: true}) {
+		CheckCommandsSHA256: domain.LadoCheckCommandsSHA256(nil), OverlapIgnore: domain.LadoDefaultOverlapIgnore, OverlapIgnoreIsDefault: true,
+		ReviewStart: "with_checks"}) {
 		t.Fatalf("response = %+v", got)
 	}
 	if svc.gotID != "mer" {
@@ -86,6 +87,27 @@ func TestLadoAPI_PutProjectSettings(t *testing.T) {
 	}
 	if svc.gotID != "mer" || svc.gotUpdate.LadoMode == nil || !*svc.gotUpdate.LadoMode {
 		t.Fatalf("service got project %q update %+v, want mer with ladoMode true", svc.gotID, svc.gotUpdate)
+	}
+}
+
+// #107: the review start goes to the service and comes back.
+func TestLadoAPI_PutProjectReviewStart(t *testing.T) {
+	svc := &fakeLadoProjectService{settings: domain.LadoProjectSettings{ProjectID: "mer", ReviewStart: domain.LadoReviewStartAfterChecks}}
+	srv := newLadoTestServer(t, httpd.APIDeps{LadoProjects: svc})
+
+	body, status, _ := doRequest(t, srv, "PUT", "/api/v1/lado/projects/mer/settings", `{"reviewStart":"after_checks"}`)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body %s", status, body)
+	}
+	if got := decodeLadoSettings(t, body); got.ReviewStart != "after_checks" {
+		t.Fatalf("response = %+v", got)
+	}
+	if svc.gotUpdate.ReviewStart == nil || *svc.gotUpdate.ReviewStart != domain.LadoReviewStartAfterChecks || svc.gotUpdate.LadoMode != nil {
+		t.Fatalf("service got %+v, want reviewStart after_checks alone", svc.gotUpdate)
+	}
+	doRequest(t, srv, "PUT", "/api/v1/lado/projects/mer/settings", `{"ladoMode":true}`)
+	if svc.gotUpdate.ReviewStart != nil {
+		t.Fatalf("an update without reviewStart sent %q", *svc.gotUpdate.ReviewStart)
 	}
 }
 

@@ -20,6 +20,7 @@ const settings: lado.LadoProjectSettings = {
 	overlapWait: true,
 	overlapIgnore: ["docs/**", "DESIGN.md"],
 	overlapIgnoreIsDefault: true,
+	reviewStart: "with_checks",
 };
 
 function renderCard(current = settings) {

@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -19,6 +20,53 @@ func TestLadoProjectSettingsDefaultToModeOff(t *testing.T) {
 	}
 	if got.ProjectID != "mer" || got.LadoMode || got.MaxConcurrent != 1 || !got.UpdatedAt.IsZero() {
 		t.Fatalf("settings = %+v, want project mer with LADO mode off, cap 1 and no update time", got)
+	}
+	if got.ReviewStart != domain.LadoReviewStartWithChecks {
+		t.Fatalf("review start without a row = %q, want with_checks (#107)", got.ReviewStart)
+	}
+}
+
+// #107: the review start round-trips with its audit event, a row another
+// setting created reads with_checks, and the table refuses an unknown value.
+func TestSetLadoProjectReviewStart(t *testing.T) {
+	s, raw := openLadoQueueStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	event := domain.LadoAuditEvent{At: at, Actor: "human", Action: "project.review_start_changed", SubjectKind: "project", SubjectID: "mer",
+		Payload: json.RawMessage(`{"from":"with_checks","to":"after_checks"}`)}
+	if err := s.SetLadoProjectReviewStart(ctx, "mer", domain.LadoReviewStartAfterChecks, event); err != nil {
+		t.Fatalf("SetLadoProjectReviewStart: %v", err)
+	}
+	got, err := s.LadoProjectSettings(ctx, "mer")
+	if err != nil || got.ReviewStart != domain.LadoReviewStartAfterChecks || got.LadoMode || got.OverlapWait || !got.UpdatedAt.Equal(at) {
+		t.Fatalf("settings = %+v (%v), want after_checks with LADO mode and overlap wait off at %v", got, err, at)
+	}
+	var events int
+	if err := raw.QueryRowContext(ctx, `SELECT COUNT(*) FROM lado_audit_events WHERE action = 'project.review_start_changed' AND subject_id = 'mer'`).Scan(&events); err != nil || events != 1 {
+		t.Fatalf("audit events = %d (%v), want 1", events, err)
+	}
+	// Another setting keeps it.
+	if err := s.SetLadoProjectCheckTimeout(ctx, "mer", domain.LadoCheckTimeoutDefault+5, domain.LadoAuditEvent{At: at, Actor: "human", Action: "project.check_timeout_changed", SubjectKind: "project", SubjectID: "mer"}); err != nil {
+		t.Fatalf("SetLadoProjectCheckTimeout: %v", err)
+	}
+	if got, err := s.LadoProjectSettings(ctx, "mer"); err != nil || got.ReviewStart != domain.LadoReviewStartAfterChecks {
+		t.Fatalf("review start after another setting = %q (%v)", got.ReviewStart, err)
+	}
+	if err := s.SetLadoProjectReviewStart(ctx, "mer", domain.LadoReviewStartWithChecks, event); err != nil {
+		t.Fatalf("SetLadoProjectReviewStart back: %v", err)
+	}
+	if got, err := s.LadoProjectSettings(ctx, "mer"); err != nil || got.ReviewStart != domain.LadoReviewStartWithChecks {
+		t.Fatalf("review start = %q (%v), want with_checks", got.ReviewStart, err)
+	}
+	// A row another setting created starts the review with the checks.
+	if _, err := s.SetLadoMode(ctx, "other", true, at); err != nil {
+		t.Fatalf("SetLadoMode: %v", err)
+	}
+	if got, err := s.LadoProjectSettings(ctx, "other"); err != nil || got.ReviewStart != domain.LadoReviewStartWithChecks {
+		t.Fatalf("review start of a new row = %q (%v), want with_checks", got.ReviewStart, err)
+	}
+	if err := s.SetLadoProjectReviewStart(ctx, "mer", "later", event); err == nil {
+		t.Fatal("an unknown review start was stored")
 	}
 }
 
@@ -65,7 +113,7 @@ func TestLadoOverlapWaitDefaultsOffForNewProjects(t *testing.T) {
 		return domain.LadoAuditEvent{At: at, Actor: "human", Action: action, SubjectKind: "project", SubjectID: project}
 	}
 	nonce := 0
-	// paths are the five writes that create a settings row for a project
+	// paths are the six writes that create a settings row for a project
 	// without one.
 	paths := []struct {
 		name  string
@@ -99,6 +147,11 @@ func TestLadoOverlapWaitDefaultsOffForNewProjects(t *testing.T) {
 		{"SetLadoProjectMaxConcurrent", func(t *testing.T, s *sqlite.Store, project string) {
 			if err := s.SetLadoProjectMaxConcurrent(ctx, domain.ProjectID(project), 3, event(project, "project.max_concurrent_changed")); err != nil {
 				t.Fatalf("SetLadoProjectMaxConcurrent: %v", err)
+			}
+		}},
+		{"SetLadoProjectReviewStart", func(t *testing.T, s *sqlite.Store, project string) {
+			if err := s.SetLadoProjectReviewStart(ctx, domain.ProjectID(project), domain.LadoReviewStartAfterChecks, event(project, "project.review_start_changed")); err != nil {
+				t.Fatalf("SetLadoProjectReviewStart: %v", err)
 			}
 		}},
 	}

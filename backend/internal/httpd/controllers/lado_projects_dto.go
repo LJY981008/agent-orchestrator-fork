@@ -26,6 +26,7 @@ type LadoProjectSettingsResponse struct {
 	OverlapWait            bool                   `json:"overlapWait" description:"Hold a task while a live run of another task of the project may touch the same files."`
 	OverlapIgnore          []string               `json:"overlapIgnore" description:"The globs whose overlap does not hold work back, between tasks and between a task's parts."`
 	OverlapIgnoreIsDefault bool                   `json:"overlapIgnoreIsDefault" description:"overlapIgnore is LADO's default list."`
+	ReviewStart            string                 `json:"reviewStart" enum:"with_checks,after_checks" description:"When LADO starts its AO review round on a PR head: with_checks (the default) waits only for the commit message and path checks and runs the review alongside the required CI checks and the check commands; after_checks waits until every check passes."`
 }
 
 // UpdateLadoProjectSettingsRequest changes a project's LADO settings. It
@@ -39,4 +40,5 @@ type UpdateLadoProjectSettingsRequest struct {
 	OverlapWait           *bool                   `json:"overlapWait,omitempty" description:"Hold a task while a live run of another task of the project may touch the same files. It changes without a presence proof."`
 	OverlapIgnore         *[]string               `json:"overlapIgnore,omitempty" maxItems:"50" description:"Replace the globs whose overlap does not hold work back; an invalid glob refuses with LADO_OVERLAP_IGNORE_INVALID. It changes without a presence proof."`
 	OverlapIgnoreDefaults bool                    `json:"overlapIgnoreDefaults,omitempty" description:"Go back to LADO's default list of globs whose overlap does not count."`
+	ReviewStart           *string                 `json:"reviewStart,omitempty" enum:"with_checks,after_checks" description:"When LADO starts its AO review round on a PR head: with_checks or after_checks. Another value refuses with LADO_REVIEW_START_INVALID. It changes without a presence proof."`
 }
