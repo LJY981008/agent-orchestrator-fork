@@ -104,31 +104,63 @@ func TestAuthorizeSpawnGrantsPlanWorkersOnlyToLADO(t *testing.T) {
 	}
 }
 
-// A plan worker runs in auto at most, as an execution under an auto
-// ceiling: its turns and config cannot ask for bypass, it keeps its agent and
-// interface, and it runs read-only.
-func TestPlanWorkersStayBelowBypassAndReadOnly(t *testing.T) {
+// A plan worker runs in the rules' ceiling at most (#171), as an execution
+// whose plan names no ceiling: its turns and config cannot ask for more, it
+// keeps its agent and interface, and it runs read-only. Without the ceiling
+// it gets the lowest one, accept-edits, so it never runs above any.
+func TestPlanWorkersStayAtTheRulesCeilingAndReadOnly(t *testing.T) {
 	ctx := context.Background()
 	sessions := fakeSessions{records: map[domain.SessionID]domain.SessionRecord{
 		"plan-1":   {ID: "plan-1", ProjectID: "lado", Kind: domain.KindWorker, ClientRequestID: domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleDesigner, 1)},
 		"worker-1": {ID: "worker-1", ProjectID: "lado", Kind: domain.KindWorker},
 	}}
-	g := ladogate.New(ladoProject(), sessions, fakeGrants{}, fakePolicies{}, fakeExecutions{})
-	turn, err := g.ClampTurnSettings(ctx, "plan-1", ports.ChatTurnSettings{Approval: domain.PermissionModeBypassPermissions})
-	if err != nil || turn.Approval != domain.PermissionModeAuto {
-		t.Fatalf("a plan worker's bypass turn = %+v, %v; want auto", turn, err)
+	clamp := func(g *ladogate.Gate, mode domain.PermissionMode) domain.PermissionMode {
+		t.Helper()
+		turn, err := g.ClampTurnSettings(ctx, "plan-1", ports.ChatTurnSettings{Approval: mode})
+		if err != nil {
+			t.Fatalf("ClampTurnSettings(%s) = %v", mode, err)
+		}
+		return turn.Approval
 	}
 	var apiErr *apierr.Error
-	if err := g.AuthorizeConfigMode(ctx, "plan-1", domain.PermissionModeBypassPermissions); !errors.As(err, &apiErr) || apiErr.Code != "LADO_APPROVAL_ABOVE_CEILING" {
-		t.Fatalf("switching a plan worker to bypass = %v", err)
+
+	bypass := ladogate.New(ladoProject(), sessions, fakeGrants{}, fakePolicies{}, fakeExecutions{})
+	bypass.SetCeilings(fakeCeilings{ceiling: domain.PermissionModeBypassPermissions})
+	if got := clamp(bypass, domain.PermissionModeBypassPermissions); got != domain.PermissionModeBypassPermissions {
+		t.Fatalf("a plan worker's bypass turn under a bypass ceiling = %q, want it kept", got)
 	}
-	if err := g.AuthorizeExecutionChange(ctx, "plan-1"); !errors.As(err, &apiErr) || apiErr.Code != "LADO_EXECUTION_FIXED" {
+	if err := bypass.AuthorizeConfigMode(ctx, "plan-1", domain.PermissionModeBypassPermissions); err != nil {
+		t.Fatalf("switching a plan worker to bypass under a bypass ceiling = %v", err)
+	}
+	if err := bypass.AuthorizeExecutionChange(ctx, "plan-1"); !errors.As(err, &apiErr) || apiErr.Code != "LADO_EXECUTION_FIXED" {
 		t.Fatalf("switching a plan worker's agent = %v", err)
 	}
-	if !g.ReadOnlySession(ctx, "plan-1") || g.ReadOnlySession(ctx, "worker-1") || g.ReadOnlySession(ctx, "gone") {
+	if !bypass.ReadOnlySession(ctx, "plan-1") || bypass.ReadOnlySession(ctx, "worker-1") || bypass.ReadOnlySession(ctx, "gone") {
 		t.Fatal("ReadOnlySession marks the wrong sessions")
 	}
-	if turn, err := g.ClampTurnSettings(ctx, "worker-1", ports.ChatTurnSettings{Approval: domain.PermissionModeBypassPermissions}); err != nil || turn.Approval != domain.PermissionModeBypassPermissions {
+	if turn, err := bypass.ClampTurnSettings(ctx, "worker-1", ports.ChatTurnSettings{Approval: domain.PermissionModeBypassPermissions}); err != nil || turn.Approval != domain.PermissionModeBypassPermissions {
 		t.Fatalf("another worker's turn = %+v, %v; want it unchanged", turn, err)
+	}
+
+	for name, ceilings := range map[string]*fakeCeilings{
+		"accept-edits ceiling": {ceiling: domain.PermissionModeAcceptEdits},
+		"unreadable ceiling":   {err: errors.New("database is locked")},
+		"no ceiling wired":     nil,
+	} {
+		g := ladogate.New(ladoProject(), sessions, fakeGrants{}, fakePolicies{}, fakeExecutions{})
+		if ceilings != nil {
+			g.SetCeilings(*ceilings)
+		}
+		for _, mode := range []domain.PermissionMode{domain.PermissionModeBypassPermissions, domain.PermissionModeAuto} {
+			if got := clamp(g, mode); got != domain.PermissionModeAcceptEdits {
+				t.Errorf("%s: a plan worker's %s turn = %q, want accept-edits", name, mode, got)
+			}
+		}
+		if err := g.AuthorizeConfigMode(ctx, "plan-1", domain.PermissionModeBypassPermissions); !errors.As(err, &apiErr) || apiErr.Code != "LADO_APPROVAL_ABOVE_CEILING" {
+			t.Errorf("%s: switching a plan worker to bypass = %v", name, err)
+		}
+		if err := g.AuthorizeExecutionChange(ctx, "plan-1"); !errors.As(err, &apiErr) || apiErr.Code != "LADO_EXECUTION_FIXED" {
+			t.Errorf("%s: switching a plan worker's agent = %v", name, err)
+		}
 	}
 }

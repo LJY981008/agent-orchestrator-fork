@@ -356,9 +356,10 @@ func (g *Gate) AuthorizeRestore(ctx context.Context, target domain.SessionID) er
 // execution reads whether target is an execution, a session started for a
 // queue entry, and what it keeps from the entry's rule snapshot. The session's
 // client request id finds the entry, so this holds from the spawn on, before
-// the dispatcher links the execution. A plan worker, a knowledge gardener and
-// a read-only automation session count as one, with the ceiling auto, and a
-// worker automation session (#164) with the rules' permission ceiling.
+// the dispatcher links the execution. A plan worker and a knowledge gardener
+// count as one with the rules' permission ceiling (#171), a read-only
+// automation session with the ceiling auto, and a worker automation session
+// (#164) with the rules' permission ceiling.
 func (g *Gate) execution(ctx context.Context, target domain.SessionID) (domain.LadoEntryPolicy, bool, error) {
 	rec, found, err := g.sessions.GetSession(ctx, target)
 	if err != nil {
@@ -368,9 +369,15 @@ func (g *Gate) execution(ctx context.Context, target domain.SessionID) (domain.L
 		return domain.LadoEntryPolicy{}, false, nil
 	}
 	if domain.IsLadoReadOnlyClientRequestID(rec.ClientRequestID) {
-		// A plan worker or a gardener runs in auto at most, never bypass, and keeps its
-		// agent and interface, as an execution does.
-		return domain.LadoEntryPolicy{Ceiling: domain.PermissionModeAuto}, true, nil
+		// A plan worker or a gardener runs in the rules' ceiling at most
+		// (#171) and keeps its agent and interface, as an execution does.
+		// Chat's read-only start, not the mode, keeps it read-only. Without
+		// the ceiling it gets the lowest one, so it never runs above any.
+		ceiling, err := g.ruleCeiling(ctx)
+		if err != nil {
+			ceiling = domain.LadoCeilingModes[0]
+		}
+		return domain.LadoEntryPolicy{Ceiling: ceiling}, true, nil
 	}
 	if access, automation, err := g.AutomationSessionAccess(ctx, rec); err != nil {
 		return domain.LadoEntryPolicy{}, false, errors.Errorf("LADO gate: session %s: %w", target, err)

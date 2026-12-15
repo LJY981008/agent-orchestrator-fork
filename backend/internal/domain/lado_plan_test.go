@@ -150,6 +150,39 @@ func TestParseLadoPlanReadsAValidPlan(t *testing.T) {
 	}
 }
 
+// TestParseLadoPlanLeavesPermissionCeilingOptional checks #171: a plan
+// without permission_ceiling runs at the rules' ceiling, so a missing, null
+// or blank value is no problem and reads as "".
+func TestParseLadoPlanLeavesPermissionCeilingOptional(t *testing.T) {
+	for _, tc := range []struct{ name, line string }{
+		{"missing", ""},
+		{"null", "permission_ceiling: null\n"},
+		{"tilde", "permission_ceiling: ~\n"},
+		{"blank", "permission_ceiling: \"  \"\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			content := strings.Replace(validLadoPlan, "permission_ceiling: accept-edits\n", tc.line, 1)
+			plan, problems := domain.ParseLadoPlan([]byte(content), ladoPlanWant())
+			if len(problems) != 0 {
+				t.Fatalf("problems = %+v, want none", problems)
+			}
+			if plan.PermissionCeiling != "" {
+				t.Fatalf("PermissionCeiling = %q, want empty", plan.PermissionCeiling)
+			}
+		})
+	}
+	// A plan written before #171 with default still reads as before.
+	old := strings.Replace(validLadoPlan, "permission_ceiling: accept-edits", "permission_ceiling: default", 1)
+	if plan, problems := domain.ParseLadoPlan([]byte(old), ladoPlanWant()); len(problems) != 0 || plan.PermissionCeiling != domain.PermissionModeDefault {
+		t.Fatalf("default plan = %q, problems %+v", plan.PermissionCeiling, problems)
+	}
+	list := strings.Replace(validLadoPlan, "permission_ceiling: accept-edits", "permission_ceiling: [auto]", 1)
+	if _, problems := domain.ParseLadoPlan([]byte(list), ladoPlanWant()); len(problems) != 1 ||
+		problems[0].Code != domain.LadoPlanInvalidField || problems[0].Field != "permission_ceiling" {
+		t.Fatalf("a list ceiling has problems %+v, want invalid_field", problems)
+	}
+}
+
 func TestParseLadoPlanReportsEachProblem(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

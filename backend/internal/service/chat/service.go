@@ -619,7 +619,7 @@ func (s *Service) Start(ctx context.Context, cfg StartConfig) (*Controller, erro
 func (s *Service) startLocked(ctx context.Context, cfg StartConfig) (*Controller, error) {
 	startedAt := s.now()
 	owner := conversationOwner(cfg)
-	if owner.Kind == domain.ConversationOwnerReview || s.ladoReadOnly(ctx, cfg.SessionID) { // LADO fork: plan workers
+	if owner.Kind == domain.ConversationOwnerReview || s.ladoStartsReadOnly(ctx, cfg) { // LADO fork: plan workers
 		cfg.ReadOnly = true
 	}
 	if target := cfg.AwakeReconnectTarget; target != nil {

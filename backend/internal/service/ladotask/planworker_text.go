@@ -173,7 +173,9 @@ func (s *Service) rulesSummary(ctx context.Context, task domain.LadoTask) string
 		}
 	}
 	if summary.Ceiling != "" {
-		fmt.Fprintf(&b, "- The worker may run in the %s permission mode at most; permission_ceiling cannot ask for more.\n", summary.Ceiling)
+		fmt.Fprintf(&b, "- The worker runs in the %s permission mode, the rules' ceiling, when the plan leaves permission_ceiling out; permission_ceiling cannot ask for more. "+
+			"Write a lower mode only when a person must see each command, and say why in the plan's prose. "+
+			"LADO's hooks and gates, not the permission mode, stop pushes to a base branch, merges, protected path changes and production database changes.\n", summary.Ceiling)
 	}
 	if len(summary.ProtectedPaths) > 0 {
 		fmt.Fprintf(&b, "- Protected paths, which the work may change only when affected_paths names them: %s\n", strings.Join(summary.ProtectedPaths, ", "))
@@ -218,12 +220,19 @@ func criticPromptWith(req domain.LadoPlanRequest, draft []byte, openTasks string
 	b.WriteString(commandBlock(critiqueCommand(req.ID)) + "\n\n")
 	b.WriteString("severity is P1, major or minor. Give a failure scenario for every P1 and major finding. " +
 		"An empty findings list is a valid result when nothing would make the work fail.\n\n")
+	b.WriteString(permissionModeSection)
 	b.WriteString(partSizingSection(draft))
 	b.WriteString(openTasks)
 	b.WriteString("## Draft\n\n")
 	writeFenced(&b, string(draft))
 	return b.String()
 }
+
+// permissionModeSection asks the critic to question a plan that runs its
+// workers below the rules' ceiling without saying why (#171).
+const permissionModeSection = "## Permission mode\n\n" +
+	"A plan that leaves permission_ceiling out runs its workers at the rules' permission ceiling; LADO's hooks and gates, not the mode, stop risky actions. " +
+	"When permission_ceiling is accept-edits or auto and the prose does not say why a person must see each command, report it as a minor finding.\n\n"
 
 // partSizingSection asks the critic to check the parts against the sizing
 // limits (#69), and lists the size warnings LADO finds in the draft itself.

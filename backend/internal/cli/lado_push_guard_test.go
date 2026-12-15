@@ -169,6 +169,13 @@ func TestLadoBaseBranchesEnvRoundTrip(t *testing.T) {
 // output.
 func hookDecision(t *testing.T, event, command, cwd string, worker bool) string {
 	t.Helper()
+	return hookDecisionInMode(t, event, command, cwd, worker, "")
+}
+
+// hookDecisionInMode is hookDecision with the payload's permission_mode,
+// such as bypassPermissions (#171); empty leaves it out.
+func hookDecisionInMode(t *testing.T, event, command, cwd string, worker bool, mode string) string {
+	t.Helper()
 	t.Setenv("AO_SESSION_ID", "demo-1")
 	t.Setenv("AO_REVIEW_SESSION_ID", "")
 	t.Setenv(domain.LadoPlanWorkerEnv, "")
@@ -181,7 +188,11 @@ func hookDecision(t *testing.T, event, command, cwd string, worker bool) string 
 	cfg := setConfigEnv(t)
 	srv, _ := activityServer(t, http.StatusOK, `{"ok":true}`)
 	writeRunFileFor(t, cfg, srv)
-	payload, _ := json.Marshal(map[string]any{"tool_name": "Bash", "cwd": cwd, "tool_input": map[string]any{"command": command}})
+	fields := map[string]any{"tool_name": "Bash", "cwd": cwd, "tool_input": map[string]any{"command": command}}
+	if mode != "" {
+		fields["permission_mode"] = mode
+	}
+	payload, _ := json.Marshal(fields)
 	out, errOut, err := executeCLI(t, Deps{In: strings.NewReader(string(payload)), ProcessAlive: func(int) bool { return true }}, "hooks", "claude-code", event)
 	if err != nil {
 		t.Fatalf("hooks: %v\nstderr=%s", err, errOut)
@@ -253,6 +264,34 @@ func TestHooksRefuseALadoWorkersBasePush(t *testing.T) {
 	}
 	if out := hookDecision(t, "pre-tool-use", "git push origin HEAD:main", cwd, false); strings.TrimSpace(out) != "" {
 		t.Fatalf("a session that is no LADO worker got %q", out)
+	}
+}
+
+// A LADO worker runs in the rules' ceiling, bypass-permissions included
+// (#171). Claude Code sends no PermissionRequest in bypassPermissions, but its
+// PreToolUse hook still runs, and the guard denies there: a base branch push,
+// a mirror push, a merge push option and a PR merge stay refused.
+func TestHooksGuardALadoWorkerInBypassMode(t *testing.T) {
+	cwd := t.TempDir()
+	for _, command := range []string{
+		"git push origin HEAD:main",
+		"git push origin :main",
+		"git push origin HEAD:develop",
+		"git push --mirror origin",
+		"git push -o merge_request.merge_when_pipeline_succeeds origin HEAD:refs/heads/x",
+		"gh pr merge 1",
+		"glab mr merge 1",
+		`bash -c "git push origin HEAD:main"`,
+	} {
+		t.Run(command, func(t *testing.T) {
+			res := decodeHookDecision(t, hookDecisionInMode(t, "pre-tool-use", command, cwd, true, "bypassPermissions"))
+			if res.HookSpecificOutput.HookEventName != "PreToolUse" || res.HookSpecificOutput.PermissionDecision != "deny" || res.HookSpecificOutput.Reason == "" {
+				t.Fatalf("decision %+v, want deny with a reason", res.HookSpecificOutput)
+			}
+		})
+	}
+	if out := hookDecisionInMode(t, "pre-tool-use", "git push origin HEAD:refs/heads/ao/x/root", cwd, true, "bypassPermissions"); strings.TrimSpace(out) != "" {
+		t.Fatalf("a push to the worker's own branch got %q, want none", out)
 	}
 }
 

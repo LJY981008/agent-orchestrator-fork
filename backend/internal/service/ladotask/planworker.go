@@ -217,11 +217,37 @@ func (s *Service) projectAgent(ctx context.Context, projectID domain.ProjectID, 
 		Project: project, Global: global,
 		PlanHarness: harness, PlanModel: merged.Model, PlanEffort: merged.Effort,
 	}).Stage(stage)
-	return planWorker{
+	worker := planWorker{
 		Harness: harness,
-		Config:  ports.AgentConfig{Model: resolved.Model, Effort: resolved.Effort, Permissions: domain.PermissionModeAuto},
+		Config:  ports.AgentConfig{Model: resolved.Model, Effort: resolved.Effort},
 		Source:  resolved.Source,
-	}, nil
+	}
+	// The mode is read last, so a worker that waits for it still carries
+	// its agent, model and effort, which a gardener's reconnect records.
+	mode, err := s.planWorkerMode(ctx)
+	if err != nil {
+		return worker, planStageReadError{err}
+	}
+	worker.Config.Permissions = mode
+	return worker, nil
+}
+
+// planWorkerMode is the permission mode a plan worker, critic or gardener
+// runs in: the rules' ceiling (#171), never more. Chat starts the session
+// read-only whatever the mode, so the mode only stops it asking for each
+// read. Without the rules it is auto, as before #171.
+func (s *Service) planWorkerMode(ctx context.Context) (domain.PermissionMode, error) {
+	if s.deps.Policy == nil {
+		return domain.PermissionModeAuto, nil
+	}
+	ceiling, err := s.deps.Policy.Ceiling(ctx)
+	if err != nil {
+		return "", errors.Errorf("read the rules' permission ceiling: %w", err)
+	}
+	if domain.LadoPermissionRank(ceiling) == 0 {
+		return "", errors.Errorf("the rules' permission ceiling %q is not one LADO runs in", ceiling)
+	}
+	return ceiling, nil
 }
 
 // planWorkerAgentSupported reports whether LADO keeps plan workers of the

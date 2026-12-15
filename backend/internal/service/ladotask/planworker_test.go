@@ -98,7 +98,12 @@ func TestRequestPlanStartsAPlanWorkerWithoutTheOrchestrator(t *testing.T) {
 		t.Fatalf("issue context:\n%s", cfg.IssueContext)
 	}
 	for _, want := range []string{
-		string(req.ID), "If a comment already holds a plan", "Commit messages in Korean: Write commits in Korean.", "permission mode at most",
+		string(req.ID), "If a comment already holds a plan", "Commit messages in Korean: Write commits in Korean.",
+		// The rules' ceiling is the default; a lower mode needs a reason (#171).
+		"permission mode, the rules' ceiling, when the plan leaves permission_ceiling out",
+		"Write a lower mode only when a person must see each command, and say why in the plan's prose.",
+		"LADO's hooks and gates, not the permission mode, stop pushes to a base branch",
+		"permission_ceiling: <leave permission_ceiling out to run at the rules' permission ceiling",
 		".github/**", "The worker starts from origin/main. Write base_ref: main", "plan_source:", "change_kinds:",
 		"ao lado plan submit --request " + string(req.ID) + " --draft <<'LADO_PLAN_EOF'", "## 계획 검수",
 		// When to split into parallel parts, and how (#127).
@@ -112,6 +117,10 @@ func TestRequestPlanStartsAPlanWorkerWithoutTheOrchestrator(t *testing.T) {
 		if !strings.Contains(cfg.Prompt, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, cfg.Prompt)
 		}
+	}
+	// The old wording is split so a search of the source finds it nowhere.
+	if strings.Contains(cfg.Prompt, "the most the work "+"needs") || strings.Contains(cfg.Prompt, "permission mode at most") {
+		t.Fatalf("the prompt still asks for the least mode the work needs:\n%s", cfg.Prompt)
 	}
 	if strings.Contains(cfg.Prompt, "Plan for parallel parts by default") || strings.Contains(cfg.Prompt, "2 to 8 parts") {
 		t.Fatalf("the prompt still asks for parts by default:\n%s", cfg.Prompt)

@@ -269,10 +269,12 @@ func automationSessions() fakeSessions {
 }
 
 // A read-only automation session runs like a plan worker: read-only, its
-// agent and interface fixed, its approval at auto at most.
+// agent and interface fixed. Its approval stays at auto at most, also under
+// a bypass ceiling, which plan workers reach since #171.
 func TestReadOnlyAutomationSessionRunsLikeAPlanWorker(t *testing.T) {
 	ctx := context.Background()
 	gate := automationGate(automationSessions(), newFakeAutomations(), claudeProjects())
+	gate.SetCeilings(fakeCeilings{ceiling: domain.PermissionModeBypassPermissions})
 	if !gate.ReadOnlySession(ctx, "auto-1") || !gate.ReadOnlyAutomation(ctx, "auto-1") {
 		t.Fatal("a LADO mode automation worker is not read-only")
 	}

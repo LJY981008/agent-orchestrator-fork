@@ -394,7 +394,9 @@ func ParseLadoPlan(content []byte, want LadoPlanExpectations) (LadoPlan, []LadoP
 	plan.AffectedPaths = r.list("affected_paths", true)
 	plan.TestCommands = r.list("test_commands", false)
 	plan.Risk = LadoPlanRisk(r.text("risk"))
-	plan.PermissionCeiling = PermissionMode(r.text("permission_ceiling"))
+	// permission_ceiling is optional (#171): left out, the run takes the
+	// rules' ceiling, and a lower mode is the exception.
+	plan.PermissionCeiling = PermissionMode(r.optionalText("permission_ceiling"))
 	plan.ReviewRequired, plan.Reviewer = r.review()
 	plan.PlanSource = r.text("plan_source")
 	plan.ChangeKinds = r.changeKinds()
@@ -502,6 +504,20 @@ func (r *planReader) text(key string) string {
 		r.add(LadoPlanMissingField, key, "")
 	}
 	return value
+}
+
+// optionalText reads an optional scalar: missing, null or blank is "".
+func (r *planReader) optionalText(key string) string {
+	node, ok := r.fields[key]
+	if !ok || node.Tag == "!!null" {
+		return ""
+	}
+	var value string
+	if node.Kind != yaml.ScalarNode || node.Decode(&value) != nil {
+		r.add(LadoPlanInvalidField, key, "")
+		return ""
+	}
+	return strings.TrimSpace(value)
 }
 
 // list reads a required list of non-blank strings. nonEmpty says whether the

@@ -40,7 +40,8 @@ func (m *Manager) SetLadoSetupHome(home ports.LadoSetupHome) {
 // switch to Claude Code the stored harness still names the old agent. They do
 // not wait for a config home: a project in LADO mode gets its compact window
 // whether or not LADO manages its Claude setup. A Codex start gets its launch
-// values here too, as it has no config home. Every Claude Code start that
+// values and a read-only session's mark here too, as it has no config home
+// (applyLadoCodexSetup). Every Claude Code start that
 // gets past the no-LADO-hooks return gets the account dialog switch
 // (domain.LadoClaudeFixedLaunchEnv, issue #120) over the project's value.
 func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id domain.SessionID, env map[string]string) error {
@@ -49,7 +50,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	}
 	if !m.isClaudeCodeAgent(agent) {
 		if m.isAgentFor(agent, domain.HarnessCodex) {
-			m.applyLadoCodexLaunchEnv(ctx, id, env)
+			return m.applyLadoCodexSetup(ctx, id, env)
 		}
 		return nil
 	}
@@ -93,6 +94,32 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	for key, value := range vars {
 		setProtectedEnv(env, key, value, envKeysCaseInsensitive)
 	}
+	return nil
+}
+
+// applyLadoCodexSetup is applyLadoSetupHome for a Codex start: LADO's launch
+// values, and a read-only LADO session's mark (#171). A Codex plan worker,
+// critic or gardener runs in the rules' ceiling, bypass-permissions included,
+// so its launch environment carries the mark as a Claude Code one does, on
+// top of the Chat base environment's (chatMCPServers). As on Claude Code, a
+// record LADO cannot read fails the start while LADO manages setup homes,
+// rather than start a read-only session unmarked; launch values alone never
+// fail a launch.
+func (m *Manager) applyLadoCodexSetup(ctx context.Context, id domain.SessionID, env map[string]string) error {
+	if m.ladoSetupHome == nil && m.ladoLaunchValues == nil {
+		return nil
+	}
+	rec, err := m.getRecord(ctx, id)
+	if err != nil {
+		if m.ladoSetupHome == nil {
+			return nil
+		}
+		return errors.Errorf("LADO Codex launch: %w", err)
+	}
+	if m.ladoLaunchValues != nil {
+		m.applyLadoLaunchEnv(ctx, rec, domain.HarnessCodex, env)
+	}
+	markLadoReadOnlyEnv(rec, env)
 	return nil
 }
 
