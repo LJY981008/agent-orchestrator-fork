@@ -244,7 +244,7 @@ func ladoTaskQueueResponse(entry domain.LadoQueueEntry, now time.Time) *LadoTask
 // ladoWaitingDetail is what a waiting entry waits for, where its reason names
 // something.
 func ladoWaitingDetail(entry domain.LadoQueueEntry, state domain.LadoQueueState) string {
-	if state == domain.LadoQueueWaiting && entry.WaitingReason == domain.LadoWaitingPathsOverlap {
+	if state == domain.LadoQueueWaiting && (entry.WaitingReason == domain.LadoWaitingPathsOverlap || entry.WaitingReason == domain.LadoWaitingPredecessors) {
 		return entry.WaitingDetail
 	}
 	return ""

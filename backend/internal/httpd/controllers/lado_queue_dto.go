@@ -18,12 +18,12 @@ type LadoQueueItemResponse struct {
 	IssueRef  string `json:"issueRef"`
 	Title     string `json:"title" description:"The issue's title as LADO last read it."`
 	State     string `json:"state" enum:"queued,waiting,dispatching,running_parts,dispatched,failed,review_required,blocked,superseded,cancelled" description:"Derived entry state. The queue lists open entries: queued, waiting (reason says why) and dispatching, while LADO starts the worker."`
-	Reason    string `json:"reason,omitempty" enum:"rules_changed,issue_edited,plan_superseded,blocking_snapshot,base_ref_mismatch,agent_unsupported,slot_global,slot_project,slot_workers,memory_tight,disk_low,paths_overlap,issue_unreadable,retry,lado_mode_off,run_live,account_limited,agent_unavailable" description:"Why the entry waits, needs review or is blocked, for the app to translate."`
+	Reason    string `json:"reason,omitempty" enum:"rules_changed,issue_edited,plan_superseded,blocking_snapshot,base_ref_mismatch,agent_unsupported,slot_global,slot_project,slot_workers,memory_tight,disk_low,paths_overlap,issue_unreadable,retry,lado_mode_off,run_live,account_limited,agent_unavailable,predecessors,predecessor_failed,wait_cycle" description:"Why the entry waits, needs review or is blocked, for the app to translate."`
 	Attempts  int    `json:"attempts" description:"Attempts to start the worker so far. LADO gives up after three; waiting for a slot, memory or the issue is not an attempt."`
 	// NextAttemptAt is omitted once it is due.
 	NextAttemptAt *time.Time `json:"nextAttemptAt,omitempty" description:"When LADO looks at the entry again; omitted once that is due."`
 	Error         string     `json:"error,omitempty" description:"Why the last attempt failed, without secrets."`
-	WaitingDetail string     `json:"waitingDetail,omitempty" description:"What the entry waits for where its reason names something: the issue of the other task whose live run may touch the same files, for paths_overlap."`
+	WaitingDetail string     `json:"waitingDetail,omitempty" description:"What the entry waits for where its reason names something: the issue of the other task whose live run may touch the same files, for paths_overlap; the issue of the first task it waits for that has not merged, for predecessors (issue #141)."`
 	EnqueuedAt    time.Time  `json:"enqueuedAt" description:"When the plan was approved."`
 }
 
@@ -35,11 +35,11 @@ type LadoQueueResponse struct {
 // LadoTaskQueueResponse is the queue entry of a task's newest approval.
 type LadoTaskQueueResponse struct {
 	State         string     `json:"state" enum:"queued,waiting,dispatching,running_parts,dispatched,failed,review_required,blocked,superseded,cancelled"`
-	Reason        string     `json:"reason,omitempty" enum:"rules_changed,issue_edited,plan_superseded,blocking_snapshot,base_ref_mismatch,agent_unsupported,slot_global,slot_project,slot_workers,memory_tight,disk_low,paths_overlap,issue_unreadable,retry,lado_mode_off,run_live,account_limited,agent_unavailable" description:"Why the entry waits, needs review or is blocked."`
+	Reason        string     `json:"reason,omitempty" enum:"rules_changed,issue_edited,plan_superseded,blocking_snapshot,base_ref_mismatch,agent_unsupported,slot_global,slot_project,slot_workers,memory_tight,disk_low,paths_overlap,issue_unreadable,retry,lado_mode_off,run_live,account_limited,agent_unavailable,predecessors,predecessor_failed,wait_cycle" description:"Why the entry waits, needs review or is blocked."`
 	Attempts      int        `json:"attempts" description:"Attempts to start the worker so far; LADO gives up after three."`
 	NextAttemptAt *time.Time `json:"nextAttemptAt,omitempty" description:"When LADO looks at the entry again; omitted once that is due."`
 	Error         string     `json:"error,omitempty" description:"Why starting the worker failed, without secrets; for a parts run that failed, which part and why."`
-	WaitingDetail string     `json:"waitingDetail,omitempty" description:"The issue of the other task whose live run may touch the same files, for paths_overlap."`
+	WaitingDetail string     `json:"waitingDetail,omitempty" description:"The issue of the other task whose live run may touch the same files, for paths_overlap; the issue of the first task it waits for that has not merged, for predecessors."`
 	EnqueuedAt    time.Time  `json:"enqueuedAt" description:"When the plan was approved; the dispatcher takes the oldest first."`
 }
 
