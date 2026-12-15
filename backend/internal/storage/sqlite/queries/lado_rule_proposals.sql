@@ -135,12 +135,22 @@ JOIN lado_tasks t ON t.id = e.task_id
 WHERE t.project_id = sqlc.arg(project_id) AND v.outcome = 'fail'
 ORDER BY v.pr_url, v.computed_at;
 
--- Every comment of the PRs, bots included: the store picks each thread's
--- first comment by (created_at, rowid) and then leaves out a bot's. The
--- comment id is never compared as text: GitHub's are opaque node ids.
+-- Every comment of the PRs, bots and AO's reviewer included: the store picks
+-- each thread's first comment by (created_at, rowid) and then leaves out a
+-- thread a bot or AO's reviewer started. AO's reviewer posts as the PR's
+-- author, so is_bot is 0; its comments belong to a review run, the test
+-- pr.sql uses to tell them from a person's. The comment id is never compared
+-- as text: GitHub's are opaque node ids.
 -- name: ListLadoRuleProposalComments :many
 SELECT CAST(c.rowid AS INTEGER) AS comment_rowid, c.pr_url, c.comment_id, c.thread_id, c.author,
-    c.file, c.line, c.body, c.url, c.resolved, c.is_bot, c.created_at
+    c.file, c.line, c.body, c.url, c.resolved, c.is_bot, c.created_at,
+    CAST(EXISTS (
+        SELECT 1
+        FROM review_run
+        WHERE c.review_id != ''
+          AND review_run.github_review_id != ''
+          AND review_run.github_review_id = c.review_id
+    ) AS INTEGER) AS ao_review
 FROM pr_comment c
 WHERE c.pr_url IN (sqlc.slice('pr_urls'));
 

@@ -491,3 +491,41 @@ func TestLatestLadoAuditEventRuleProposal(t *testing.T) {
 		t.Fatalf("latest payload = %s, want the second event's", got.Payload)
 	}
 }
+
+// TestLadoRuleProposalMaterialsLeaveOutAOReviewer: AO's reviewer posts as the
+// PR's author (is_bot 0), so its comments are told by their review run. A
+// thread it started goes whole, the person's reply under it too, and so does
+// its comment without a thread; a person's thread stays, as does a comment
+// whose review id no AO review run has.
+func TestLadoRuleProposalMaterialsLeaveOutAOReviewer(t *testing.T) {
+	f := newLadoRuleFixture(t)
+	ctx := context.Background()
+	f.task(t, "task-a", "rp")
+	f.execution(t, "exec-a", "task-a")
+	f.verification(t, "exec-a", "1", ladoRulePRA, "pass", `{}`, ladoProposalAt)
+	f.pr(t, ladoRulePRA)
+	f.exec(t, `INSERT INTO review_run (id, review_id, session_id, harness, pr_url, created_at, github_review_id)
+		VALUES ('run-1', 'review-1', ?, 'claude-code', ?, ?, 'PRR_ao')`, f.session, ladoRulePRA, ladoProposalAt)
+	aoComment := func(id, thread, review string, at time.Time) {
+		f.exec(t, `INSERT INTO pr_comment (pr_url, comment_id, author, file, line, body, created_at, thread_id, review_id, url, is_bot)
+			VALUES (?, ?, 'author', 'a.go', 4, 'x', ?, ?, ?, ?, 0)`, ladoRulePRA, id, at, thread, review, ladoRulePRA+"#"+id)
+	}
+	t0 := ladoProposalAt.Add(-5 * time.Hour)
+	aoComment("PRRC_ao1", "PRRT_ao", "PRR_ao", t0)
+	aoComment("PRRC_human_reply", "PRRT_ao", "PRR_human", t0.Add(time.Minute))
+	aoComment("IC_ao", "", "PRR_ao", t0)
+	aoComment("PRRC_human2", "PRRT_h", "PRR_human", t0)
+	aoComment("PRRC_ao_reply", "PRRT_h", "PRR_ao", t0.Add(time.Minute))
+
+	m, err := f.s.LadoRuleProposalMaterials(ctx, "rp", time.Time{})
+	if err != nil {
+		t.Fatalf("materials: %v", err)
+	}
+	var ids []string
+	for _, c := range m.Comments {
+		ids = append(ids, c.CommentID)
+	}
+	if want := []string{"PRRC_human2"}; !slices.Equal(ids, want) {
+		t.Fatalf("comments = %v, want only the person's thread %v", ids, want)
+	}
+}

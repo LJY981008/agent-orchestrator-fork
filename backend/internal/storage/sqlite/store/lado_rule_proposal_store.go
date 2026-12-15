@@ -570,8 +570,10 @@ func (s *Store) LadoRuleProposalMaterials(ctx context.Context, projectID domain.
 }
 
 // ladoRuleThreadFirstComments reads the comments of the PRs and keeps the
-// first of each (PR, thread) by (created_at, rowid) unless a bot wrote it, and
-// each human comment without a thread. The observer stores the provider's
+// first of each (PR, thread) by (created_at, rowid) unless a bot or AO's
+// reviewer wrote it, and each such person's comment without a thread. A
+// thread AO's reviewer started goes whole: the person's reply under it is
+// not a first comment. The observer stores the provider's
 // creation time where it has one and keeps a row's rowid on an upsert, so a
 // tie, as in rows stored before it kept that time, goes to the row stored
 // first. Comment ids are opaque and never compared.
@@ -598,7 +600,7 @@ func (s *Store) ladoRuleThreadFirstComments(ctx context.Context, prs []domain.La
 		}
 		for _, row := range rows {
 			if row.ThreadID == "" {
-				if row.IsBot == 0 {
+				if ladoRuleHumanComment(row) {
 					loose = append(loose, row)
 				}
 				continue
@@ -611,7 +613,7 @@ func (s *Store) ladoRuleThreadFirstComments(ctx context.Context, prs []domain.La
 	}
 	picked := loose
 	for _, row := range first {
-		if row.IsBot == 0 {
+		if ladoRuleHumanComment(row) {
 			picked = append(picked, row)
 		}
 	}
@@ -773,6 +775,12 @@ func ladoRuleProposalRunFromGen(row gen.LadoRuleProposalRun) (domain.LadoRulePro
 		run.FinishedAt = &at
 	}
 	return run, nil
+}
+
+// ladoRuleHumanComment reports whether neither a bot nor AO's reviewer wrote
+// the comment.
+func ladoRuleHumanComment(row gen.ListLadoRuleProposalCommentsRow) bool {
+	return row.IsBot == 0 && row.AoReview == 0
 }
 
 // latestLadoAuditEventForSQL reads a subject's latest audit entry. It is raw
