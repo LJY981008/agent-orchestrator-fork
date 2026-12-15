@@ -273,6 +273,50 @@ type fakeStore struct {
 	// ensureErr fails it.
 	ensures   [][]domain.LadoMigrationRequest
 	ensureErr error
+	// approvalWaits are the tasks each approval waits for (#141): an
+	// approval of a task's valid approval gives that task's valid waits
+	// too. notices are the orchestrator notices queued, once per key.
+	approvalWaits map[domain.LadoPlanApprovalID][]domain.LadoTaskID
+	notices       []domain.LadoOrchestratorNotice
+	// queuedOverlaps are the earlier queued entries whose paths may hold an
+	// entry back.
+	queuedOverlaps []domain.LadoLiveRunTask
+}
+
+func (f *fakeStore) LadoPlanApprovalWaits(_ context.Context, id domain.LadoPlanApprovalID) ([]domain.LadoTaskID, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.approvalWaits[id]), nil
+}
+
+// LadoValidApprovalWaits reads the waits of the task's approval while it
+// covers the task's latest revision.
+func (f *fakeStore) LadoValidApprovalWaits(_ context.Context, id domain.LadoTaskID) ([]domain.LadoTaskID, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	task, ok := f.tasks[id]
+	if !ok || !task.Plan.ApprovalValid() {
+		return nil, nil
+	}
+	return slices.Clone(f.approvalWaits[task.Plan.Approval.ID]), nil
+}
+
+func (f *fakeStore) AddLadoOrchestratorNotice(_ context.Context, n domain.LadoOrchestratorNotice) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, old := range f.notices {
+		if old.Key == n.Key {
+			return false, nil
+		}
+	}
+	f.notices = append(f.notices, n)
+	return true, nil
+}
+
+func (f *fakeStore) queuedNotices() []domain.LadoOrchestratorNotice {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.notices)
 }
 
 // EnsureLadoMigrations records the requests and holds the number above
@@ -467,7 +511,9 @@ func (f *fakeStore) LadoOverlapHolders(ctx context.Context, now time.Time) ([]do
 }
 
 func (f *fakeStore) ListLadoQueuedOverlapCandidates(context.Context, domain.LadoQueueEntryID) ([]domain.LadoLiveRunTask, error) {
-	return nil, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.queuedOverlaps), nil
 }
 
 func (f *fakeStore) ListLadoExecutionsToResolve(context.Context, int) ([]domain.LadoResolveCandidate, error) {

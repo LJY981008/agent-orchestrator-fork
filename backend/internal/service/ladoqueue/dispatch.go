@@ -85,6 +85,10 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 		// task no longer wants (stopUnwanted) ends this one.
 		return false, s.recheck(ctx, entry, domain.LadoWaitingRunLive, now)
 	}
+	// 1b. The tasks the approval waits for merged (predecessors.go, #141).
+	if settled, err := s.predecessors(ctx, entry, task, now); settled {
+		return false, err
+	}
 
 	// 2. The issue is open and reads as it did when the plan was made, or as
 	// the developer accepted it when approving (issue #134).
@@ -742,6 +746,13 @@ func (s *Service) overlapping(ctx context.Context, task domain.LadoTask, entry d
 	ignore := settings.OverlapGlobs()
 	for _, other := range slices.Concat(holders, earlier) {
 		if other.ProjectID != task.ProjectID || other.TaskID == task.ID {
+			continue
+		}
+		if waits, err := s.waitsFor(ctx, other.TaskID, task.ID); err != nil {
+			return "", false, err
+		} else if waits {
+			// An earlier entry that waits for this task to merge does not
+			// hold its paths (#141).
 			continue
 		}
 		theirs, err := s.deps.Tasks.RevisionPaths(ctx, other.PlanRevisionID)
