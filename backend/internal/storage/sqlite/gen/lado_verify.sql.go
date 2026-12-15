@@ -1053,7 +1053,8 @@ func (q *Queries) ListLadoTrackedPRsToVerify(ctx context.Context, maxExecutions 
 const listLadoVerificationOutcomes = `-- name: ListLadoVerificationOutcomes :many
 SELECT execution_session_id, head_sha, pr_url, outcome, reason,
     CAST(content_json LIKE '%"code":"base_overlap"%' AS INTEGER) AS base_overlap,
-    CAST(content_json LIKE '%"upstream":{"sync":true%' AS INTEGER) AS upstream_sync
+    CAST(content_json LIKE '%"upstream":{"sync":true%' AS INTEGER) AS upstream_sync,
+    CAST(content_json LIKE '%"running":true%' AS INTEGER) AS review_running
 FROM lado_verifications
 WHERE execution_session_id IN (/*SLICE:session_ids*/?)
   AND head_sha IN (/*SLICE:head_shas*/?)
@@ -1072,14 +1073,17 @@ type ListLadoVerificationOutcomesRow struct {
 	Reason             string
 	BaseOverlap        int64
 	UpstreamSync       int64
+	ReviewRunning      int64
 }
 
 // The outcome and reason of the records of the given executions and heads,
 // with the PR each record verified, whether its base_branch item failed
 // with base_overlap (no other kind has that code), and whether its
 // commit_messages details mark an upstream sync (issue #136; a commit
-// subject with the same characters is escaped in the JSON). The caller keeps
-// the (execution, head) pairs it asked for, of the PR it reads.
+// subject with the same characters is escaped in the JSON), and whether its
+// review details say a review of the head runs (issue #107; only the review
+// item has the running key). The caller keeps the (execution, head) pairs it
+// asked for, of the PR it reads.
 func (q *Queries) ListLadoVerificationOutcomes(ctx context.Context, arg ListLadoVerificationOutcomesParams) ([]ListLadoVerificationOutcomesRow, error) {
 	query := listLadoVerificationOutcomes
 	var queryParams []interface{}
@@ -1115,6 +1119,7 @@ func (q *Queries) ListLadoVerificationOutcomes(ctx context.Context, arg ListLado
 			&i.Reason,
 			&i.BaseOverlap,
 			&i.UpstreamSync,
+			&i.ReviewRunning,
 		); err != nil {
 			return nil, err
 		}

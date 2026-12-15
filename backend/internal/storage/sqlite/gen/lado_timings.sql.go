@@ -48,7 +48,8 @@ const listLadoExecutionTimings = `-- name: ListLadoExecutionTimings :many
 SELECT e.session_id, e.role, e.part_id, e.plan_approval_id, e.queue_entry_id, e.started_at,
     e.settled_at, e.settled_pr_state,
     t.pr_seen_at, COALESCE(t.pr_seen_estimated, 0) AS pr_seen_estimated,
-    t.verified_at, COALESCE(t.verified_estimated, 0) AS verified_estimated
+    t.verified_at, COALESCE(t.verified_estimated, 0) AS verified_estimated,
+    CAST(COALESCE(t.review_start, '') AS TEXT) AS review_start
 FROM lado_executions e
 LEFT JOIN lado_execution_timings t ON t.session_id = e.session_id
 WHERE e.task_id = ?
@@ -68,6 +69,7 @@ type ListLadoExecutionTimingsRow struct {
 	PRSeenEstimated   int64
 	VerifiedAt        sql.NullTime
 	VerifiedEstimated int64
+	ReviewStart       string
 }
 
 // Every execution of a task with the times the verification loop recorded
@@ -94,6 +96,7 @@ func (q *Queries) ListLadoExecutionTimings(ctx context.Context, taskID string) (
 			&i.PRSeenEstimated,
 			&i.VerifiedAt,
 			&i.VerifiedEstimated,
+			&i.ReviewStart,
 		); err != nil {
 			return nil, err
 		}
@@ -482,23 +485,26 @@ func (q *Queries) MarkLadoExecutionPRSeen(ctx context.Context, arg MarkLadoExecu
 }
 
 const markLadoExecutionVerified = `-- name: MarkLadoExecutionVerified :exec
-INSERT INTO lado_execution_timings (session_id, verified_at, verified_estimated)
-VALUES (?1, ?2, 0)
+INSERT INTO lado_execution_timings (session_id, verified_at, verified_estimated, review_start)
+VALUES (?1, ?2, 0, ?3)
 ON CONFLICT (session_id) DO UPDATE SET
     verified_at = excluded.verified_at,
-    verified_estimated = 0
+    verified_estimated = 0,
+    review_start = excluded.review_start
 WHERE lado_execution_timings.verified_at IS NULL
 `
 
 type MarkLadoExecutionVerifiedParams struct {
-	SessionID  string
-	VerifiedAt sql.NullTime
+	SessionID   string
+	VerifiedAt  sql.NullTime
+	ReviewStart string
 }
 
 // The first time an execution's head passes or asks for confirmation; a time
-// already recorded stays.
+// already recorded stays, with the review start it recorded (issue #107:
+// the project's review start for a plan that requires a review, else ”).
 func (q *Queries) MarkLadoExecutionVerified(ctx context.Context, arg MarkLadoExecutionVerifiedParams) error {
-	_, err := q.db.ExecContext(ctx, markLadoExecutionVerified, arg.SessionID, arg.VerifiedAt)
+	_, err := q.db.ExecContext(ctx, markLadoExecutionVerified, arg.SessionID, arg.VerifiedAt, arg.ReviewStart)
 	return err
 }
 
