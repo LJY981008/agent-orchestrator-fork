@@ -774,3 +774,27 @@ func ladoRuleProposalRunFromGen(row gen.LadoRuleProposalRun) (domain.LadoRulePro
 	}
 	return run, nil
 }
+
+// latestLadoAuditEventForSQL reads a subject's latest audit entry. It is raw
+// SQL, like listLadoAuditChainSQL, so the read adds no generated code.
+const latestLadoAuditEventForSQL = `SELECT id, at, actor, action, subject_kind, subject_id, payload_json, prev_sha256
+FROM lado_audit_events
+WHERE subject_kind = ? AND subject_id = ?
+ORDER BY id DESC
+LIMIT 1`
+
+// LatestLadoAuditEvent returns the latest audit event about the subject, and
+// false when it has none (issue #125: the rule proposal a rule's last change
+// came from, ladopolicy.Service.LastProposalID).
+func (s *Store) LatestLadoAuditEvent(ctx context.Context, subjectKind, subjectID string) (domain.LadoAuditEvent, bool, error) {
+	var row gen.LadoAuditEvent
+	err := s.readDB.QueryRowContext(ctx, latestLadoAuditEventForSQL, subjectKind, subjectID).
+		Scan(&row.ID, &row.At, &row.Actor, &row.Action, &row.SubjectKind, &row.SubjectID, &row.PayloadJson, &row.PrevSha256)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return domain.LadoAuditEvent{}, false, nil
+	case err != nil:
+		return domain.LadoAuditEvent{}, false, errors.Errorf("read the latest LADO audit event of %s %s: %w", subjectKind, subjectID, err)
+	}
+	return ladoAuditEventFromGen(row), true, nil
+}

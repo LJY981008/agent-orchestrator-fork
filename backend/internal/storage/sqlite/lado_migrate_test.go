@@ -219,14 +219,8 @@ func TestReopenLeavesLadoTrackUnchanged(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM lado_goose_db_version`).Scan(&rows); err != nil {
 		t.Fatalf("count LADO versions: %v", err)
 	}
-	// goose records version 0 when it creates the table, then one row per
-	// migration. Count the files: a number LADO reserved for another task
-	// leaves a gap until that task merges.
-	migrations, err := fs.Glob(ladoMigrationsFS, "migrations_lado/*.sql")
-	if err != nil || len(migrations) == 0 {
-		t.Fatalf("list LADO migrations: %v", err)
-	}
-	if want := int64(len(migrations)) + 1; rows != want {
+	// goose records version 0 when it creates the table, then one row per migration.
+	if want := latestLadoMigration(t) + 1; rows != want {
 		t.Fatalf("lado_goose_db_version has %d rows after two opens, want %d", rows, want)
 	}
 }

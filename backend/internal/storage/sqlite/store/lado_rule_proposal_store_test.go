@@ -464,3 +464,30 @@ func TestLadoRuleProposalHitsInTheStore(t *testing.T) {
 		t.Fatalf("no rules: %v", err)
 	}
 }
+
+// TestLatestLadoAuditEventRuleProposal reads a subject's latest audit event,
+// which ladopolicy.LastProposalID reads a rule's proposal from.
+func TestLatestLadoAuditEventRuleProposal(t *testing.T) {
+	ctx := context.Background()
+	f := newLadoRuleFixture(t)
+	if _, ok, err := f.s.LatestLadoAuditEvent(ctx, "rule", "lado-rule-x"); err != nil || ok {
+		t.Fatalf("no event: ok=%v err=%v, want false and nil", ok, err)
+	}
+	for i, payload := range []string{`{"version":1}`, `{"version":1,"proposal":"p-1"}`} {
+		ev := domain.LadoAuditEvent{At: ladoProposalAt.Add(time.Duration(i) * time.Minute), Actor: "api", Action: "rule.updated", SubjectKind: "rule", SubjectID: "lado-rule-x", Payload: json.RawMessage(payload)}
+		if _, err := f.s.AppendLadoAuditEvent(ctx, ev); err != nil {
+			t.Fatalf("append: %v", err)
+		}
+	}
+	other := domain.LadoAuditEvent{At: ladoProposalAt.Add(time.Hour), Actor: "api", Action: "rule.updated", SubjectKind: "rule", SubjectID: "lado-rule-y", Payload: json.RawMessage(`{}`)}
+	if _, err := f.s.AppendLadoAuditEvent(ctx, other); err != nil {
+		t.Fatalf("append other: %v", err)
+	}
+	got, ok, err := f.s.LatestLadoAuditEvent(ctx, "rule", "lado-rule-x")
+	if err != nil || !ok {
+		t.Fatalf("latest: ok=%v err=%v", ok, err)
+	}
+	if !strings.Contains(string(got.Payload), `"proposal":"p-1"`) {
+		t.Fatalf("latest payload = %s, want the second event's", got.Payload)
+	}
+}
