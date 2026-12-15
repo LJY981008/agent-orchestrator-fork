@@ -981,6 +981,9 @@ func Run(buildVersion string) (retErr error) {
 	// LADO fork: rule change proposals (issue #125), drafted from repeated
 	// review comments and verification failures in the plan stage's model.
 	ladoRuleProposals := wireLadoRuleProposals(store, ladoRules, sessMgr, ladoTasks, ladoKnowledge, ladoResponseLanguage(cfg, log), log)
+	// LADO fork: approval bundles an orchestrator proposes and the developer
+	// approves from the chat card with one proof (issue #141).
+	ladoBundles := wireLadoBundles(store, ladoTasks, log)
 	ladoTasksDone := ladoTasks.Start(ctx)
 	ladoSetupDone := startLadoSetup(ctx, ladoSetup, log)
 	reportSessions, ok := sessMgr.(reportSemanticSession)
@@ -1609,6 +1612,7 @@ func Run(buildVersion string) (retErr error) {
 		LadoRuleProposals:  ladoRuleProposals,
 		LadoUpstreamSync:   ladoUpstreamSync,
 		LadoAsk:            ladoAsk, // LADO fork: the Ask list (issue #129)
+		LadoBundles:        ladoBundles,
 		LadoPresence:       newLadoPresence(browserRuntimeToken, os.Getenv(browserruntime.RuntimeTokenStdinEnv) == "1", log),
 		AgentAuth:          agentAuthSvc,
 		AgentMCP: agentmcp.New(agentmcp.Deps{

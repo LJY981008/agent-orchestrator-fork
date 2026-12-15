@@ -68,6 +68,12 @@ type Store interface {
 	// AddLadoAlert raises the alert of a worker held because its agent
 	// cannot start (launch_hold.go).
 	AddLadoAlert(ctx context.Context, a domain.LadoAlert) (domain.LadoAlertID, bool, error)
+	// LadoPlanApprovalWaits and LadoValidApprovalWaits read the tasks an
+	// approval waits for, and AddLadoOrchestratorNotice tells the
+	// orchestrator of a wait that cannot end (predecessors.go, #141).
+	LadoPlanApprovalWaits(ctx context.Context, approvalID domain.LadoPlanApprovalID) ([]domain.LadoTaskID, error)
+	LadoValidApprovalWaits(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoTaskID, error)
+	AddLadoOrchestratorNotice(ctx context.Context, n domain.LadoOrchestratorNotice) (bool, error)
 	// LadoOverlapHolders and ListLadoQueuedOverlapCandidates are the runs and
 	// the earlier approved entries whose paths a new run waits for
 	// (overlapping).
@@ -211,6 +217,9 @@ type Deps struct {
 	// Knowledge lists the notes a run's workers made for its integration
 	// worker's prompt; without it the prompt has no knowledge paragraph.
 	Knowledge Knowledge
+	// Language is the developer's response language for the notices of
+	// waits that cannot end (#141); nil writes them in Korean.
+	Language Language
 	// FreeDisk returns the free bytes of the file system that holds a path;
 	// nil never holds work for disk. DataDir is AO's data folder, whose file
 	// system it reads with each project's.

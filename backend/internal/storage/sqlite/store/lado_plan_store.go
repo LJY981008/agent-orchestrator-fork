@@ -259,50 +259,63 @@ func (s *Store) ApproveLadoPlan(ctx context.Context, approval domain.LadoPlanApp
 		appended domain.LadoAuditEvent
 	)
 	err := s.inTx(ctx, "approve LADO plan", func(q *gen.Queries) error {
-		latest, err := q.GetLatestLadoPlanRevision(ctx, string(approval.TaskID))
-		if errors.Is(err, sql.ErrNoRows) {
-			return domain.ErrLadoPlanSuperseded
-		}
-		if err != nil {
-			return err
-		}
-		if latest.ID != string(approval.RevisionID) || latest.Sha256 != approval.SHA256 {
-			return domain.ErrLadoPlanSuperseded
-		}
-		if snapshot != nil {
-			if err := checkLadoSnapshotRulesTx(ctx, q, *snapshot); err != nil {
-				return err
-			}
-		}
-		if err := insertLadoPresenceProof(ctx, q, proof); err != nil {
-			return err
-		}
-		row, err := q.InsertLadoPlanApproval(ctx, gen.InsertLadoPlanApprovalParams{
-			ID:                          string(approval.ID),
-			RevisionID:                  string(approval.RevisionID),
-			TaskID:                      string(approval.TaskID),
-			Sha256:                      approval.SHA256,
-			ProofNonce:                  proof.Nonce,
-			ApprovedAt:                  approval.ApprovedAt.UTC(),
-			AcceptedIssueSnapshotSha256: approval.AcceptedIssueSHA256,
-		})
-		if err != nil {
-			return err
-		}
-		stored = ladoPlanApprovalFromGen(row)
-		if snapshot != nil {
-			if err := insertLadoPolicySnapshotTx(ctx, q, stored, *snapshot); err != nil {
-				return err
-			}
-		}
-		if err := queueLadoApprovalTx(ctx, q, stored, snapshot, entry); err != nil {
-			return err
-		}
-		appended, err = appendLadoAuditEventTx(ctx, q, event)
+		var err error
+		stored, appended, err = approveLadoPlanTx(ctx, q, approval, proof, event, snapshot, entry)
 		return err
 	})
 	if err != nil {
 		return domain.LadoPlanApproval{}, domain.LadoAuditEvent{}, unwrapLadoSentinel(err)
+	}
+	return stored, appended, nil
+}
+
+// approveLadoPlanTx writes one approval of ApproveLadoPlan inside q's
+// transaction, with what ApproveLadoPlan says: the revision check, the rule
+// versions, the proof, the approval, its snapshot, its queue entry and its
+// audit event. ApproveLadoPlanBundle writes each of its approvals with it.
+func approveLadoPlanTx(ctx context.Context, q *gen.Queries, approval domain.LadoPlanApproval, proof domain.LadoPresenceProof, event domain.LadoAuditEvent, snapshot *domain.LadoPolicySnapshot, entry *domain.LadoQueueEntry) (domain.LadoPlanApproval, domain.LadoAuditEvent, error) {
+	latest, err := q.GetLatestLadoPlanRevision(ctx, string(approval.TaskID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.LadoPlanApproval{}, domain.LadoAuditEvent{}, domain.ErrLadoPlanSuperseded
+	}
+	if err != nil {
+		return domain.LadoPlanApproval{}, domain.LadoAuditEvent{}, err
+	}
+	if latest.ID != string(approval.RevisionID) || latest.Sha256 != approval.SHA256 {
+		return domain.LadoPlanApproval{}, domain.LadoAuditEvent{}, domain.ErrLadoPlanSuperseded
+	}
+	if snapshot != nil {
+		if err := checkLadoSnapshotRulesTx(ctx, q, *snapshot); err != nil {
+			return domain.LadoPlanApproval{}, domain.LadoAuditEvent{}, err
+		}
+	}
+	if err := insertLadoPresenceProof(ctx, q, proof); err != nil {
+		return domain.LadoPlanApproval{}, domain.LadoAuditEvent{}, err
+	}
+	row, err := q.InsertLadoPlanApproval(ctx, gen.InsertLadoPlanApprovalParams{
+		ID:                          string(approval.ID),
+		RevisionID:                  string(approval.RevisionID),
+		TaskID:                      string(approval.TaskID),
+		Sha256:                      approval.SHA256,
+		ProofNonce:                  proof.Nonce,
+		ApprovedAt:                  approval.ApprovedAt.UTC(),
+		AcceptedIssueSnapshotSha256: approval.AcceptedIssueSHA256,
+	})
+	if err != nil {
+		return domain.LadoPlanApproval{}, domain.LadoAuditEvent{}, err
+	}
+	stored := ladoPlanApprovalFromGen(row)
+	if snapshot != nil {
+		if err := insertLadoPolicySnapshotTx(ctx, q, stored, *snapshot); err != nil {
+			return domain.LadoPlanApproval{}, domain.LadoAuditEvent{}, err
+		}
+	}
+	if err := queueLadoApprovalTx(ctx, q, stored, snapshot, entry); err != nil {
+		return domain.LadoPlanApproval{}, domain.LadoAuditEvent{}, err
+	}
+	appended, err := appendLadoAuditEventTx(ctx, q, event)
+	if err != nil {
+		return domain.LadoPlanApproval{}, domain.LadoAuditEvent{}, err
 	}
 	return stored, appended, nil
 }
@@ -481,6 +494,8 @@ func unwrapLadoSentinel(err error) error {
 		domain.ErrLadoIntegrationAlreadyApproved,
 		domain.ErrLadoVerificationChanged,
 		domain.ErrLadoIntegrationRevoked,
+		domain.ErrLadoBundleNotProposed,
+		domain.ErrLadoBundleWaitCycle,
 	} {
 		if errors.Is(err, sentinel) {
 			return sentinel

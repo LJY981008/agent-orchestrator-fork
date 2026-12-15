@@ -699,6 +699,9 @@ const (
 	ladoNoticePROpenedURL = "#%d PR 열림"
 	ladoNoticeCompleted   = "#%d 완료"
 	ladoNoticeRunFailed   = "#%d 실행 실패: %s"
+	// The lines of an approval whose wait cannot end (#141).
+	ladoNoticePredecessorFailed = "#%d 다시 승인 필요 — 기다리던 %s 작업이 병합되지 않고 끝남"
+	ladoNoticeWaitCycle         = "#%d 다시 승인 필요 — 기다리는 작업들이 서로를 기다림"
 
 	ladoNoticeRequestedEn   = "#%d plan request taken — the plan worker writes it"
 	ladoNoticeRevisionEn    = "#%d plan revision %d — check it on the board"
@@ -708,6 +711,9 @@ const (
 	ladoNoticePROpenedURLEn = "#%d PR opened"
 	ladoNoticeCompletedEn   = "#%d done"
 	ladoNoticeRunFailedEn   = "#%d run failed: %s"
+
+	ladoNoticePredecessorFailedEn = "#%d needs approval again — %s it waited for ended without merging"
+	ladoNoticeWaitCycleEn         = "#%d needs approval again — the tasks it waits for wait for each other"
 
 	ladoNoticeReasonUnknown   = "알 수 없는 이유"
 	ladoNoticeReasonUnknownEn = "unknown reason"
@@ -790,6 +796,32 @@ func LadoNoticeCompletedIn(lang LadoResponseLanguage, issue int) string {
 // Korean for ko and in English for any other lang (#116).
 func LadoNoticeRunFailedIn(lang LadoResponseLanguage, issue int, code string) string {
 	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeRunFailed, ladoNoticeRunFailedEn), issue, ladoNoticeReason(lang, code))
+}
+
+// LadoNoticePredecessorFailedIn is the line for an approval sent back to
+// review because predecessor, the issue of a task it waited for, was
+// cancelled, closed unmerged or failed (#141). It is in Korean for ko and in
+// English for any other lang.
+func LadoNoticePredecessorFailedIn(lang LadoResponseLanguage, issue int, predecessor IssueID) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticePredecessorFailed, ladoNoticePredecessorFailedEn), issue, ladoNoticeIssue(predecessor))
+}
+
+// LadoNoticeWaitCycleIn is the line for an approval sent back to review
+// because the tasks it waits for wait for it (#141). It is in Korean for ko
+// and in English for any other lang.
+func LadoNoticeWaitCycleIn(lang LadoResponseLanguage, issue int) string {
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeWaitCycle, ladoNoticeWaitCycleEn), issue)
+}
+
+// ladoNoticeIssue names an issue in a notice: #<number> where its ref has
+// one, the ref otherwise.
+func ladoNoticeIssue(ref IssueID) string {
+	if id, err := ParseLadoIssueRef(ref); err == nil {
+		if n := LadoIssueNumber(id); n > 0 {
+			return fmt.Sprintf("#%d", n)
+		}
+	}
+	return string(ref)
 }
 
 // ladoNoticeLine formats a notice and cuts it to LadoNoticeMaxRunes.

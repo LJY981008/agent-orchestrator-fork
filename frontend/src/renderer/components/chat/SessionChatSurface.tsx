@@ -74,11 +74,13 @@ import { SessionBackgroundTasks } from "../BackgroundTasks";
 import { useConnectorRestartStore, type ReadyConnector } from "../../stores/connector-restart-store";
 import { ChatConnectorsMenu } from "./ChatConnectorsMenu";
 import { ConnectorProposalDock, connectorAskIn } from "./ConnectorProposalDock";
+import { LadoApprovalBundleDock } from "./LadoApprovalBundleDock";
 import { SessionRestoreComposerRow, useSessionRestoreInFlight } from "../SessionRestoreComposerRow";
 import type { BackgroundTask } from "../../hooks/useBackgroundTasks";
 import { useUiStore } from "../../stores/ui-store";
 import { useTranscriptTiming } from "../../lib/performance-telemetry";
 import { CONTINUE_STOPPED_TURN_PROMPT, ChatWorkspace, SENT_OUTSIDE_TRANSCRIPT, continuableTurnId, isClientMessageRow, type ChatFindRequest } from "./ChatWorkspace";
+import { useLadoMode } from "../../hooks/useLado";
 import { useLadoClaudeChrome } from "../../hooks/useLadoClaudeChrome";
 import { startingConversationSnapshot } from "./OrchestratorStartingChat";
 import { hasProviderPermissionMode, withUltracode } from "./TurnSettingsBar";
@@ -501,6 +503,10 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		[connectorAgent, connectorServers, connectorsOn, hostId, offerConnectorRestart, ownSignIn, ownToggle, session.id],
 	);
 	const connectorDock = connectorsOn ? <ConnectorProposalDock sessionId={session.id} hostId={hostId} asked={connectorAsk.asked} waiting={connectorAsk.waiting} restart={connectorRestart} /> : null;
+	// LADO fork: a LADO project's orchestrator shows its approval bundle card
+	// above the composer (#141); every other session passes the dock as is.
+	const ladoBundleCard = useLadoMode(session.kind === "orchestrator" && !hostId ? session.workspaceId : undefined);
+	const composerDock = ladoBundleCard ? <>{connectorDock}<LadoApprovalBundleDock sessionId={session.id} /></> : connectorDock;
 	// A failed turn (a usage limit, an outage) holds the queue: messages wait with nothing running.
 	// That is not the agent working, and the user needs to move off the agent that failed, so
 	// only running or unsettled work blocks the picker. The daemon keeps the queued messages.
@@ -1211,7 +1217,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 					void commands.resumeAgent().catch(() => {});
 				}}
 				connectorsMenu={connectorsMenu}
-				connectorDock={connectorDock}
+				connectorDock={composerDock}
 				resumingAgent={commands.resumingAgent || (renderSnapshot.controller.state === "hibernated" && controllerBusy)}
 				resumeError={commands.resumeError ?? controllerResumeError}
 				resumeOpenElsewhere={commands.resumeError ? commands.resumeOpenElsewhere : controllerResumeOpenElsewhere}

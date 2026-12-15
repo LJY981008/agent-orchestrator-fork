@@ -5,6 +5,7 @@ import type { components } from "../api/schema";
 import {
 	LADO_PRESENCE_ADOPT_SETUP_CHANNEL,
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
+	LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
@@ -19,6 +20,7 @@ import {
 	type LadoPresenceAdoptSetupResult,
 	type LadoPresenceApplyDbChangesResult,
 	type LadoPresenceApproval,
+	type LadoPresenceApproveBundleResult,
 	type LadoPresenceApproveResult,
 	type LadoPresenceAutomationAccess,
 	type LadoPresenceAutomationAccessResult,
@@ -3924,5 +3926,221 @@ describe("raising an automation's access to worker", () => {
 			});
 			expect(dialogOptions(dialog).detail, locale).toContain(catalog["lado.presence.automationAccess.warning"]);
 		}
+	});
+});
+
+// LADO fork: approving an approval bundle from the chat card (#141).
+describe("approveBundle", () => {
+	const SHA_2 = "2".repeat(64);
+	type BundleResponse = components["schemas"]["LadoApprovalBundleResponse"];
+
+	function bundleResponse(overrides: Partial<BundleResponse> = {}): BundleResponse {
+		return {
+			id: "lado-bundle-1",
+			projectId: "demo",
+			orchestratorSessionId: "demo-orchestrator-1",
+			state: "proposed",
+			supersededCount: 1,
+			after: [{ taskId: "lado-task-9", issue: "github:acme/demo#9", title: "Running one", state: "running" }],
+			items: [
+				{
+					position: 0, stage: 1, taskId: "lado-task-1", issue: "github:acme/demo#12", title: "First", taskState: "planned",
+					revisionId: "lado-plan-1", revisionNumber: 3, sha256: SHA, risk: "high", parts: 0,
+					issueChanged: false, current: true, approvable: true,
+				},
+				{
+					position: 1, stage: 2, taskId: "lado-task-2", issue: "github:acme/demo#13", title: "Second", taskState: "planned",
+					revisionId: "lado-plan-2", revisionNumber: 1, sha256: SHA_2, risk: "low", parts: 2,
+					issueChanged: true, current: true, approvable: true,
+				},
+			],
+			createdAt: "2026-12-15T00:00:00Z",
+			...overrides,
+		};
+	}
+
+	// The plan of lado-plan-2 belongs to lado-task-2, issue #13.
+	function secondPlan(overrides: PlanOverrides = {}): components["schemas"]["LadoPlanResponse"] {
+		const plan = planResponse({ title: "Second", ...overrides });
+		return {
+			...plan,
+			revision: { ...plan.revision, id: "lado-plan-2", number: 1, sha256: SHA_2, taskId: "lado-task-2" },
+			task: { ...plan.task, id: "lado-task-2", issue: { ...plan.task.issue, number: 13, ref: "github:acme/demo#13", title: "Second" } },
+		};
+	}
+
+	type BundleRoutes = { bundle?: Route; plan2?: Route; approve?: Route };
+
+	function bundleSetup(routes: BundleRoutes = {}) {
+		type Handler = (event: unknown, input?: unknown) => Promise<unknown>;
+		const handlers = new Map<string, Handler>();
+		const shell = { id: 1 } as unknown as WebContents;
+		const calls: { url: string; init: RequestInit }[] = [];
+		const fetch = vi.fn(async (url: string, init: RequestInit) => {
+			calls.push({ url, init });
+			const parsed = new URL(url);
+			const { pathname } = parsed;
+			if (pathname === "/api/v1/lado/approval-bundles/lado-bundle-1") return routes.bundle ? routes.bundle() : json(200, bundleResponse());
+			if (pathname === "/api/v1/lado/plans/lado-plan-1") return json(200, planResponse({ title: "First" }));
+			if (pathname === "/api/v1/lado/plans/lado-plan-2") return routes.plan2 ? routes.plan2() : json(200, secondPlan());
+			if (pathname === "/api/v1/lado/effective") {
+				return json(200, effectiveResponse({ taskId: parsed.searchParams.get("taskId") ?? "" }));
+			}
+			if (pathname === "/api/v1/lado/approval-bundles/lado-bundle-1/approve") {
+				if (routes.approve) return routes.approve();
+				return json(200, {
+					bundle: bundleResponse({ state: "approved", decidedAt: "2026-12-15T00:01:00Z" }),
+					approvals: [{ revisionId: "lado-plan-2", taskId: "lado-task-2", approvalId: "lado-approval-2", waitsFor: ["lado-task-9", "lado-task-1"] }],
+				});
+			}
+			return json(404, { code: "NOT_FOUND", message: pathname });
+		});
+		const dialog = { showMessageBox: vi.fn(async (..._args: unknown[]) => ({ response: 1, checkboxChecked: false })) };
+		registerLadoPresenceIpc({
+			ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) } as unknown as LadoPresenceDeps["ipcMain"],
+			dialog: dialog as unknown as LadoPresenceDeps["dialog"],
+			fetch,
+			token: () => "desktop-token",
+			daemonBaseUrl: () => BASE,
+			parentWindow: () => null,
+			locale: () => "en",
+			isTrustedSender: (sender) => sender === shell,
+			now: () => 1_792_399_940_000,
+			randomBytes: (size) => new Uint8Array(size),
+		});
+		const handler = handlers.get(LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL);
+		if (!handler) throw new Error("the bundle channel is not registered");
+		return {
+			approveBundle: (input: unknown, sender: unknown = shell) => handler({ sender }, input) as Promise<LadoPresenceApproveBundleResult>,
+			calls,
+			dialog,
+			fetch,
+		};
+	}
+
+	const detail = (dialog: ReturnType<typeof bundleSetup>["dialog"]) => String(dialogOptions(dialog as never).detail);
+
+	it("refuses a caller that is not the app's shell and a malformed choice before reading anything", async () => {
+		const { approveBundle, fetch, dialog } = bundleSetup();
+		await expect(approveBundle({ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-1", stage: 1 }], dropWaits: [] }, { id: 9 })).resolves.toMatchObject({
+			code: "LADO_PRESENCE_UNTRUSTED_SENDER",
+		});
+		for (const input of [
+			null,
+			{ bundleId: "lado-bundle-1", items: [], dropWaits: [] },
+			{ bundleId: "../x", items: [{ revisionId: "lado-plan-1", stage: 1 }], dropWaits: [] },
+			{ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-1", stage: 0 }], dropWaits: [] },
+			{ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-1", stage: 1.5 }], dropWaits: [] },
+			{ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-1", stage: 1 }, { revisionId: "lado-plan-1", stage: 2 }], dropWaits: [] },
+			{ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-1", stage: 1 }], dropWaits: ["../x"] },
+		]) {
+			await expect(approveBundle(input)).resolves.toMatchObject({ status: "error", code: "LADO_BUNDLE_INVALID" });
+		}
+		expect(fetch).not.toHaveBeenCalled();
+		expect(dialog.showMessageBox).not.toHaveBeenCalled();
+	});
+
+	it("refuses an item or a released wait the bundle does not name before the confirmation", async () => {
+		const { approveBundle, calls, dialog } = bundleSetup();
+		await expect(
+			approveBundle({ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-7", stage: 1 }], dropWaits: [] }),
+		).resolves.toMatchObject({ code: "LADO_BUNDLE_ITEM_UNKNOWN", details: { revisionId: "lado-plan-7" } });
+		await expect(
+			approveBundle({ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-2", stage: 2 }], dropWaits: ["lado-task-77"] }),
+		).resolves.toMatchObject({ code: "LADO_BUNDLE_WAIT_UNKNOWN", details: { taskId: "lado-task-77" } });
+		expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		// Only the bundle was read; nothing was posted.
+		expect(calls.map((call) => new URL(call.url).pathname)).toEqual([
+			"/api/v1/lado/approval-bundles/lado-bundle-1",
+			"/api/v1/lado/approval-bundles/lado-bundle-1",
+		]);
+		expect(calls.every((call) => call.init.method === "GET")).toBe(true);
+	});
+
+	it("refuses a decided bundle and a superseded plan before the confirmation", async () => {
+		const decided = bundleSetup({ bundle: () => json(200, bundleResponse({ state: "superseded", supersededBy: "lado-bundle-2" })) });
+		await expect(
+			decided.approveBundle({ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-1", stage: 1 }], dropWaits: [] }),
+		).resolves.toMatchObject({ code: "LADO_BUNDLE_NOT_PROPOSED" });
+		const stale = bundleSetup({ plan2: () => json(200, secondPlan({ latest: false })) });
+		await expect(
+			stale.approveBundle({ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-2", stage: 2 }], dropWaits: [] }),
+		).resolves.toMatchObject({ code: "LADO_PLAN_SUPERSEDED", details: { revisionId: "lado-plan-2", taskId: "lado-task-2" } });
+		expect(decided.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(stale.dialog.showMessageBox).not.toHaveBeenCalled();
+	});
+
+	it("sends nothing when the developer cancels", async () => {
+		const { approveBundle, calls, dialog } = bundleSetup();
+		dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(
+			approveBundle({ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-2", stage: 2 }], dropWaits: [] }),
+		).resolves.toEqual({ status: "cancelled" });
+		expect(calls.every((call) => call.init.method === "GET")).toBe(true);
+	});
+
+	it("shows each item's waits over the whole bundle and signs the daemon's hashes", async () => {
+		const { approveBundle, calls, dialog } = bundleSetup();
+		// Only the stage 2 task: it still waits for the after task and the
+		// stage 1 task left out. A hash from the renderer is ignored.
+		const result = await approveBundle({
+			bundleId: "lado-bundle-1",
+			items: [{ revisionId: "lado-plan-2", stage: 2, sha256: "f".repeat(64) }],
+			dropWaits: [],
+		});
+		expect(result).toMatchObject({ status: "approved", approval: { approvals: [{ approvalId: "lado-approval-2" }] } });
+		const options = dialogOptions(dialog as never);
+		expect(options.message).toBe("Approve the plans of this bundle (1)?");
+		expect(options.buttons).toEqual(["Cancel", "Approve (1)"]);
+		const text = detail(dialog);
+		expect(text).toContain("Stage 2 · github:acme/demo#13 Second\nrevision 1, risk low, sha256 222222222222");
+		expect(text).toContain("Starts only after these merge: github:acme/demo#9, github:acme/demo#12");
+		expect(text).toContain("The issue changed since this plan");
+		expect(text).toContain("replaced earlier proposals of the orchestrator: 1.");
+		expect(text).toContain(`rules sha256 ${POLICY_SHA.slice(0, 12)}`);
+		const post = calls[calls.length - 1];
+		expect(new URL(post.url).pathname).toBe("/api/v1/lado/approval-bundles/lado-bundle-1/approve");
+		expectSigned(
+			post,
+			"POST",
+			JSON.stringify({ items: [{ revisionId: "lado-plan-2", sha256: SHA_2, policySha256: POLICY_SHA, stage: 2 }], dropWaits: [] }),
+		);
+	});
+
+	it("names the waits the developer releases and a moved stage", async () => {
+		const { approveBundle, calls, dialog } = bundleSetup();
+		await approveBundle({
+			bundleId: "lado-bundle-1",
+			items: [
+				{ revisionId: "lado-plan-1", stage: 1 },
+				{ revisionId: "lado-plan-2", stage: 1 },
+			],
+			dropWaits: ["lado-task-9"],
+		});
+		const text = detail(dialog);
+		expect(text).toContain("Waits you release: github:acme/demo#9");
+		// Both at stage 1, with the after task released: neither waits.
+		expect(text.match(/Waits for no other task\./g)).toHaveLength(2);
+		expect(text).toContain("Stage 1 · github:acme/demo#13 Second");
+		expectSigned(
+			calls[calls.length - 1],
+			"POST",
+			JSON.stringify({
+				items: [
+					{ revisionId: "lado-plan-1", sha256: SHA, policySha256: POLICY_SHA, stage: 1 },
+					{ revisionId: "lado-plan-2", sha256: SHA_2, policySha256: POLICY_SHA, stage: 1 },
+				],
+				dropWaits: ["lado-task-9"],
+			}),
+		);
+	});
+
+	it("passes on the daemon's refusal of the signed approval", async () => {
+		const { approveBundle } = bundleSetup({
+			approve: () => json(409, { code: "LADO_BUNDLE_WAIT_CYCLE", message: "loop", details: { cycle: ["lado-task-2", "lado-task-9", "lado-task-2"] } }),
+		});
+		await expect(
+			approveBundle({ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-2", stage: 2 }], dropWaits: [] }),
+		).resolves.toMatchObject({ status: "error", code: "LADO_BUNDLE_WAIT_CYCLE", details: { cycle: ["lado-task-2", "lado-task-9", "lado-task-2"] } });
 	});
 });

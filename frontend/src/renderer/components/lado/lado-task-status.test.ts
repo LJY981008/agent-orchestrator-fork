@@ -197,6 +197,24 @@ describe("parts and overlapping work", () => {
 		expect(ladoTaskReason({ ...task("queued", "slot_workers"), execution: undefined }, en, "en")).toBe("Waiting for a free worker slot");
 		expect(ladoTaskReason({ ...task("queued", "disk_low"), execution: undefined }, ko, "ko")).toBe("디스크 공간을 기다리는 중");
 	});
+
+	// An approval bundle's waits (#141).
+	it("names the task a queued task waits for to merge, and why a bundle task needs approval again", () => {
+		const queued: LadoTask = {
+			...task("queued", "predecessors"),
+			execution: undefined,
+			queue: { state: "waiting", reason: "predecessors", waitingDetail: "github:acme/demo#141", attempts: 0, enqueuedAt: "2026-10-27T00:00:00Z" },
+		};
+		expect(ladoTaskReason(queued, en, "en")).toBe("Waiting for #141 to merge");
+		expect(ladoTaskReason(queued, ko, "ko")).toBe("#141 병합 대기");
+		expect(ladoTaskReason({ ...queued, queue: { ...queued.queue!, waitingDetail: undefined } }, ko, "ko")).toBe("앞 작업의 병합 대기 중");
+		expect(ladoTaskReason({ ...task("review_required", "predecessor_failed"), execution: undefined }, ko, "ko")).toBe(
+			"기다리던 작업이 병합되지 않고 끝남",
+		);
+		expect(ladoTaskReason({ ...task("review_required", "wait_cycle"), execution: undefined }, en, "en")).toBe(
+			"The tasks it waits for wait for each other",
+		);
+	});
 });
 
 describe("ladoMergeable", () => {

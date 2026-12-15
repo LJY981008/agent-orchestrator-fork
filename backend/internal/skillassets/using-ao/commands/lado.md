@@ -1,7 +1,8 @@
 # ao lado
 
-LADO commands for a project in LADO mode. This page covers the two an
-orchestrator uses with the developer: `ao lado limits` and `ao lado relay`.
+LADO commands for a project in LADO mode. This page covers the three an
+orchestrator uses with the developer: `ao lado limits`, `ao lado relay` and
+`ao lado bundle propose`.
 Run `ao lado --help` for the others (`plan`, `knowledge`, `timings`).
 
 ## Syntax
@@ -10,6 +11,7 @@ Run `ao lado --help` for the others (`plan`, `knowledge`, `timings`).
 ao lado limits [--json]
 ao lado limits release <account-key> --reason <text> [--json]
 ao lado relay --task <task id or issue number> --message '<instruction>' --evidence-file - [--session <id>] [--outside-plan] [--json]
+ao lado bundle propose --stage '<task,task>' [--stage '<task,...>'] [--after '<task,...>'] [--note <text> | --note-file -] [--json]
 ```
 
 ---
@@ -70,3 +72,28 @@ LADO_EVIDENCE
   approved plan does not have.
 - `AO_SESSION_ID` names you. When LADO refuses, tell the developer its reason
   as it gave it.
+
+---
+
+### ao lado bundle propose
+
+Propose the order in which the developer approves several plans, as a LADO
+project's Chat orchestrator, when the developer asks which plans to approve
+or in what order. Proposing approves nothing.
+
+```text
+ao lado bundle propose --stage '#141,#142' --stage '#150' --after '#139' --note '<why this order>'
+```
+
+- Each `--stage` lists one stage's tasks, comma separated, stage 1 first. A
+  task of a later stage starts only after every task of the earlier stages
+  merged. Quote each `#`.
+- `--after` names tasks outside the bundle, such as running ones, that every
+  task waits for.
+- Each task's latest plan must be one the developer may approve now.
+- An approval card shows in your chat. The developer approves there with the
+  AO desktop app's confirmation, and may leave tasks out, change stages or
+  release waits. A new proposal replaces your open one.
+- Never say a plan or the bundle is approved unless the card shows it
+  approved. `AO_SESSION_ID` names you; a terminal orchestrator has no card,
+  so LADO refuses its proposal.

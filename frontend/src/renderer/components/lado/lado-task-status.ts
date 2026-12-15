@@ -222,6 +222,9 @@ export function ladoTaskReason(task: LadoTask, t: TFunction, locale: string): st
 			if (retryAt) parts.push(t("lado.lane.retryAt", { time: retryAt.visible }));
 			else if (reason === "paths_overlap" && task.queue?.waitingDetail) {
 				parts.push(t("lado.reason.paths_overlapWith", { issue: ladoIssueLabel(task.queue.waitingDetail) }));
+			} else if (reason === "predecessors" && task.queue?.waitingDetail) {
+				// An approval bundle's wait (#141): the first task to merge first.
+				parts.push(t("lado.reason.predecessorsWith", { issue: ladoIssueLabel(task.queue.waitingDetail) }));
 			} else if (reason) parts.push(ladoReasonText(t, reason));
 			const attempts = task.queue?.attempts ?? 0;
 			if (attempts > 0) parts.push(t("lado.lane.attempt", { attempt: attempts, max: LADO_MAX_ATTEMPTS }));

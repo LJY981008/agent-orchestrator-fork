@@ -719,6 +719,11 @@ const reasonKeys: Record<LadoTaskStateReason | LadoQueueReason, LadoReasonKey> =
 	pr_missing: "lado.reason.pr_missing",
 	// The checks wait while LADO's AO review of the head runs alongside (#107).
 	checks_with_review: "lado.reason.checks_with_review",
+	// An approval bundle's waits (#141): the tasks to merge first, and why the
+	// task needs approval again when they cannot.
+	predecessors: "lado.reason.predecessors",
+	predecessor_failed: "lado.reason.predecessor_failed",
+	wait_cycle: "lado.reason.wait_cycle",
 };
 
 /**

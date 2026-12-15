@@ -72,6 +72,9 @@ type LadoController struct {
 	WorkspaceAssets LadoWorkspaceAssetsService
 	// Asks is the Ask list of LADO workers' questions (issue #129).
 	Asks LadoAskService
+	// Bundles are the approval bundles orchestrators propose and the
+	// developer approves with one proof (issue #141).
+	Bundles LadoBundleService
 	// Sessions reads the model and effort a LADO worker session resolved to
 	// at spawn, for the execution reads (issue #103). Nil leaves them out.
 	Sessions LadoSessionRecordReader
@@ -141,6 +144,8 @@ func (c *LadoController) Register(r chi.Router) {
 	c.registerUpstreamSync(r)
 	c.registerWorkspaceAssets(r)
 	c.registerAsks(r) // LADO fork: the Ask list (issue #129)
+	// LADO fork: approval bundles (issue #141).
+	c.registerBundles(r)
 }
 
 func (c *LadoController) getProjectSettings(w http.ResponseWriter, r *http.Request) {

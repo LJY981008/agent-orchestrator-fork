@@ -208,7 +208,7 @@ func TestRecheckOtherRoles(t *testing.T) {
 		id   domain.SessionID
 		want []string
 	}{
-		{domain.KindOrchestrator, "lado-orchestrator", []string{recheckOrchRole, recheckOrchNoEdit, "`ao lado relay`", recheckOrchNoApprove}},
+		{domain.KindOrchestrator, "lado-orchestrator", []string{recheckOrchRole, recheckOrchNoEdit, "`ao lado relay`", recheckOrchNoApprove, "`ao lado bundle propose`"}},
 		{domain.KindWorker, "designer", []string{"plan designer for LADO plan request req-1", recheckPlanReadOnly, "`ao lado plan submit --request req-1`"}},
 		{domain.KindWorker, "critic", []string{"plan critic for LADO plan request req-1", recheckPlanReadOnly, "`ao lado plan critique submit --request req-1`"}},
 		{domain.KindWorker, "gardener", []string{"knowledge gardener for project lado (run run-1)", recheckGardenerNoWork}},

@@ -7803,6 +7803,275 @@ paths:
       summary: Mark an alert seen; an alert seen before keeps its first time
       tags:
       - lado
+  /api/v1/lado/approval-bundles:
+    get:
+      operationId: listLadoApprovalBundles
+      parameters:
+      - description: The orchestrator session whose bundles to list.
+        in: query
+        name: sessionId
+        schema:
+          description: The orchestrator session whose bundles to list.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoApprovalBundleListResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'List an orchestrator''s open approval bundles and those decided in
+        the last 24 hours, newest first, each item read again: whether its revision
+        is still the latest, may be approved now and whether its issue changed'
+      tags:
+      - lado
+    post:
+      operationId: proposeLadoApprovalBundle
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLadoApprovalBundleRequest'
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoApprovalBundleResponse'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Propose an approval bundle: the order in which the developer may approve
+        several tasks'' latest plans, as stages, and tasks outside it to wait for.
+        Only a live Chat orchestrator of a project in LADO mode may propose (403 LADO_BUNDLE_NOT_ORCHESTRATOR,
+        409 LADO_BUNDLE_TERMINAL_ORCHESTRATOR, 409 LADO_BUNDLE_NOT_LADO_PROJECT);
+        each task''s latest plan must be approvable now (409 LADO_BUNDLE_TASK_NOT_APPROVABLE).
+        Proposing approves and queues nothing and replaces the orchestrator''s open
+        proposal'
+      tags:
+      - lado
+  /api/v1/lado/approval-bundles/{bundleId}:
+    get:
+      operationId: getLadoApprovalBundle
+      parameters:
+      - description: Approval bundle id (lado-bundle-…).
+        in: path
+        name: bundleId
+        required: true
+        schema:
+          description: Approval bundle id (lado-bundle-…).
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoApprovalBundleResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Get one approval bundle with its items read again
+      tags:
+      - lado
+  /api/v1/lado/approval-bundles/{bundleId}/approve:
+    post:
+      operationId: approveLadoApprovalBundle
+      parameters:
+      - description: Approval bundle id (lado-bundle-…).
+        in: path
+        name: bundleId
+        required: true
+        schema:
+          description: Approval bundle id (lado-bundle-…).
+          type: string
+      - description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the
+          AO desktop app over the method, path and body.
+        in: header
+        name: X-LADO-Presence
+        schema:
+          description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by
+            the AO desktop app over the method, path and body.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveLadoApprovalBundleRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoApprovalBundleApproveResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Service Unavailable
+      summary: 'Approve the items the developer keeps of an open bundle with one human-presence
+        proof from the AO desktop app (action plan.bundle_approve, subject the bundle
+        id): all of them or none. Each item takes the checks of a single plan approval;
+        a task waits for the after tasks and the tasks of every earlier stage of the
+        bundle, left out or not, minus dropWaits. 409 LADO_BUNDLE_NOT_PROPOSED, 400
+        LADO_BUNDLE_ITEM_UNKNOWN or LADO_BUNDLE_WAIT_UNKNOWN for a choice outside
+        the bundle, 409 LADO_BUNDLE_WAIT_CYCLE when the waits would loop through another
+        bundle''s approval'
+      tags:
+      - lado
+  /api/v1/lado/approval-bundles/{bundleId}/dismiss:
+    post:
+      operationId: dismissLadoApprovalBundle
+      parameters:
+      - description: Approval bundle id (lado-bundle-…).
+        in: path
+        name: bundleId
+        required: true
+        schema:
+          description: Approval bundle id (lado-bundle-…).
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoApprovalBundleResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Dismiss an open approval bundle; nothing is approved. 409 LADO_BUNDLE_NOT_PROPOSED
+        once it was decided
+      tags:
+      - lado
   /api/v1/lado/asks/answer:
     post:
       operationId: answerLadoAsk
@@ -29931,6 +30200,45 @@ components:
       - proposal
       - connector
       type: object
+    ApproveLadoApprovalBundleItemRequest:
+      properties:
+        policySha256:
+          description: The project's effective rules sha256 as the effective read
+            answered it.
+          type: string
+        revisionId:
+          type: string
+        sha256:
+          description: The revision's sha256 as the plan read answered it.
+          type: string
+        stage:
+          description: The stage the developer chose for the item.
+          maximum: 20
+          minimum: 1
+          type: integer
+      required:
+      - revisionId
+      - sha256
+      - policySha256
+      - stage
+      type: object
+    ApproveLadoApprovalBundleRequest:
+      properties:
+        dropWaits:
+          description: 'Task ids the developer stops waiting for: after tasks or tasks
+            of the bundle. Every other wait stays, even one on an item left out.'
+          items:
+            type: string
+          type: array
+        items:
+          description: The items the developer keeps, each an item of the bundle at
+            most once.
+          items:
+            $ref: '#/components/schemas/ApproveLadoApprovalBundleItemRequest'
+          type: array
+      required:
+      - items
+      type: object
     ApproveLadoIntegrationPR:
       properties:
         acknowledge:
@@ -35925,6 +36233,36 @@ components:
       required:
       - side
       type: object
+    CreateLadoApprovalBundleRequest:
+      properties:
+        after:
+          description: Tasks outside the bundle, such as ones already running, that
+            every task of the bundle waits for. At most 20.
+          items:
+            type: string
+          type: array
+        note:
+          description: Why this order, at most 2000 characters; the approval card
+            shows it.
+          type: string
+        sessionId:
+          description: The orchestrator proposing (AO_SESSION_ID); it must be a live
+            Chat orchestrator of a project in LADO mode.
+          type: string
+        stages:
+          description: 'The tasks of each stage, stage 1 first: task ids (lado-task-…),
+            issue numbers (#141 or 141) or canonical issue ids of the orchestrator''s
+            project. A task of stage k starts only after every task of the earlier
+            stages merged. At most 20 tasks.'
+          items:
+            items:
+              type: string
+            type: array
+          type: array
+      required:
+      - sessionId
+      - stages
+      type: object
     CreateLadoConnectionRequest:
       properties:
         destinationParent:
@@ -37639,6 +37977,168 @@ components:
       - notificationId
       - createdAt
       - seenAt
+      type: object
+    LadoApprovalBundleApprovalResponse:
+      properties:
+        approvalId:
+          type: string
+        revisionId:
+          type: string
+        taskId:
+          type: string
+        waitsFor:
+          description: The tasks that must merge before the task starts.
+          items:
+            type: string
+          type: array
+      required:
+      - revisionId
+      - taskId
+      - approvalId
+      - waitsFor
+      type: object
+    LadoApprovalBundleApproveResponse:
+      properties:
+        approvals:
+          items:
+            $ref: '#/components/schemas/LadoApprovalBundleApprovalResponse'
+          type: array
+        bundle:
+          $ref: '#/components/schemas/LadoApprovalBundleResponse'
+      required:
+      - bundle
+      - approvals
+      type: object
+    LadoApprovalBundleItemResponse:
+      properties:
+        approvable:
+          description: The item may be approved now.
+          type: boolean
+        approvalId:
+          description: The approval an approved bundle gave the item; omitted for
+            an item the developer left out.
+          type: string
+        current:
+          description: The pinned revision is still the task's latest.
+          type: boolean
+        issue:
+          description: The task's canonical issue id.
+          type: string
+        issueChanged:
+          description: The issue reads otherwise than the plan expects; approving
+            the item anyway sends the task back to review when it would start.
+          type: boolean
+        parts:
+          description: How many parts the plan splits into; 0 for one worker.
+          type: integer
+        position:
+          type: integer
+        revisionId:
+          description: The plan revision the proposal pinned.
+          type: string
+        revisionNumber:
+          type: integer
+        risk:
+          description: The plan's risk level (low, medium or high).
+          type: string
+        sha256:
+          description: The pinned revision's sha256.
+          type: string
+        stage:
+          type: integer
+        taskId:
+          type: string
+        taskState:
+          description: The task's derived state, as a task read answers it.
+          type: string
+        title:
+          type: string
+      required:
+      - position
+      - stage
+      - taskId
+      - revisionId
+      - revisionNumber
+      - sha256
+      - parts
+      - issueChanged
+      - current
+      - approvable
+      type: object
+    LadoApprovalBundleListResponse:
+      properties:
+        bundles:
+          items:
+            $ref: '#/components/schemas/LadoApprovalBundleResponse'
+          type: array
+      required:
+      - bundles
+      type: object
+    LadoApprovalBundleResponse:
+      properties:
+        after:
+          items:
+            $ref: '#/components/schemas/LadoApprovalBundleTaskResponse'
+          type: array
+        createdAt:
+          format: date-time
+          type: string
+        decidedAt:
+          description: When it was approved, dismissed or replaced.
+          format: date-time
+          type:
+          - "null"
+          - string
+        id:
+          type: string
+        items:
+          items:
+            $ref: '#/components/schemas/LadoApprovalBundleItemResponse'
+          type: array
+        note:
+          type: string
+        orchestratorSessionId:
+          description: The orchestrator that proposed it, as it named itself.
+          type: string
+        projectId:
+          type: string
+        state:
+          enum:
+          - proposed
+          - approved
+          - dismissed
+          - superseded
+          type: string
+        supersededBy:
+          description: The newer proposal of the same orchestrator that replaced it.
+          type: string
+        supersededCount:
+          description: How many earlier proposals of the orchestrator this one replaced.
+          type: integer
+      required:
+      - id
+      - projectId
+      - orchestratorSessionId
+      - state
+      - supersededCount
+      - after
+      - items
+      - createdAt
+      type: object
+    LadoApprovalBundleTaskResponse:
+      properties:
+        issue:
+          description: The task's canonical issue id.
+          type: string
+        state:
+          description: The task's derived state, as a task read answers it.
+          type: string
+        taskId:
+          type: string
+        title:
+          type: string
+      required:
+      - taskId
       type: object
     LadoApprovedRulesResponse:
       properties:
@@ -41867,6 +42367,9 @@ components:
           - run_live
           - account_limited
           - agent_unavailable
+          - predecessors
+          - predecessor_failed
+          - wait_cycle
           type: string
         state:
           description: 'Derived entry state. The queue lists open entries: queued,
@@ -41891,7 +42394,8 @@ components:
         waitingDetail:
           description: 'What the entry waits for where its reason names something:
             the issue of the other task whose live run may touch the same files, for
-            paths_overlap.'
+            paths_overlap; the issue of the first task it waits for that has not merged,
+            for predecessors (issue #141).'
           type: string
       required:
       - id
@@ -44731,6 +45235,9 @@ components:
           - run_live
           - account_limited
           - agent_unavailable
+          - predecessors
+          - predecessor_failed
+          - wait_cycle
           type: string
         state:
           enum:
@@ -44747,7 +45254,8 @@ components:
           type: string
         waitingDetail:
           description: The issue of the other task whose live run may touch the same
-            files, for paths_overlap.
+            files, for paths_overlap; the issue of the first task it waits for that
+            has not merged, for predecessors.
           type: string
       required:
       - state
@@ -44839,22 +45347,25 @@ components:
           - closed_unmerged
           type: string
         stateReason:
-          description: Why the task needs review, is blocked or failed, or what its
+          description: 'Why the task needs review, is blocked or failed, or what its
             queued plan waits for; reported_pr_untracked for running while the worker
             reported a pull request its session does not track, and for validating
             while LADO still tries to track one before an approval; for validating,
             pr_missing while a repository the task is expected to open a pull request
             in has none yet (a workspace task across repositories), conflict_unresolved
-            when LADO's resolve workers could not resolve the open PR, resolving while
-            one takes the base into it, merge_conflict while the PR conflicts with
-            its base and base_overlap when the base moved under the head with a change
-            to the same paths, all four before an approval; else verifying while LADO
-            has not verified the head yet, checks_with_review while its checks wait
-            and LADO's AO review of it runs alongside (#107), else the code of the
-            verification item that fails or waits; status_not_posted for integrating
-            while LADO could not post the lado/integration status; merged_without_approval
-            for completed when the merged head had no integration approval. For the
-            app to translate.
+            when LADO''s resolve workers could not resolve the open PR, resolving
+            while one takes the base into it, merge_conflict while the PR conflicts
+            with its base and base_overlap when the base moved under the head with
+            a change to the same paths, all four before an approval; else verifying
+            while LADO has not verified the head yet, checks_with_review while its
+            checks wait and LADO''s AO review of it runs alongside (#107), else the
+            code of the verification item that fails or waits; status_not_posted for
+            integrating while LADO could not post the lado/integration status; merged_without_approval
+            for completed when the merged head had no integration approval. For a
+            queued task, predecessors while the tasks its approval waits for have
+            not merged (issue #141); predecessor_failed and wait_cycle for review_required
+            when one of them ended without merging or the waits loop. For the app
+            to translate.'
           enum:
           - rules_changed
           - issue_edited
@@ -44879,6 +45390,9 @@ components:
           - run_live
           - account_limited
           - agent_unavailable
+          - predecessors
+          - predecessor_failed
+          - wait_cycle
           - verifying
           - checks_pending
           - checks_failed

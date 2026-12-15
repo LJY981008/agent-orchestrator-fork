@@ -181,6 +181,9 @@ func wireLadoWork(ctx context.Context, cfg config.Config, store *sqlite.Store, p
 		// workers without spending an attempt (issue #42).
 		AccountLimits: watch.watch,
 		Preflight:     work.preflight,
+		// The notice of a predecessor that failed or a wait cycle (#141)
+		// follows the response language.
+		Language: ladoResponseLanguage(cfg, log),
 	}
 	// The integration worker hears which notes the run's workers made, to
 	// merge them into the area's notes (issue #113).

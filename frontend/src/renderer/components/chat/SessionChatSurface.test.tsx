@@ -8,6 +8,8 @@ import type { ChatConfigOption, ChatModel, ConversationMessage, ConversationSnap
 import type { WorkspaceSession } from "../../types/workspace";
 import { useUiStore } from "../../stores/ui-store";
 import { workspaceQueryKey } from "../../hooks/useWorkspaceQuery";
+import { ladoProjectSettingsQueryKey } from "../../lib/lado";
+import { ladoBundlesQueryKey } from "../../lib/lado-bundles";
 import { agentReadinessQueryKey } from "../../hooks/useAgentReadinessQuery";
 import type { AgentSwitchProps } from "./AgentSwitchPicker";
 import type { ConnectorRestart } from "./ConnectorProposalDock";
@@ -110,6 +112,7 @@ const sideMocks = vi.hoisted(() => ({
 	stageAttachments: undefined as unknown,
 	settingsReady: undefined as boolean | undefined,
 	connectorRestart: undefined as ConnectorRestart | undefined,
+	connectorDock: undefined as ReactNode,
 	workspaceSend: undefined as
 		| undefined
 		| ((text: string, attachments: undefined, clientMessageId: string) => Promise<unknown>),
@@ -245,6 +248,7 @@ vi.mock("./ChatWorkspace", async () => {
 			sideMocks.stageAttachments = onStageAttachments;
 			sideMocks.settingsReady = settingsReady;
 			sideMocks.connectorRestart = connectorDock?.props.restart;
+			sideMocks.connectorDock = connectorDock;
 			sideMocks.attach = onAddToSideChat;
 			sideMocks.agentSwitch = agentSwitch;
 			sideMocks.retryControl = retryControl;
@@ -1645,6 +1649,42 @@ describe("SessionChatSurface link routing", () => {
 		view.rerender(tree("ready"));
 		expect(screen.getByText(`Mounted ${session.id}`)).toBe(mounted);
 		expect(useUiStore.getState().provisioningProjectIds.has(session.workspaceId)).toBe(false);
+	});
+
+	it("puts the LADO approval bundle card only on a LADO project's orchestrator and passes connectorDock as is elsewhere", async () => {
+		const orchestrator = { ...session, id: "proj-1-orchestrator", kind: "orchestrator" as const, provider: "claude-code" } satisfies WorkspaceSession;
+		const bundle = {
+			id: "lado-bundle-1",
+			projectId: session.workspaceId,
+			orchestratorSessionId: orchestrator.id,
+			state: "proposed",
+			note: "",
+			supersededCount: 0,
+			after: [],
+			items: [],
+			createdAt: "2026-12-15T00:00:00Z",
+		};
+		const dockFor = (chat: WorkspaceSession, ladoMode: boolean) => {
+			const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			queryClient.setQueryData(ladoProjectSettingsQueryKey(session.workspaceId), { ladoMode });
+			queryClient.setQueryData(ladoBundlesQueryKey(chat.id), [bundle]);
+			conversationState.snapshot = snapshotFor(chat.id);
+			sideMocks.connectorDock = "unset";
+			const view = render(<Wrapper client={queryClient}><SessionChatSurface session={chat} /></Wrapper>);
+			const dock = sideMocks.connectorDock;
+			view.unmount();
+			return { dock, queryClient };
+		};
+		// A worker and an orchestrator of a project out of LADO mode get the
+		// connector dock as is: null while developer mode is off.
+		expect(dockFor(session, true).dock).toBeNull();
+		expect(dockFor(orchestrator, false).dock).toBeNull();
+		// A LADO project's orchestrator gets the card under the connector dock.
+		const { dock, queryClient } = dockFor(orchestrator, true);
+		expect(dock).not.toBeNull();
+		render(<Wrapper client={queryClient}>{dock}</Wrapper>);
+		expect(await screen.findByText("The orchestrator proposes this approval order")).toBeTruthy();
+		expect(document.querySelector('[data-lado-bundle="lado-bundle-1"]')).not.toBeNull();
 	});
 
 	it("asks an orchestrator for the project's first task until the project shows a worker", () => {

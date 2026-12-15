@@ -155,6 +155,14 @@ const (
 	// entry was cancelled while the issue was closed. Approving again queues
 	// the task.
 	LadoReviewApprovedBeforeQueue = "approved_before_queue"
+	// LadoReviewPredecessorFailed means a task the approval waits for was
+	// cancelled, closed unmerged or failed (#141): it will not merge
+	// without a new approval of its own, so this one is approved again
+	// with or without the wait.
+	LadoReviewPredecessorFailed = "predecessor_failed"
+	// LadoReviewWaitCycle means the tasks the approval waits for wait, through
+	// their own approvals, for this task (#141).
+	LadoReviewWaitCycle = "wait_cycle"
 )
 
 // Blocked: the plan or the setup has to change before the task can run.
@@ -192,6 +200,9 @@ const (
 	// LadoWaitingRunLive means the task's worker of an earlier approval
 	// still runs; a task runs one worker at a time.
 	LadoWaitingRunLive = "run_live"
+	// LadoWaitingPredecessors means a task the approval waits for has not
+	// merged yet (#141); WaitingDetail is the issue of the first such task.
+	LadoWaitingPredecessors = "predecessors"
 )
 
 // Failed: why a task's dispatch or execution failed.

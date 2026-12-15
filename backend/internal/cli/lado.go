@@ -63,7 +63,7 @@ func newLadoCommand(ctx *commandContext) *cobra.Command {
 		Short: "Hand LADO a plan or a review of one",
 	}
 	plan.AddCommand(newLadoPlanSubmitCommand(ctx), newLadoCritiqueCommand(ctx))
-	lado.AddCommand(plan, newLadoKnowledgeCommand(ctx), newLadoRelayCommand(ctx), newLadoTimingsCommand(ctx), newLadoLimitsCommand(ctx))
+	lado.AddCommand(plan, newLadoKnowledgeCommand(ctx), newLadoRelayCommand(ctx), newLadoTimingsCommand(ctx), newLadoLimitsCommand(ctx), newLadoBundleCommand(ctx))
 	return lado
 }
 

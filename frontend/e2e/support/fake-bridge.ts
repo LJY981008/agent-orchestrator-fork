@@ -593,6 +593,7 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 						applyDbChanges: async () => null,
 						changeAutomationAllowances: async () => null,
 						changeAutomationAccess: async () => null,
+						approveBundle: async () => null,
 					},
 				},
 			} satisfies AoBridge;
@@ -1688,6 +1689,7 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 						applyDbChanges: async () => null,
 						changeAutomationAllowances: async () => null,
 						changeAutomationAccess: async () => null,
+						approveBundle: async () => null,
 					},
 				},
 			} satisfies AoBridge;

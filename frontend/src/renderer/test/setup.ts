@@ -684,6 +684,7 @@ if (typeof window !== "undefined") {
 				applyDbChanges: async () => null,
 				changeAutomationAllowances: async () => null,
 				changeAutomationAccess: async () => null,
+				approveBundle: async () => null,
 			},
 		},
 	};

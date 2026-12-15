@@ -401,3 +401,20 @@ func TestLadoNoticeLinesIn(t *testing.T) {
 		checkLadoNoticeShape(t, long)
 	}
 }
+
+func TestLadoNoticeBundleWaitLines(t *testing.T) {
+	ko := domain.LadoResponseLanguageKorean
+	en := domain.LadoResponseLanguageEnglish
+	ref := domain.IssueID("github:acme/demo#12")
+	for _, tc := range []struct{ got, want string }{
+		{domain.LadoNoticePredecessorFailedIn(ko, 27, ref), "LADO 알림: #27 다시 승인 필요 — 기다리던 #12 작업이 병합되지 않고 끝남"},
+		{domain.LadoNoticeWaitCycleIn(ko, 27), "LADO 알림: #27 다시 승인 필요 — 기다리는 작업들이 서로를 기다림"},
+		{domain.LadoNoticePredecessorFailedIn(en, 27, ref), "LADO 알림: #27 needs approval again — #12 it waited for ended without merging"},
+		{domain.LadoNoticeWaitCycleIn(en, 27), "LADO 알림: #27 needs approval again — the tasks it waits for wait for each other"},
+		{domain.LadoNoticePredecessorFailedIn(ko, 27, "odd-ref"), "LADO 알림: #27 다시 승인 필요 — 기다리던 odd-ref 작업이 병합되지 않고 끝남"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("notice = %q, want %q", tc.got, tc.want)
+		}
+	}
+}

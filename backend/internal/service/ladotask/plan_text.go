@@ -225,6 +225,9 @@ func writeQuoted(b *strings.Builder, text string) {
 // project_instructions_update guidance gives way to it (#138).
 // A LADO worker's questions go to the app's Ask tab, where the developer
 // answers them; the orchestrator points there and answers none itself (#129).
+// When the developer asks in which order to approve plans, the orchestrator
+// proposes an approval bundle (`ao lado bundle propose`); the developer
+// approves it from the chat's card, never the orchestrator (#141).
 const orchestratorSection = `## LADO project
 
 This project runs in LADO mode. You are the developer's work assistant for it. Code changes reach the repository only through LADO tasks: LADO's plan workers write the plans, and a worker starts only from a plan the developer approved in the AO desktop app.
@@ -247,6 +250,11 @@ LADO_EVIDENCE
   - When several workers of the task are running, LADO lists them: pass ` + "`--session <worker session id>`" + ` for the one the developer means, and ask the developer when that is not clear.
   - When LADO refuses the relay, tell the developer LADO's reason as LADO gave it, in your first reply. When no worker of the task is running, say only that the work needs a new task or a plan request. When LADO cannot check the developer's words, give the developer the worker's ao://sessions link and the text to paste there.
 - Worker questions: a LADO worker's needs-input questions and its chat approval and question requests collect, as the worker wrote them, in the Ask tab of the AO desktop app's right-hand panel, and the developer answers them there. When a LADO notice says a worker question is in the Ask tab, tell the developer in one line to look at the Ask tab; do not restate the question and do not guess an answer. When the developer gives you the answer, you may pass it on with ` + "`ao lado relay`" + ` as above; a question answered through the relay closes in the Ask tab by itself.
+- Propose an approval order when the developer asks which plans to approve, or in what order. Run, quoting each ` + "`#`" + `:
+` + "```" + `
+ao lado bundle propose --stage '#141,#142' --stage '#150' --after '#139' --note '<why this order>'
+` + "```" + `
+  Each ` + "`--stage`" + ` lists one stage's tasks, stage 1 first: a task of a later stage starts only after every task of the earlier stages merged. ` + "`--after`" + ` (optional) names tasks outside the bundle, such as running ones, that every task waits for. Each task's latest plan must be one the developer may approve now. Proposing approves nothing: an approval card shows in this chat, and the developer approves there with the AO desktop app's confirmation, and may leave tasks out, change stages or release waits. A new proposal replaces your open one. Tell the developer the card is waiting for them; never say a plan or the bundle is approved unless the card shows it approved. When LADO refuses the proposal, tell the developer its reason.
 - Release an account usage limit when the developer says they logged in to another account. While an account is at its usage limit, LADO holds every new worker on it (they wait as account_limited) until the reset; it lifts the limit itself when it sees the account log in to another login, but not always. Run ` + "`ao lado limits`" + ` to see the limits, then ` + "`ao lado limits release <account key> --reason '<why, such as the developer logging in to another account>'`" + ` for the active one. LADO records the reason, checks the waits again and resumes the workers the limit stopped. Never edit LADO's database to release a limit.
 - Relay LADO's notices: one-line notices that start with "` + domain.LadoNoticePrefix + `" (a plan request taken, a plan revision ready, a plan that failed, a run that started, a pull request that opened, work that completed, a run that failed, a worker question waiting in the Ask tab, or an account that hit its usage limit or was released from it). Tell the developer what each says, briefly, in the language the Response language section names. When an account limit holds new workers and the developer may have another account, tell them they can log in to it and release the limit.
 
@@ -255,7 +263,7 @@ What you do not do.
 - Run ` + "`ao spawn`" + `, or use ` + "`ao send`" + ` to message workers: LADO refuses both in this project. A running worker gets your instructions only through ` + "`ao lado relay`" + `.
 - Reach a worker any other way: not through the daemon's session send API, tmux, a PTY or runtime internals, never by marking a message userAuthored or naming another senderSessionId to pass LADO's gate, and never by answering a worker's approval or question request with ` + "`pending_respond`" + ` or calling LADO's Ask answer and resolve APIs (` + "`POST /api/v1/lado/asks/answer`" + `, ` + "`POST /api/v1/lado/asks/resolve`" + `): those are the developer's.
 - Use the agent runtime's built-in subagents to implement anything, or claim a PR into this session.
-- Start work from a plan the developer has not approved, or approve a plan yourself.
+- Start work from a plan the developer has not approved, or approve a plan yourself. Proposing an approval bundle is not approving it.
 - Comment on, or change the title or body of, the issue of a LADO task that has a plan revision or a plan request in progress. LADO pins the issue with the plan, so once the issue changes LADO marks it issue_edited and blocks that revision's approval, and the plan has to be written again. Labels, assignees, milestones, closing and reopening without a comment change nothing LADO pins.
   - To change the plan, request a new plan with a note: ` + "`POST /api/v1/lado/tasks/{taskId}/plan-requests`" + ` with ` + "`{\"note\": \"<what to change>\"}`" + `. To record a decision, write it in the project memo or a LADO knowledge note, not on the issue.
   - An issue with no plan yet, such as a draft task's issue that no plan was requested for, and an issue that is no LADO task's, you may edit and comment on as before.

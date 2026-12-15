@@ -172,7 +172,16 @@ export const TRAY_MESSAGE_KEYS = [
 	"lado.presence.automationAccess.title",
 	"lado.presence.automationAccess.detail",
 	"lado.presence.automationAccess.warning",
-	"lado.presence.automationAccess.confirm"
+	"lado.presence.automationAccess.confirm",
+	"lado.presence.bundle.title",
+	"lado.presence.bundle.item",
+	"lado.presence.bundle.waits",
+	"lado.presence.bundle.noWaits",
+	"lado.presence.bundle.issueChanged",
+	"lado.presence.bundle.released",
+	"lado.presence.bundle.superseded",
+	"lado.presence.bundle.footer",
+	"lado.presence.bundle.approve"
 ] as const;
 
 export type TrayMessageKey = (typeof TRAY_MESSAGE_KEYS)[number];
@@ -349,7 +358,16 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAccess.title": "Let the automation {{name}} run with worker access?",
 		"lado.presence.automationAccess.detail": "LADO mode sessions this automation starts from now on run with worker access. Sessions already running keep their access.\nProject ID: {{project}}\nAutomation ID: {{id}}",
 		"lado.presence.automationAccess.warning": "Worker access runs shell, database and browser commands up to the project's permission ceiling, without an allowance list. A hook blocks git push, opening or merging a pull request, claiming a pull request and starting or messaging other sessions. It does not block writes to a production database or changes to files outside the repository. Make database changes through LADO's database change flow.",
-		"lado.presence.automationAccess.confirm": "Allow worker access"
+		"lado.presence.automationAccess.confirm": "Allow worker access",
+		"lado.presence.bundle.title": "Approve the plans of this bundle ({{count}})?",
+		"lado.presence.bundle.item": "Stage {{stage}} · {{issue}} {{task}}\nrevision {{revision}}, risk {{risk}}, sha256 {{sha}}",
+		"lado.presence.bundle.waits": "Starts only after these merge: {{tasks}}",
+		"lado.presence.bundle.noWaits": "Waits for no other task.",
+		"lado.presence.bundle.issueChanged": "The issue changed since this plan: LADO sends the task back for review when it would start.",
+		"lado.presence.bundle.released": "Waits you release: {{tasks}}",
+		"lado.presence.bundle.superseded": "This proposal replaced earlier proposals of the orchestrator: {{count}}.",
+		"lado.presence.bundle.footer": "One confirmation approves all of these or none. Each task starts only after the tasks it waits for merged.",
+		"lado.presence.bundle.approve": "Approve ({{count}})"
 	},
 	"zh-CN": {
 		"tray.awakeActive": "保持唤醒：正在使此 Mac 保持唤醒",
@@ -522,7 +540,16 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAccess.title": "让自动化 {{name}} 以 worker 权限运行？",
 		"lado.presence.automationAccess.detail": "此自动化从现在起启动的 LADO 模式会话将以 worker 权限运行。已在运行的会话保持原有权限。\n项目 ID：{{project}}\n自动化 ID：{{id}}",
 		"lado.presence.automationAccess.warning": "worker 权限会在项目权限上限内运行 shell、数据库和浏览器命令，且不使用允许列表。钩子会阻止 git push、创建或合并拉取请求、认领拉取请求以及启动其他会话或向其发送消息。它不会阻止写入生产数据库或修改仓库外的文件。请通过 LADO 的数据库变更流程修改数据库。",
-		"lado.presence.automationAccess.confirm": "允许 worker 权限"
+		"lado.presence.automationAccess.confirm": "允许 worker 权限",
+		"lado.presence.bundle.title": "批准此批次的计划？（{{count}} 个）",
+		"lado.presence.bundle.item": "阶段 {{stage}} · {{issue}} {{task}}\n修订 {{revision}}，风险 {{risk}}，sha256 {{sha}}",
+		"lado.presence.bundle.waits": "仅在以下任务合并后开始：{{tasks}}",
+		"lado.presence.bundle.noWaits": "不等待其他任务。",
+		"lado.presence.bundle.issueChanged": "此计划之后 issue 已变更：开始时 LADO 会将任务退回审查。",
+		"lado.presence.bundle.released": "解除的等待：{{tasks}}",
+		"lado.presence.bundle.superseded": "此提案替换了编排器之前的 {{count}} 个提案。",
+		"lado.presence.bundle.footer": "一次确认全部批准或全部不批准。每个任务仅在其等待的任务合并后开始。",
+		"lado.presence.bundle.approve": "批准（{{count}}）"
 	},
 	"ja": {
 		"tray.awakeActive": "スリープ防止：この Mac を起動状態に維持しています",
@@ -695,7 +722,16 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAccess.title": "自動化 {{name}} をワーカー権限で実行しますか？",
 		"lado.presence.automationAccess.detail": "この自動化がこれから開始する LADO モードのセッションはワーカー権限で実行されます。すでに実行中のセッションは現在の権限のままです。\nプロジェクト ID: {{project}}\n自動化 ID: {{id}}",
 		"lado.presence.automationAccess.warning": "ワーカー権限では、許可リストなしでシェル・DB・ブラウザのコマンドをプロジェクトの権限上限まで実行します。git push、プルリクエストの作成・マージ、プルリクエストの claim、他のセッションの開始・メッセージ送信はフックがブロックします。本番 DB への書き込みとリポジトリ外のファイル変更はブロックしません。DB の変更は LADO の DB 変更フローで行ってください。",
-		"lado.presence.automationAccess.confirm": "ワーカー権限を許可"
+		"lado.presence.automationAccess.confirm": "ワーカー権限を許可",
+		"lado.presence.bundle.title": "このバンドルの計画を承認しますか？（{{count}}件）",
+		"lado.presence.bundle.item": "ステージ {{stage}} · {{issue}} {{task}}\nリビジョン {{revision}}、リスク {{risk}}、sha256 {{sha}}",
+		"lado.presence.bundle.waits": "次の作業がマージされた後にのみ開始: {{tasks}}",
+		"lado.presence.bundle.noWaits": "待つ作業はありません。",
+		"lado.presence.bundle.issueChanged": "この計画の後に issue が変わりました。開始時に LADO がレビューに戻します。",
+		"lado.presence.bundle.released": "解除する待機: {{tasks}}",
+		"lado.presence.bundle.superseded": "この提案はオーケストレーターの以前の提案 {{count}} 件を置き換えました。",
+		"lado.presence.bundle.footer": "1 回の確認ですべて承認するか、何も承認しません。各作業は待つ作業がマージされた後にのみ開始します。",
+		"lado.presence.bundle.approve": "承認（{{count}}）"
 	},
 	"ko": {
 		"tray.awakeActive": "잠자기 방지: 이 Mac을 깨어 있게 유지하는 중",
@@ -868,7 +904,16 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAccess.title": "자동화 {{name}} 를 워커 권한으로 돌릴까요?",
 		"lado.presence.automationAccess.detail": "이 자동화가 지금부터 시작하는 LADO 모드 세션은 워커 권한으로 돕니다. 이미 돌고 있는 세션은 그 권한을 유지합니다.\n프로젝트 ID: {{project}}\n자동화 ID: {{id}}",
 		"lado.presence.automationAccess.warning": "워커 권한은 허용 목록 없이 셸·DB·브라우저 명령을 프로젝트 권한 천장까지 실행합니다. git push, PR 열기·병합, PR claim, 다른 세션 시작·메시지는 훅이 막습니다. 운영 DB 쓰기와 저장소 밖 파일 변경은 막지 않습니다. DB 변경은 LADO 의 DB 변경 흐름으로 하세요.",
-		"lado.presence.automationAccess.confirm": "워커 권한 허용"
+		"lado.presence.automationAccess.confirm": "워커 권한 허용",
+		"lado.presence.bundle.title": "이 묶음의 계획을 승인할까요? ({{count}}개)",
+		"lado.presence.bundle.item": "{{stage}}단계 · {{issue}} {{task}}\n리비전 {{revision}}, 위험도 {{risk}}, sha256 {{sha}}",
+		"lado.presence.bundle.waits": "다음 작업이 병합된 뒤에만 시작: {{tasks}}",
+		"lado.presence.bundle.noWaits": "기다리는 작업 없음",
+		"lado.presence.bundle.issueChanged": "이 계획 뒤로 이슈가 바뀌었습니다. 시작할 때 LADO가 다시 검토로 돌립니다.",
+		"lado.presence.bundle.released": "푸는 대기: {{tasks}}",
+		"lado.presence.bundle.superseded": "이 제안은 오케스트레이터의 이전 제안 {{count}}개를 대체했습니다.",
+		"lado.presence.bundle.footer": "한 번의 확인으로 모두 승인하거나 하나도 승인하지 않습니다. 각 작업은 기다리는 작업이 병합된 뒤에만 시작합니다.",
+		"lado.presence.bundle.approve": "승인 ({{count}})"
 	},
 	"es": {
 		"tray.awakeActive": "Mantener despierto: este Mac se mantiene activo",
@@ -1042,6 +1087,15 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAccess.detail": "Las sesiones en modo LADO que esta automatización inicie a partir de ahora se ejecutarán con acceso de worker. Las sesiones que ya se están ejecutando conservan su acceso.\nID del proyecto: {{project}}\nID de la automatización: {{id}}",
 		"lado.presence.automationAccess.warning": "El acceso de worker ejecuta comandos de shell, base de datos y navegador hasta el límite de permisos del proyecto, sin lista de permitidos. Un hook bloquea git push, abrir o fusionar una pull request, reclamar una pull request e iniciar otras sesiones o enviarles mensajes. No bloquea escrituras en una base de datos de producción ni cambios en archivos fuera del repositorio. Haz los cambios de base de datos con el flujo de cambios de base de datos de LADO.",
 		"lado.presence.automationAccess.confirm": "Permitir acceso de worker",
+		"lado.presence.bundle.title": "¿Aprobar los planes de este lote ({{count}})?",
+		"lado.presence.bundle.item": "Etapa {{stage}} · {{issue}} {{task}}\nrevisión {{revision}}, riesgo {{risk}}, sha256 {{sha}}",
+		"lado.presence.bundle.waits": "Empieza solo después de que se fusionen: {{tasks}}",
+		"lado.presence.bundle.noWaits": "No espera a ninguna otra tarea.",
+		"lado.presence.bundle.issueChanged": "El issue cambió desde este plan: LADO devolverá la tarea a revisión al empezar.",
+		"lado.presence.bundle.released": "Esperas que liberas: {{tasks}}",
+		"lado.presence.bundle.superseded": "Esta propuesta reemplazó propuestas anteriores del orquestador: {{count}}.",
+		"lado.presence.bundle.footer": "Una confirmación aprueba todos o ninguno. Cada tarea empieza solo después de que se fusionen las tareas que espera.",
+		"lado.presence.bundle.approve": "Aprobar ({{count}})",
 		"tray.attentionTooltip_many": "{{count}} sesiones requieren atención"
 	},
 	"fr": {
@@ -1216,6 +1270,15 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAccess.detail": "Les sessions en mode LADO que cette automatisation démarre désormais s'exécutent avec l'accès worker. Les sessions déjà en cours gardent leur accès.\nID du projet : {{project}}\nID de l'automatisation : {{id}}",
 		"lado.presence.automationAccess.warning": "L'accès worker exécute des commandes shell, de base de données et de navigateur jusqu'au plafond de permissions du projet, sans liste d'autorisations. Un hook bloque git push, l'ouverture ou la fusion d'une pull request, la revendication d'une pull request et le démarrage d'autres sessions ou l'envoi de messages à celles-ci. Il ne bloque pas les écritures dans une base de données de production ni les modifications de fichiers hors du dépôt. Faites les modifications de base de données avec le flux de modification de base de données de LADO.",
 		"lado.presence.automationAccess.confirm": "Autoriser l'accès worker",
+		"lado.presence.bundle.title": "Approuver les plans de ce lot ({{count}}) ?",
+		"lado.presence.bundle.item": "Étape {{stage}} · {{issue}} {{task}}\nrévision {{revision}}, risque {{risk}}, sha256 {{sha}}",
+		"lado.presence.bundle.waits": "Démarre seulement après la fusion de : {{tasks}}",
+		"lado.presence.bundle.noWaits": "N'attend aucune autre tâche.",
+		"lado.presence.bundle.issueChanged": "L'issue a changé depuis ce plan : LADO renverra la tâche en revue au démarrage.",
+		"lado.presence.bundle.released": "Attentes levées : {{tasks}}",
+		"lado.presence.bundle.superseded": "Cette proposition remplace des propositions antérieures de l'orchestrateur : {{count}}.",
+		"lado.presence.bundle.footer": "Une confirmation approuve tout ou rien. Chaque tâche ne démarre qu'après la fusion des tâches qu'elle attend.",
+		"lado.presence.bundle.approve": "Approuver ({{count}})",
 		"tray.attentionTooltip_many": "{{count}} sessions nécessitent votre attention"
 	},
 	"de": {
@@ -1389,7 +1452,16 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAccess.title": "Automatisierung {{name}} mit Worker-Zugriff ausführen?",
 		"lado.presence.automationAccess.detail": "LADO-Modus-Sitzungen, die diese Automatisierung ab jetzt startet, laufen mit Worker-Zugriff. Bereits laufende Sitzungen behalten ihren Zugriff.\nProjekt-ID: {{project}}\nAutomatisierungs-ID: {{id}}",
 		"lado.presence.automationAccess.warning": "Worker-Zugriff führt Shell-, Datenbank- und Browserbefehle bis zur Berechtigungsobergrenze des Projekts aus, ohne Erlaubnisliste. Ein Hook blockiert git push, das Öffnen oder Mergen eines Pull Requests, das Übernehmen eines Pull Requests sowie das Starten anderer Sitzungen oder Nachrichten an sie. Er blockiert keine Schreibzugriffe auf eine Produktionsdatenbank und keine Änderungen an Dateien außerhalb des Repositorys. Ändere Datenbanken über den Datenbankänderungsablauf von LADO.",
-		"lado.presence.automationAccess.confirm": "Worker-Zugriff erlauben"
+		"lado.presence.automationAccess.confirm": "Worker-Zugriff erlauben",
+		"lado.presence.bundle.title": "Die Pläne dieses Bündels freigeben ({{count}})?",
+		"lado.presence.bundle.item": "Stufe {{stage}} · {{issue}} {{task}}\nRevision {{revision}}, Risiko {{risk}}, sha256 {{sha}}",
+		"lado.presence.bundle.waits": "Startet erst, wenn diese gemergt sind: {{tasks}}",
+		"lado.presence.bundle.noWaits": "Wartet auf keine andere Aufgabe.",
+		"lado.presence.bundle.issueChanged": "Das Issue hat sich seit diesem Plan geändert: LADO schickt die Aufgabe beim Start zurück zur Prüfung.",
+		"lado.presence.bundle.released": "Aufgehobene Wartebedingungen: {{tasks}}",
+		"lado.presence.bundle.superseded": "Dieser Vorschlag ersetzt frühere Vorschläge des Orchestrators: {{count}}.",
+		"lado.presence.bundle.footer": "Eine Bestätigung gibt alle frei oder keine. Jede Aufgabe startet erst, wenn die Aufgaben, auf die sie wartet, gemergt sind.",
+		"lado.presence.bundle.approve": "Freigeben ({{count}})"
 	},
 	"pt-BR": {
 		"tray.awakeActive": "Manter acordado: este Mac está sendo mantido acordado",
@@ -1563,6 +1635,15 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAccess.detail": "As sessões em modo LADO que esta automação iniciar a partir de agora serão executadas com acesso de worker. As sessões já em execução mantêm o acesso atual.\nID do projeto: {{project}}\nID da automação: {{id}}",
 		"lado.presence.automationAccess.warning": "O acesso de worker executa comandos de shell, banco de dados e navegador até o limite de permissões do projeto, sem lista de permissões. Um hook bloqueia git push, abrir ou mesclar um pull request, assumir um pull request e iniciar outras sessões ou enviar mensagens a elas. Ele não bloqueia gravações em um banco de dados de produção nem alterações em arquivos fora do repositório. Faça alterações de banco de dados pelo fluxo de alteração de banco de dados do LADO.",
 		"lado.presence.automationAccess.confirm": "Permitir acesso de worker",
+		"lado.presence.bundle.title": "Aprovar os planos deste lote ({{count}})?",
+		"lado.presence.bundle.item": "Etapa {{stage}} · {{issue}} {{task}}\nrevisão {{revision}}, risco {{risk}}, sha256 {{sha}}",
+		"lado.presence.bundle.waits": "Começa somente depois do merge de: {{tasks}}",
+		"lado.presence.bundle.noWaits": "Não espera nenhuma outra tarefa.",
+		"lado.presence.bundle.issueChanged": "A issue mudou desde este plano: o LADO devolverá a tarefa para revisão ao começar.",
+		"lado.presence.bundle.released": "Esperas liberadas: {{tasks}}",
+		"lado.presence.bundle.superseded": "Esta proposta substituiu propostas anteriores do orquestrador: {{count}}.",
+		"lado.presence.bundle.footer": "Uma confirmação aprova todos ou nenhum. Cada tarefa começa somente depois do merge das tarefas que ela espera.",
+		"lado.presence.bundle.approve": "Aprovar ({{count}})",
 		"tray.attentionTooltip_many": "{{count}} sessões precisam de atenção"
 	},
 	"ru": {
@@ -1737,6 +1818,15 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAccess.detail": "Сеансы в режиме LADO, которые эта автоматизация запустит с этого момента, будут работать с доступом worker. Уже запущенные сеансы сохраняют свой доступ.\nID проекта: {{project}}\nID автоматизации: {{id}}",
 		"lado.presence.automationAccess.warning": "Доступ worker выполняет команды оболочки, базы данных и браузера в пределах потолка разрешений проекта, без списка разрешений. Хук блокирует git push, открытие или слияние pull request, присвоение pull request, а также запуск других сеансов и отправку им сообщений. Он не блокирует запись в рабочую базу данных и изменение файлов вне репозитория. Изменяйте базу данных через процесс изменения базы данных LADO.",
 		"lado.presence.automationAccess.confirm": "Разрешить доступ worker",
+		"lado.presence.bundle.title": "Одобрить планы этого пакета ({{count}})?",
+		"lado.presence.bundle.item": "Этап {{stage}} · {{issue}} {{task}}\nревизия {{revision}}, риск {{risk}}, sha256 {{sha}}",
+		"lado.presence.bundle.waits": "Начнётся только после слияния: {{tasks}}",
+		"lado.presence.bundle.noWaits": "Не ждёт других задач.",
+		"lado.presence.bundle.issueChanged": "Issue изменился после этого плана: при запуске LADO вернёт задачу на проверку.",
+		"lado.presence.bundle.released": "Снимаемые ожидания: {{tasks}}",
+		"lado.presence.bundle.superseded": "Это предложение заменило прежние предложения оркестратора: {{count}}.",
+		"lado.presence.bundle.footer": "Одно подтверждение одобряет всё или ничего. Каждая задача начнётся только после слияния задач, которых она ждёт.",
+		"lado.presence.bundle.approve": "Одобрить ({{count}})",
 		"tray.attentionTooltip_few": "{{count}} сессии требуют внимания",
 		"tray.attentionTooltip_many": "{{count}} сессий требуют внимания"
 	},
@@ -1911,6 +2001,15 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.automationAccess.title": "{{name}} otomasyonu worker erişimiyle çalıştırılsın mı?",
 		"lado.presence.automationAccess.detail": "Bu otomasyonun bundan sonra başlattığı LADO modu oturumları worker erişimiyle çalışır. Zaten çalışan oturumlar mevcut erişimlerini korur.\nProje kimliği: {{project}}\nOtomasyon kimliği: {{id}}",
 		"lado.presence.automationAccess.warning": "Worker erişimi kabuk, veritabanı ve tarayıcı komutlarını izin listesi olmadan projenin izin tavanına kadar çalıştırır. Bir hook git push, pull request açmayı veya birleştirmeyi, pull request üstlenmeyi ve başka oturumları başlatmayı veya onlara mesaj göndermeyi engeller. Üretim veritabanına yazmayı ve depo dışındaki dosyaların değiştirilmesini engellemez. Veritabanı değişikliklerini LADO'nun veritabanı değişikliği akışıyla yapın.",
-		"lado.presence.automationAccess.confirm": "Worker erişimine izin ver"
+		"lado.presence.automationAccess.confirm": "Worker erişimine izin ver",
+		"lado.presence.bundle.title": "Bu paketin planları onaylansın mı ({{count}})?",
+		"lado.presence.bundle.item": "Aşama {{stage}} · {{issue}} {{task}}\nrevizyon {{revision}}, risk {{risk}}, sha256 {{sha}}",
+		"lado.presence.bundle.waits": "Yalnızca şunlar birleştirildikten sonra başlar: {{tasks}}",
+		"lado.presence.bundle.noWaits": "Başka bir görevi beklemez.",
+		"lado.presence.bundle.issueChanged": "Bu plandan sonra issue değişti: LADO başlatırken görevi incelemeye geri gönderir.",
+		"lado.presence.bundle.released": "Kaldırdığınız beklemeler: {{tasks}}",
+		"lado.presence.bundle.superseded": "Bu öneri, orkestratörün önceki önerilerinin yerini aldı: {{count}}.",
+		"lado.presence.bundle.footer": "Tek onay hepsini onaylar ya da hiçbirini onaylamaz. Her görev yalnızca beklediği görevler birleştirildikten sonra başlar.",
+		"lado.presence.bundle.approve": "Onayla ({{count}})"
 	}
 };

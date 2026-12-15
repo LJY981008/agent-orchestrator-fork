@@ -43,6 +43,8 @@ type LadoPresenceProof struct {
 // read-only automation session of a project in LADO mode may use, its subject
 // the automation id (#135). LadoPresenceAutomationAccess raises an
 // automation's access to worker, its subject the automation id (#164).
+// LadoPresenceBundleApprove approves the items the developer kept of an
+// orchestrator's approval bundle, its subject the bundle id (#141).
 const (
 	LadoPresencePlanApprove          = "plan.approve"
 	LadoPresenceModeOff              = "project.lado_mode_off"
@@ -57,6 +59,7 @@ const (
 	LadoPresenceDBChangeApply        = "db_change.apply"
 	LadoPresenceAutomationAllowances = "automation.allowances"
 	LadoPresenceAutomationAccess     = "automation.access"
+	LadoPresenceBundleApprove        = "plan.bundle_approve"
 )
 
 // ErrLadoPresenceReplayed means the proof's nonce was already used.
