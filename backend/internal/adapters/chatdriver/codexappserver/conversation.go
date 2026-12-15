@@ -1054,6 +1054,13 @@ func (c *conversation) handleServerRequest(ctx context.Context, req serverReques
 		c.mu.Unlock()
 		return nil, errConversationClosed
 	}
+	// An MCP tool approval can arrive with turnId null. It still belongs to the
+	// turn in flight, and AO reads a request with no turn as a replay of the
+	// one it stored under the same id (LADO #105): a restarted app-server
+	// reuses JSON-RPC ids, so naming the turn keeps a new request answerable.
+	if turnID == "" {
+		turnID = c.activeTurn
+	}
 	if c.pending[requestID] != nil || c.pendingInputs[requestID] != nil {
 		c.mu.Unlock()
 		return nil, errors.New("server request id is already pending")

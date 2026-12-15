@@ -3698,6 +3698,58 @@ func aoActionStatusSettled(status domain.ActivityStatus) bool {
 	}
 }
 
+type interactionReplayKey struct{}
+
+// WithInteractionReplay returns a context through which UpsertActivity reports
+// that it left a settled approval or question as it was, because the incoming
+// pending request replays it (LADO #105). The projection that stored the
+// request knows this as it writes; a later read of pending rows cannot, since a
+// person may answer a real request before that read runs.
+func WithInteractionReplay(ctx context.Context, replayed *bool) context.Context {
+	return context.WithValue(ctx, interactionReplayKey{}, replayed)
+}
+
+func markInteractionReplay(ctx context.Context) {
+	if replayed, ok := ctx.Value(interactionReplayKey{}).(*bool); ok && replayed != nil {
+		*replayed = true
+	}
+}
+
+// settledInteractionReplay reports whether a pending approval or question
+// arrives for a request that already settled (LADO #105). The request id path
+// below keeps an answered or failed question as it is (#7944); this applies the
+// same rule to requests that carry a provider item — ACP approvals and every
+// Codex approval or question. The provider got the answer before AO marked the
+// row resolved, and a failed row belongs to a turn a dead controller failed,
+// where the dock never shows it, so reopening either would only leave the
+// session blocked on a request nobody can answer. It reads only the two rows,
+// so the turn lookup in replayedInRowTurn runs only for such a request.
+func settledInteractionReplay(row gen.ConversationActivity, activity domain.ConversationActivity) bool {
+	if activity.Kind != domain.ActivityKindApproval && activity.Kind != domain.ActivityKindUserInput {
+		return false
+	}
+	return activity.Status == domain.ActivityStatusPending && aoActionStatusSettled(row.Status)
+}
+
+// replayedInRowTurn reports whether a settled request's replay arrives in the
+// row's own turn. A replay carries the row's provider turn, or none at all (an
+// ACP host replays a request with no turn). A pending request named for
+// another turn, or for a turn AO has no row for, is not a replay: a restarted
+// Codex app-server numbers its JSON-RPC ids from the start again, so a reused
+// id there is a new request, and dropping it would also drop the blocked signal
+// that tells a person to look.
+func (s *Store) replayedInRowTurn(
+	ctx context.Context,
+	conversationID, providerTurnID string,
+	row gen.ConversationActivity,
+) bool {
+	if providerTurnID == "" {
+		return true
+	}
+	incoming := s.turnIDFor(ctx, conversationID, providerTurnID)
+	return incoming.Valid && row.TurnID.Valid && row.TurnID.String == incoming.String
+}
+
 // UpsertActivity records or updates a non-message timeline entry.
 // A running ao_action does not replace a completed, failed, cancelled, or
 // resolved row. The admission write and the terminal callback take this lock
@@ -3723,6 +3775,11 @@ func (s *Store) UpsertActivity(
 			if activity.Kind == domain.ActivityKindAOAction &&
 				activity.Status == domain.ActivityStatusRunning &&
 				aoActionStatusSettled(row.Status) {
+				return nil
+			}
+			if settledInteractionReplay(row, activity) &&
+				s.replayedInRowTurn(ctx, conversationID, providerTurnID, row) {
+				markInteractionReplay(ctx)
 				return nil
 			}
 			if settleErr := q.SettleConversationActivity(ctx,
@@ -3762,11 +3819,14 @@ func (s *Store) UpsertActivity(
 	// revived it would sit pending on a failed turn, where the dock never
 	// shows it.
 	if activity.RequestID != "" {
-		if _, err := q.SelectConversationActivityByRequest(ctx,
+		if row, err := q.SelectConversationActivityByRequest(ctx,
 			gen.SelectConversationActivityByRequestParams{
 				ConversationID: conversationID,
 				RequestID:      activity.RequestID,
 			}); err == nil {
+			if settledInteractionReplay(row, activity) {
+				markInteractionReplay(ctx)
+			}
 			if settleErr := q.SettleConversationActivityByRequest(ctx,
 				gen.SettleConversationActivityByRequestParams{
 					Status:         activity.Status,
