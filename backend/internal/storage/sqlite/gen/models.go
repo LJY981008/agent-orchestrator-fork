@@ -1185,6 +1185,61 @@ type LadoRuleBinding struct {
 	UpdatedAt time.Time
 }
 
+type LadoRuleProposal struct {
+	ID             string
+	ProjectID      string
+	Kind           string
+	State          string
+	ProposalKey    string
+	Scope          string
+	ScopeID        string
+	Name           string
+	Category       string
+	Instruction    string
+	Enforcement    string
+	TargetRuleID   string
+	TargetVersion  int64
+	EvidenceJson   string
+	CritiquesJson  string
+	RelatedJson    string
+	RunID          string
+	CreatedAt      time.Time
+	DecidedAt      sql.NullTime
+	DecidedActor   string
+	DecisionReason string
+	RuleID         string
+}
+
+type LadoRuleProposalHit struct {
+	RuleID    string
+	LastHitAt time.Time
+	HitCount  int64
+}
+
+type LadoRuleProposalRun struct {
+	ID            string
+	ProjectID     string
+	RunTrigger    string
+	State         string
+	Reason        string
+	Calls         int64
+	Signals       int64
+	SignalsSha256 string
+	Prs           int64
+	Candidates    int64
+	Proposed      int64
+	RefutedJson   string
+	Error         string
+	StartedAt     time.Time
+	FinishedAt    sql.NullTime
+}
+
+type LadoRuleProposalSetting struct {
+	ID           int64
+	SettingsJson string
+	UpdatedAt    time.Time
+}
+
 type LadoRuleVersion struct {
 	ID              string
 	RuleID          string
