@@ -193,3 +193,26 @@ func TestOrchestratorSectionPointsWorkerQuestionsToTheAskTab(t *testing.T) {
 		t.Fatalf("Ask tab items out of place: do=%d doNot=%d item=%d refusal=%d", do, doNot, item, refusal)
 	}
 }
+
+// When the developer asks in which order to approve plans, the orchestrator
+// proposes an approval bundle and the developer approves it from the card;
+// the orchestrator never says it approved anything (#141).
+func TestOrchestratorSectionProposesApprovalBundles(t *testing.T) {
+	for _, want := range []string{
+		"Propose an approval order when the developer asks which plans to approve",
+		"ao lado bundle propose --stage '#141,#142' --stage '#150' --after '#139'",
+		"Proposing approves nothing: an approval card shows in this chat",
+		"never say a plan or the bundle is approved unless the card shows it approved",
+		"approve a plan yourself. Proposing an approval bundle is not approving it.",
+	} {
+		if !strings.Contains(orchestratorSection, want) {
+			t.Fatalf("LADO orchestrator section lacks %q:\n%s", want, orchestratorSection)
+		}
+	}
+	do := strings.Index(orchestratorSection, "What you do.")
+	doNot := strings.Index(orchestratorSection, "What you do not do.")
+	item := strings.Index(orchestratorSection, "Propose an approval order")
+	if do < 0 || item < do || item > doNot {
+		t.Fatalf("the bundle item is out of place: do=%d doNot=%d item=%d", do, doNot, item)
+	}
+}
