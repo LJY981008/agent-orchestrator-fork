@@ -1967,3 +1967,89 @@ func TestStageSettingsJoinTheSnapshot(t *testing.T) {
 		t.Fatalf("approved after clearing = %+v, want a match", view.Approved)
 	}
 }
+
+// A rule proposal's approval names the rule it creates (issue #125). A retry
+// after the rule was made returns it with no new event, before the scope is
+// checked, so a project archived in between does not fail the retry.
+func TestCreateWithRuleIDIsIdempotent(t *testing.T) {
+	fx := newServiceFixture(t)
+	ctx := context.Background()
+	in := CreateInput{
+		Name: "Test before commit", Category: "git", Instruction: "Run the tests before every commit.",
+		Scope: domain.LadoScopeProject, ScopeID: "demo",
+		RuleID: "lado-rule-from-p1", ProposalID: "p1",
+	}
+	got, err := fx.svc.Create(ctx, in)
+	if err != nil || !got.Applied || got.Rule.Rule.ID != "lado-rule-from-p1" {
+		t.Fatalf("Create = (%+v, %v), want the applied rule lado-rule-from-p1", got, err)
+	}
+	if event := fx.lastEvent(t); event.Action != "rule.created" || event.Subject != "lado-rule-from-p1" || event.Payload["proposal"] != "p1" {
+		t.Fatalf("audit event = %+v, want rule.created naming proposal p1", event)
+	}
+	if id, err := fx.svc.LastProposalID(ctx, "lado-rule-from-p1"); err != nil || id != "p1" {
+		t.Fatalf("LastProposalID = %q, %v; want p1", id, err)
+	}
+
+	if _, err := fx.store.ArchiveProject(ctx, "demo", fx.now); err != nil {
+		t.Fatal(err)
+	}
+	// The scope is no longer valid for a new rule.
+	_, err = fx.svc.Create(ctx, CreateInput{Name: "N", Instruction: "I", Scope: domain.LadoScopeProject, ScopeID: "demo"})
+	wantAPIError(t, err, apierr.KindNotFound, "LADO_SCOPE_NOT_FOUND")
+
+	before := fx.rows(t)
+	for _, dryRun := range []bool{true, false} {
+		in.DryRun = dryRun
+		again, err := fx.svc.Create(ctx, in)
+		if err != nil || again.Applied == dryRun || again.Rule.Rule.ID != "lado-rule-from-p1" ||
+			len(again.Impact.Projects) != 0 || len(again.Impact.Tasks) != 0 {
+			t.Fatalf("retry (dry run %v) = (%+v, %v), want the existing rule with no impact", dryRun, again, err)
+		}
+	}
+	if after := fx.rows(t); after != before {
+		t.Fatalf("rows after the retries = %+v, want %+v", after, before)
+	}
+
+	_, err = fx.svc.Create(ctx, CreateInput{Name: "N", Instruction: "I", Scope: domain.LadoScopeGlobal, RuleID: domain.LadoRuleKoreanCommits})
+	wantAPIError(t, err, apierr.KindInvalid, "LADO_RULE_ID_INVALID")
+}
+
+// A change that comes from a rule proposal names it in the audit payload,
+// and LastProposalID reads it back from the rule's latest event; a later
+// change without one names none.
+func TestUpdateRecordsProposalID(t *testing.T) {
+	fx := newServiceFixture(t)
+	ctx := context.Background()
+	rule := fx.userRule(t, true)
+	if id, err := fx.svc.LastProposalID(ctx, rule.ID); err != nil || id != "" {
+		t.Fatalf("LastProposalID of a developer's rule = %q, %v; want none", id, err)
+	}
+
+	if _, err := fx.svc.Update(ctx, rule.ID, UpdateInput{BaseVersion: 1, Instruction: ptr("Second."), ProposalID: "p2"}); err != nil {
+		t.Fatal(err)
+	}
+	if event := fx.lastEvent(t); event.Action != "rule.updated" || event.Payload["proposal"] != "p2" {
+		t.Fatalf("audit event = %+v, want rule.updated naming proposal p2", event)
+	}
+	if _, err := fx.svc.Update(ctx, rule.ID, UpdateInput{BaseVersion: 2, Archived: ptr(true), Reason: "unused", ProposalID: "p3"}); err != nil {
+		t.Fatal(err)
+	}
+	if event := fx.lastEvent(t); event.Action != "rule.archived" || event.Payload["proposal"] != "p3" || event.Payload["reason"] != "unused" {
+		t.Fatalf("audit event = %+v, want rule.archived naming proposal p3", event)
+	}
+	if id, err := fx.svc.LastProposalID(ctx, rule.ID); err != nil || id != "p3" {
+		t.Fatalf("LastProposalID = %q, %v; want p3", id, err)
+	}
+
+	if _, err := fx.svc.Update(ctx, rule.ID, UpdateInput{BaseVersion: 2, Archived: ptr(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if event := fx.lastEvent(t); event.Action != "rule.unarchived" {
+		t.Fatalf("audit event = %+v, want rule.unarchived", event)
+	} else if _, ok := event.Payload["proposal"]; ok {
+		t.Fatalf("audit payload = %v, want no proposal", event.Payload)
+	}
+	if id, err := fx.svc.LastProposalID(ctx, rule.ID); err != nil || id != "" {
+		t.Fatalf("LastProposalID after a developer's change = %q, %v; want none", id, err)
+	}
+}

@@ -3953,6 +3953,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/rule-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List rule proposals newest first, at most 200; a pending proposal carries what approving it would reach, read again */
+        get: operations["listLadoRuleProposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/rule-proposals/{proposalId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a pending rule proposal, with the developer's changes: an add proposal creates a prompt rule in the chosen scope, a retire proposal archives its target rule. 404 LADO_RULE_PROPOSAL_NOT_FOUND, 409 LADO_RULE_PROPOSAL_DECIDED, 409 LADO_RULE_PROPOSAL_STALE (the target rule changed), and the rule service's errors such as 409 LADO_RULE_CHANGED */
+        post: operations["approveLadoRuleProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/rule-proposals/{proposalId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a pending rule proposal with a reason; later runs do not propose its key again. 404 LADO_RULE_PROPOSAL_NOT_FOUND, 409 LADO_RULE_PROPOSAL_DECIDED */
+        post: operations["rejectLadoRuleProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/rule-proposals/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List rule proposal runs newest first, at most 200, with the candidates each dropped and why */
+        get: operations["listLadoRuleProposalRuns"];
+        put?: never;
+        /** Start a rule proposal run over one LADO project now, scheduled runs on or off, and answer it running; a running run of the project is answered instead. 409 LADO_RULE_PROPOSAL_LIMIT when the runs of 24 hours reached maxRunsPerDay */
+        post: operations["requestLadoRuleProposalRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/rule-proposals/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the settings of rule proposal runs: the scheduled runs (off by default), their interval, window and limits, with the ranges */
+        get: operations["getLadoRuleProposalSettings"];
+        /** Replace the settings of rule proposal runs; a value out of range is 400 LADO_RULE_PROPOSAL_SETTINGS_INVALID */
+        put: operations["updateLadoRuleProposalSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/rules": {
         parameters: {
             query?: never;
@@ -9658,6 +9745,16 @@ export interface components {
             /** @description The revision's sha256 the developer reviewed. */
             sha256: string;
         };
+        ApproveLadoRuleProposalRequest: {
+            category?: string;
+            instruction?: string;
+            name?: string;
+            /**
+             * @description project starts the rule in the proposal's project only; global everywhere.
+             * @enum {string}
+             */
+            scope?: "project" | "global";
+        };
         ArchiveLadoKnowledgeNoteRequest: {
             baseRevision: number;
             reason: string;
@@ -14543,9 +14640,38 @@ export interface components {
             /** @description The rule after the change, or as it would be after a dry run. */
             rule?: components["schemas"]["LadoRuleResponse"];
         };
+        LadoRuleCritiqueResponse: {
+            /**
+             * @description prevents: would the rule have stopped the cited mistakes; false_positive: would it flag ordinary changes; checkable: does a diff show it was kept, and is it new.
+             * @enum {string}
+             */
+            lens: "prevents" | "false_positive" | "checkable";
+            reason: string;
+            /** @enum {string} */
+            verdict: "hold" | "refute";
+        };
         LadoRuleDetailResponse: {
             rule: components["schemas"]["LadoRuleResponse"];
             versions: components["schemas"]["LadoRuleVersionResponse"][];
+        };
+        LadoRuleEvidenceResponse: {
+            /** @description The comment or failure text, at most 600 characters. */
+            excerpt: string;
+            /** @description The file an inline review comment sits on. */
+            file?: string;
+            /** @enum {string} */
+            kind: "review_comment" | "verify_failure";
+            line?: number;
+            prUrl: string;
+            /** @description review:<prUrl>#<commentId> or verify:<prUrl>:<kind>:<name>. */
+            signalKey: string;
+            taskId: string;
+            /** @description The review comment's link; omitted for a verification failure. */
+            url?: string;
+            /** @description A failure's verification item kind, such as commands or required_checks. */
+            verifyKind?: string;
+            /** @description A failure's check, command or code. */
+            verifyName?: string;
         };
         LadoRuleImpactResponse: {
             projects: components["schemas"]["LadoImpactProjectResponse"][];
@@ -14567,6 +14693,151 @@ export interface components {
         LadoRulePaths: {
             /** @description 1 to 50 globs, each relative with / separators, no .. and path.Match syntax per segment; ** matches any number of segments and a glob without a wildcard covers everything below it. A changed path one matches fails verification unless the approved plan's affected_paths names it. */
             globs: string[];
+        };
+        LadoRuleProposalListResponse: {
+            proposals: components["schemas"]["LadoRuleProposalResponse"][];
+        };
+        LadoRuleProposalRangeResponse: {
+            max: number;
+            min: number;
+        };
+        LadoRuleProposalResponse: {
+            category: string;
+            /** Format: date-time */
+            createdAt: string;
+            critiques: components["schemas"]["LadoRuleCritiqueResponse"][];
+            decidedActor?: string;
+            /** Format: date-time */
+            decidedAt?: null | string;
+            /** @description The developer's reason for a rejection. */
+            decisionReason?: string;
+            /**
+             * @description A proposed rule is advice in the workers' instructions.
+             * @enum {string}
+             */
+            enforcement: "prompt";
+            evidence: components["schemas"]["LadoRuleEvidenceResponse"][];
+            id: string;
+            /** @description A pending add proposal approved in the global scope, or a pending retire proposal approved, would reach this. */
+            impactGlobal?: components["schemas"]["LadoRuleImpactResponse"];
+            /** @description A pending add proposal approved in the project scope would reach this. */
+            impactProject?: components["schemas"]["LadoRuleImpactResponse"];
+            /** @description The rule's text for workers; the target rule's text for a retire proposal. */
+            instruction: string;
+            /** @description Names the rule the proposal is about; a rejected key is not proposed again. */
+            key: string;
+            /**
+             * @description add: approving creates a prompt rule; retire: approving archives the target rule.
+             * @enum {string}
+             */
+            kind: "add" | "retire";
+            name: string;
+            /** @description The project the evidence came from; empty for a retire proposal, which is global. */
+            projectId: string;
+            /** @description Existing rules the proposal relates to. */
+            relatedRules: string[];
+            /** @description The rule an approval created or archived. */
+            ruleId?: string;
+            /** @description The run that made the proposal; omitted for a retire proposal. */
+            runId?: string;
+            /**
+             * @description Where approving starts the rule: project forces it on in scopeId's project, global turns it on everywhere. The developer may change it when approving.
+             * @enum {string}
+             */
+            scope: "project" | "global";
+            scopeId: string;
+            /**
+             * @description Only a pending proposal can be decided. stale: the target rule of a retire proposal changed.
+             * @enum {string}
+             */
+            state: "pending" | "approved" | "rejected" | "stale";
+            /** @description A retire proposal's target rule's version now; omitted when the rule is gone. */
+            targetCurrentVersion?: number;
+            targetInstruction?: string;
+            /**
+             * Format: date-time
+             * @description When a run last saw signals about the target rule; omitted when never.
+             */
+            targetLastHitAt?: null | string;
+            targetName?: string;
+            /** @description The rule a retire proposal archives. */
+            targetRuleId?: string;
+            /** @description The target rule's version the retire proposal was made from. */
+            targetVersion?: number;
+        };
+        LadoRuleProposalRunListResponse: {
+            runs: components["schemas"]["LadoRuleProposalRunResponse"][];
+        };
+        LadoRuleProposalRunResponse: {
+            /** @description Agent calls, at most 4. */
+            calls: number;
+            candidates: number;
+            /** @description Why a failed run failed. */
+            error?: string;
+            /**
+             * Format: date-time
+             * @description Omitted while running.
+             */
+            finishedAt?: null | string;
+            id: string;
+            projectId: string;
+            proposed: number;
+            prs: number;
+            /** @description too_few_prs: no signal repeats in two different tasks; no_new_signals: a scheduled run found the signals of the last judged run; agent_unsupported: the plan stage's agent is neither Claude Code nor Codex; interrupted: the daemon stopped during the run. */
+            reason?: string;
+            refuted: components["schemas"]["LadoRuleRefutedCandidateResponse"][];
+            /** @description Signals read, without those earlier proposals cite. */
+            signals: number;
+            /** Format: date-time */
+            startedAt: string;
+            /**
+             * @description Read again while running.
+             * @enum {string}
+             */
+            state: "running" | "done" | "nothing_to_do" | "failed";
+            /** @enum {string} */
+            trigger: "schedule" | "manual";
+        };
+        LadoRuleProposalSettingsRangesResponse: {
+            intervalHours: components["schemas"]["LadoRuleProposalRangeResponse"];
+            maxCandidates: components["schemas"]["LadoRuleProposalRangeResponse"];
+            maxInputKiB: components["schemas"]["LadoRuleProposalRangeResponse"];
+            maxRunsPerDay: components["schemas"]["LadoRuleProposalRangeResponse"];
+            retireAfterDays: components["schemas"]["LadoRuleProposalRangeResponse"];
+            windowDays: components["schemas"]["LadoRuleProposalRangeResponse"];
+        };
+        LadoRuleProposalSettingsResponse: {
+            /** @description The scheduled runs are on; off by default. A run by hand works either way. */
+            enabled: boolean;
+            /**
+             * Format: date-time
+             * @description When the scheduled runs were first turned on; omitted until then.
+             */
+            enabledAt?: null | string;
+            /** @description Hours between two scheduled runs of one project. */
+            intervalHours: number;
+            /** @description The most rule drafts one run keeps. */
+            maxCandidates: number;
+            /** @description The most signals one run hands the agent, in KiB. */
+            maxInputKiB: number;
+            /** @description The most runs that called the agent in 24 hours, scheduled and by hand together. Each run makes at most 4 calls. */
+            maxRunsPerDay: number;
+            ranges: components["schemas"]["LadoRuleProposalSettingsRangesResponse"];
+            /** @description A user rule becomes a retire candidate when its latest version, the last signals about it and the first enabling are all older than this. */
+            retireAfterDays: number;
+            /** @description A run reads the PRs whose latest verification is this many days old or newer. */
+            windowDays: number;
+        };
+        LadoRuleRefutedCandidateResponse: {
+            key: string;
+            /**
+             * @description The critique that refuted it; omitted when the run refused it before the critiques.
+             * @enum {string}
+             */
+            lens?: "prevents" | "false_positive" | "checkable";
+            name: string;
+            /** @description The critique's reason, or without a lens one of duplicate_key, no_signals, unknown_signal, too_few_tasks, invalid_text, over_limit. */
+            reason: string;
         };
         LadoRuleResponse: {
             archived: boolean;
@@ -16804,6 +17075,10 @@ export interface components {
             /** @description Expo push token, e.g. ExponentPushToken[...]. Optional: omitted when the phone has no push token yet. */
             token?: string;
         };
+        RejectLadoRuleProposalRequest: {
+            /** @description Why; later runs see it, so they do not propose the same rule again. */
+            reason: string;
+        };
         ReleaseLadoAccountLimitRequest: {
             /** @description Why the limit no longer holds, such as the developer logging in to another account; 1 to 500 characters, kept in the audit log. */
             reason: string;
@@ -16964,6 +17239,10 @@ export interface components {
             repeatCount: number;
             sessionId: string;
             state?: string;
+        };
+        RequestLadoRuleProposalRunRequest: {
+            /** @description A LADO mode project. */
+            projectId: string;
         };
         ResolveCanvasCommentsRequest: {
             ids: string[];
@@ -18632,6 +18911,15 @@ export interface components {
              * @enum {null|string}
              */
             reviewStart?: "with_checks" | "after_checks" | null;
+        };
+        UpdateLadoRuleProposalSettingsRequest: {
+            enabled: boolean;
+            intervalHours: number;
+            maxCandidates: number;
+            maxInputKiB: number;
+            maxRunsPerDay: number;
+            retireAfterDays: number;
+            windowDays: number;
         };
         UpdateLadoRuleRequest: {
             /** @description Archive or unarchive the rule. */
@@ -34259,6 +34547,401 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    listLadoRuleProposals: {
+        parameters: {
+            query?: {
+                /** @description Only proposals in this state; all states without it. */
+                state?: "pending" | "approved" | "rejected" | "stale";
+                /** @description Only the proposals of this project; retire proposals are global and have none. Every project without it. */
+                projectId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoRuleProposalListResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    approveLadoRuleProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Rule proposal id. */
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveLadoRuleProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoRuleProposalResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    rejectLadoRuleProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Rule proposal id. */
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectLadoRuleProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoRuleProposalResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    listLadoRuleProposalRuns: {
+        parameters: {
+            query?: {
+                /** @description Only the runs over this project; every project without it. */
+                projectId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoRuleProposalRunListResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    requestLadoRuleProposalRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestLadoRuleProposalRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoRuleProposalRunResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoRuleProposalSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoRuleProposalSettingsResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    updateLadoRuleProposalSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLadoRuleProposalSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoRuleProposalSettingsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

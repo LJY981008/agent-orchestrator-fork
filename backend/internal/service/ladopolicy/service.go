@@ -30,6 +30,7 @@ const (
 	maxCategoryRunes    = 40
 	maxInstructionRunes = 8000
 	maxConflicts        = 20
+	maxRuleIDBytes      = 200
 )
 
 // Audit actors. A change through the API is "api", because nothing verifies
@@ -53,6 +54,9 @@ const (
 	actionBuiltinUpgraded  = "rule.builtin_upgraded"
 )
 
+// ruleSubjectKind is the subject kind of a rule's audit events.
+const ruleSubjectKind = "rule"
+
 // builtinPayload is the payload of a built-in rule's rule.created.
 const builtinPayload = `{"version":1,"builtin":true}`
 
@@ -74,6 +78,9 @@ type Store interface {
 	// LadoStageAgents reads one scope's stage settings: the global ones for
 	// domain.LadoStageGlobalScope, else the project's.
 	LadoStageAgents(ctx context.Context, projectID domain.ProjectID) (domain.LadoStageAgents, error)
+	// LatestLadoAuditEvent reads the subject's latest audit event, and false
+	// when it has none.
+	LatestLadoAuditEvent(ctx context.Context, subjectKind, subjectID string) (domain.LadoAuditEvent, bool, error)
 }
 
 // Projects reads AO's project registry.
@@ -244,18 +251,45 @@ type CreateInput struct {
 	On      bool
 	// DryRun shows the change without making it.
 	DryRun bool
+	// RuleID names the new rule; empty takes a new id. It must start with
+	// userRuleIDPrefix. A rule of that id that exists already is the result
+	// of an earlier try, so Create returns it unchanged (issue #125: a rule
+	// proposal's approval that failed after the rule was made retries).
+	RuleID domain.LadoRuleID
+	// ProposalID is the rule proposal the rule comes from, kept in the audit
+	// payload as "proposal"; empty for a rule the developer wrote.
+	ProposalID string
 }
 
+// userRuleIDPrefix starts every user rule's id; built-in ids do not.
+const userRuleIDPrefix = "lado-rule-"
+
 // Create adds a user rule as version 1. A dry run keeps nothing, so the
-// rule's id is not reserved.
+// rule's id is not reserved. With a RuleID that exists already, it returns
+// that rule before checking anything else, with no audit event and no
+// impact, even when the content or the scope would no longer pass.
 func (s *Service) Create(ctx context.Context, in CreateInput) (ChangeResult, error) {
+	id := domain.LadoRuleID(userRuleIDPrefix + s.deps.NewID())
+	if in.RuleID != "" {
+		if !strings.HasPrefix(string(in.RuleID), userRuleIDPrefix) || len(in.RuleID) > maxRuleIDBytes {
+			return ChangeResult{}, apierr.Invalid("LADO_RULE_ID_INVALID", "A rule id starts with "+userRuleIDPrefix+".", map[string]any{"rule": string(in.RuleID)})
+		}
+		existing, found, err := s.deps.Store.LadoRule(ctx, in.RuleID)
+		if err != nil {
+			return ChangeResult{}, s.loadFailed(err)
+		}
+		if found {
+			return ChangeResult{Rule: s.views(ctx, existing)[0], Impact: noImpact(), Applied: !in.DryRun}, nil
+		}
+		id = in.RuleID
+	}
 	rules, err := s.rules(ctx)
 	if err != nil {
 		return ChangeResult{}, err
 	}
 	now := s.now()
 	rule := domain.LadoRule{
-		ID:        domain.LadoRuleID("lado-rule-" + s.deps.NewID()),
+		ID:        id,
 		Global:    domain.LadoBindingOff,
 		Overrides: []domain.LadoRuleBinding{},
 		CreatedAt: now,
@@ -294,12 +328,12 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (ChangeResult, err
 	if in.DryRun {
 		return ChangeResult{Rule: s.views(ctx, rule)[0], Impact: impact}, nil
 	}
-	created, err := s.deps.Store.CreateLadoRule(ctx, rule, s.event(actorAPI, actionCreated, rule.ID, now, map[string]any{
+	created, err := s.deps.Store.CreateLadoRule(ctx, rule, s.event(actorAPI, actionCreated, rule.ID, now, withProposal(map[string]any{
 		"version": 1,
 		"scope":   in.Scope,
 		"scopeId": in.ScopeID,
 		"global":  rule.Global,
-	}))
+	}, in.ProposalID)))
 	if err != nil {
 		return ChangeResult{}, s.saveFailed(err)
 	}
@@ -322,6 +356,9 @@ type UpdateInput struct {
 	Archived *bool
 	// Reason goes into the audit log.
 	Reason string
+	// ProposalID is the rule proposal the change comes from, kept in the
+	// audit payload as "proposal"; empty for a change the developer made.
+	ProposalID string
 	// DryRun shows the change without making it; it needs no presence.
 	DryRun bool
 	// Presence returns the human-presence proof of the request for action
@@ -408,11 +445,11 @@ func (s *Service) Update(ctx context.Context, id domain.LadoRuleID, in UpdateInp
 	reason := strings.TrimSpace(in.Reason)
 	updated := rule
 	if versioned {
-		updated, err = s.deps.Store.AddLadoRuleVersion(ctx, after.Version, rule.Version.Number, nil, s.event(actorAPI, actionUpdated, id, now, map[string]any{
+		updated, err = s.deps.Store.AddLadoRuleVersion(ctx, after.Version, rule.Version.Number, nil, s.event(actorAPI, actionUpdated, id, now, withProposal(map[string]any{
 			"version": after.Version.Number,
 			"sha256":  after.Version.SHA256,
 			"reason":  reason,
-		}))
+		}, in.ProposalID)))
 		if err != nil {
 			return ChangeResult{}, s.versionFailed(err, in.BaseVersion)
 		}
@@ -422,15 +459,45 @@ func (s *Service) Update(ctx context.Context, id domain.LadoRuleID, in UpdateInp
 		if after.ArchivedAt.IsZero() {
 			action = actionUnarchived
 		}
-		updated, err = s.deps.Store.SetLadoRuleArchived(ctx, id, after.ArchivedAt, s.event(actorAPI, action, id, now, map[string]any{
+		updated, err = s.deps.Store.SetLadoRuleArchived(ctx, id, after.ArchivedAt, s.event(actorAPI, action, id, now, withProposal(map[string]any{
 			"version": updated.Version.Number,
 			"reason":  reason,
-		}))
+		}, in.ProposalID)))
 		if err != nil {
 			return ChangeResult{}, s.saveFailed(err)
 		}
 	}
 	return ChangeResult{Rule: s.views(ctx, updated)[0], Impact: impact, Applied: true}, nil
+}
+
+// withProposal adds the rule proposal a change comes from to its audit
+// payload; a change without one keeps the payload it always had.
+func withProposal(payload map[string]any, proposalID string) map[string]any {
+	if proposalID != "" {
+		payload["proposal"] = proposalID
+	}
+	return payload
+}
+
+// LastProposalID is the rule proposal the rule's latest audit event came
+// from, and empty when that event names none or the rule has no event
+// (issue #125: a retire proposal whose archive was made but whose approval
+// was not recorded finishes as approved instead of stale).
+func (s *Service) LastProposalID(ctx context.Context, id domain.LadoRuleID) (string, error) {
+	event, found, err := s.deps.Store.LatestLadoAuditEvent(ctx, ruleSubjectKind, string(id))
+	if err != nil {
+		return "", s.loadFailed(err)
+	}
+	if !found {
+		return "", nil
+	}
+	var payload struct {
+		Proposal string `json:"proposal"`
+	}
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return "", s.loadFailed(errors.Errorf("read the audit payload of rule %s: %w", id, err))
+	}
+	return payload.Proposal, nil
 }
 
 // changeCeiling sets the permission ceiling's mode. The change needs a
@@ -1288,7 +1355,7 @@ func (s *Service) newVersionID() domain.LadoRuleVersionID {
 func (s *Service) event(actor, action string, id domain.LadoRuleID, at time.Time, payload any) domain.LadoAuditEvent {
 	// Payloads hold strings, numbers and booleans, which always encode.
 	data, _ := json.Marshal(payload)
-	return domain.LadoAuditEvent{At: at, Actor: actor, Action: action, SubjectKind: "rule", SubjectID: string(id), Payload: data}
+	return domain.LadoAuditEvent{At: at, Actor: actor, Action: action, SubjectKind: ruleSubjectKind, SubjectID: string(id), Payload: data}
 }
 
 func (s *Service) now() time.Time {

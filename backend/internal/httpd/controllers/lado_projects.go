@@ -60,6 +60,10 @@ type LadoController struct {
 	StageAgents LadoStageAgentService
 	// ChatRetention cleans the parts of chats that only pile up (issue #110).
 	ChatRetention LadoChatRetentionService
+	// RuleProposals turns review comments and verification failures that
+	// repeat across tasks into rule proposals the developer decides (issue
+	// #125).
+	RuleProposals LadoRuleProposalService
 	// UpstreamSync is each project's upstream sync setting and periodic
 	// check (issue #136).
 	UpstreamSync LadoUpstreamSyncService
@@ -133,6 +137,7 @@ func (c *LadoController) Register(r chi.Router) {
 	c.registerDBChanges(r)
 	c.registerStageAgents(r)
 	c.registerChatRetention(r)
+	c.registerRuleProposals(r) // LADO fork: rule change proposals (issue #125)
 	c.registerUpstreamSync(r)
 	c.registerWorkspaceAssets(r)
 	c.registerAsks(r) // LADO fork: the Ask list (issue #129)

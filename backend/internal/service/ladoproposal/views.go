@@ -1,0 +1,111 @@
+package ladoproposal
+
+import (
+	"context"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
+)
+
+// List returns the proposals the filter matches, newest first, as the app
+// shows them. A pending add proposal carries what approving it would reach
+// in the project scope and in the global scope, from two dry runs of the
+// rule service; a pending retire proposal carries its archive's reach as
+// ImpactGlobal. A retire proposal of any state carries its target rule as
+// it is now and when signals about it were last seen. A dry run the rule
+// service refuses, such as for a project that was archived, leaves its
+// impact out and does not fail the list.
+func (s *Service) List(ctx context.Context, filter domain.LadoRuleProposalFilter) ([]domain.LadoRuleProposalView, error) {
+	proposals, err := s.deps.Store.ListLadoRuleProposals(ctx, filter)
+	if err != nil {
+		return nil, errors.Errorf("list the rule proposals: %w", err)
+	}
+	var (
+		rules map[domain.LadoRuleID]domain.LadoRule
+		hits  map[domain.LadoRuleID]domain.LadoRuleHit
+	)
+	for _, p := range proposals {
+		if p.Kind == domain.LadoRuleProposalRetire && rules == nil {
+			if rules, err = s.allRules(ctx); err != nil {
+				return nil, err
+			}
+			if hits, err = s.deps.Store.LadoRuleProposalHits(ctx); err != nil {
+				return nil, errors.Errorf("read the rule hits: %w", err)
+			}
+		}
+	}
+	views := make([]domain.LadoRuleProposalView, 0, len(proposals))
+	for _, p := range proposals {
+		view := domain.LadoRuleProposalView{LadoRuleProposal: p}
+		switch p.Kind {
+		case domain.LadoRuleProposalAdd:
+			if p.State == domain.LadoRuleProposalPending {
+				view.ImpactProject = s.addImpact(ctx, p, domain.LadoScopeProject)
+				view.ImpactGlobal = s.addImpact(ctx, p, domain.LadoScopeGlobal)
+			}
+		case domain.LadoRuleProposalRetire:
+			if rule, ok := rules[p.TargetRuleID]; ok {
+				view.TargetCurrentVersion = rule.Version.Number
+				view.TargetName = rule.Version.Content.Name
+				view.TargetInstruction = rule.Version.Content.Instruction
+			}
+			if hit, ok := hits[p.TargetRuleID]; ok && !hit.LastHitAt.IsZero() {
+				at := hit.LastHitAt
+				view.TargetLastHitAt = &at
+			}
+			if p.State == domain.LadoRuleProposalPending {
+				view.ImpactGlobal = s.retireImpact(ctx, p)
+			}
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}
+
+// addImpact is what approving an add proposal unchanged in scope would reach,
+// or nil when the rule service refuses the dry run.
+func (s *Service) addImpact(ctx context.Context, p domain.LadoRuleProposal, scope domain.LadoRuleScope) *domain.LadoRuleProposalImpact {
+	in, _, err := addInput(p, domain.LadoRuleProposalApproval{Scope: scope})
+	if err != nil {
+		s.deps.Log.Warn("lado rule proposal impact", "proposal", p.ID, "scope", scope, "err", err)
+		return nil
+	}
+	// A dry run without the rule id: the rule a retried approval made would
+	// return without its impact.
+	in.RuleID, in.DryRun = "", true
+	result, err := s.deps.Rules.Create(ctx, in)
+	if err != nil {
+		s.deps.Log.Warn("lado rule proposal impact", "proposal", p.ID, "scope", scope, "err", err)
+		return nil
+	}
+	return impactOf(result.Impact)
+}
+
+// retireImpact is what approving a retire proposal would reach, or nil when
+// the rule service refuses the dry run, as it does for a target that changed.
+func (s *Service) retireImpact(ctx context.Context, p domain.LadoRuleProposal) *domain.LadoRuleProposalImpact {
+	archived := true
+	result, err := s.deps.Rules.Update(ctx, p.TargetRuleID, ladopolicy.UpdateInput{
+		BaseVersion: p.TargetVersion, Archived: &archived, DryRun: true,
+	})
+	if err != nil {
+		s.deps.Log.Debug("lado rule proposal impact", "proposal", p.ID, "err", err)
+		return nil
+	}
+	return impactOf(result.Impact)
+}
+
+func impactOf(impact ladopolicy.Impact) *domain.LadoRuleProposalImpact {
+	out := &domain.LadoRuleProposalImpact{
+		Projects: make([]domain.LadoRuleImpactProject, 0, len(impact.Projects)),
+		Tasks:    make([]domain.LadoRuleImpactTask, 0, len(impact.Tasks)),
+	}
+	for _, p := range impact.Projects {
+		out.Projects = append(out.Projects, domain.LadoRuleImpactProject{ID: p.ID, Name: p.Name})
+	}
+	for _, t := range impact.Tasks {
+		out.Tasks = append(out.Tasks, domain.LadoRuleImpactTask{ID: t.ID, ProjectID: t.ProjectID, Title: t.Title, IssueRef: t.IssueRef})
+	}
+	return out
+}

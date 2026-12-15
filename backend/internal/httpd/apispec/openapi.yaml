@@ -11745,6 +11745,323 @@ paths:
         outside the approved plan, sends it as LADO and records the relay
       tags:
       - lado
+  /api/v1/lado/rule-proposals:
+    get:
+      operationId: listLadoRuleProposals
+      parameters:
+      - description: Only proposals in this state; all states without it.
+        in: query
+        name: state
+        schema:
+          description: Only proposals in this state; all states without it.
+          enum:
+          - pending
+          - approved
+          - rejected
+          - stale
+          type: string
+      - description: Only the proposals of this project; retire proposals are global
+          and have none. Every project without it.
+        in: query
+        name: projectId
+        schema:
+          description: Only the proposals of this project; retire proposals are global
+            and have none. Every project without it.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoRuleProposalListResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: List rule proposals newest first, at most 200; a pending proposal carries
+        what approving it would reach, read again
+      tags:
+      - lado
+  /api/v1/lado/rule-proposals/{proposalId}/approve:
+    post:
+      operationId: approveLadoRuleProposal
+      parameters:
+      - description: Rule proposal id.
+        in: path
+        name: proposalId
+        required: true
+        schema:
+          description: Rule proposal id.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveLadoRuleProposalRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoRuleProposalResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Approve a pending rule proposal, with the developer''s changes: an
+        add proposal creates a prompt rule in the chosen scope, a retire proposal
+        archives its target rule. 404 LADO_RULE_PROPOSAL_NOT_FOUND, 409 LADO_RULE_PROPOSAL_DECIDED,
+        409 LADO_RULE_PROPOSAL_STALE (the target rule changed), and the rule service''s
+        errors such as 409 LADO_RULE_CHANGED'
+      tags:
+      - lado
+  /api/v1/lado/rule-proposals/{proposalId}/reject:
+    post:
+      operationId: rejectLadoRuleProposal
+      parameters:
+      - description: Rule proposal id.
+        in: path
+        name: proposalId
+        required: true
+        schema:
+          description: Rule proposal id.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectLadoRuleProposalRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoRuleProposalResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Reject a pending rule proposal with a reason; later runs do not propose
+        its key again. 404 LADO_RULE_PROPOSAL_NOT_FOUND, 409 LADO_RULE_PROPOSAL_DECIDED
+      tags:
+      - lado
+  /api/v1/lado/rule-proposals/runs:
+    get:
+      operationId: listLadoRuleProposalRuns
+      parameters:
+      - description: Only the runs over this project; every project without it.
+        in: query
+        name: projectId
+        schema:
+          description: Only the runs over this project; every project without it.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoRuleProposalRunListResponse'
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: List rule proposal runs newest first, at most 200, with the candidates
+        each dropped and why
+      tags:
+      - lado
+    post:
+      operationId: requestLadoRuleProposalRun
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestLadoRuleProposalRunRequest'
+        required: true
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoRuleProposalRunResponse'
+          description: Accepted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Start a rule proposal run over one LADO project now, scheduled runs
+        on or off, and answer it running; a running run of the project is answered
+        instead. 409 LADO_RULE_PROPOSAL_LIMIT when the runs of 24 hours reached maxRunsPerDay
+      tags:
+      - lado
+  /api/v1/lado/rule-proposals/settings:
+    get:
+      operationId: getLadoRuleProposalSettings
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoRuleProposalSettingsResponse'
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Get the settings of rule proposal runs: the scheduled runs (off by
+        default), their interval, window and limits, with the ranges'
+      tags:
+      - lado
+    put:
+      operationId: updateLadoRuleProposalSettings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLadoRuleProposalSettingsRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoRuleProposalSettingsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Replace the settings of rule proposal runs; a value out of range is
+        400 LADO_RULE_PROPOSAL_SETTINGS_INVALID
+      tags:
+      - lado
   /api/v1/lado/rules:
     get:
       operationId: listLadoRules
@@ -29692,6 +30009,25 @@ components:
       required:
       - sha256
       type: object
+    ApproveLadoRuleProposalRequest:
+      properties:
+        category:
+          maxLength: 40
+          type: string
+        instruction:
+          maxLength: 2000
+          type: string
+        name:
+          maxLength: 120
+          type: string
+        scope:
+          description: project starts the rule in the proposal's project only; global
+            everywhere.
+          enum:
+          - project
+          - global
+          type: string
+      type: object
     ArchiveLadoKnowledgeNoteRequest:
       properties:
         baseRevision:
@@ -41746,6 +42082,29 @@ components:
       - applied
       - impact
       type: object
+    LadoRuleCritiqueResponse:
+      properties:
+        lens:
+          description: 'prevents: would the rule have stopped the cited mistakes;
+            false_positive: would it flag ordinary changes; checkable: does a diff
+            show it was kept, and is it new.'
+          enum:
+          - prevents
+          - false_positive
+          - checkable
+          type: string
+        reason:
+          type: string
+        verdict:
+          enum:
+          - hold
+          - refute
+          type: string
+      required:
+      - lens
+      - verdict
+      - reason
+      type: object
     LadoRuleDetailResponse:
       properties:
         rule:
@@ -41757,6 +42116,44 @@ components:
       required:
       - rule
       - versions
+      type: object
+    LadoRuleEvidenceResponse:
+      properties:
+        excerpt:
+          description: The comment or failure text, at most 600 characters.
+          type: string
+        file:
+          description: The file an inline review comment sits on.
+          type: string
+        kind:
+          enum:
+          - review_comment
+          - verify_failure
+          type: string
+        line:
+          type: integer
+        prUrl:
+          type: string
+        signalKey:
+          description: review:<prUrl>#<commentId> or verify:<prUrl>:<kind>:<name>.
+          type: string
+        taskId:
+          type: string
+        url:
+          description: The review comment's link; omitted for a verification failure.
+          type: string
+        verifyKind:
+          description: A failure's verification item kind, such as commands or required_checks.
+          type: string
+        verifyName:
+          description: A failure's check, command or code.
+          type: string
+      required:
+      - kind
+      - signalKey
+      - taskId
+      - prUrl
+      - excerpt
       type: object
     LadoRuleImpactResponse:
       properties:
@@ -41819,6 +42216,320 @@ components:
           type: array
       required:
       - globs
+      type: object
+    LadoRuleProposalListResponse:
+      properties:
+        proposals:
+          items:
+            $ref: '#/components/schemas/LadoRuleProposalResponse'
+          type: array
+      required:
+      - proposals
+      type: object
+    LadoRuleProposalRangeResponse:
+      properties:
+        max:
+          type: integer
+        min:
+          type: integer
+      required:
+      - min
+      - max
+      type: object
+    LadoRuleProposalResponse:
+      properties:
+        category:
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        critiques:
+          items:
+            $ref: '#/components/schemas/LadoRuleCritiqueResponse'
+          type: array
+        decidedActor:
+          type: string
+        decidedAt:
+          format: date-time
+          type:
+          - "null"
+          - string
+        decisionReason:
+          description: The developer's reason for a rejection.
+          type: string
+        enforcement:
+          description: A proposed rule is advice in the workers' instructions.
+          enum:
+          - prompt
+          type: string
+        evidence:
+          items:
+            $ref: '#/components/schemas/LadoRuleEvidenceResponse'
+          type: array
+        id:
+          type: string
+        impactGlobal:
+          $ref: '#/components/schemas/LadoRuleImpactResponse'
+          description: A pending add proposal approved in the global scope, or a pending
+            retire proposal approved, would reach this.
+        impactProject:
+          $ref: '#/components/schemas/LadoRuleImpactResponse'
+          description: A pending add proposal approved in the project scope would
+            reach this.
+        instruction:
+          description: The rule's text for workers; the target rule's text for a retire
+            proposal.
+          type: string
+        key:
+          description: Names the rule the proposal is about; a rejected key is not
+            proposed again.
+          type: string
+        kind:
+          description: 'add: approving creates a prompt rule; retire: approving archives
+            the target rule.'
+          enum:
+          - add
+          - retire
+          type: string
+        name:
+          type: string
+        projectId:
+          description: The project the evidence came from; empty for a retire proposal,
+            which is global.
+          type: string
+        relatedRules:
+          description: Existing rules the proposal relates to.
+          items:
+            type: string
+          type: array
+        ruleId:
+          description: The rule an approval created or archived.
+          type: string
+        runId:
+          description: The run that made the proposal; omitted for a retire proposal.
+          type: string
+        scope:
+          description: 'Where approving starts the rule: project forces it on in scopeId''s
+            project, global turns it on everywhere. The developer may change it when
+            approving.'
+          enum:
+          - project
+          - global
+          type: string
+        scopeId:
+          type: string
+        state:
+          description: 'Only a pending proposal can be decided. stale: the target
+            rule of a retire proposal changed.'
+          enum:
+          - pending
+          - approved
+          - rejected
+          - stale
+          type: string
+        targetCurrentVersion:
+          description: A retire proposal's target rule's version now; omitted when
+            the rule is gone.
+          type: integer
+        targetInstruction:
+          type: string
+        targetLastHitAt:
+          description: When a run last saw signals about the target rule; omitted
+            when never.
+          format: date-time
+          type:
+          - "null"
+          - string
+        targetName:
+          type: string
+        targetRuleId:
+          description: The rule a retire proposal archives.
+          type: string
+        targetVersion:
+          description: The target rule's version the retire proposal was made from.
+          type: integer
+      required:
+      - id
+      - projectId
+      - kind
+      - state
+      - key
+      - scope
+      - scopeId
+      - name
+      - category
+      - instruction
+      - enforcement
+      - evidence
+      - critiques
+      - relatedRules
+      - createdAt
+      type: object
+    LadoRuleProposalRunListResponse:
+      properties:
+        runs:
+          items:
+            $ref: '#/components/schemas/LadoRuleProposalRunResponse'
+          type: array
+      required:
+      - runs
+      type: object
+    LadoRuleProposalRunResponse:
+      properties:
+        calls:
+          description: Agent calls, at most 4.
+          type: integer
+        candidates:
+          type: integer
+        error:
+          description: Why a failed run failed.
+          type: string
+        finishedAt:
+          description: Omitted while running.
+          format: date-time
+          type:
+          - "null"
+          - string
+        id:
+          type: string
+        projectId:
+          type: string
+        proposed:
+          type: integer
+        prs:
+          type: integer
+        reason:
+          description: 'too_few_prs: no signal repeats in two different tasks; no_new_signals:
+            a scheduled run found the signals of the last judged run; agent_unsupported:
+            the plan stage''s agent is neither Claude Code nor Codex; interrupted:
+            the daemon stopped during the run.'
+          type: string
+        refuted:
+          items:
+            $ref: '#/components/schemas/LadoRuleRefutedCandidateResponse'
+          type: array
+        signals:
+          description: Signals read, without those earlier proposals cite.
+          type: integer
+        startedAt:
+          format: date-time
+          type: string
+        state:
+          description: Read again while running.
+          enum:
+          - running
+          - done
+          - nothing_to_do
+          - failed
+          type: string
+        trigger:
+          enum:
+          - schedule
+          - manual
+          type: string
+      required:
+      - id
+      - projectId
+      - trigger
+      - state
+      - calls
+      - signals
+      - prs
+      - candidates
+      - proposed
+      - refuted
+      - startedAt
+      type: object
+    LadoRuleProposalSettingsRangesResponse:
+      properties:
+        intervalHours:
+          $ref: '#/components/schemas/LadoRuleProposalRangeResponse'
+        maxCandidates:
+          $ref: '#/components/schemas/LadoRuleProposalRangeResponse'
+        maxInputKiB:
+          $ref: '#/components/schemas/LadoRuleProposalRangeResponse'
+        maxRunsPerDay:
+          $ref: '#/components/schemas/LadoRuleProposalRangeResponse'
+        retireAfterDays:
+          $ref: '#/components/schemas/LadoRuleProposalRangeResponse'
+        windowDays:
+          $ref: '#/components/schemas/LadoRuleProposalRangeResponse'
+      required:
+      - intervalHours
+      - windowDays
+      - maxCandidates
+      - maxInputKiB
+      - maxRunsPerDay
+      - retireAfterDays
+      type: object
+    LadoRuleProposalSettingsResponse:
+      properties:
+        enabled:
+          description: The scheduled runs are on; off by default. A run by hand works
+            either way.
+          type: boolean
+        enabledAt:
+          description: When the scheduled runs were first turned on; omitted until
+            then.
+          format: date-time
+          type:
+          - "null"
+          - string
+        intervalHours:
+          description: Hours between two scheduled runs of one project.
+          type: integer
+        maxCandidates:
+          description: The most rule drafts one run keeps.
+          type: integer
+        maxInputKiB:
+          description: The most signals one run hands the agent, in KiB.
+          type: integer
+        maxRunsPerDay:
+          description: The most runs that called the agent in 24 hours, scheduled
+            and by hand together. Each run makes at most 4 calls.
+          type: integer
+        ranges:
+          $ref: '#/components/schemas/LadoRuleProposalSettingsRangesResponse'
+        retireAfterDays:
+          description: A user rule becomes a retire candidate when its latest version,
+            the last signals about it and the first enabling are all older than this.
+          type: integer
+        windowDays:
+          description: A run reads the PRs whose latest verification is this many
+            days old or newer.
+          type: integer
+      required:
+      - enabled
+      - intervalHours
+      - windowDays
+      - maxCandidates
+      - maxInputKiB
+      - maxRunsPerDay
+      - retireAfterDays
+      - ranges
+      type: object
+    LadoRuleRefutedCandidateResponse:
+      properties:
+        key:
+          type: string
+        lens:
+          description: The critique that refuted it; omitted when the run refused
+            it before the critiques.
+          enum:
+          - prevents
+          - false_positive
+          - checkable
+          type: string
+        name:
+          type: string
+        reason:
+          description: The critique's reason, or without a lens one of duplicate_key,
+            no_signals, unknown_signal, too_few_tasks, invalid_text, over_limit.
+          type: string
+      required:
+      - key
+      - name
+      - reason
       type: object
     LadoRuleResponse:
       properties:
@@ -47507,6 +48218,16 @@ components:
             when the phone has no push token yet.'
           type: string
       type: object
+    RejectLadoRuleProposalRequest:
+      properties:
+        reason:
+          description: Why; later runs see it, so they do not propose the same rule
+            again.
+          maxLength: 500
+          type: string
+      required:
+      - reason
+      type: object
     ReleaseLadoAccountLimitRequest:
       properties:
         reason:
@@ -47889,6 +48610,15 @@ components:
       - projectId
       - createdAt
       - repeatCount
+      type: object
+    RequestLadoRuleProposalRunRequest:
+      properties:
+        projectId:
+          description: A LADO mode project.
+          minLength: 1
+          type: string
+      required:
+      - projectId
       type: object
     ResolveCanvasCommentsRequest:
       properties:
@@ -52203,6 +52933,43 @@ components:
           type:
           - "null"
           - string
+      type: object
+    UpdateLadoRuleProposalSettingsRequest:
+      properties:
+        enabled:
+          type: boolean
+        intervalHours:
+          maximum: 720
+          minimum: 24
+          type: integer
+        maxCandidates:
+          maximum: 10
+          minimum: 1
+          type: integer
+        maxInputKiB:
+          maximum: 128
+          minimum: 8
+          type: integer
+        maxRunsPerDay:
+          maximum: 50
+          minimum: 1
+          type: integer
+        retireAfterDays:
+          maximum: 365
+          minimum: 30
+          type: integer
+        windowDays:
+          maximum: 180
+          minimum: 7
+          type: integer
+      required:
+      - enabled
+      - intervalHours
+      - windowDays
+      - maxCandidates
+      - maxInputKiB
+      - maxRunsPerDay
+      - retireAfterDays
       type: object
     UpdateLadoRuleRequest:
       properties:

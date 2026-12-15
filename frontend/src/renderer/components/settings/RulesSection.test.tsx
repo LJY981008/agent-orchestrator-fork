@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aoBridge } from "../../lib/bridge";
 import * as lado from "../../lib/lado";
+import * as ladoRuleProposals from "../../lib/lado-rule-proposals";
 import { RulesSection } from "./RulesSection";
 
 vi.mock("../../lib/lado", async (original) => ({
@@ -15,6 +16,34 @@ vi.mock("../../lib/lado", async (original) => ({
 	setLadoBinding: vi.fn(),
 	deleteLadoRule: vi.fn(),
 }));
+
+// The rule proposal cards at the top of the page (issue #125); their own
+// suite is LadoRuleProposals.test.tsx.
+vi.mock("../../lib/lado-rule-proposals", async (original) => ({
+	...(await original<typeof import("../../lib/lado-rule-proposals")>()),
+	fetchLadoRuleProposals: vi.fn(),
+	fetchLadoRuleProposalRuns: vi.fn(),
+	fetchLadoRuleProposalSettings: vi.fn(),
+}));
+vi.mock("../../hooks/useWorkspaceQuery", () => ({ useWorkspaceQuery: () => ({ data: [] }) }));
+
+const proposalSettings: ladoRuleProposals.LadoRuleProposalSettingsState = {
+	enabled: false,
+	intervalHours: 168,
+	windowDays: 60,
+	maxCandidates: 3,
+	maxInputKiB: 48,
+	maxRunsPerDay: 5,
+	retireAfterDays: 120,
+	ranges: {
+		intervalHours: { min: 24, max: 720 },
+		windowDays: { min: 7, max: 180 },
+		maxCandidates: { min: 1, max: 10 },
+		maxInputKiB: { min: 8, max: 128 },
+		maxRunsPerDay: { min: 1, max: 50 },
+		retireAfterDays: { min: 30, max: 365 },
+	},
+};
 
 function rule(fields: Partial<lado.LadoRule> & Pick<lado.LadoRule, "id" | "name">): lado.LadoRule {
 	return {
@@ -122,11 +151,27 @@ describe("RulesSection", () => {
 	beforeEach(() => {
 		vi.resetAllMocks();
 		vi.mocked(lado.fetchLadoRules).mockResolvedValue([planApproval, ceiling, korean, review]);
+		vi.mocked(ladoRuleProposals.fetchLadoRuleProposals).mockResolvedValue([]);
+		vi.mocked(ladoRuleProposals.fetchLadoRuleProposalRuns).mockResolvedValue([]);
+		vi.mocked(ladoRuleProposals.fetchLadoRuleProposalSettings).mockResolvedValue(proposalSettings);
 	});
 
 	afterEach(() => {
 		cleanup();
 		vi.restoreAllMocks();
+	});
+
+	it("puts the rule proposals and their run settings above the protected rules (issue #125)", async () => {
+		renderSection();
+
+		await findRow(planApproval.id);
+		const proposals = screen.getByTestId("lado-rule-proposals");
+		const settings = screen.getByTestId("lado-rule-proposal-settings");
+		const protectedCard = screen.getByRole("heading", { name: "Protected rules" }).closest("section")!;
+		expect(proposals.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(settings.compareDocumentPosition(protectedCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(await within(proposals).findByText("No proposals are waiting.")).toBeInTheDocument();
+		expect(await within(settings).findByRole("switch", { name: "Scheduled runs" })).not.toBeChecked();
 	});
 
 	it("lists protected rules as always on", async () => {

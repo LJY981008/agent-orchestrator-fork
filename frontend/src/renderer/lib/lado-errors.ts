@@ -160,6 +160,14 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_CHAT_RETENTION_COMPACT_DISK_LOW: "lado.error.chatRetentionCompactDiskLow",
 	LADO_CHAT_RETENTION_LOAD_FAILED: "lado.error.internal",
 	LADO_CHAT_RETENTION_SAVE_FAILED: "lado.error.internal",
+	// Rule change proposals (issue #125). An approval also answers the rule
+	// service's own codes, such as LADO_RULE_CHANGED, mapped above.
+	LADO_RULE_PROPOSAL_NOT_FOUND: "lado.error.ruleProposalNotFound",
+	LADO_RULE_PROPOSAL_DECIDED: "lado.error.ruleProposalDecided",
+	LADO_RULE_PROPOSAL_STALE: "lado.error.ruleProposalStale",
+	LADO_RULE_PROPOSAL_INVALID: "lado.error.ruleProposalInvalid",
+	LADO_RULE_PROPOSAL_LIMIT: "lado.error.ruleProposalLimit",
+	LADO_RULE_PROPOSAL_SETTINGS_INVALID: "lado.error.ruleProposalSettingsInvalid",
 	// A project's upstream sync (issue #136); its settings card names the
 	// refused field of LADO_UPSTREAM_SYNC_INVALID itself.
 	LADO_UPSTREAM_SYNC_INVALID: "lado.error.upstreamSyncInvalid",
