@@ -212,7 +212,7 @@ func TestLadoAPI_ApproveBundleNeedsPresence(t *testing.T) {
 		t.Fatalf("a proof over another body = %d %s", status, out)
 	}
 	// A proof for another bundle does not approve this one.
-	req, err := http.NewRequest("POST", srv.URL+path, strings.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
