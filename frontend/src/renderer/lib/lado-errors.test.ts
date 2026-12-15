@@ -1069,3 +1069,25 @@ describe("LADO approvals that ignore the issue's changes (issue #134)", () => {
 		);
 	});
 });
+
+describe("LADO rule proposal errors (issue #125)", () => {
+	it("words every refusal in each language", () => {
+		const daemon = "The daemon's English text";
+		for (const locale of APP_LOCALES) {
+			const t = createFullAppI18n(locale).t;
+			for (const code of ["NOT_FOUND", "DECIDED", "STALE", "INVALID", "LIMIT", "SETTINGS_INVALID"]) {
+				const text = ladoErrorText(t, new LadoApiError(daemon, `LADO_RULE_PROPOSAL_${code}`));
+				expect(text, `${locale} ${code}`).not.toBe(daemon);
+				expect(text, `${locale} ${code}`).not.toMatch(/^lado\.|{{|}}/);
+			}
+		}
+		const ko = createFullAppI18n("ko").t;
+		expect(ladoErrorText(ko, new LadoApiError(daemon, "LADO_RULE_PROPOSAL_STALE"))).toBe(
+			"제안을 만든 뒤 대상 규칙이 바뀌어 더 이상 승인할 수 없습니다.",
+		);
+		const en = createFullAppI18n("en").t;
+		expect(ladoErrorText(en, new LadoApiError(daemon, "LADO_RULE_PROPOSAL_LIMIT"))).toBe(
+			"Today's limit of rule proposal runs is reached. Try again later, or raise Runs per day.",
+		);
+	});
+});
