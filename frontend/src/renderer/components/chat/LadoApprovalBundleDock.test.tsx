@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiClient } from "../../lib/api-client";
 import { aoBridge } from "../../lib/bridge";
@@ -46,7 +46,7 @@ function renderDock(bundles: LadoBundle[] = [bundle()]) {
 			<LadoApprovalBundleDock sessionId="demo-orchestrator-1" />
 		</QueryClientProvider>,
 	);
-	return { ...view, get };
+	return { ...view, get, client };
 }
 
 function approveBundleSpy(result: unknown) {
@@ -116,6 +116,29 @@ describe("LadoApprovalBundleDock", () => {
 		);
 		expect(await screen.findByText("Approved 1 plans. Each starts after the tasks it waits for merge.")).toBeInTheDocument();
 		expect(document.querySelector("[data-lado-bundle]")).toHaveAttribute("data-state", "approved");
+	});
+
+	it("leaves out a kept plan that a poll shows can no longer be approved", async () => {
+		const approve = approveBundleSpy({ status: "approved", approval: { bundle: bundle({ state: "approved" }), approvals: [] } });
+		const { get, client } = renderDock();
+		await screen.findByText("#D Task D");
+		// A change makes a draft that keeps #A.
+		fireEvent.click(within(row("rev-D")).getByRole("button", { name: "Move to an earlier stage" }));
+		expect(screen.getByRole("button", { name: "Approve (2)" })).toBeEnabled();
+		// Then #A gets a newer plan: it is left out, so the rest can still be approved.
+		const stale = bundle();
+		stale.items[0] = { ...stale.items[0], current: false };
+		get.mockResolvedValue({ data: { bundles: [stale] } } as never);
+		await act(() => client.invalidateQueries());
+		await within(row("rev-A")).findByText("A newer plan exists");
+		const a = within(row("rev-A")).getByRole("checkbox", { name: "Include #A Task A" });
+		expect(a).not.toBeChecked();
+		expect(a).toBeDisabled();
+		expect(within(row("rev-D")).getByText("Starts after #9 merge")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Approve (1)" }));
+		await waitFor(() =>
+			expect(approve).toHaveBeenCalledWith({ bundleId: "lado-bundle-1", items: [{ revisionId: "rev-D", stage: 1 }], dropWaits: [] }),
+		);
 	});
 
 	it("moves a plan to another stage", async () => {

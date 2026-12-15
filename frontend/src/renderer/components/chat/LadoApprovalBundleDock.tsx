@@ -38,7 +38,7 @@ export function LadoApprovalBundleDock({ sessionId }: { sessionId: string }) {
 	const bundle = openLadoBundle(query.data);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [approved, setApproved] = useState<{ bundleId: string; count: number } | null>(null);
-	const choice: LadoBundleChoice = bundle && draft?.bundleId === bundle.id ? draft : bundle ? ladoBundleDefaultChoice(bundle) : { items: [], dropWaits: [] };
+	const stored: LadoBundleChoice = bundle && draft?.bundleId === bundle.id ? draft : bundle ? ladoBundleDefaultChoice(bundle) : { items: [], dropWaits: [] };
 	const refresh = () => {
 		void queryClient.invalidateQueries({ queryKey: ladoBundlesQueryKey(sessionId) });
 		void queryClient.invalidateQueries({ queryKey: ladoQueryRoot });
@@ -74,6 +74,12 @@ export function LadoApprovalBundleDock({ sessionId }: { sessionId: string }) {
 	}
 	if (!bundle) return null;
 
+	// An item the draft kept that a poll shows no longer current or approvable
+	// (a newer revision, a separate approval) is left out: its checkbox is
+	// disabled, so it could not be unchecked, and sending it would refuse the
+	// whole bundle. Later stages keep waiting for it, as for any item left out.
+	const usable = new Set(bundle.items.filter((item) => item.current && item.approvable).map((item) => item.revisionId));
+	const choice: LadoBundleChoice = { ...stored, items: stored.items.filter((one) => usable.has(one.revisionId)) };
 	const update = (next: LadoBundleChoice) => setDraft({ bundleId: bundle.id, ...next });
 	const stageOf = (item: LadoBundleItem) => choice.items.find((one) => one.revisionId === item.revisionId)?.stage;
 	const maxStage = Math.max(bundle.items.length, ...bundle.items.map((item) => item.stage));
@@ -111,7 +117,6 @@ export function LadoApprovalBundleDock({ sessionId }: { sessionId: string }) {
 				{rows.map((item) => {
 					const stage = stageOf(item);
 					const included = stage !== undefined;
-					const usable = item.current && item.approvable;
 					const name = `${label(item.taskId)} ${item.title ?? ""}`.trim();
 					const itemWaits = waits.get(item.revisionId) ?? [];
 					return (
@@ -119,7 +124,7 @@ export function LadoApprovalBundleDock({ sessionId }: { sessionId: string }) {
 							<div className="flex min-w-0 items-center gap-2">
 								<Checkbox
 									checked={included}
-									disabled={!usable || busy}
+									disabled={!usable.has(item.revisionId) || busy}
 									aria-label={t("lado.bundle.include", { task: name })}
 									onCheckedChange={(checked) => toggle(item, checked === true)}
 								/>
