@@ -1,5 +1,6 @@
 // LADO fork: Settings → Rules (docs/LJY-PRD/HARNESS.md §12 and §14, PRD §6
-// Rules manager). Protected rules are always on; only the permission
+// Rules manager). The rule proposals (issue #125) and their run settings lead
+// the page. Protected rules are always on; only the permission
 // ceiling's mode and the protected paths change, through the desktop app's
 // confirmation. Every other rule is turned
 // on or off for all LADO projects here, edited, archived or deleted, and a
@@ -19,6 +20,8 @@ import { LadoRuleEditorDialog } from "../lado/LadoRuleEditorDialog";
 import { LadoRuleHistoryDialog } from "../lado/LadoRuleHistoryDialog";
 import { LadoProtectedPathsDialog } from "../lado/LadoProtectedPathsDialog";
 import { LadoRuleImpactDialog } from "../lado/LadoRuleImpactDialog";
+import { LadoRuleProposalSettings } from "../lado/LadoRuleProposalSettings";
+import { LadoRuleProposals } from "../lado/LadoRuleProposals";
 import { ladoCategoryKey, ladoCategoryLabel, LadoProtectedRuleRow, LadoRuleRow, type LadoRuleRowActions } from "../lado/LadoRuleRows";
 import { Button } from "../ui/button";
 import { SettingsSearch } from "./SettingsSearch";
@@ -139,6 +142,14 @@ export function RulesSection({ titleHidden }: { titleHidden?: boolean }) {
 					/>
 				}
 			>
+				{/* The rule proposals (issue #125) come first: what waits for the
+				    developer's decision, then how the runs that make them are set. */}
+				<SettingsPageTitleContext.Provider value={null}>
+					<div className="flex w-full flex-col gap-(--size-settings-section-gap) pb-(--size-settings-section-gap)">
+						<LadoRuleProposals rules={all} />
+						<LadoRuleProposalSettings />
+					</div>
+				</SettingsPageTitleContext.Provider>
 				{rules.isPending ? (
 					<p className="px-(--settings-row-inset) text-sm text-settings-muted" role="status">
 						{t("common.loading")}
