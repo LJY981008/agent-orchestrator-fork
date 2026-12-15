@@ -79,19 +79,6 @@ func (m *Manager) applyLadoLaunchEnv(ctx context.Context, rec domain.SessionReco
 	}
 }
 
-// applyLadoCodexLaunchEnv puts LADO's launch values on a Codex start, which
-// gets no config home. Launch values never fail a launch.
-func (m *Manager) applyLadoCodexLaunchEnv(ctx context.Context, id domain.SessionID, env map[string]string) {
-	if m.ladoLaunchValues == nil || env == nil {
-		return
-	}
-	rec, err := m.getRecord(ctx, id)
-	if err != nil {
-		return
-	}
-	m.applyLadoLaunchEnv(ctx, rec, domain.HarnessCodex, env)
-}
-
 // isAgentFor reports whether agent is the adapter AO resolves for harness.
 func (m *Manager) isAgentFor(agent ports.Agent, harness domain.AgentHarness) bool {
 	if m.agents == nil || agent == nil {
