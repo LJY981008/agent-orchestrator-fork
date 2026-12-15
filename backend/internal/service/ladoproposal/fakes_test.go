@@ -29,6 +29,9 @@ type fakeStore struct {
 	nextID    int
 	// insertErr, when set, may refuse an insert before the store checks it.
 	insertErr func(p domain.LadoRuleProposal) error
+	// transitionErr, when set, may refuse a transition before the store
+	// checks it, as a write that failed would.
+	transitionErr func(t domain.LadoRuleProposalTransition) error
 }
 
 func newFakeStore() *fakeStore {
@@ -127,6 +130,11 @@ func (f *fakeStore) ListLadoRuleProposals(_ context.Context, filter domain.LadoR
 func (f *fakeStore) TransitionLadoRuleProposal(_ context.Context, t domain.LadoRuleProposalTransition) (domain.LadoRuleProposal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.transitionErr != nil {
+		if err := f.transitionErr(t); err != nil {
+			return domain.LadoRuleProposal{}, err
+		}
+	}
 	for i, p := range f.proposals {
 		if p.ID != t.ID {
 			continue
@@ -297,10 +305,55 @@ type fakeRules struct {
 	proposals map[domain.LadoRuleID]string
 	creates   []ladopolicy.CreateInput
 	updates   []ladopolicy.UpdateInput
+	// projects are the LADO projects a global change reaches; a project
+	// change reaches its project. Each reached project has one task.
+	projects []domain.ProjectID
+	// createErr, when set, may refuse a new rule after the check for an
+	// existing RuleID, as the real service's content and scope checks do.
+	createErr func(in ladopolicy.CreateInput) error
 }
 
 func newFakeRules(rules ...domain.LadoRule) *fakeRules {
 	return &fakeRules{rules: rules, versions: map[domain.LadoRuleID][]domain.LadoRuleVersion{}, proposals: map[domain.LadoRuleID]string{}}
+}
+
+// impact is what a change in the scope reaches.
+func (f *fakeRules) impact(scope domain.LadoRuleScope, scopeID string) ladopolicy.Impact {
+	projects := f.projects
+	if scope != domain.LadoScopeGlobal {
+		projects = []domain.ProjectID{domain.ProjectID(scopeID)}
+	}
+	impact := ladopolicy.Impact{Projects: []ladopolicy.ImpactProject{}, Tasks: []ladopolicy.ImpactTask{}}
+	for _, p := range projects {
+		impact.Projects = append(impact.Projects, ladopolicy.ImpactProject{ID: p, Name: "name of " + string(p)})
+		impact.Tasks = append(impact.Tasks, ladopolicy.ImpactTask{ID: domain.LadoTaskID("task-of-" + p), ProjectID: p, Title: "title"})
+	}
+	return impact
+}
+
+// get returns a rule as it is now.
+func (f *fakeRules) get(id domain.LadoRuleID) (domain.LadoRule, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, rule := range f.rules {
+		if rule.ID == id {
+			return rule, true
+		}
+	}
+	return domain.LadoRule{}, false
+}
+
+// put replaces a rule, as a change outside the proposals would.
+func (f *fakeRules) put(rule domain.LadoRule) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.rules {
+		if f.rules[i].ID == rule.ID {
+			f.rules[i] = rule
+			return
+		}
+	}
+	f.rules = append(f.rules, rule)
 }
 
 func (f *fakeRules) List(_ context.Context, includeArchived bool) ([]ladopolicy.RuleView, error) {
@@ -339,6 +392,11 @@ func (f *fakeRules) Create(_ context.Context, in ladopolicy.CreateInput) (ladopo
 			return ladopolicy.ChangeResult{Rule: ladopolicy.RuleView{Rule: rule}, Applied: !in.DryRun}, nil
 		}
 	}
+	if f.createErr != nil {
+		if err := f.createErr(in); err != nil {
+			return ladopolicy.ChangeResult{}, err
+		}
+	}
 	rule := domain.LadoRule{
 		ID:     in.RuleID,
 		Global: domain.LadoBindingOff,
@@ -357,12 +415,13 @@ func (f *fakeRules) Create(_ context.Context, in ladopolicy.CreateInput) (ladopo
 	} else {
 		rule.Overrides = []domain.LadoRuleBinding{{RuleID: rule.ID, Scope: in.Scope, ScopeID: in.ScopeID, State: domain.LadoBindingForceOn}}
 	}
+	impact := f.impact(in.Scope, in.ScopeID)
 	if in.DryRun {
-		return ladopolicy.ChangeResult{Rule: ladopolicy.RuleView{Rule: rule}}, nil
+		return ladopolicy.ChangeResult{Rule: ladopolicy.RuleView{Rule: rule}, Impact: impact}, nil
 	}
 	f.rules = append(f.rules, rule)
 	f.proposals[rule.ID] = in.ProposalID
-	return ladopolicy.ChangeResult{Rule: ladopolicy.RuleView{Rule: rule}, Applied: true}, nil
+	return ladopolicy.ChangeResult{Rule: ladopolicy.RuleView{Rule: rule}, Impact: impact, Applied: true}, nil
 }
 
 func (f *fakeRules) Update(_ context.Context, id domain.LadoRuleID, in ladopolicy.UpdateInput) (ladopolicy.ChangeResult, error) {
@@ -379,12 +438,13 @@ func (f *fakeRules) Update(_ context.Context, id domain.LadoRuleID, in ladopolic
 		if in.Archived != nil && *in.Archived {
 			rule.ArchivedAt = time.Unix(1, 0).UTC()
 		}
+		impact := f.impact(domain.LadoScopeGlobal, "")
 		if in.DryRun {
-			return ladopolicy.ChangeResult{Rule: ladopolicy.RuleView{Rule: rule}}, nil
+			return ladopolicy.ChangeResult{Rule: ladopolicy.RuleView{Rule: rule}, Impact: impact}, nil
 		}
 		f.rules[i] = rule
 		f.proposals[id] = in.ProposalID
-		return ladopolicy.ChangeResult{Rule: ladopolicy.RuleView{Rule: rule}, Applied: true}, nil
+		return ladopolicy.ChangeResult{Rule: ladopolicy.RuleView{Rule: rule}, Impact: impact, Applied: true}, nil
 	}
 	return ladopolicy.ChangeResult{}, fmt.Errorf("rule %s not found", id)
 }
