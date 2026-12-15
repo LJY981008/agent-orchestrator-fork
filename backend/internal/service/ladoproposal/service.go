@@ -96,9 +96,28 @@ type Service struct {
 	deps Deps
 	// callTimeout bounds each agent call; a test makes it short.
 	callTimeout time.Duration
+	// firstTick and every pace the loop; a test makes them short.
+	firstTick, every time.Duration
 
 	// runMu keeps one run at a time in the daemon.
 	runMu sync.Mutex
+	// decideMu keeps one decision at a time, so an approval and a rejection
+	// of one proposal, or an approval and the loop's stale check, never
+	// overlap.
+	decideMu sync.Mutex
+
+	// mu guards the loop's state below.
+	mu sync.Mutex
+	// ctx is the context of Start; a run asked for by hand runs under it.
+	ctx context.Context
+	// closed is set by Wait: no run starts afterwards.
+	closed bool
+	// active is the run a request started that is still running.
+	active *domain.LadoRuleProposalRun
+	start  sync.Once
+	wg     sync.WaitGroup
+	// kick wakes the loop for a tick now.
+	kick chan struct{}
 }
 
 // New returns a Service.
@@ -109,7 +128,13 @@ func New(deps Deps) *Service {
 	if deps.Log == nil {
 		deps.Log = slog.Default()
 	}
-	return &Service{deps: deps, callTimeout: domain.LadoRuleProposalCallTimeout}
+	return &Service{
+		deps:        deps,
+		callTimeout: domain.LadoRuleProposalCallTimeout,
+		firstTick:   loopFirstTick,
+		every:       loopEvery,
+		kick:        make(chan struct{}, 1),
+	}
 }
 
 func (s *Service) now() time.Time { return s.deps.Clock().UTC() }
