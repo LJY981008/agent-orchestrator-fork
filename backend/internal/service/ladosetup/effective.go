@@ -160,9 +160,13 @@ func toolOf(harness domain.AgentHarness) (domain.LadoSetupTool, bool) {
 type scopeSetup struct {
 	project domain.ProjectID
 	task    domain.LadoTaskID
-	// items are the live items at their latest versions, in tool, kind and
-	// name order.
+	// items are the live items at their latest versions that the scope gets
+	// (scopeItems), in tool, kind and name order.
 	items []domain.LadoSetupItemWithVersion
+	// all are the live items of every owner, global and project, that a
+	// change applies to before items are scoped again: removing a project
+	// item brings back the global one it took the place of.
+	all []domain.LadoSetupItemWithVersion
 	// global, projects and tasks are the bindings of the scope by item: a
 	// Global one, and the force_on or force_off of its project and task.
 	global, projects, tasks map[domain.LadoSetupItemID]domain.LadoBindingState
@@ -181,9 +185,10 @@ func (s *Service) readScope(ctx context.Context, project domain.ProjectID, task 
 		changed:  map[domain.LadoSetupItemVersionID][]byte{},
 	}
 	var err error
-	if st.items, err = s.deps.Store.ListLiveLadoSetupItems(ctx); err != nil {
+	if st.all, err = s.deps.Store.ListLiveLadoSetupItems(ctx); err != nil {
 		return nil, errors.Errorf("list the managed setup items: %w", err)
 	}
+	st.items = scopeItems(st.all, project)
 	global, err := s.deps.Store.ListLadoSetupGlobalBindings(ctx)
 	if err != nil {
 		return nil, errors.Errorf("list the setup Global bindings: %w", err)
@@ -232,21 +237,25 @@ func (st *scopeSetup) bind(bindings []domain.LadoSetupBinding) {
 	}
 }
 
-// apply changes what the store holds as the change would.
+// apply changes what the store holds as the change would, and scopes the
+// items again, so a change to another project's item never reaches the scope.
 func (st *scopeSetup) apply(c ladopolicy.SetupChange) {
 	if c.Item != nil {
-		st.items = slices.DeleteFunc(st.items, func(iv domain.LadoSetupItemWithVersion) bool { return iv.Item.ID == c.Item.Item.ID })
-		st.items = append(st.items, *c.Item)
+		st.all = slices.DeleteFunc(slices.Clone(st.all), func(iv domain.LadoSetupItemWithVersion) bool { return iv.Item.ID == c.Item.Item.ID })
+		st.all = append(st.all, *c.Item)
 		if c.Content != nil {
 			st.changed[c.Item.Version.ID] = c.Content
 		}
-		slices.SortFunc(st.items, func(a, b domain.LadoSetupItemWithVersion) int {
-			return cmp.Or(cmp.Compare(a.Item.Tool, b.Item.Tool), cmp.Compare(a.Item.Kind, b.Item.Kind), strings.Compare(a.Item.Name, b.Item.Name))
+		// The store's order: global before project items of a name.
+		slices.SortStableFunc(st.all, func(a, b domain.LadoSetupItemWithVersion) int {
+			return cmp.Or(cmp.Compare(a.Item.Tool, b.Item.Tool), cmp.Compare(a.Item.Kind, b.Item.Kind), strings.Compare(a.Item.Name, b.Item.Name),
+				cmp.Compare(a.Item.ProjectID, b.Item.ProjectID))
 		})
 	}
 	if c.Remove != "" {
-		st.items = slices.DeleteFunc(st.items, func(iv domain.LadoSetupItemWithVersion) bool { return iv.Item.ID == c.Remove })
+		st.all = slices.DeleteFunc(slices.Clone(st.all), func(iv domain.LadoSetupItemWithVersion) bool { return iv.Item.ID == c.Remove })
 	}
+	st.items = scopeItems(st.all, st.project)
 	if c.Binding != nil {
 		st.bind([]domain.LadoSetupBinding{*c.Binding})
 	}

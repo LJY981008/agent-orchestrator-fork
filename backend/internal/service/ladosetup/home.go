@@ -168,6 +168,11 @@ func (s *Service) OwnsHome(configDir string) bool {
 // versions of the items made after the snapshot, as when it was approved
 // before the adoption: the closest to what it found in the original places
 // then. The items the snapshot saw and did not pin are off for its task.
+// Only the project's own items and the global ones reach a session, a
+// project item in place of the global one of its name (scopeItems); the
+// items made after a snapshot that pinned none leave project items out, since
+// such an execution's worktree may be the base from before the repository
+// cleanup that moved them (issue #119).
 func (s *Service) sessionItems(ctx context.Context, tool domain.LadoSetupTool, project domain.ProjectID, clientRequestID string) ([]domain.LadoSetupItemWithVersion, bool, error) {
 	execution := false
 	if clientRequestID != "" {
@@ -175,7 +180,7 @@ func (s *Service) sessionItems(ctx context.Context, tool domain.LadoSetupTool, p
 		if err != nil {
 			return nil, false, errors.Errorf("read the setup an execution pinned: %w", err)
 		}
-		if pinned = itemsOf(pinned, tool); ok && len(pinned) > 0 {
+		if pinned = scopeItems(itemsOf(pinned, tool), project); ok && len(pinned) > 0 {
 			return pinned, true, nil
 		}
 		execution = ok
@@ -190,11 +195,15 @@ func (s *Service) sessionItems(ctx context.Context, tool domain.LadoSetupTool, p
 		if err != nil {
 			return nil, false, errors.Errorf("read when an execution's setup was pinned: %w", err)
 		}
-		live = slices.DeleteFunc(live, func(iv domain.LadoSetupItemWithVersion) bool { return !iv.Item.CreatedAt.After(at) })
+		live = slices.DeleteFunc(live, func(iv domain.LadoSetupItemWithVersion) bool {
+			return iv.Item.ProjectID != "" || !iv.Item.CreatedAt.After(at)
+		})
 		if len(live) > 0 {
 			s.deps.Log.Warn("LADO gives an execution whose rules pinned no setup the items made since, as they are now",
 				"clientRequest", clientRequestID, "tool", tool, "items", len(live))
 		}
+	} else {
+		live = scopeItems(live, project)
 	}
 	if len(live) == 0 {
 		return nil, false, nil
@@ -654,9 +663,13 @@ func treeHolds(ctx context.Context, dir, sum string) bool {
 }
 
 // homeSettings is a home's settings.json: the base's file as it is, login
-// keys included, with each managed setting's key set to its version. The
-// managed env keeps the login variables of the base's env, which adoption
-// left in place. nil means the home has none.
+// keys included, with each global managed setting's key set to its version.
+// The managed env keeps the login variables of the base's env, which adoption
+// left in place. A project setting comes after the global ones (issue #119):
+// a merged key (domain.LadoSetupMergedSettingKeys) merges its value into the
+// value the home has so far, from the base's file or a global item
+// (mergeSettingValue), and any other key is set as a global one is. nil means
+// the home has none.
 func (s *Service) homeSettings(base homeBase, settings []domain.LadoSetupItemWithVersion) ([]byte, error) {
 	data, err := readRegular(filepath.Join(base.dir, claudeSettings))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -669,13 +682,23 @@ func (s *Service) homeSettings(base homeBase, settings []domain.LadoSetupItemWit
 		s.deps.Log.Warn("LADO gives a Claude Code session home the managed settings only: the base settings.json is not a JSON object", "err", err)
 		data = nil
 	}
-	for _, iv := range settings {
+	baseData := data
+	for _, iv := range globalFirst(settings) {
 		content, err := s.deps.Blobs.Get(iv.Version.SHA256, maxBlobBytes)
 		if err != nil {
 			return nil, errors.Errorf("read the setting %s from its blob: %w", iv.Item.Name, err)
 		}
+		if iv.Item.ProjectID != "" && domain.LadoSetupIsMergedSetting(iv.Item.Tool, iv.Item.Kind, iv.Item.Name) {
+			had, _, err := jsonMemberValue(data, iv.Item.Name)
+			if err != nil {
+				return nil, err
+			}
+			if content, err = mergeSettingValue(had, content); err != nil {
+				return nil, errors.Errorf("merge the project setting %s: %w", iv.Item.Name, err)
+			}
+		}
 		if iv.Item.Name == claudeEnvKey {
-			content = withLoginEnvOf(content, data)
+			content = withLoginEnvOf(content, baseData)
 		}
 		if data, err = jsonWith(data, iv.Item.Name, content); err != nil {
 			return nil, err
