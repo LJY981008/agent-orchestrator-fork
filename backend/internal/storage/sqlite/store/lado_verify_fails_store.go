@@ -9,13 +9,12 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -25,7 +24,7 @@ import (
 // new id.
 func (s *Store) OpenLadoVerifyItemFail(ctx context.Context, f domain.LadoVerifyItemFail) (bool, error) {
 	if err := f.ValidateOpen(); err != nil {
-		return false, fmt.Errorf("open LADO verify item fail: %w", err)
+		return false, errors.Errorf("open LADO verify item fail: %w", err)
 	}
 	if f.ID == "" {
 		f.ID = "lado-vfail-" + uuid.NewString()
@@ -44,7 +43,7 @@ func (s *Store) OpenLadoVerifyItemFail(ctx context.Context, f domain.LadoVerifyI
 		FailedAt:           f.FailedAt.UTC(),
 	})
 	if err != nil {
-		return false, fmt.Errorf("open LADO verify item fail: %w", err)
+		return false, errors.Errorf("open LADO verify item fail: %w", err)
 	}
 	return n > 0, nil
 }
@@ -59,7 +58,7 @@ func (s *Store) ClearLadoVerifyItemFail(ctx context.Context, session domain.Sess
 	case session == "" || head == "" || kind == "" || at.IsZero():
 		return false, errors.New("clear LADO verify item fail: an execution, a head, a kind and a time are required")
 	case !domain.LadoVerifyFailClears(outcome):
-		return false, fmt.Errorf("clear LADO verify item fail: a %q outcome does not clear a fail", outcome)
+		return false, errors.Errorf("clear LADO verify item fail: a %q outcome does not clear a fail", outcome)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return false, err
@@ -73,7 +72,7 @@ func (s *Store) ClearLadoVerifyItemFail(ctx context.Context, session domain.Sess
 		Kind:               string(kind),
 	})
 	if err != nil {
-		return false, fmt.Errorf("clear LADO verify item fail: %w", err)
+		return false, errors.Errorf("clear LADO verify item fail: %w", err)
 	}
 	return n > 0, nil
 }
@@ -90,7 +89,7 @@ func (s *Store) ListLadoVerifyItemFails(ctx context.Context, sessions []domain.S
 	}
 	rows, err := s.qr.ListLadoVerifyItemFails(ctx, ids)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO verify item fails: %w", err)
+		return nil, errors.Errorf("list LADO verify item fails: %w", err)
 	}
 	fails := make([]domain.LadoVerifyItemFail, len(rows))
 	for i, row := range rows {
@@ -108,7 +107,7 @@ func (s *Store) FirstLadoVerifyItemFailAt(ctx context.Context, project domain.Pr
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read the first LADO verify item fail of %s: %w", project, err)
+		return nil, errors.Errorf("read the first LADO verify item fail of %s: %w", project, err)
 	}
 	at = at.UTC()
 	return &at, nil
