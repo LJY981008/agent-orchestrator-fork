@@ -33,6 +33,10 @@ type fakeStore struct {
 	comments   []domain.LadoMetricsPRComment
 	fails      []domain.LadoVerifyItemFail
 	firstFail  *time.Time
+	partRuns   []domain.LadoMetricsPartRun
+	workers    []domain.LadoMetricsWorker
+	partEvents []domain.LadoMetricsPartEvent
+	overlap    domain.LadoMetricsOverlap
 
 	since time.Time
 	limit int
@@ -105,6 +109,36 @@ func (f *fakeStore) ListLadoVerifyItemFails(_ context.Context, sessions []domain
 
 func (f *fakeStore) FirstLadoVerifyItemFailAt(context.Context, domain.ProjectID) (*time.Time, error) {
 	return f.firstFail, nil
+}
+
+func (f *fakeStore) ListLadoMetricsPartRuns(_ context.Context, _ domain.ProjectID, _ time.Time, limit int) ([]domain.LadoMetricsPartRun, error) {
+	out := slices.Clone(f.partRuns)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (f *fakeStore) ListLadoMetricsWorkers(_ context.Context, _ domain.ProjectID, _ time.Time, limit int) ([]domain.LadoMetricsWorker, error) {
+	out := slices.Clone(f.workers)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (f *fakeStore) ListLadoPartAuditEvents(_ context.Context, entries []domain.LadoQueueEntryID) ([]domain.LadoMetricsPartEvent, error) {
+	var out []domain.LadoMetricsPartEvent
+	for _, ev := range f.partEvents {
+		if slices.Contains(entries, ev.QueueEntryID) {
+			out = append(out, ev)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) LadoMetricsOverlap(context.Context, domain.ProjectID, time.Time) (domain.LadoMetricsOverlap, error) {
+	return f.overlap, nil
 }
 
 // fakeCommits answers CommitsAfterMerge from a table by merge commit.
