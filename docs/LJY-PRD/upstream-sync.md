@@ -61,7 +61,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 
 | | 파일 수 |
 |---|---|
-| 포크가 고친 upstream 파일 | 188 (upstream 수정 173, 삭제 5, 그대로 10) |
+| 포크가 고친 upstream 파일 | 190 (upstream 수정 173, 삭제 5, 그대로 10, #130 뒤 #143 이 처음 고친 2) |
 | 포크가 더한 lado 접두어 없는 파일 | 176 (그중 `docs/work-history` 82개는 한 행으로 묶음, upstream 에 같은 경로 없음) |
 
 ### 미리 볼 것
@@ -75,7 +75,9 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 - **마이그레이션 0216**: `storage/sqlite/migrations/0216_conversation_turn_lookup_indexes.sql` 과 그 테스트는 storage 파트(6단계)가 지운다(upstream 의 216 금지 번호).
 - **CI**: `.github/scripts/sqlite-race-shard.sh`·`.github/sqlite-race-weights.tsv`(#100)는 upstream storage-race 로 대체하며 지운다(merge 파트, 5단계).
 
-### 포크가 고친 upstream 파일 (188)
+### 포크가 고친 upstream 파일 (190)
+
+`httpd/router.go`·`service/chat/queue.go` 두 행은 #130 뒤 #143(PR #180)이 처음 고친 파일이라 #119(PR #181)에서 더했다. 이 두 행의 upstream 쪽 열은 #130 기준으로 재지 않았다.
 
 | 파일 | 포크 커밋(PR) | 종류 | upstream 쪽 | 맡을 파트 | 처리(3단계) |
 |---|---|---|---|---|---|
@@ -130,6 +132,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `backend/internal/httpd/controllers/prs.go` | #31, #78, #175 | TDD §1.2 훅 | 수정(+353/-3) | api | R4: upstream 쪽 + 포크 훅 재적용 |
 | `backend/internal/httpd/controllers/reviews.go` | #52 | 포크 기능(§1.2 밖) | 수정(+11/-2) | api | 자동 병합(포크 줄 + upstream 쪽) |
 | `backend/internal/httpd/lan_listener.go` | #5 | TDD §1.2 훅 | 수정(+96/-12) | api | R4: upstream 쪽 + 포크 훅 재적용; upstream 경로 + `/api/v1/lado` |
+| `backend/internal/httpd/router.go` | #143 | TDD §1.2 훅 | 해당 없음(#130 뒤 #143 이 처음 고침) | 통합 | 다음 동기화: `r.Use(caller.Middleware)` 바로 뒤 `r.Use(ladoDesktopMiddleware(deps.LadoPresence))` 한 줄(본문 `httpd/lado_desktop_middleware.go`)이 남았는지 80행으로 본다 |
 | `backend/internal/lifecycle/manager.go` | #74 | 포크 버그 수정 | 수정(+423/-292) | adapters | R4: upstream 쪽 + 포크 훅 재적용; upstream 조건 + `\|\| isChatReleaseEvent(event)` |
 | `backend/internal/lifecycle/manager_test.go` | #74, #90 | 포크 버그 수정 (테스트) | 수정(+711/-619) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
 | `backend/internal/lifecycle/reactions.go` | #67, #86, #90 | 포크 버그 수정 | 수정(+279/-37) | adapters | R4: upstream 쪽 + 포크 훅 재적용; #89 묶음 전송·`reviewThreadResolveInstructions` 유지, 문구는 upstream "Orchestrator"; 묶음이 upstream 의 보낼 때 다시 확인(threadID)에 안 맞음 |
@@ -146,8 +149,9 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `backend/internal/service/chat/controller_test.go` | #74 | 포크 버그 수정 (테스트) | 수정(+631/-27) | session | 자동 병합(포크 줄 + upstream 쪽) |
 | `backend/internal/service/chat/export_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 수정(+34/-1) | session | R4: upstream 쪽 + 포크 훅 재적용 |
 | `backend/internal/service/chat/hibernate.go` | #55 | TDD §1.2 훅 | 수정(+288/-23) | session | 자동 병합(포크 줄 + upstream 쪽) |
-| `backend/internal/service/chat/history.go` | #55, #68 | 포크 버그 수정·TDD §1.2 훅 | 수정(+148/-68) | session | R4: upstream 쪽 + 포크 훅 재적용; 세 곳에서 `replacement.memo = source.memo`; 포크 #68 `ActivatedChatBranch` 유지(upstream AgentSessionID 수정과 같은 뜻) |
-| `backend/internal/service/chat/service.go` | #5, #13, #37, #55, #58 | TDD §1.2 훅 | 수정(+1077/-145) | session | R4: upstream 쪽 + 포크 훅 재적용; workGate·메모 필드 + upstream 필드; `ladoReadOnly`; #58 relay 이름은 upstream `SenderName` 으로(`firstNonEmpty`) |
+| `backend/internal/service/chat/history.go` | #55, #68, #143 | 포크 버그 수정·TDD §1.2 훅 | 수정(+148/-68) | session | R4: upstream 쪽 + 포크 훅 재적용; 세 곳에서 `replacement.memo = source.memo`; 포크 #68 `ActivatedChatBranch` 유지(upstream AgentSessionID 수정과 같은 뜻); #143 `EditMessage` 첫 줄 `s.authorizeLadoMessage(ctx, id, msg)`(80행) |
+| `backend/internal/service/chat/queue.go` | #143 | TDD §1.2 훅 | 해당 없음(#130 뒤 #143 이 처음 고침) | 통합 | 다음 동기화: `EditQueuedTurn` 첫 줄 `s.authorizeLadoMessage(ctx, id, ports.ChatUserMessage{Origin: domain.MessageOriginHuman})` 이 남았는지 80행으로 본다 |
+| `backend/internal/service/chat/service.go` | #5, #13, #37, #55, #58, #171, #143 | TDD §1.2 훅 | 수정(+1077/-145) | session | R4: upstream 쪽 + 포크 훅 재적용; workGate·메모 필드 + upstream 필드; `startLocked` 의 `ladoStartsReadOnly`(#171: 시작 env 의 읽기 전용 표시도 보는 닫힌 판정, 79행); #58 relay 이름은 upstream `SenderName` 으로(`firstNonEmpty`); #143 `Resolve`·`ResolveInput` 첫 줄 `s.authorizeLadoAnswer(ctx, id)`(80행) |
 | `backend/internal/service/chat/steer.go` | #5, #55 | TDD §1.2 훅 | 수정(+276/-87) | session | 자동 병합 + 컴파일 수정(4단계); `sendLocked(..., nil, nil)` |
 | `backend/internal/service/importer/importer.go` | #81 | 포크 기능(§1.2 밖) | 수정(+19/-19) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
 | `backend/internal/service/pr/action_service.go` | #31, #78, #175 | TDD §1.2 훅 | 수정(+684/-40) | adapters | R4: upstream 쪽 + 포크 훅 재적용; MergeQueue 확인 → `ladoMerge.authorizeFresh` → `noChecksSettled` → `mergeBlockersWith(fresh, review, noChecks)` |
@@ -196,7 +200,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `frontend/src/api/schema.ts` | #5, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #52, #55, #56, #57, #58, #62, #63, #70, #76, #77, #78, #81, #86, #88, #93, #94, #98, #108, #111, #112, #117 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+25926/-7610) | merge(R2 재생성) | R2: upstream 쪽 받고 `npm run sqlc`·`npm run api` 로 다시 만듦 |
 | `frontend/src/docs/content/configuration/projects.mdx` | #81 | 문서 | 수정(+27/-16) | merge(R7 문서) | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/docs/content/dashboard.mdx` | #45 | 문서 | 수정(+10/-12) | merge(R7 문서) | R7: upstream 쪽 + 포크 절("Claude commands in Chat") |
-| `frontend/src/main.ts` | #2, #3, #7, #8 | TDD §1.2 훅·배포 기본값 | 수정(+2792/-492) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/main.ts` | #2, #3, #7, #8, #143 | TDD §1.2 훅·배포 기본값 | 수정(+2792/-492) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe; #143 셸 세션 `webRequest.onBeforeRequest` 블록 바로 뒤 `installLadoDesktopOrigin({ webContents: shellWebContents, token: () => browserRuntimeToken, daemonPort })` 한 줄(셸 세션의 유일한 `onBeforeSendHeaders`, 80행) |
 | `frontend/src/main/daemon-owner.ts` | #2 | 배포 기본값 | 그대로 | fe | 포크 쪽 그대로(upstream 안 바꿈) |
 | `frontend/src/main/desktop-version-floor.ts` | #2 | 배포 기본값 | 수정(+40/-20) | fe | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/main/feature-builds.ts` | #2 | 배포 기본값 | 그대로 | fe | 포크 쪽 그대로(upstream 안 바꿈) |
@@ -479,6 +483,14 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 
 77행은 #175 가 더했다. 다음 동기화에서 action_service.go `lookupResolvePR` 의 `ladoNarrowResolvePR` 줄과 prs.go `writePRError` 의 `ladoPRPreconditions` 줄이 남았는지 이 행으로 본다. 위 두 요약의 행 수에는 들지 않는다.
 
+78~80행은 #125(PR #172)·#171(PR #176)·#143(PR #180)이 더한 기능인데 그 PR 들에서 빠져 #119(PR #181)에서 채웠다(2026-12-16, 세 행의 명령을 그 브랜치에서 돌려 모두 통과). 다음 동기화에서 이 행들로 본다:
+
+- 78행: `session_manager/chat_spawn.go` `runRecordBackgroundTask` 의 `backgroundTaskUsage.RecordBackgroundTask` 조건 끝 `&& !isLadoBackgroundTaskID(rec.ID)`(본문 `lado_background_task.go`). 빠지면 규칙 초안 호출마다 `ErrUsageSessionNotFound` 가 로그에 남는다.
+- 79행: `service/chat/service.go` `startLocked` 의 `owner.Kind == domain.ConversationOwnerReview || s.ladoStartsReadOnly(ctx, cfg)` 조건(본문 `lado_gate.go`). 게이트가 답하지 못해도 시작 env 표시로 읽기 전용이 된다.
+- 80행: `httpd/router.go` 의 `r.Use(ladoDesktopMiddleware(deps.LadoPresence))`, chat `service.go` `Resolve`·`ResolveInput`, `history.go` `EditMessage`, `queue.go` `EditQueuedTurn` 의 첫 줄 게이트, `frontend/src/main.ts` 의 `installLadoDesktopOrigin(...)` 한 줄. main.ts 의 셸 세션에 다른 `onBeforeSendHeaders` 리스너가 생기면 이 리스너를 대신해 앱의 사람 입력이 거절된다.
+
+위 두 요약의 행 수에는 들지 않는다.
+
 ### 결과 값과 나빠짐
 
 - 결과 값: `통과`, `실패(환경: <원인>)`, `실패`, `확인함(<캡처 파일>)`, `대체(<이전 동작 → 새 동작, 확인 값>)`, `병합 뒤 카나리 확인(C<n>)`, `해당 없음(<이유>)`.
@@ -573,6 +585,9 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 | 75 | 채팅 | 질문·승인 재생 멱등(provider item 이 있는 승인·질문도 같은 턴에서 끝난 요청의 재생은 되살리지 않고 blocked 도 보고하지 않음, 다른 턴의 같은 id 는 지금처럼 되살려 blocked 보고. 턴 행을 못 찾은 provider turn 도 되살림. upstream `conversation_store.go` `UpsertActivity`·`settledInteractionReplay`·`replayedInRowTurn`·`WithInteractionReplay`(투영이 건너뜀을 context 로 알림), `controller.go` `apply`·`afterProject`·`reportInteractionRequested`·`interactionReplayed`, `codexappserver/conversation.go` `handleServerRequest`(빈 `turnId` 승인을 진행 중인 턴으로) 를 고침) | #105 | `cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^TestLadoInteractionReplay'`<br>`cd backend && go test ./internal/service/chat/ -count=1 -run '^TestLadoInteractionReplay'`<br>`cd backend && go test ./internal/adapters/chatdriver/codexappserver/ -count=1 -run '^TestLadoToolApprovalWithoutTurnNamesTheActiveTurn$'` | 해당 없음(#105 에서 더함) | 통과 | 통합 |
 | 76 | 계획 | 승인 묶음(오케스트레이터 제안·채팅 카드·한 증명 전부 승인·단계 대기·선행 실패와 대기 순환은 review_required, upstream 공유: `SessionChatSurface.tsx` 의 `connectorDock` 감싸기, `preload.ts`·`bridge.ts`·`test/setup.ts` 의 `approveBundle`, `httpd/api.go`·`daemon.go` 배선) | #141 | `cd backend && go test ./internal/domain/ -count=1 -run '^(TestValidateLadoApprovalBundleItems\|TestLadoApprovalBundleWaits\|TestLadoBundleWaitReaches)$'`<br>`cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^TestLadoMigrateApprovalBundles$'`<br>`cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^(TestApproveLadoPlanBundle\|TestInsertLadoApprovalBundle)'`<br>`cd backend && go test ./internal/service/ladotask/ -count=1 -run '^(TestApprovePlans\|TestOrchestratorSectionProposesApprovalBundles)'`<br>`cd backend && go test ./internal/service/ladobundle/ -count=1`<br>`cd backend && go test ./internal/service/ladoqueue/ -count=1 -run '^(TestAnEntryWaitsUntilItsPredecessorsMerged\|TestAFailedPredecessorSendsTheEntryToReview\|TestAWaitCycleSendsTheEntryToReview\|TestAnEntryWithoutWaitsDispatchesAsBefore\|TestAnEarlierEntryWaitingForThisTaskHoldsNoPaths)$'`<br>`cd backend && go test ./internal/httpd/controllers/ -count=1 -run 'Bundle'`<br>`cd backend && go test ./internal/cli/ -count=1 -run '^TestLadoBundlePropose'`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoBundleProposalsGoThroughTheDaemonWiring$'`<br>`npm --prefix frontend test -- src/main/lado-presence.test.ts src/renderer/lib/lado-bundles.test.ts src/renderer/components/chat/LadoApprovalBundleDock.test.tsx src/renderer/components/lado/lado-task-status.test.ts src/renderer/components/chat/SessionChatSurface.test.tsx` | 해당 없음(#141 에서 더함) | 통과 | 통합 |
 | 77 | PR | 같은 번호 PR 스레드 닫기(호출 세션·스레드 id 로 좁힘, 겹친 저장소 문구) | #175 | `cd backend && go test ./internal/service/pr/ -count=1 -run '^TestLadoResolveComments'`<br>`cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^TestLadoListActivePRsByNumber$'`<br>`cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoPRResolve'`<br>`cd backend && go test ./internal/cli/ -count=1 -run '^TestLadoPRResolveComments'` | 해당 없음(#175 에서 더함) | 통과 | 통합 |
+| 78 | 운영 | 규칙 초안 배경 호출의 사용량 건너뛰기(`session_manager/chat_spawn.go` `runRecordBackgroundTask` 의 `!isLadoBackgroundTaskID(rec.ID)` 조건, `RunLadoBackgroundTask` 의 합성 기록 `lado-rules-<uuid>`) | #172 (#125) | `cd backend && go test ./internal/session_manager/ -count=1 -run '^(TestRunLadoBackgroundTaskUsesHarnessModelAndSkipsUsage\|TestRunLadoBackgroundTaskHookKeepsSessionUsage\|TestIsLadoBackgroundTaskID)$'`<br>`cd backend && go test ./internal/service/ladoproposal/ -count=1`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoRuleProposalWiredEndToEnd$'` | 해당 없음(#125 에서 더함) | 통과 | 통합 |
+| 79 | 계획·실행 | 워커 규칙 상한·읽기 전용 닫힌 판정(`service/chat/service.go` `startLocked` 의 `ladoStartsReadOnly` — 게이트의 `ReadOnlySession` 또는 시작 env 의 `AO_LADO_PLAN_WORKER=1` 이면 읽기 전용, bypass 에서도 훅이 계획 워커 쓰기·LADO 워커 push 를 막음) | #176 (#171) | `cd backend && go test ./internal/service/chat/ -count=1 -run '^TestLadoReadOnlyMarkStartsReadOnlyWithoutTheGate$'`<br>`cd backend && go test ./internal/cli/ -count=1 -run '^(TestHooksKeepAPlanWorkerReadOnlyInBypassMode\|TestHooksGuardALadoWorkerInBypassMode)$'`<br>`cd backend && go test ./internal/session_manager/ -count=1 -run '^(TestCodexChatSpawnOfAReadOnlyLadoSessionCarriesTheMark\|TestApplyLadoSetupHomeMarksCodexReadOnlySessions)$'` | 해당 없음(#171 에서 더함) | 통과 | 통합 |
+| 80 | 채팅 | 루프백 사람 이름 입력 차단(`httpd/router.go` 의 `ladoDesktopMiddleware`, chat `service.go` `Resolve`·`ResolveInput`·`history.go` `EditMessage`·`queue.go` `EditQueuedTurn` 첫 줄 게이트, `frontend/src/main.ts` 의 `installLadoDesktopOrigin`) | #180 (#143) | `cd backend && go test ./internal/httpd/ -count=1 -run '^(TestLadoDesktopMiddleware.*\|TestRouterCarriesTheDesktopOriginToHandlers)$'`<br>`cd backend && go test ./internal/service/chat/ -count=1 -run '^(TestLadoGateRefusesAPersonsInputBeforeTheController\|TestLadoGateLetsAnAllowedAnswerThrough)$'`<br>`cd backend && go test ./internal/service/ladogate/ -count=1 -run '^TestHumanInput'`<br>`cd backend && go test ./internal/service/ladopresence/ -count=1`<br>`cd backend && go test ./internal/session_manager/ -count=1 -run '^TestUserAuthoredSendToALadoWorkerNeedsTheDesktopApp$'`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoHumanInput'`<br>`npm --prefix frontend test -- src/main/lado-desktop-origin.test.ts` | 해당 없음(#143 에서 더함) | 통과 | 통합 |
 
 ### 첫 부모 커밋과 행의 대조
 
@@ -912,6 +927,22 @@ cd backend && go test ./internal/service/pr/ -count=1 -run '^TestLadoResolveComm
 cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^TestLadoListActivePRsByNumber$'
 cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoPRResolve'
 cd backend && go test ./internal/cli/ -count=1 -run '^TestLadoPRResolveComments'
+# 78. 규칙 초안 배경 호출의 사용량 건너뛰기 (#172 (#125))
+cd backend && go test ./internal/session_manager/ -count=1 -run '^(TestRunLadoBackgroundTaskUsesHarnessModelAndSkipsUsage|TestRunLadoBackgroundTaskHookKeepsSessionUsage|TestIsLadoBackgroundTaskID)$'
+cd backend && go test ./internal/service/ladoproposal/ -count=1
+cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoRuleProposalWiredEndToEnd$'
+# 79. 워커 규칙 상한·읽기 전용 닫힌 판정 (#176 (#171))
+cd backend && go test ./internal/service/chat/ -count=1 -run '^TestLadoReadOnlyMarkStartsReadOnlyWithoutTheGate$'
+cd backend && go test ./internal/cli/ -count=1 -run '^(TestHooksKeepAPlanWorkerReadOnlyInBypassMode|TestHooksGuardALadoWorkerInBypassMode)$'
+cd backend && go test ./internal/session_manager/ -count=1 -run '^(TestCodexChatSpawnOfAReadOnlyLadoSessionCarriesTheMark|TestApplyLadoSetupHomeMarksCodexReadOnlySessions)$'
+# 80. 루프백 사람 이름 입력 차단 (#180 (#143))
+cd backend && go test ./internal/httpd/ -count=1 -run '^(TestLadoDesktopMiddleware.*|TestRouterCarriesTheDesktopOriginToHandlers)$'
+cd backend && go test ./internal/service/chat/ -count=1 -run '^(TestLadoGateRefusesAPersonsInputBeforeTheController|TestLadoGateLetsAnAllowedAnswerThrough)$'
+cd backend && go test ./internal/service/ladogate/ -count=1 -run '^TestHumanInput'
+cd backend && go test ./internal/service/ladopresence/ -count=1
+cd backend && go test ./internal/session_manager/ -count=1 -run '^TestUserAuthoredSendToALadoWorkerNeedsTheDesktopApp$'
+cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoHumanInput'
+npm --prefix frontend test -- src/main/lado-desktop-origin.test.ts
 ```
 
 </details>
