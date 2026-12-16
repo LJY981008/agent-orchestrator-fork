@@ -103,6 +103,24 @@ describe("LadoStageAgentsCard", () => {
 		}
 	});
 
+	it("puts the completion judge in its own card, inheriting the review, and names the critic stage as a source", async () => {
+		vi.mocked(stageAgents.fetchLadoStageAgents).mockResolvedValue(global({}));
+		renderCard();
+
+		const judge = await screen.findByTestId("lado-stage-agents-judge");
+		expect(within(judge).getByText("Completion judge")).toBeInTheDocument();
+		expect(within(judge).getByTestId("lado-stage-agents-judge-note")).toHaveTextContent("No approval fixes it");
+		expect(rowOf("completion")).toHaveTextContent("Unset, it runs the plan review's value.");
+		cleanup();
+
+		vi.mocked(stageAgents.fetchLadoProjectStageAgents).mockResolvedValue(
+			projectView({ completion: { effective: { harness: "claude-code", model: "claude-fable-5-2", effort: "low", source: "critic_stage" } } }),
+		);
+		renderCard("demo");
+		await screen.findByTestId("lado-stage-row-completion");
+		expect(rowOf("completion")).toHaveTextContent("the plan review's value");
+	});
+
 	it("shows an unset stage as following the default, with what it inherits, and its effort off", async () => {
 		vi.mocked(stageAgents.fetchLadoStageAgents).mockResolvedValue(global({}));
 		renderCard();

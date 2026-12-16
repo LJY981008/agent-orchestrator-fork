@@ -70,6 +70,18 @@ export function ladoAlertText(t: TFunction, alert: LadoAlert, locale: string): s
 			return t("lado.alert.agentUnavailable");
 		case "conflict_unresolved":
 			return t("lado.alert.conflictUnresolved", { count: alert.value });
+		case "completion_escalated":
+			// value is the reason (domain.LadoCompletionEscalation.AlertValue): 1 same, 2 cap, 3 judge.
+			switch (alert.value) {
+				case 1:
+					return t("lado.alert.completionEscalated.sameReason");
+				case 2:
+					return t("lado.alert.completionEscalated.maxChecks");
+				case 3:
+					return t("lado.alert.completionEscalated.judgeFailed");
+				default:
+					return t("lado.alert.completionEscalated.other");
+			}
 		default:
 			// A kind from a newer daemon: its own line.
 			return alert.line;

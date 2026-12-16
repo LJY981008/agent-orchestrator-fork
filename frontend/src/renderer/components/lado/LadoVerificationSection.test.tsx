@@ -1306,3 +1306,36 @@ test("reads a tracked PR's short summary as an upstream sync too", async () => {
 	fireEvent.click(screen.getByRole("button", { name: "Merge" }));
 	await waitFor(() => expect(lado.mergeLadoPR).toHaveBeenCalledWith({ number: 45, url: PR_URL, headSha: HEAD }, "merge"));
 });
+
+// LADO fork: the completion check of an enforced run (issue #122). The
+// completion item comes last, only for a run whose session had an enforce
+// check, and names what the judge found missing or why it stopped.
+const completionItem = (fields: Partial<Item> = {}): Item => ({ kind: "completion", outcome: "pass", details: { checkId: "chk-1" }, ...fields });
+const withCompletion = (item: Item) => execution({ verification: verification({ items: [...items(), item] }) });
+
+test("names the completion item last and words each of its outcomes", () => {
+	renderSection(withCompletion(completionItem()));
+	expect(rows().map((candidate) => candidate.dataset.kind).at(-1)).toBe("completion");
+	expect(row("completion")).toHaveTextContent("Completion check");
+	expect(row("completion")).toHaveTextContent("The judge found every plan condition done at a head the PR holds");
+	cleanup();
+
+	renderSection(withCompletion(completionItem({ outcome: "wait", code: "completion_incomplete", details: { checkId: "chk-1", missing: ["A2", "S3"] } })));
+	expect(row("completion")).toHaveTextContent("The judge found conditions missing: A2, S3. LADO sent them back to the worker");
+	cleanup();
+
+	renderSection(withCompletion(completionItem({ outcome: "wait", code: "completion_pending" })));
+	expect(row("completion")).toHaveTextContent("Waiting for the worker's done report and its judgement");
+	cleanup();
+
+	renderSection(withCompletion(completionItem({ outcome: "wait", code: "completion_stale" })));
+	expect(row("completion")).toHaveTextContent("The judged head is not in the PR head's history");
+	cleanup();
+
+	renderSection(withCompletion(completionItem({ outcome: "fail", code: "completion_escalated", details: { checkId: "chk-1", escalation: "max_checks" } })));
+	expect(row("completion")).toHaveTextContent("Stopped for you: the session reached its maximum number of checks");
+	cleanup();
+
+	renderSection(withCompletion(completionItem({ code: "completion_released" })));
+	expect(row("completion")).toHaveTextContent("The run is no longer enforced, so the check no longer holds it");
+});
