@@ -52,7 +52,7 @@ type LadoSetupEntryResponse struct {
 	DefaultAction string   `json:"defaultAction" description:"move or keep for an adoptable entry; empty for the others."`
 	KeptInPlace   []string `json:"keptInPlace" description:"What stays at the entry's location when it is adopted: the login variables of Claude Code's env setting."`
 	ItemID        string   `json:"itemId" description:"The managed item of a managed entry; empty for the others."`
-	ProjectID     string   `json:"projectId" description:"The project of an entry found in a project; empty for the others."`
+	ProjectID     string   `json:"projectId" description:"The project of an entry found in a project, and the owner of a managed project item (issue #119); empty for the others, a managed Global item included."`
 }
 
 // LadoSetupRootResponse is a tool folder or file the scan read.
@@ -324,6 +324,7 @@ type LadoSetupItemResponse struct {
 	Tool       string     `json:"tool" enum:"claude-code,codex"`
 	Kind       string     `json:"kind" enum:"instructions,setting,skill,agent,command,output_style,hook_script,mcp_server"`
 	Name       string     `json:"name"`
+	ProjectID  string     `json:"projectId" description:"The project that owns the item (issue #119); empty for a Global item. A project's item reaches only that project's sessions."`
 	OriginPath string     `json:"originPath" description:"Where adoption found the item; empty for an item made in LADO."`
 	AdoptionID string     `json:"adoptionId" description:"Empty for an item made in LADO."`
 	Live       bool       `json:"live" description:"Neither deleted nor restored: only a live item is delivered."`

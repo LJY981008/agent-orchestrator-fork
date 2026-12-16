@@ -44,6 +44,14 @@ type fakeLadoSetupService struct {
 	gotID        string
 	gotChange    ladosetup.Change
 	gotProof     *domain.LadoPresenceProof
+
+	// Repository harness splits (lado_setup_split_test.go).
+	splitPreview ladosetup.RepoSplitPreview
+	splitResult  ladosetup.RepoSplitResult
+	splitView    ladosetup.RepoSplitView
+	revertResult ladosetup.RevertResult
+	gotSplit     ladosetup.RepoSplitRequest
+	gotRevert    ladosetup.RevertRequest
 }
 
 func (f *fakeLadoSetupService) Overview(_ context.Context, rescan bool) (ladosetup.Overview, error) {
