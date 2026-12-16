@@ -452,7 +452,8 @@ func writePRError(w http.ResponseWriter, r *http.Request, err error) {
 		if blocked := (*prsvc.MergeBlockedError)(nil); errors.As(err, &blocked) { // LADO fork, #21: why the merge is blocked
 			details = map[string]any{"blockers": blocked.Blockers}
 		}
-		envelope.WriteAPIError(w, r, http.StatusUnprocessableEntity, "unprocessable", "PR_PRECONDITIONS_UNMET", "PR merge preconditions are not met", details)
+		message, details := ladoPRPreconditions(err, "PR merge preconditions are not met", details) // LADO fork, #175
+		envelope.WriteAPIError(w, r, http.StatusUnprocessableEntity, "unprocessable", "PR_PRECONDITIONS_UNMET", message, details)
 	case errors.Is(err, prsvc.ErrNothingToResolve):
 		envelope.WriteAPIError(w, r, http.StatusUnprocessableEntity, "unprocessable", "NOTHING_TO_RESOLVE", "No unresolved review threads to resolve", nil)
 	default:
