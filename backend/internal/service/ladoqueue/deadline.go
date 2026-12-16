@@ -33,6 +33,11 @@ func (s *Service) stopOverdue(ctx context.Context, now time.Time) error {
 		if exec.PR.URL != "" {
 			continue
 		}
+		if s.completionHoldsDeadline(ctx, exec) {
+			// #122: an enforced part waits for its completion check or a
+			// human, not for its worker.
+			continue
+		}
 		if _, err := s.deps.Sessions.RequestKill(ctx, exec.SessionID); err != nil {
 			s.deps.Log.Warn("LADO could not stop a worker past its deadline", "task", exec.TaskID, "session", exec.SessionID,
 				"deadline", exec.DeadlineAt, "problem", problem(err, "the session could not be stopped"))
