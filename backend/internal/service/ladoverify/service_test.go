@@ -341,7 +341,7 @@ func TestTickSendsOneFixRequestPerHeadAndItem(t *testing.T) {
 	if !strings.Contains(messages[2], "\n.github/workflows/ci.yml\n") || strings.Contains(messages[2], "src/login.go") {
 		t.Errorf("paths request does not name only the protected path:\n%s", messages[2])
 	}
-	body := between(messages[3], "asked for changes.\n\n", "\n\n"+fixFooter)
+	body := between(messages[3], "asked for changes.\n\n"+reviewRequiredNote+"\n\n", "\n\n"+fixFooter)
 	if len(body) > fixReviewBodyMax || !strings.HasPrefix(body, "Rename the handler") || !strings.HasSuffix(body, cutMark) {
 		t.Errorf("review body has %d bytes (at most %d), from its start and cut: %q", len(body), fixReviewBodyMax, body)
 	}
@@ -989,6 +989,64 @@ type verifyStore struct {
 	// reviewStart is every project's review start (#107); empty reads as
 	// with_checks, the default.
 	reviewStart domain.LadoReviewStart
+	// itemFails holds the fail rows of verification items (#126,
+	// verify_fails_test.go): itemFailWrites counts the opens and clears
+	// asked for, and itemFailErr fails them.
+	itemFails      []domain.LadoVerifyItemFail
+	itemFailWrites int
+	itemFailErr    error
+}
+
+// OpenLadoVerifyItemFail stores f unless its execution, head and kind have
+// an open row, as the store does.
+func (s *verifyStore) OpenLadoVerifyItemFail(_ context.Context, f domain.LadoVerifyItemFail) (bool, error) {
+	if err := f.ValidateOpen(); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.itemFailWrites++
+	if s.itemFailErr != nil {
+		return false, s.itemFailErr
+	}
+	for _, row := range s.itemFails {
+		if row.Open() && row.ExecutionSessionID == f.ExecutionSessionID && row.HeadSHA == f.HeadSHA && row.Kind == f.Kind {
+			return false, nil
+		}
+	}
+	f.ID = fmt.Sprintf("fail-%d", len(s.itemFails)+1)
+	s.itemFails = append(s.itemFails, f)
+	return true, nil
+}
+
+// ClearLadoVerifyItemFail clears the open row of the execution, head and
+// kind, as the store does.
+func (s *verifyStore) ClearLadoVerifyItemFail(_ context.Context, session domain.SessionID, head string, kind domain.LadoVerifyKind,
+	outcome domain.LadoVerifyOutcome, at time.Time) (bool, error) {
+	if !domain.LadoVerifyFailClears(outcome) {
+		return false, fmt.Errorf("a %q outcome does not clear a fail", outcome)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.itemFailWrites++
+	if s.itemFailErr != nil {
+		return false, s.itemFailErr
+	}
+	for i, row := range s.itemFails {
+		if row.Open() && row.ExecutionSessionID == session && row.HeadSHA == head && row.Kind == kind {
+			s.itemFails[i].ClearedAt, s.itemFails[i].ClearedOutcome = &at, outcome
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// itemFailRows returns a copy of the fail rows and how many writes were
+// asked for.
+func (s *verifyStore) itemFailRows() ([]domain.LadoVerifyItemFail, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.itemFails), s.itemFailWrites
 }
 
 // setReviewStart sets every project's review start (#107).
@@ -2157,4 +2215,23 @@ func (r *verifyRunner) mostAtOnce() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.most
+}
+
+// TestReviewFailureNote: a review fix request says before the review's text
+// that only its inline comments are required (#126); a review without text
+// has no note.
+func TestReviewFailureNote(t *testing.T) {
+	runs := []domain.ReviewRun{{ID: "review-1", Body: "  [P1] The handler leaks the token.\n"}, {ID: "review-2", Body: " \n"}}
+	got := reviewFailure(runs, domain.LadoReviewDetails{RunID: "review-1"})
+	if want := reviewRequiredNote + "\n\n[P1] The handler leaks the token."; got != want {
+		t.Errorf("review failure = %q, want %q", got, want)
+	}
+	if !strings.Contains(reviewRequiredNote, "inline comments") || !strings.Contains(reviewRequiredNote, "optional") {
+		t.Errorf("note = %q, want it to name the inline comments as required and the rest optional", reviewRequiredNote)
+	}
+	for _, details := range []domain.LadoReviewDetails{{RunID: "review-2"}, {RunID: "review-9"}} {
+		if got := reviewFailure(runs, details); strings.Contains(got, reviewRequiredNote) || !strings.HasPrefix(got, "The review has no text here") {
+			t.Errorf("review failure of %s = %q, want the no-text line without the note", details.RunID, got)
+		}
+	}
 }

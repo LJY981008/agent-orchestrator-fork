@@ -239,6 +239,7 @@ func (s *Service) verifyHeadIn(ctx context.Context, exec domain.LadoExecution, o
 	if _, err := s.deps.Store.UpsertLadoVerification(ctx, record); err != nil {
 		return domain.LadoVerification{}, in, errors.Errorf("store the record of head %s: %w", in.head, err)
 	}
+	s.recordItemFails(ctx, record) // LADO #126
 	s.markVerified(ctx, record, timingReviewStart(in))
 	return record, in, nil
 }
