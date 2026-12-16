@@ -31,6 +31,7 @@ import (
 	"encoding/hex"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -75,6 +76,11 @@ type Verifier struct {
 	key []byte
 	dev bool
 	now func() time.Time
+	// LADO fork (#143): the desktop origin key and the nonces of the desktop
+	// origin proofs accepted, each until it expires (desktop.go).
+	desktopKey    []byte
+	mu            sync.Mutex
+	desktopNonces map[string]time.Time
 }
 
 // New returns a verifier. fromApp says whether the daemon received its
@@ -90,6 +96,7 @@ func New(token string, fromApp, dev bool, now func() time.Time) *Verifier {
 	v := &Verifier{dev: dev, now: now}
 	if fromApp && token != "" {
 		v.key = Key(token)
+		v.desktopKey = DesktopKey(token)
 	}
 	return v
 }

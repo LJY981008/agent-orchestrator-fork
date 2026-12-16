@@ -646,3 +646,83 @@ func TestLadoModelGatePassesOtherGateErrors(t *testing.T) {
 		t.Fatalf("refusal without details = %#v, want LADO_EXECUTION_FIXED with change model", err)
 	}
 }
+
+// ladoAnswerGate is ladoRecordingGate with the optional answer check (#143):
+// it answers every answer with answerErr and records its targets.
+type ladoAnswerGate struct {
+	ladoRecordingGate
+	answerErr error
+	answers   []domain.SessionID
+}
+
+func (g *ladoAnswerGate) AuthorizeAnswer(_ context.Context, target domain.SessionID) error {
+	g.answers = append(g.answers, target)
+	return g.answerErr
+}
+
+// TestLadoGateRefusesAPersonsInputBeforeTheController covers the person's
+// input that reaches a conversation without Send (#143): answers to its
+// requests and edits of its prompts. The gate's refusal comes back before
+// the controller sees anything.
+func TestLadoGateRefusesAPersonsInputBeforeTheController(t *testing.T) {
+	refusal := apierr.New(apierr.KindForbidden, domain.LadoHumanInputRequiresApp, "refused", nil)
+	human := ports.ChatUserMessage{Text: "edited", Origin: domain.MessageOriginHuman}
+	zero := int64(0)
+	paths := []struct {
+		name    string
+		input   func(*harness) error
+		origins []ports.SendOrigin
+		answers int
+	}{
+		{"resolve", func(h *harness) error {
+			return h.svc.Resolve(context.Background(), testSession, "r-1", ports.ChatDecision{ID: "accept"})
+		}, nil, 1},
+		{"resolve input", func(h *harness) error {
+			return h.svc.ResolveInput(context.Background(), testSession, "r-1", ports.ChatInputResponse{Action: ports.ChatInputActionAccept})
+		}, nil, 1},
+		{"edit message", func(h *harness) error {
+			_, err := h.svc.EditMessage(context.Background(), testSession, "turn-1", human)
+			return err
+		}, []ports.SendOrigin{ports.SendOriginHuman}, 0},
+		{"edit queued turn", func(h *harness) error {
+			return h.svc.EditQueuedTurn(context.Background(), testSession, "turn-1", chatsvc.QueuedMessageEdit{Text: "edited", ExpectedRevision: &zero})
+		}, []ports.SendOrigin{ports.SendOriginHuman}, 0},
+	}
+	for _, path := range paths {
+		t.Run(path.name, func(t *testing.T) {
+			h := newHarness(t)
+			gate := &ladoAnswerGate{ladoRecordingGate: ladoRecordingGate{err: refusal}, answerErr: refusal}
+			h.svc.SetWorkGate(gate)
+			if err := path.input(h); !errors.Is(err, refusal) {
+				t.Fatalf("error = %v, want the gate's refusal", err)
+			}
+			if !reflect.DeepEqual(gate.origins, path.origins) || len(gate.answers) != path.answers {
+				t.Fatalf("gate saw messages %v and %d answers, want %v and %d", gate.origins, len(gate.answers), path.origins, path.answers)
+			}
+			if _, ok := h.conv.decisionFor("r-1"); ok || h.conv.sendCallCount() != 0 {
+				t.Fatal("the controller received the refused input")
+			}
+		})
+	}
+}
+
+// TestLadoGateLetsAnAllowedAnswerThrough: with the gate allowing it, an
+// answer reaches the provider as without a gate, and a gate without the
+// optional answer check is not asked.
+func TestLadoGateLetsAnAllowedAnswerThrough(t *testing.T) {
+	for name, gate := range map[string]ports.WorkGate{
+		"allowing gate":   &ladoAnswerGate{},
+		"no answer check": &ladoRecordingGate{err: errors.New("messages only")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.svc.SetWorkGate(gate)
+			if err := h.svc.Resolve(context.Background(), testSession, "r-1", ports.ChatDecision{ID: "accept"}); err != nil {
+				t.Fatalf("Resolve: %v", err)
+			}
+			if _, ok := h.conv.decisionFor("r-1"); !ok {
+				t.Fatal("the decision never reached the provider")
+			}
+		})
+	}
+}

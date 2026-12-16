@@ -39,7 +39,10 @@ type SendOrigin string
 // Send origins.
 const (
 	// SendOriginHuman is a person: the desktop, or `ao send` run outside a
-	// session.
+	// session. LADO fork (#143): to a worker of a project in LADO mode a
+	// person's message, and any message of a request whose path names that
+	// worker, passes only with the desktop app's origin proof
+	// (ladopresence.DesktopFrom); `ao send` from a terminal does not carry it.
 	SendOriginHuman SendOrigin = "human"
 	// SendOriginSession is another AO session, such as `ao send` from an
 	// orchestrator.

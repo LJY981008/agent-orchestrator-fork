@@ -63,6 +63,9 @@ func (s *Service) EditQueuedTurn(
 	turnID string,
 	edit QueuedMessageEdit,
 ) error {
+	if err := s.authorizeLadoMessage(ctx, id, ports.ChatUserMessage{Origin: domain.MessageOriginHuman}); err != nil { // LADO fork (#143)
+		return err
+	}
 	delivery, err := queuedEditDelivery(turnID, edit)
 	if err != nil {
 		return err
