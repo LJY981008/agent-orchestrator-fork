@@ -9,7 +9,8 @@ import (
 func TestLadoStageParent(t *testing.T) {
 	for stage, want := range map[LadoStage]LadoStage{
 		LadoStagePlan: "", LadoStageCritic: LadoStagePlan, LadoStageExecution: "",
-		LadoStageIntegration: LadoStageExecution, LadoStageResolve: LadoStageExecution, "review": "",
+		LadoStageIntegration: LadoStageExecution, LadoStageResolve: LadoStageExecution, LadoStageCompletion: LadoStageCritic,
+		"review": "",
 	} {
 		if got := stage.Parent(); got != want {
 			t.Errorf("%q.Parent() = %q, want %q", stage, got, want)
@@ -35,7 +36,7 @@ func TestValidateLadoStageAgents(t *testing.T) {
 	}{
 		"nil":                 {nil, nil},
 		"empty":               {LadoStageAgents{}, nil},
-		"every stage":         {LadoStageAgents{LadoStagePlan: claude("fable", "high"), LadoStageCritic: claude("sonnet", ""), LadoStageExecution: {Harness: HarnessCodex, Model: "gpt-5.1-codex"}, LadoStageIntegration: claude("opus", "medium"), LadoStageResolve: claude("haiku", "")}, nil},
+		"every stage":         {LadoStageAgents{LadoStagePlan: claude("fable", "high"), LadoStageCritic: claude("sonnet", ""), LadoStageExecution: {Harness: HarnessCodex, Model: "gpt-5.1-codex"}, LadoStageIntegration: claude("opus", "medium"), LadoStageResolve: claude("haiku", ""), LadoStageCompletion: claude("sonnet", "low")}, nil},
 		"a long model":        {LadoStageAgents{LadoStagePlan: claude(strings.Repeat("m", LadoStageValueMaxBytes), "")}, nil},
 		"effort alone":        {LadoStageAgents{LadoStagePlan: claude("", "high")}, ErrLadoStageEffortWithoutModel},
 		"no model":            {LadoStageAgents{LadoStagePlan: claude("", "")}, ErrLadoStageInvalid},
@@ -93,6 +94,7 @@ func TestResolveLadoStageAgentsEmpty(t *testing.T) {
 		Execution:   execution,
 		Integration: LadoStageResolved{Harness: HarnessCodex, Model: "gpt-5", Source: LadoStageFromExecutionStage},
 		Resolve:     LadoStageResolved{Harness: HarnessCodex, Model: "gpt-5", Source: LadoStageFromExecutionStage},
+		Completion:  LadoStageResolved{Harness: HarnessClaudeCode, Model: "opus", Effort: "high", Source: LadoStageFromCriticStage},
 	}
 	if got := ResolveLadoStageAgents(in); got != want {
 		t.Fatalf("resolution = %+v\nwant %+v", got, want)
@@ -144,6 +146,23 @@ func TestResolveLadoStageAgentsOrder(t *testing.T) {
 			want: []stageWant{
 				{LadoStagePlan, "fable", "high", LadoStageFromGlobal},
 				{LadoStageCritic, "fable", "high", LadoStageFromPlanStage},
+				{LadoStageCompletion, "fable", "high", LadoStageFromCriticStage},
+			},
+		},
+		// The completion judge runs the plan harness and inherits the
+		// critic's final pair, or takes its own setting (#122).
+		"the completion judge inherits the critic": {
+			project: LadoStageAgents{LadoStageCritic: claude("haiku", "low")},
+			want: []stageWant{
+				{LadoStageCritic, "haiku", "low", LadoStageFromProject},
+				{LadoStageCompletion, "haiku", "low", LadoStageFromCriticStage},
+			},
+		},
+		"a completion setting comes before the critic": {
+			project: LadoStageAgents{LadoStageCritic: claude("haiku", "low")},
+			global:  LadoStageAgents{LadoStageCompletion: claude("sonnet", "")},
+			want: []stageWant{
+				{LadoStageCompletion, "sonnet", "", LadoStageFromGlobal},
 			},
 		},
 		// A plan setting with a model only brings no effort: the

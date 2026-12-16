@@ -265,6 +265,16 @@ var LadoSessionRoles = []LadoSessionRole{
 	LadoSessionDesigner, LadoSessionCritic, LadoSessionWorker, LadoSessionPart, LadoSessionMerge, LadoSessionIntegration,
 }
 
+// LadoSessionJudge is a completion judge session (#122). It is a role of the
+// task's usage only: the judge stays out of LadoSessionRoles, so the
+// timings and lado_session_metrics, whose role check holds the six roles
+// above, never see it.
+const LadoSessionJudge LadoSessionRole = "judge"
+
+// LadoUsageSessionRoles lists the roles of a task's usage in the order it
+// shows them: LadoSessionRoles, then the judge.
+var LadoUsageSessionRoles = append(slices.Clone(LadoSessionRoles), LadoSessionJudge)
+
 // Valid reports whether r is a known session role.
 func (r LadoSessionRole) Valid() bool { return slices.Contains(LadoSessionRoles, r) }
 

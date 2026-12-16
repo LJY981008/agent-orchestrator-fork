@@ -31,21 +31,29 @@ const (
 	LadoStageIntegration LadoStage = "integration"
 	// LadoStageResolve is the worker that resolves a base overlap.
 	LadoStageResolve LadoStage = "resolve"
+	// LadoStageCompletion is the completion judge, which checks an
+	// execution's done against its plan's conditions (#122). It runs the
+	// plan workers' harness and inherits the critic.
+	LadoStageCompletion LadoStage = "completion"
 )
 
 // LadoStages lists every stage in order.
-var LadoStages = []LadoStage{LadoStagePlan, LadoStageCritic, LadoStageExecution, LadoStageIntegration, LadoStageResolve}
+var LadoStages = []LadoStage{LadoStagePlan, LadoStageCritic, LadoStageExecution, LadoStageIntegration, LadoStageResolve,
+	LadoStageCompletion}
 
 // Valid reports whether s is one of LadoStages.
 func (s LadoStage) Valid() bool { return slices.Contains(LadoStages, s) }
 
 // Parent is the stage whose final value s inherits when no setting names s:
-// the plan stage for the critic, the execution stage for integration and
-// resolve. The plan and execution stages have none and return "".
+// the plan stage for the critic, the critic for the completion judge, the
+// execution stage for integration and resolve. The plan and execution stages
+// have none and return "".
 func (s LadoStage) Parent() LadoStage {
 	switch s {
 	case LadoStageCritic:
 		return LadoStagePlan
+	case LadoStageCompletion:
+		return LadoStageCritic
 	case LadoStageIntegration, LadoStageResolve:
 		return LadoStageExecution
 	default:
@@ -194,11 +202,15 @@ const (
 	// LadoStageFromWorker is the project worker's model with no effort, as
 	// executions ran before the setting existed (execution).
 	LadoStageFromWorker LadoStageSource = "worker"
+	// LadoStageFromCriticStage is the critic's final value (the completion
+	// judge, #122).
+	LadoStageFromCriticStage LadoStageSource = "critic_stage"
 )
 
 // LadoStageSources lists every source.
 var LadoStageSources = []LadoStageSource{LadoStageFromProject, LadoStageFromGlobal, LadoStageFromPlanStage,
-	LadoStageFromExecutionStage, LadoStageFromTask, LadoStageFromOrchestrator, LadoStageFromWorker}
+	LadoStageFromExecutionStage, LadoStageFromTask, LadoStageFromOrchestrator, LadoStageFromWorker,
+	LadoStageFromCriticStage}
 
 // LadoStageSetting picks a stage's setting for a worker of harness: the
 // project's, else the global one. A setting of another harness is skipped,
@@ -227,7 +239,7 @@ type LadoStageResolved struct {
 
 // LadoStageResolution is every stage's final value. It is comparable.
 type LadoStageResolution struct {
-	Plan, Critic, Execution, Integration, Resolve LadoStageResolved
+	Plan, Critic, Execution, Integration, Resolve, Completion LadoStageResolved
 }
 
 // Stage returns the stage's final value, the zero value for an unknown stage.
@@ -243,6 +255,8 @@ func (r LadoStageResolution) Stage(stage LadoStage) LadoStageResolved {
 		return r.Integration
 	case LadoStageResolve:
 		return r.Resolve
+	case LadoStageCompletion:
+		return r.Completion
 	default:
 		return LadoStageResolved{}
 	}
@@ -252,7 +266,8 @@ func (r LadoStageResolution) Stage(stage LadoStage) LadoStageResolved {
 type LadoStageInput struct {
 	// Project and Global are the two scopes' settings; either may be nil.
 	Project, Global LadoStageAgents
-	// PlanHarness is the harness plan and critic workers run (the
+	// PlanHarness is the harness plan, critic and completion judge workers
+	// run (the
 	// orchestrator's, else the worker's). PlanModel and PlanEffort are the
 	// value they ran with before the setting existed: the orchestrator's
 	// merged model and effort.
@@ -273,7 +288,8 @@ type LadoStageInput struct {
 // ResolveLadoStageAgents returns every stage's final value. A stage takes the
 // project's setting, else the global one (LadoStageSetting), else its
 // parent stage's final value; the plan stage ends at the orchestrator's
-// value, the execution stage at the worker's. The execution stage takes the
+// value, the execution stage at the worker's. The completion judge runs the
+// plan harness and inherits the critic. The execution stage takes the
 // task's own model before any setting. With both scopes empty every stage
 // gets the value LADO used before the setting existed.
 //
@@ -286,6 +302,7 @@ func ResolveLadoStageAgents(in LadoStageInput) LadoStageResolution {
 	r.Plan = ladoStageValue(LadoStagePlan, in.PlanHarness, in, LadoStageResolved{
 		Harness: in.PlanHarness, Model: in.PlanModel, Effort: in.PlanEffort, Source: LadoStageFromOrchestrator})
 	r.Critic = ladoStageValue(LadoStageCritic, in.PlanHarness, in, inheritLadoStage(r.Plan, LadoStageFromPlanStage))
+	r.Completion = ladoStageValue(LadoStageCompletion, in.PlanHarness, in, inheritLadoStage(r.Critic, LadoStageFromCriticStage))
 	execution := LadoStageResolved{Harness: in.ExecutionHarness, Model: in.ExecutionModel, Effort: in.ExecutionEffort,
 		Source: LadoStageFromWorker}
 	if in.TaskModel {
