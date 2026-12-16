@@ -592,3 +592,95 @@ func TestHomesOfEndedSessionsAreRemoved(t *testing.T) {
 	wantMissing(t, filepath.Join(f.state, "lado", "homes", "restoring"))
 	wantLink(t, filepath.Join(f.sessionHome("live"), "projects"), filepath.Join(f.claude, "projects"))
 }
+
+// addProjectItem stores a live Claude Code item of project made in LADO
+// whose version 1 holds content.
+func (f *adoptionFixture) addProjectItem(project domain.ProjectID, kind domain.LadoSetupKind, name, content string) domain.LadoSetupItemID {
+	f.t.Helper()
+	sum, err := f.deps.Blobs.Put([]byte(content))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	id := domain.LadoSetupItemID(fmt.Sprintf("project-%s-%s-%s", project, kind, strings.ReplaceAll(name, "/", "-")))
+	contentKind := domain.LadoSetupContentFile
+	if isKeyKind(kind) {
+		contentKind = domain.LadoSetupContentJSON
+	}
+	if err := f.store.CreateLadoSetupItem(context.Background(),
+		domain.LadoSetupItem{ID: id, Tool: domain.LadoSetupToolClaudeCode, Kind: kind, Name: name, ProjectID: project, CreatedAt: scanAt},
+		domain.LadoSetupItemVersion{ID: domain.LadoSetupItemVersionID(string(id) + "-v1"), ItemID: id, Version: 1, ContentKind: contentKind, SHA256: sum, Size: int64(len(content)), Actor: "api", CreatedAt: scanAt},
+		domain.LadoAuditEvent{At: scanAt, Actor: "api", Action: "setup.item_created", SubjectKind: "setup_item", SubjectID: string(id), Payload: json.RawMessage(`{}`)},
+		nil); err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
+
+// TestClaudeHomeDeliversProjectItems is issue #119 decision 3 in a session
+// home: a project's items reach its sessions only, an agent and a plain key
+// in place of the global ones of their name. The merged keys join what the
+// home has so far: hooks left in the base settings.json, a global
+// permissions or env item, then the project's value. A session of another
+// project or of none gets the global setup as before, byte for byte, and an
+// execution whose snapshot pinned nothing gets no project item.
+func TestClaudeHomeDeliversProjectItems(t *testing.T) {
+	f := newAdoption(t)
+	// hooks and model stay in the base settings.json.
+	f.mustAdopt(f.service(),
+		claudeMove(domain.LadoSetupKindSetting, "env"),
+		claudeMove(domain.LadoSetupKindSetting, "permissions"),
+		claudeMove(domain.LadoSetupKindAgent, "team/b.md"),
+	)
+	svc := f.service()
+	mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: "before", ProjectID: "p"})
+	globalSettings := readFile(t, filepath.Join(f.sessionHome("before"), "settings.json"))
+
+	f.addProjectItem("p", domain.LadoSetupKindAgent, "team/b.md", "project agent b\n")
+	f.addProjectItem("p", domain.LadoSetupKindCommand, "plan.md", "project plan\n")
+	f.addProjectItem("p", domain.LadoSetupKindSetting, "model", `"sonnet"`)
+	f.addProjectItem("p", domain.LadoSetupKindSetting, "hooks",
+		`{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"~/.claude/hooks/check.sh"}]},{"matcher":"Edit","hooks":[{"type":"command","command":"make fmt"}]}],"Stop":[{"hooks":[{"type":"command","command":"notify"}]}]}`)
+	f.addProjectItem("p", domain.LadoSetupKindSetting, "permissions", `{"allow":["Bash(make:*)","Bash(ls)"],"deny":["Bash(rm:*)"]}`)
+	f.addProjectItem("p", domain.LadoSetupKindSetting, "env", `{"DEBUG":"2","PROJECT":"p"}`)
+	f.addProjectItem("q", domain.LadoSetupKindCommand, "ship.md", "q ship\n")
+
+	mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: "owner", ProjectID: "p"})
+	owner := f.sessionHome("owner")
+	wantFile(t, filepath.Join(owner, "agents", "team", "b.md"), "project agent b\n", 0o600)
+	wantFile(t, filepath.Join(owner, "commands", "plan.md"), "project plan\n", 0o600)
+	wantMissing(t, filepath.Join(owner, "commands", "ship.md"))
+	keys := jsonKeys(t, filepath.Join(owner, "settings.json"))
+	wantJSON(t, "model", keys["model"], `"sonnet"`)
+	wantJSON(t, "hooks", keys["hooks"], `{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"~/.claude/hooks/check.sh"}]},{"matcher":"Edit","hooks":[{"type":"command","command":"make fmt"}]}],"Stop":[{"hooks":[{"type":"command","command":"notify"}]}]}`)
+	wantJSON(t, "permissions", keys["permissions"], `{"allow":["Bash(ls)","Bash(make:*)"],"deny":["Bash(rm:*)"]}`)
+	// The project's DEBUG wins; the login variable left in place stays.
+	wantJSON(t, "env", keys["env"], `{"DEBUG":"2","ANTHROPIC_API_KEY":"sk-test","PROJECT":"p"}`)
+	wantJSON(t, "apiKeyHelper", keys["apiKeyHelper"], `"~/bin/key.sh"`)
+
+	for _, c := range []struct {
+		session domain.SessionID
+		project domain.ProjectID
+	}{{"other", "q"}, {"none", ""}} {
+		mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: c.session, ProjectID: c.project})
+		home := f.sessionHome(c.session)
+		wantFile(t, filepath.Join(home, "agents", "team", "b.md"), "agent b\n", 0o600)
+		wantMissing(t, filepath.Join(home, "commands", "plan.md"))
+		if got := readFile(t, filepath.Join(home, "settings.json")); got != globalSettings {
+			t.Fatalf("%s's settings.json is\n%s\nwant the global one byte for byte\n%s", c.session, got, globalSettings)
+		}
+	}
+	wantFile(t, filepath.Join(f.sessionHome("other"), "commands", "ship.md"), "q ship\n", 0o600)
+	wantMissing(t, filepath.Join(f.sessionHome("none"), "commands", "ship.md"))
+
+	// An execution of p whose snapshot pinned nothing gets the items made
+	// since, but none of p's: its worktree may predate the cleanup.
+	request := domain.LadoClientRequestID("lado-queue-1", 1)
+	f.deps.Store = &pinningStore{recordingStore: f.store, unpinned: request, pinnedAt: scanAt.Add(-time.Hour)}
+	mustPrepare(t, f.service(), ports.LadoSetupHomeInput{SessionID: "execution", ProjectID: "p", ClientRequestID: request})
+	execution := f.sessionHome("execution")
+	wantFile(t, filepath.Join(execution, "agents", "team", "b.md"), "agent b\n", 0o600)
+	wantMissing(t, filepath.Join(execution, "commands", "plan.md"))
+	if got := readFile(t, filepath.Join(execution, "settings.json")); got != globalSettings {
+		t.Fatalf("the unpinned execution's settings.json is\n%s\nwant the global one\n%s", got, globalSettings)
+	}
+}
