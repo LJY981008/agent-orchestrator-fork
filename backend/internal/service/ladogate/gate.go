@@ -6,7 +6,8 @@
 // request ids of the form lado:<entry>/<attempt> are the dispatcher's alone,
 // and those of the form lado:plan/<request>/<role>/<attempt> LADO's plan
 // workers', which run read-only (docs/LJY-PRD/TDD.md §5.1), as do LADO's
-// knowledge gardeners, lado:garden/<project>/<run>/<attempt> (#113).
+// knowledge gardeners, lado:garden/<project>/<run>/<attempt> (#113), and
+// LADO's completion judges, lado:judge/<check>/<attempt> (#122).
 package ladogate
 
 import (
@@ -64,6 +65,12 @@ type Gardens interface {
 	GardenSpawnGranted(ctx context.Context, projectID, runID string, attempt int) (bool, error)
 }
 
+// Completions reads LADO's completion checks: the judge loop starts a judge
+// for a check it moved to judging (#122).
+type Completions interface {
+	LadoCompletionCheck(ctx context.Context, id domain.LadoCompletionCheckID) (domain.LadoCompletionCheck, bool, error)
+}
+
 // Gate implements ports.WorkGate. Every read error refuses the work.
 type Gate struct {
 	settings   Settings
@@ -73,6 +80,8 @@ type Gate struct {
 	executions Executions
 	plans      PlanWorkers
 	gardens    Gardens
+	// completions decides completion judges (#122); nil starts none.
+	completions Completions
 	// automations and projects decide automation sessions (automation.go,
 	// issue #135).
 	automations Automations
@@ -106,15 +115,31 @@ func (g *Gate) SetGardens(gardens Gardens) {
 	g.gardens = gardens
 }
 
+// SetCompletions installs the reads of completion checks. The daemon calls it
+// with New; without it no completion judge starts.
+func (g *Gate) SetCompletions(completions Completions) {
+	g.completions = completions
+}
+
 // AuthorizeSpawn refuses every new worker in a LADO project but the one
 // LADO's dispatcher starts for the queue entry it holds, the plan workers
 // LADO starts and the read-only automation workers AuthorizeAutomation
 // admits; orchestrators still start there, but not from an automation. In every
 // project, and outside them, a LADO client request id needs LADO's grant: the
 // dispatcher takes the session that holds one for its queue entry's worker,
-// and a plan worker's or a knowledge gardener's id is granted only while LADO
-// starts that session.
+// and a plan worker's, a knowledge gardener's or a completion judge's id is
+// granted only while LADO starts that session.
 func (g *Gate) AuthorizeSpawn(ctx context.Context, cfg ports.SpawnConfig) error {
+	if judge, granted, err := g.judgeGranted(ctx, cfg); err != nil {
+		return err
+	} else if judge {
+		if !granted {
+			return apierr.Conflict("LADO_JUDGE_REQUIRED",
+				"Client request ids that start with lado:judge/ are LADO's: only its completion judge loop starts sessions with them.",
+				map[string]any{"projectId": string(cfg.ProjectID), "clientRequestId": cfg.ClientRequestID})
+		}
+		return nil
+	}
 	if gardener, granted, err := g.gardenerGranted(ctx, cfg); err != nil {
 		return err
 	} else if gardener {
@@ -271,8 +296,40 @@ func (g *Gate) gardenerGranted(ctx context.Context, cfg ports.SpawnConfig) (bool
 // ladoGardenerPrefix starts every knowledge gardener's client request id.
 const ladoGardenerPrefix = "lado:garden/"
 
+// judgeGranted reports whether the spawn is a completion judge's, and whether
+// LADO starts it now: its hash fits its client request id, it is a worker of
+// the project of the check's task, and the check is judging that very
+// attempt, whose session is not recorded yet. Any other id under lado:judge/
+// counts as a judge's and is never granted.
+func (g *Gate) judgeGranted(ctx context.Context, cfg ports.SpawnConfig) (bool, bool, error) {
+	check, attempt, ok := domain.ParseLadoJudgeClientRequestID(cfg.ClientRequestID)
+	if !ok {
+		return strings.HasPrefix(cfg.ClientRequestID, ladoJudgePrefix), false, nil
+	}
+	if g.completions == nil || cfg.Kind != domain.KindWorker || cfg.ProjectID == "" ||
+		cfg.ClientRequestHash != domain.LadoCompletionJudgeHash(cfg.ClientRequestID) {
+		return true, false, nil
+	}
+	c, found, err := g.completions.LadoCompletionCheck(ctx, check)
+	if err != nil {
+		return true, false, errors.Errorf("LADO gate: read completion check %s: %w", check, err)
+	}
+	if !found || c.State != domain.LadoCompletionJudging || c.Attempts != attempt || c.JudgeSessionID != "" {
+		return true, false, nil
+	}
+	task, found, err := g.executions.LadoTask(ctx, c.TaskID)
+	if err != nil {
+		return true, false, errors.Errorf("LADO gate: read task %s: %w", c.TaskID, err)
+	}
+	return true, found && task.ProjectID == cfg.ProjectID, nil
+}
+
+// ladoJudgePrefix starts every completion judge's client request id.
+const ladoJudgePrefix = "lado:judge/"
+
 // ReadOnlySession reports whether a session must run read-only: a plan
-// worker, a knowledge gardener or a read-only automation session (#135), not
+// worker, a knowledge gardener, a completion judge (#122) or a read-only
+// automation session (#135), not
 // a worker automation session (#164). The
 // Chat service then asks the provider for a read-only sandbox, which Codex
 // enforces. A session that cannot be read is not one.

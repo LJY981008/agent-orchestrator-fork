@@ -141,14 +141,27 @@ func sameAgent(a, b ports.Agent) bool {
 // knowledge gardener both get domain.LadoPlanWorkerEnv, so the Chat driver
 // passes the read-only tool lists and AO's hook command decides each tool
 // call, and a gardener gets domain.LadoKnowledgeGardenerEnv too, so the hook
-// allows its knowledge commands (#113). A plan worker loses a gardener mark
-// it inherited, which would allow it more knowledge commands; other sessions
-// are left as they are, as before.
+// allows its knowledge commands (#113). A completion judge gets
+// domain.LadoCompletionJudgeEnv and loses a gardener mark, so the hook
+// allows its verdict command only (#122). A plan worker loses a gardener
+// mark it inherited, which would allow it more knowledge commands; every
+// session that is no judge loses an inherited judge mark, and other
+// read-only marks of other sessions are left as they are, as before.
 func markLadoReadOnlyEnv(rec domain.SessionRecord, env map[string]string) {
-	if env == nil || !domain.IsLadoReadOnlyClientRequestID(rec.ClientRequestID) {
+	if env == nil {
+		return
+	}
+	judge := domain.IsLadoJudgeClientRequestID(rec.ClientRequestID)
+	if !judge {
+		deleteProtectedEnv(env, domain.LadoCompletionJudgeEnv, envKeysCaseInsensitive)
+	}
+	if !domain.IsLadoReadOnlyClientRequestID(rec.ClientRequestID) {
 		return
 	}
 	setProtectedEnv(env, domain.LadoPlanWorkerEnv, "1", envKeysCaseInsensitive)
+	if judge {
+		setProtectedEnv(env, domain.LadoCompletionJudgeEnv, "1", envKeysCaseInsensitive)
+	}
 	if domain.IsLadoGardenerClientRequestID(rec.ClientRequestID) {
 		setProtectedEnv(env, domain.LadoKnowledgeGardenerEnv, "1", envKeysCaseInsensitive)
 	} else {

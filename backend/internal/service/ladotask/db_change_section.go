@@ -159,6 +159,11 @@ func (p PromptSource) DBChangeSection(ctx context.Context, kind domain.SessionKi
 			// The knowledge gardener changes no code and plans no SQL.
 			return ""
 		}
+		if found && domain.IsLadoJudgeClientRequestID(rec.ClientRequestID) {
+			// A completion judge changes no code and applies no SQL; it
+			// judges the plan's conditions as written (#122).
+			return ""
+		}
 		if _, planRole, _, ok := domain.ParseLadoPlanWorkerClientRequestID(rec.ClientRequestID); found && ok {
 			role = dbChangeDesigner
 			if planRole == domain.LadoPlanRoleCritic {

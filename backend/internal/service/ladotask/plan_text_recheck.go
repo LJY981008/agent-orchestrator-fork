@@ -73,6 +73,10 @@ const (
 	recheckCriticSubmit   = "The only thing you send is `ao lado plan critique submit --request %s` in the exact form your instructions show."
 	recheckGardenerRole   = "You are LADO's knowledge gardener for project %s (run %s): you only tidy the project's knowledge notes."
 	recheckGardenerNoWork = "Do not implement anything, change the repository, open pull requests or report to an orchestrator."
+	recheckJudgeRole      = "You are LADO's completion judge for check %s: you only judge whether the recorded head meets the check's conditions."
+	recheckJudgeNoWork    = "Do not implement or fix anything, change the repository, open pull requests, run `ao report` or write knowledge notes."
+	recheckJudgeEvidence  = "Read the work only through `git diff <base> <head>` and `git show <head>:<path>`, never your own folder; judge W1 from the uncommitted paths LADO recorded."
+	recheckJudgeSubmit    = "The only thing you send is `ao lado completion submit --check %s` in the exact form your instructions show."
 )
 
 // RunPlanStore is what RunPlans reads: the run's revision as PlanDirResolver
@@ -388,6 +392,16 @@ func gardenerRecheck(project domain.ProjectID, run string) []recheckItem {
 	}
 }
 
+// judgeRecheck is the body of a completion judge's block (#122).
+func judgeRecheck(check domain.LadoCompletionCheckID) []recheckItem {
+	return []recheckItem{
+		{line: fmt.Sprintf(recheckJudgeRole, check)},
+		{line: recheckJudgeNoWork},
+		{line: recheckJudgeEvidence},
+		{line: fmt.Sprintf(recheckJudgeSubmit, check)},
+	}
+}
+
 // recheckBody is the role body of a session's block, nil for a session that
 // gets the language line only. orchestrator is the session's
 // OrchestratorSection, which is "" outside LADO mode.
@@ -407,6 +421,9 @@ func (p PromptSource) recheckBody(ctx context.Context, kind domain.SessionKind, 
 	}
 	if project, run, _, ok := domain.ParseLadoGardenerClientRequestID(rec.ClientRequestID); ok {
 		return gardenerRecheck(project, run), nil
+	}
+	if check, _, ok := domain.ParseLadoJudgeClientRequestID(rec.ClientRequestID); ok {
+		return judgeRecheck(check), nil
 	}
 	rp, found, err := p.Plans.RunPlan(ctx, rec)
 	if err != nil || !found {
