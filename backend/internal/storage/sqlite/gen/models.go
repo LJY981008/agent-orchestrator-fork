@@ -670,6 +670,44 @@ type LadoCheckRun struct {
 	FinishedAt         sql.NullTime
 }
 
+type LadoCompletionCheck struct {
+	ID                 string
+	TaskID             string
+	ExecutionSessionID string
+	ReportID           string
+	ReportedAt         time.Time
+	Mode               string
+	Role               string
+	PartID             string
+	HeadsJson          string
+	DirtyJson          string
+	ConditionsJson     string
+	State              string
+	Result             string
+	Summary            string
+	MissingJson        string
+	Escalation         string
+	JudgeSessionID     string
+	JudgeSessionsJson  string
+	JudgeModel         string
+	JudgeEffort        string
+	JudgeAttempts      int64
+	Rating             string
+	CreatedAt          time.Time
+	StartedAt          sql.NullTime
+	JudgedAt           sql.NullTime
+	RatedAt            sql.NullTime
+}
+
+type LadoCompletionSetting struct {
+	ID        int64
+	Mode      string
+	Parts     int64
+	MaxChecks int64
+	ModeSince time.Time
+	UpdatedAt time.Time
+}
+
 type LadoConflictAcceptance struct {
 	ID            string
 	Code          string
