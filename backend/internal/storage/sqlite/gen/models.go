@@ -1353,6 +1353,7 @@ type LadoSetupItem struct {
 	CreatedAt  time.Time
 	DeletedAt  sql.NullTime
 	RestoredAt sql.NullTime
+	ProjectID  string
 }
 
 type LadoSetupItemVersion struct {
@@ -1365,6 +1366,51 @@ type LadoSetupItemVersion struct {
 	Executable  int64
 	Actor       string
 	CreatedAt   time.Time
+}
+
+type LadoSetupRepoSplit struct {
+	ID                string
+	ProjectID         string
+	State             string
+	AbandonReason     string
+	TaskID            string
+	RevertTaskID      string
+	BaseRef           string
+	BaseCommit        string
+	PlanSha256        string
+	ProofNonce        string
+	Os                string
+	Actor             string
+	Error             string
+	CreatedAt         time.Time
+	ActivatedAt       sql.NullTime
+	RevertRequestedAt sql.NullTime
+	EndedAt           sql.NullTime
+	UpdatedAt         time.Time
+}
+
+type LadoSetupRepoSplitEntry struct {
+	SplitID           string
+	Position          int64
+	Target            string
+	Tool              string
+	Kind              string
+	Name              string
+	RepoPath          string
+	RepoKey           string
+	OriginalSha256    string
+	ContentKind       string
+	ContentSha256     string
+	SizeBytes         int64
+	Executable        int64
+	InstructionTarget string
+	ConnectorKey      string
+	EntryState        string
+	SkipReason        string
+	ItemID            sql.NullString
+	ConnectorID       string
+	RulesBeforeSha256 string
+	RulesAfterSha256  string
 }
 
 type LadoStageAgent struct {
