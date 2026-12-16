@@ -229,3 +229,28 @@ func TestLadoCompletionSettingsStore(t *testing.T) {
 		t.Fatalf("settings audit = %+v (%v, %v)", ev, ok, err)
 	}
 }
+
+// A presence proof of a completion acceptance or settings change is used
+// once (#122).
+func TestUseLadoPresenceProofOnce(t *testing.T) {
+	ctx := context.Background()
+	s := openLadoVerifyStore(t)
+	at := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+	proof := domain.LadoPresenceProof{Nonce: "nonce-completion-AAAAAAAAAAAA", Action: domain.LadoPresenceCompletionAccept,
+		SubjectID: "lado-completion-1", ExpiresAt: at.Add(time.Minute), UsedAt: at}
+	if used, err := s.LadoPresenceProofUsed(ctx, proof.Nonce); err != nil || used {
+		t.Fatalf("LadoPresenceProofUsed before = %v, %v", used, err)
+	}
+	if err := s.UseLadoPresenceProof(ctx, proof); err != nil {
+		t.Fatalf("UseLadoPresenceProof: %v", err)
+	}
+	if used, err := s.LadoPresenceProofUsed(ctx, proof.Nonce); err != nil || !used {
+		t.Fatalf("LadoPresenceProofUsed after = %v, %v", used, err)
+	}
+	if err := s.UseLadoPresenceProof(ctx, proof); !errors.Is(err, domain.ErrLadoPresenceReplayed) {
+		t.Fatalf("a second use = %v, want ErrLadoPresenceReplayed", err)
+	}
+	if err := s.UseLadoPresenceProof(ctx, domain.LadoPresenceProof{Nonce: "n"}); err == nil {
+		t.Fatal("a proof without an action was stored")
+	}
+}

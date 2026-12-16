@@ -98,7 +98,8 @@ func New(deps Deps) *Service {
 type StageView struct {
 	Stage domain.LadoStage
 	// Harness is the harness the project's stage runs: the orchestrator's,
-	// else the worker's, for plan and critic; the worker's for execution,
+	// else the worker's, for plan, critic and the completion judge (#122);
+	// the worker's for execution,
 	// integration and resolve. Empty when the project names none.
 	Harness domain.AgentHarness
 	// Project and Global are the two scopes' values, nil without one.
@@ -396,7 +397,8 @@ func (s *Service) project(ctx context.Context, projectID domain.ProjectID) (doma
 
 // stageHarnesses is the harness each of the project's stages runs, as the
 // plan worker (ladotask planAgent) and the execution agent (ladopolicy
-// ChooseAgent without a task's own agent) pick it.
+// ChooseAgent without a task's own agent) pick it. The completion judge
+// (#122) is a read-only session like a critic and runs the plan harness.
 func stageHarnesses(cfg domain.ProjectConfig) map[domain.LadoStage]domain.AgentHarness {
 	plan := cmp.Or(cfg.Orchestrator.Harness, cfg.Worker.Harness)
 	execution := cfg.Worker.Harness
@@ -406,6 +408,7 @@ func stageHarnesses(cfg domain.ProjectConfig) map[domain.LadoStage]domain.AgentH
 		domain.LadoStageExecution:   execution,
 		domain.LadoStageIntegration: execution,
 		domain.LadoStageResolve:     execution,
+		domain.LadoStageCompletion:  plan,
 	}
 }
 
