@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -440,6 +441,9 @@ func TestProjectView(t *testing.T) {
 		domain.LadoStageExecution:   {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: domain.LadoStageFromWorker},
 		domain.LadoStageIntegration: {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: domain.LadoStageFromExecutionStage},
 		domain.LadoStageResolve:     {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: domain.LadoStageFromExecutionStage},
+		// The completion judge (#122) runs the plan harness and inherits
+		// the critic.
+		domain.LadoStageCompletion: {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "low", Source: domain.LadoStageFromCriticStage},
 	}
 	if len(view.Stages) != len(domain.LadoStages) {
 		t.Fatalf("stages = %d", len(view.Stages))
@@ -502,6 +506,15 @@ func TestProjectView(t *testing.T) {
 	if integration.Effective != wantEmpty[domain.LadoStageIntegration] {
 		t.Fatalf("integration = %+v", integration)
 	}
+	// The completion judge takes the critic's project value while it has
+	// none of its own.
+	completion := view.Stages[slices.Index(domain.LadoStages, domain.LadoStageCompletion)]
+	if completion.Harness != domain.HarnessClaudeCode || completion.ProjectApplies || completion.GlobalApplies {
+		t.Fatalf("completion = %+v, want the plan harness without a value of its own", completion)
+	}
+	if want := (domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "medium", Source: domain.LadoStageFromCriticStage}); completion.Effective != want {
+		t.Fatalf("completion effective = %+v, want %+v", completion.Effective, want)
+	}
 
 	// On the mixed project the execution stages run Codex, so the global
 	// Codex value applies there; the model is in its catalog.
@@ -525,6 +538,9 @@ func TestProjectView(t *testing.T) {
 	// orchestrator: the plan's global value applies there too.
 	if plan := view.Stages[0]; plan.Harness != domain.HarnessClaudeCode || !plan.GlobalApplies {
 		t.Fatalf("mixed plan = %+v", plan)
+	}
+	if completion := view.Stages[slices.Index(domain.LadoStages, domain.LadoStageCompletion)]; completion.Harness != domain.HarnessClaudeCode {
+		t.Fatalf("mixed completion = %+v, want the plan harness", completion)
 	}
 }
 

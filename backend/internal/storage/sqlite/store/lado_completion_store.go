@@ -294,6 +294,20 @@ func (s *Store) LatestLadoDoneReport(ctx context.Context, sessionID domain.Sessi
 	return domain.LadoCompletionDone{ReportID: row.ID, At: row.CreatedAt.UTC()}, true, nil
 }
 
+// UseLadoPresenceProof stores a presence proof as used, once: a completion
+// acceptance or a settings change records the proof that allowed it before
+// it writes, so the proof cannot be used again (ADR 0002). A used nonce
+// returns domain.ErrLadoPresenceReplayed and writes nothing.
+func (s *Store) UseLadoPresenceProof(ctx context.Context, proof domain.LadoPresenceProof) error {
+	if proof.Nonce == "" || proof.Action == "" || proof.UsedAt.IsZero() {
+		return errors.New("use LADO presence proof: a nonce, an action and a time are required")
+	}
+	err := s.ladoCompletionTx(ctx, "use LADO presence proof", func(q *gen.Queries) error {
+		return insertLadoPresenceProof(ctx, q, proof)
+	})
+	return unwrapLadoSentinel(err)
+}
+
 // ladoCompletionTx runs fn in a write transaction under the write lock.
 func (s *Store) ladoCompletionTx(ctx context.Context, what string, fn func(*gen.Queries) error) error {
 	if err := s.writeMu.LockContext(ctx); err != nil {
@@ -330,7 +344,7 @@ func appendLadoAuditEventsTx(ctx context.Context, q *gen.Queries, events []domai
 }
 
 // ladoCompletionJSON encodes v, or empty when v is nil.
-func ladoCompletionJSON[T any](v T, empty T) (string, error) {
+func ladoCompletionJSON[T any](v, empty T) (string, error) {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return "", err
