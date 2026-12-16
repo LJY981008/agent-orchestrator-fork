@@ -19,6 +19,9 @@ func init() {
 	for defaultName, clean := range ladoReviewMetricsSchemaNames {
 		schemaNames[defaultName] = clean
 	}
+	for defaultName, clean := range ladoCompletionSchemaNames {
+		schemaNames[defaultName] = clean
+	}
 }
 
 var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, not credentials.
@@ -740,7 +743,7 @@ func ladoOperations() []operation {
 			reqBody:    controllers.WriteLadoKnowledgeNoteRequest{},
 			resps:      ladoResps(http.StatusOK, controllers.LadoKnowledgeNoteResponse{}, http.StatusBadRequest, http.StatusNotFound, http.StatusConflict),
 		},
-	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoUpstreamSyncOperations(), ladoWorkspaceAssetOperations(), ladoAutomationOperations(), ladoAskOperations(), ladoRuleProposalOperations(), ladoBundleOperations(), ladoReviewMetricsOperations())...)
+	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoUpstreamSyncOperations(), ladoWorkspaceAssetOperations(), ladoAutomationOperations(), ladoAskOperations(), ladoRuleProposalOperations(), ladoBundleOperations(), ladoReviewMetricsOperations(), ladoCompletionOperations())...)
 }
 
 // ladoSetupOperations are the local setup routes (step 7 plan §13). Routes
@@ -1154,6 +1157,80 @@ func ladoReviewMetricsOperations() []operation {
 			summary:    "Compute a project's review and verification metrics over the last days: merged PRs reverted or followed by a fix, executions the developer turned back before an integration approval, AO reviews asking for changes that led to a push, how each verification item's blocks ended, and the parallel efficiency of parts runs",
 			pathParams: []any{controllers.LadoReviewMetricsQuery{}},
 			resps:      ladoResps(http.StatusOK, controllers.LadoReviewMetricsResponse{}, http.StatusBadRequest, http.StatusNotFound),
+		},
+	}
+}
+
+// ladoCompletionSchemaNames are the schema names of the completion checks
+// (issue #122).
+var ladoCompletionSchemaNames = map[string]string{
+	"ControllersLadoCompletionCheckIDParam":          "LadoCompletionCheckIDParam",
+	"ControllersLadoCompletionSettingsResponse":      "LadoCompletionSettingsResponse",
+	"ControllersUpdateLadoCompletionSettingsRequest": "UpdateLadoCompletionSettingsRequest",
+	"ControllersLadoCompletionConditionResponse":     "LadoCompletionConditionResponse",
+	"ControllersLadoCompletionMissingResponse":       "LadoCompletionMissingResponse",
+	"ControllersLadoCompletionHeadResponse":          "LadoCompletionHeadResponse",
+	"ControllersLadoCompletionCheckResponse":         "LadoCompletionCheckResponse",
+	"ControllersLadoCompletionCheckListResponse":     "LadoCompletionCheckListResponse",
+	"ControllersSubmitLadoCompletionVerdictRequest":  "SubmitLadoCompletionVerdictRequest",
+	"ControllersAcceptLadoCompletionCheckRequest":    "AcceptLadoCompletionCheckRequest",
+	"ControllersRateLadoCompletionCheckRequest":      "RateLadoCompletionCheckRequest",
+	"ControllersLadoCompletionStatsQuery":            "LadoCompletionStatsQuery",
+	"ControllersLadoCompletionStateCountResponse":    "LadoCompletionStateCountResponse",
+	"ControllersLadoCompletionStatsResponse":         "LadoCompletionStatsResponse",
+}
+
+// ladoCompletionOperations are the completion check routes (issue #122):
+// the settings, the observation stats, a task's checks, a judge's verdict,
+// and the developer's acceptance and rating.
+func ladoCompletionOperations() []operation {
+	checkID := []any{controllers.LadoCompletionCheckIDParam{}}
+	check := controllers.LadoCompletionCheckResponse{}
+	return []operation{
+		{
+			method: http.MethodGet, path: "/api/v1/lado/completion-settings", id: "getLadoCompletionSettings", tag: "lado",
+			summary: "Get the completion check settings: the mode (off, observe or enforce; observe by default), whether parts are judged, the verdicts a session gets before LADO stops for a human, when the mode last changed and whether the observation period is over",
+			resps:   ladoResps(http.StatusOK, controllers.LadoCompletionSettingsResponse{}),
+		},
+		{
+			method: http.MethodPut, path: "/api/v1/lado/completion-settings", id: "updateLadoCompletionSettings", tag: "lado",
+			summary:    "Replace the completion check settings with a human-presence proof from the AO desktop app (action completion.settings, subject mode=<mode>;parts=<true|false>;maxChecks=<n>); the same settings change nothing and need none. modeSince moves to now when the mode changes, so only runs that start afterwards are enforced. 400 LADO_COMPLETION_SETTINGS_INVALID, 403 LADO_PRESENCE_REQUIRED",
+			pathParams: []any{controllers.LadoPresenceHeaderParam{}},
+			reqBody:    controllers.UpdateLadoCompletionSettingsRequest{},
+			resps:      ladoResps(http.StatusOK, controllers.LadoCompletionSettingsResponse{}, http.StatusBadRequest, http.StatusForbidden),
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/lado/completion-stats", id: "getLadoCompletionStats", tag: "lado",
+			summary:    "Get the observation stats of the completion checks started since then (the settings' modeSince by default): how many were judged and how, how the developer rated them, how long the judges took and what their sessions cost",
+			pathParams: []any{controllers.LadoCompletionStatsQuery{}},
+			resps:      ladoResps(http.StatusOK, controllers.LadoCompletionStatsResponse{}, http.StatusBadRequest),
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/lado/tasks/{taskId}/completion-checks", id: "listLadoTaskCompletionChecks", tag: "lado",
+			summary:    "List a task's completion checks in the order they started: the done report each judged, its mode, the heads and uncommitted paths LADO recorded, the conditions, the verdict, the judge and the developer's rating",
+			pathParams: []any{controllers.LadoTaskIDParam{}},
+			resps:      ladoResps(http.StatusOK, controllers.LadoCompletionCheckListResponse{}, http.StatusNotFound),
+		},
+		{
+			method: http.MethodPost, path: "/api/v1/lado/completion-checks/{checkId}/verdict", id: "submitLadoCompletionVerdict", tag: "lado",
+			summary:    "Submit a completion judge's verdict; only the check's own judge session may, while the check is judging (409 LADO_COMPLETION_SUBMIT_REFUSED). LADO reads it against the check's conditions (400 LADO_COMPLETION_VERDICT_INVALID), records it, stops the judge's session and, for an enforced run, sends the worker what is missing or escalates to a human",
+			pathParams: checkID,
+			reqBody:    controllers.SubmitLadoCompletionVerdictRequest{},
+			resps:      ladoResps(http.StatusOK, check, http.StatusBadRequest, http.StatusNotFound, http.StatusConflict),
+		},
+		{
+			method: http.MethodPost, path: "/api/v1/lado/completion-checks/{checkId}/accept", id: "acceptLadoCompletionCheck", tag: "lado",
+			summary:    "Accept the work of a session whose escalated or incomplete enforce completion check did not pass, with a human-presence proof from the AO desktop app (action completion.accept, subject the check id); the gate lets the session through from then on. 403 LADO_PRESENCE_REQUIRED, 409 LADO_COMPLETION_ACCEPT_REFUSED",
+			pathParams: []any{controllers.LadoCompletionCheckIDParam{}, controllers.LadoPresenceHeaderParam{}},
+			reqBody:    controllers.AcceptLadoCompletionCheckRequest{},
+			resps:      ladoResps(http.StatusOK, check, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict),
+		},
+		{
+			method: http.MethodPost, path: "/api/v1/lado/completion-checks/{checkId}/rating", id: "rateLadoCompletionCheck", tag: "lado",
+			summary:    "Rate a judged completion verdict agree or disagree for the observation stats; a request from an agent session is refused (403 LADO_COMPLETION_RATING_REFUSED)",
+			pathParams: checkID,
+			reqBody:    controllers.RateLadoCompletionCheckRequest{},
+			resps:      ladoResps(http.StatusOK, check, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict),
 		},
 	}
 }
