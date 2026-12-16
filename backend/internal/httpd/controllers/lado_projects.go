@@ -75,6 +75,9 @@ type LadoController struct {
 	// Bundles are the approval bundles orchestrators propose and the
 	// developer approves with one proof (issue #141).
 	Bundles LadoBundleService
+	// ReviewMetrics computes a project's review and verification metrics
+	// (issue #126).
+	ReviewMetrics LadoReviewMetricsService
 	// Sessions reads the model and effort a LADO worker session resolved to
 	// at spawn, for the execution reads (issue #103). Nil leaves them out.
 	Sessions LadoSessionRecordReader
@@ -94,6 +97,7 @@ func (c *LadoController) Register(r chi.Router) {
 	r.Get("/lado/projects/{projectId}/issues", c.listProjectIssues)
 	r.Get("/lado/projects/{projectId}/repositories", c.listProjectRepositories)
 	r.Get("/lado/projects/{projectId}/usage", c.getProjectUsage)
+	r.Get("/lado/projects/{projectId}/review-metrics", c.getReviewMetrics) // LADO fork: review and verification metrics (issue #126)
 	r.Post("/lado/connections/check", c.checkConnection)
 	r.Post("/lado/connections", c.createConnection)
 	r.Get("/lado/credentials", c.listCredentials)

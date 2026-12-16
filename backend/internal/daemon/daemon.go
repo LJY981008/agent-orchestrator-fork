@@ -975,6 +975,7 @@ func Run(buildVersion string) (retErr error) {
 		setup: ladoSetupDeps{folders: ladoFolders, sessions: sessMgr, agents: agents, knowledge: ladoKnowledge}, reviews: reviewSvc, ladoModes: ladoProjects,
 		accounts: agentAccountSvc, preflight: agentSvc, claims: sessionSvc, knowledge: ladoKnowledge, webhook: webhooks}, log)
 	ladoConnections, ladoTasks, ladoRules, ladoQueue, ladoSetup, ladoVerify := lado.connections, lado.tasks, lado.rules, lado.queue, lado.setup, lado.verify
+	ladoReviewMetrics := wireLadoReviewMetrics(store, ladoVerify, log) // LADO fork: review and verification metrics (issue #126)
 	// LADO fork: the stage model settings (issue #103), checked against the
 	// agent service's model catalogs.
 	ladoStageAgents := wireLadoStageAgents(store, agentSvc)
@@ -1613,6 +1614,7 @@ func Run(buildVersion string) (retErr error) {
 		LadoUpstreamSync:   ladoUpstreamSync,
 		LadoAsk:            ladoAsk, // LADO fork: the Ask list (issue #129)
 		LadoBundles:        ladoBundles,
+		LadoReviewMetrics:  ladoReviewMetrics,
 		LadoPresence:       newLadoPresence(browserRuntimeToken, os.Getenv(browserruntime.RuntimeTokenStdinEnv) == "1", log),
 		AgentAuth:          agentAuthSvc,
 		AgentMCP: agentmcp.New(agentmcp.Deps{
