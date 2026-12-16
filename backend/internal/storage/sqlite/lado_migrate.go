@@ -195,6 +195,16 @@ END`,
 	ladoBindingCDCTrigger("lado_setup", "lado_cdc_setup_bindings_delete", "AFTER DELETE ON lado_setup_bindings", "OLD"),
 	ladoBindingCDCTrigger("lado_setup", "lado_cdc_conflict_acceptances_insert", "AFTER INSERT ON lado_conflict_acceptances", "NEW"),
 	ladoBindingCDCTrigger("lado_setup", "lado_cdc_conflict_acceptances_update", "AFTER UPDATE ON lado_conflict_acceptances", "NEW"),
+	// A repository harness split publishes a lado_setup change in its
+	// project when it is recorded and whenever it or one of its entries
+	// changes, so the split card follows (issue #119). A project item
+	// publishes through lado_setup_items above.
+	ladoSetupRepoSplitCDCTrigger("lado_cdc_setup_repo_splits_insert", "AFTER INSERT ON lado_setup_repo_splits", "NEW.project_id", "NEW.id"),
+	ladoSetupRepoSplitCDCTrigger("lado_cdc_setup_repo_splits_update", "AFTER UPDATE ON lado_setup_repo_splits", "NEW.project_id", "NEW.id"),
+	ladoSetupRepoSplitCDCTrigger("lado_cdc_setup_repo_split_entries_insert", "AFTER INSERT ON lado_setup_repo_split_entries",
+		"(SELECT project_id FROM lado_setup_repo_splits WHERE id = NEW.split_id)", "NEW.split_id"),
+	ladoSetupRepoSplitCDCTrigger("lado_cdc_setup_repo_split_entries_update", "AFTER UPDATE ON lado_setup_repo_split_entries",
+		"(SELECT project_id FROM lado_setup_repo_splits WHERE id = NEW.split_id)", "NEW.split_id"),
 	// A watch alert publishes when it is raised and when it is seen, so the
 	// desktop alert, the kanban badge and other windows follow. A session
 	// watch publishes when its limit state, stall state or compactions
@@ -454,6 +464,22 @@ BEGIN
         OR (` + row + `.scope = 'project' AND projects.id = ` + row + `.scope_id)
         OR (` + row + `.scope = 'task' AND projects.id = (
             SELECT project_id FROM lado_tasks WHERE id = ` + row + `.scope_id));
+END`
+}
+
+// ladoSetupRepoSplitCDCTrigger publishes a lado_setup change of the split
+// that split names in the project that project names, both SQL expressions
+// over NEW. A project that is not registered gets no row.
+func ladoSetupRepoSplitCDCTrigger(name, event, project, split string) string {
+	return `CREATE TRIGGER ` + name + `
+` + event + `
+BEGIN
+    INSERT INTO change_log (project_id, session_id, event_type, payload, created_at)
+    SELECT projects.id, NULL, 'session_updated',
+        json_object('kind', 'lado_setup', 'projectId', projects.id, 'splitId', ` + split + `),
+        datetime('now')
+    FROM projects
+    WHERE projects.id = ` + project + `;
 END`
 }
 

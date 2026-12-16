@@ -45,6 +45,10 @@ type LadoPresenceProof struct {
 // automation's access to worker, its subject the automation id (#164).
 // LadoPresenceBundleApprove approves the items the developer kept of an
 // orchestrator's approval bundle, its subject the bundle id (#141).
+// LadoPresenceSetupRepoSplit approves a repository harness split, its
+// subject the split plan's sha256 (LadoSetupRepoSplitPlan.SHA256), and
+// LadoPresenceSetupRepoSplitRevert asks for its revert, its subject the
+// split id (#119).
 const (
 	LadoPresencePlanApprove          = "plan.approve"
 	LadoPresenceModeOff              = "project.lado_mode_off"
@@ -60,6 +64,8 @@ const (
 	LadoPresenceAutomationAllowances = "automation.allowances"
 	LadoPresenceAutomationAccess     = "automation.access"
 	LadoPresenceBundleApprove        = "plan.bundle_approve"
+	LadoPresenceSetupRepoSplit       = "setup.repo_split"
+	LadoPresenceSetupRepoSplitRevert = "setup.repo_split_revert"
 )
 
 // ErrLadoPresenceReplayed means the proof's nonce was already used.

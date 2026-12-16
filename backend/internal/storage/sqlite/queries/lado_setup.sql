@@ -58,27 +58,28 @@ SET restored_at = ?
 WHERE adoption_id = ? AND restored_at IS NULL;
 
 -- name: InsertLadoSetupItem :exec
-INSERT INTO lado_setup_items (id, tool, kind, name, origin_path, adoption_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO lado_setup_items (id, tool, kind, name, origin_path, adoption_id, created_at, project_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetLadoSetupItem :one
-SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at
+SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at, project_id
 FROM lado_setup_items
 WHERE id = ?;
 
 -- name: ListLadoSetupItemsForAdoption :many
 -- Every item an adoption recorded, deleted and restored ones included:
 -- restore puts back the originals of all of them.
-SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at
+SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at, project_id
 FROM lado_setup_items
 WHERE adoption_id = ?
-ORDER BY tool, kind, name, id;
+ORDER BY tool, kind, name, project_id, id;
 
 -- name: GetLiveLadoSetupItemByName :one
--- The live item lado_setup_items_live allows for a tool, kind and name.
-SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at
+-- The live item lado_setup_items_live allows for a tool, kind, name and
+-- owner: an empty project id for the global item.
+SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at, project_id
 FROM lado_setup_items
-WHERE tool = ? AND kind = ? AND name = ? AND deleted_at IS NULL AND restored_at IS NULL;
+WHERE tool = ? AND kind = ? AND name = ? AND project_id = ? AND deleted_at IS NULL AND restored_at IS NULL;
 
 -- name: SoftDeleteLadoSetupItem :execrows
 -- Only a live item is deleted. Its versions and bindings stay.
@@ -99,13 +100,14 @@ ORDER BY version DESC
 LIMIT 1;
 
 -- name: ListLiveLadoSetupItemsWithLatestVersion :many
--- Each live item with its latest version, in snapshot order.
+-- Each live item with its latest version, in snapshot order: a global item
+-- before the project items of its tool, kind and name.
 SELECT sqlc.embed(i), sqlc.embed(v)
 FROM lado_setup_items i
 JOIN lado_setup_item_versions v ON v.item_id = i.id
 WHERE i.deleted_at IS NULL AND i.restored_at IS NULL
   AND v.version = (SELECT MAX(v2.version) FROM lado_setup_item_versions v2 WHERE v2.item_id = i.id)
-ORDER BY i.tool, i.kind, i.name;
+ORDER BY i.tool, i.kind, i.name, i.project_id;
 
 -- name: ListLadoSetupItemVersions :many
 SELECT id, item_id, version, content_kind, sha256, size_bytes, executable, actor, created_at
@@ -175,7 +177,7 @@ FROM lado_policy_snapshot_setup p
 JOIN lado_setup_item_versions v ON v.id = p.item_version_id
 JOIN lado_setup_items i ON i.id = v.item_id
 WHERE p.snapshot_id = ?
-ORDER BY i.tool, i.kind, i.name, i.id;
+ORDER BY i.tool, i.kind, i.name, i.project_id, i.id;
 
 -- name: GetLadoPolicySnapshotCreatedAt :one
 -- When a snapshot was taken: the time its setup pins were taken.
