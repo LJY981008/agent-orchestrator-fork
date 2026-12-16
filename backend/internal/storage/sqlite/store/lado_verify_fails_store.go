@@ -1,7 +1,7 @@
 package store
 
 // LADO fork: the fails of verification items per PR head (issue #126,
-// docs/LJY-PRD/TDD.md §5.11). The verification loop opens a row when an item
+// docs/LJY-PRD/TDD.md §5.13). The verification loop opens a row when an item
 // fails on a head and clears it when the item later passes, needs a
 // confirmation or turns to info on the same head; the review metrics read
 // the rows to tell a fail a new head fixed from one the same head cleared.

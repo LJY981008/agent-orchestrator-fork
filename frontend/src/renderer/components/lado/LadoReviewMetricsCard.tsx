@@ -1,5 +1,5 @@
 // LADO fork: Project settings → LADO, the review and verification metrics
-// (issue #126, docs/LJY-PRD/TDD.md §5.11). Whether the reviews and the
+// (issue #126, docs/LJY-PRD/TDD.md §5.13). Whether the reviews and the
 // verification caught real problems, over a period the card picks: what
 // happened to merged PRs (reverted, followed by a fix, clean, not checked),
 // what the developer did before the integration approval, whether AO

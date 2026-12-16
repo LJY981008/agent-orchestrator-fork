@@ -1,7 +1,7 @@
 package daemon
 
 // LADO fork: wiring of a project's review and verification metrics (issue
-// #126, docs/LJY-PRD/TDD.md §5.11). The metrics read the store and, for what
+// #126, docs/LJY-PRD/TDD.md §5.13). The metrics read the store and, for what
 // came after a merge, the PR's repository through the verification service.
 
 import (

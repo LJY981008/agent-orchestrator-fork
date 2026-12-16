@@ -1,7 +1,7 @@
 package domain
 
 // LADO fork: the facts the review and verification metrics of a project are
-// computed from (issue #126, docs/LJY-PRD/TDD.md §5.11). The store reads
+// computed from (issue #126, docs/LJY-PRD/TDD.md §5.13). The store reads
 // them from the records LADO and AO already keep; service/ladometrics derives
 // the metrics from them at request time. Nothing here is stored.
 

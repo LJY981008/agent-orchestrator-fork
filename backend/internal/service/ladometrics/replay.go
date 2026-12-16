@@ -4,7 +4,7 @@ package ladometrics
 // execution fails and ends when it stops failing or when the PR's story ends.
 // The replay reads the last record of every head (lado_verifications) and the
 // fail rows of lado_verify_item_fails, which keep fails a later record of the
-// same head overwrote, in time order (docs/LJY-PRD/TDD.md §5.11).
+// same head overwrote, in time order (docs/LJY-PRD/TDD.md §5.13).
 
 import (
 	"slices"

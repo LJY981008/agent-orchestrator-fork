@@ -1,5 +1,5 @@
 // LADO fork: the review metrics card's fifth group, parallel efficiency
-// (issue #126, docs/LJY-PRD/TDD.md §5.11). How much parts runs gained by
+// (issue #126, docs/LJY-PRD/TDD.md §5.13). How much parts runs gained by
 // running parts at once: the medians of the runs whose parts all merged, one
 // row per phase count, the serial spans of the integration, each part's fixed
 // cost, the overlaps that held work back and how many workers ran at once.

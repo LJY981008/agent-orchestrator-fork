@@ -1,5 +1,5 @@
 // Package ladometrics computes a project's review and verification metrics
-// at request time (issue #126, docs/LJY-PRD/TDD.md §5.11): what happened to
+// at request time (issue #126, docs/LJY-PRD/TDD.md §5.13): what happened to
 // LADO's merged PRs afterwards (a revert or a quick fix), how often the
 // developer turned an execution back before its integration approval, whether
 // the AO review's change requests led to a push, how the review's inline

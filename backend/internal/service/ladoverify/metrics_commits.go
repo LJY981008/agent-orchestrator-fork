@@ -1,6 +1,6 @@
 package ladoverify
 
-// LADO fork (#126, docs/LJY-PRD/TDD.md §5.11): what the review metrics read
+// LADO fork (#126, docs/LJY-PRD/TDD.md §5.13): what the review metrics read
 // after a merge, to tell a revert or a fix that followed it. The base is read
 // as the repository's remote-tracking ref was last fetched: the request does
 // not fetch, and the metrics say that nothing after the tip's time is seen.

@@ -1,6 +1,6 @@
 package ladoverify
 
-// LADO fork (#126, docs/LJY-PRD/TDD.md §5.11): the git reads the review
+// LADO fork (#126, docs/LJY-PRD/TDD.md §5.13): the git reads the review
 // metrics need after a merge, the first-parent commits of a base with their
 // committer times. They are not part of Git, so that the Git fakes of the
 // tests need not have them (as dirtyPather): CommitsAfterMerge fails without

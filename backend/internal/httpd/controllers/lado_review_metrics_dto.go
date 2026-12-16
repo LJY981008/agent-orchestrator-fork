@@ -1,7 +1,7 @@
 package controllers
 
 // LADO fork: DTOs of a project's review and verification metrics (issue
-// #126, docs/LJY-PRD/TDD.md §5.11). Times are RFC 3339, durations whole
+// #126, docs/LJY-PRD/TDD.md §5.13). Times are RFC 3339, durations whole
 // milliseconds, multipliers and shares numbers rounded to two decimals.
 
 import "time"

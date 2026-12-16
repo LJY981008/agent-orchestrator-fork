@@ -1,7 +1,7 @@
 package store
 
 // LADO fork: the facts of a project's review, verification and parallel
-// efficiency metrics (issue #126, docs/LJY-PRD/TDD.md §5.11). Every read here
+// efficiency metrics (issue #126, docs/LJY-PRD/TDD.md §5.13). Every read here
 // is of records LADO and AO already keep (and of the fail rows of
 // lado_verify_item_fails); service/ladometrics derives the metrics from them
 // at request time.

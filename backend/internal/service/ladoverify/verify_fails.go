@@ -1,6 +1,6 @@
 package ladoverify
 
-// LADO fork (#126, docs/LJY-PRD/TDD.md §5.11): the fails of verification
+// LADO fork (#126, docs/LJY-PRD/TDD.md §5.13): the fails of verification
 // items per PR head. lado_verifications keeps one record per execution and
 // head and rewrites it at every computation, so a fail a later wait or pass
 // replaced on the same head leaves no trace there. After it stores a record

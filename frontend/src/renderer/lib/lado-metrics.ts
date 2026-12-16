@@ -1,5 +1,5 @@
 // LADO fork: a project's review and verification metrics (issue #126,
-// docs/LJY-PRD/TDD.md §5.11). The daemon computes them at read time from the
+// docs/LJY-PRD/TDD.md §5.13). The daemon computes them at read time from the
 // records LADO keeps; this file reads them and says how their numbers read.
 // Durations come in whole milliseconds, multipliers and shares as numbers
 // rounded to two decimals, and a median over nothing comes as 0, so the

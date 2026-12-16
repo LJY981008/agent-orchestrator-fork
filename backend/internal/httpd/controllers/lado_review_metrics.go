@@ -4,7 +4,7 @@ package controllers
 // merged PRs, how the developer turned executions back before an
 // integration approval, what AO reviews led to, how verification blocks
 // ended, and the parallel efficiency of parts runs (issue #126,
-// docs/LJY-PRD/TDD.md §5.11). The route only reads, so it needs no presence
+// docs/LJY-PRD/TDD.md §5.13). The route only reads, so it needs no presence
 // proof.
 
 import (

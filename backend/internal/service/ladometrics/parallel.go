@@ -1,7 +1,7 @@
 package ladometrics
 
 // The parallel efficiency of a project's parts runs (docs/LJY-PRD/TDD.md
-// §5.11): how much part work a parts run did at once, how much of a run the
+// §5.13): how much part work a parts run did at once, how much of a run the
 // parts take, what the serial stretches and the fixed cost of a part are,
 // what overlaps cost and how many workers ran at once. Everything is read
 // from the times LADO already keeps; medians follow the stage timings (#34,

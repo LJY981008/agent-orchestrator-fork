@@ -3,7 +3,7 @@ package ladometrics
 // What followed LADO's merged PRs on their base: a revert, a quick fix, or
 // nothing (the control group). The commits read are the first-parent commits
 // from the PR's merge commit to the base's remote-tracking tip, as last
-// fetched (docs/LJY-PRD/TDD.md §5.11). First parents only: after the upstream
+// fetched (docs/LJY-PRD/TDD.md §5.13). First parents only: after the upstream
 // sync merges, upstream's commits reach main through second parents, and an
 // upstream "fix(x): ... (#N)" would otherwise read as a fix of this fork's
 // PR #N.

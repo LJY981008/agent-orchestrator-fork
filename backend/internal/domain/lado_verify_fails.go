@@ -1,7 +1,7 @@
 package domain
 
 // LADO fork: the fails of verification items per PR head (issue #126,
-// docs/LJY-PRD/TDD.md §5.11), and the first-parent commits after a merge the
+// docs/LJY-PRD/TDD.md §5.13), and the first-parent commits after a merge the
 // review metrics read.
 //
 // lado_verifications keeps one record per execution and head and rewrites it
