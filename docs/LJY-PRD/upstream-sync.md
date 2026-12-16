@@ -127,7 +127,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `backend/internal/httpd/apispec/specgen/build.go` | #5, #31, #45, #52, #55 | TDD §1.2 훅 | 수정(+2663/-289) | api | R4: upstream 쪽 + 포크 훅 재적용 |
 | `backend/internal/httpd/controllers/conversations.go` | #45, #55, #112 | TDD §1.2 훅 | 수정(+528/-47) | api | R4: upstream 쪽 + 포크 훅 재적용; clear 경로·`clearContext`·`clearMemoPayload` + upstream prewarm·permission-modes 경로 |
 | `backend/internal/httpd/controllers/dto.go` | #45, #55 | TDD §1.2 훅 | 수정(+2897/-308) | api | 자동 병합(포크 줄 + upstream 쪽) |
-| `backend/internal/httpd/controllers/prs.go` | #31, #78 | TDD §1.2 훅 | 수정(+353/-3) | api | R4: upstream 쪽 + 포크 훅 재적용 |
+| `backend/internal/httpd/controllers/prs.go` | #31, #78, #175 | TDD §1.2 훅 | 수정(+353/-3) | api | R4: upstream 쪽 + 포크 훅 재적용 |
 | `backend/internal/httpd/controllers/reviews.go` | #52 | 포크 기능(§1.2 밖) | 수정(+11/-2) | api | 자동 병합(포크 줄 + upstream 쪽) |
 | `backend/internal/httpd/lan_listener.go` | #5 | TDD §1.2 훅 | 수정(+96/-12) | api | R4: upstream 쪽 + 포크 훅 재적용; upstream 경로 + `/api/v1/lado` |
 | `backend/internal/lifecycle/manager.go` | #74 | 포크 버그 수정 | 수정(+423/-292) | adapters | R4: upstream 쪽 + 포크 훅 재적용; upstream 조건 + `\|\| isChatReleaseEvent(event)` |
@@ -150,7 +150,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `backend/internal/service/chat/service.go` | #5, #13, #37, #55, #58 | TDD §1.2 훅 | 수정(+1077/-145) | session | R4: upstream 쪽 + 포크 훅 재적용; workGate·메모 필드 + upstream 필드; `ladoReadOnly`; #58 relay 이름은 upstream `SenderName` 으로(`firstNonEmpty`) |
 | `backend/internal/service/chat/steer.go` | #5, #55 | TDD §1.2 훅 | 수정(+276/-87) | session | 자동 병합 + 컴파일 수정(4단계); `sendLocked(..., nil, nil)` |
 | `backend/internal/service/importer/importer.go` | #81 | 포크 기능(§1.2 밖) | 수정(+19/-19) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
-| `backend/internal/service/pr/action_service.go` | #31, #78 | TDD §1.2 훅 | 수정(+684/-40) | adapters | R4: upstream 쪽 + 포크 훅 재적용; MergeQueue 확인 → `ladoMerge.authorizeFresh` → `noChecksSettled` → `mergeBlockersWith(fresh, review, noChecks)` |
+| `backend/internal/service/pr/action_service.go` | #31, #78, #175 | TDD §1.2 훅 | 수정(+684/-40) | adapters | R4: upstream 쪽 + 포크 훅 재적용; MergeQueue 확인 → `ladoMerge.authorizeFresh` → `noChecksSettled` → `mergeBlockersWith(fresh, review, noChecks)` |
 | `backend/internal/service/pr/errors.go` | #78 | 포크 기능(§1.2 밖) | 수정(+33/-5) | adapters | R4: upstream 쪽 + 포크 훅 재적용 |
 | `backend/internal/service/project/clone.go` | #6 | TDD §1.2 훅 | 수정(+252/-28) | adapters | R4: upstream 쪽 + 포크 훅 재적용; upstream 재시도 루프 + `in.GitConfig` 의 `--config` 쌍 |
 | `backend/internal/service/project/dto.go` | #6 | TDD §1.2 훅 | 수정(+56/-0) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
@@ -477,6 +477,8 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 
 위 두 요약의 행 수에는 들지 않는다.
 
+77행은 #175 가 더했다. 다음 동기화에서 action_service.go `lookupResolvePR` 의 `ladoNarrowResolvePR` 줄과 prs.go `writePRError` 의 `ladoPRPreconditions` 줄이 남았는지 이 행으로 본다. 위 두 요약의 행 수에는 들지 않는다.
+
 ### 결과 값과 나빠짐
 
 - 결과 값: `통과`, `실패(환경: <원인>)`, `실패`, `확인함(<캡처 파일>)`, `대체(<이전 동작 → 새 동작, 확인 값>)`, `병합 뒤 카나리 확인(C<n>)`, `해당 없음(<이유>)`.
@@ -570,6 +572,7 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 | 74 | 자동화 | 자동화 워커 권한·보고 후 닫기(worker 접근값·presence·권한 천장·훅 가드·보고 후 실행 닫기·run-reports API) | #164 | `cd backend && go test ./internal/domain/ -count=1 -run '^(TestLadoAutomationReportClosesRun\|TestLadoAutomationReportedFailure\|TestLadoWorkerAutomationLists)$'`<br>`cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^TestLadoMigrate002[67]'`<br>`cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^(TestLadoAutomationAccessWorkerNeedsPresence\|TestLadoAutomationRunReports)$'`<br>`cd backend && go test ./internal/service/ladogate/ -count=1 -run 'Automation\|Worker'`<br>`cd backend && go test ./internal/session_manager/ -count=1 -run 'Automation'`<br>`cd backend && go test ./internal/cli/ -count=1 -run 'WorkerAutomation'`<br>`cd backend && go test ./internal/adapters/chatdriver/claudeacp/ -count=1 -run '^TestClaudeSessionMetaGivesWorkerAutomationsRefusedTools$'`<br>`cd backend && go test ./internal/service/ladotask/ -count=1 -run 'WorkerAutomation'`<br>`cd backend && go test ./internal/service/automation/ -count=1 -run '^TestLado\|^TestNoLadoGateKeepsUpstreamScheduling$'`<br>`cd backend && go test ./internal/service/ladoautomation/ -count=1 -run '^(TestSetAccessWorkerNeedsPresence\|TestRunReports)$'`<br>`cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoAPI_Automation'`<br>`cd backend && go test ./internal/daemon/ -count=1 -run 'WorkerAutomation\|ReadOnlyAutomation\|AutomationGate'`<br>`npm --prefix frontend test -- src/main/lado-presence.test.ts src/renderer/components/AutomationsView.test.tsx src/renderer/components/lado/LadoAutomationAccessField.test.tsx src/renderer/components/lado/LadoAutomationAllowancesSection.test.tsx src/renderer/components/lado/LadoAutomationRunReport.test.tsx src/renderer/lib/lado-automations.test.ts` | 해당 없음(#164 에서 더함. 표 행은 #105 에서 채움) | 통과 | 통합 |
 | 75 | 채팅 | 질문·승인 재생 멱등(provider item 이 있는 승인·질문도 같은 턴에서 끝난 요청의 재생은 되살리지 않고 blocked 도 보고하지 않음, 다른 턴의 같은 id 는 지금처럼 되살려 blocked 보고. 턴 행을 못 찾은 provider turn 도 되살림. upstream `conversation_store.go` `UpsertActivity`·`settledInteractionReplay`·`replayedInRowTurn`·`WithInteractionReplay`(투영이 건너뜀을 context 로 알림), `controller.go` `apply`·`afterProject`·`reportInteractionRequested`·`interactionReplayed`, `codexappserver/conversation.go` `handleServerRequest`(빈 `turnId` 승인을 진행 중인 턴으로) 를 고침) | #105 | `cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^TestLadoInteractionReplay'`<br>`cd backend && go test ./internal/service/chat/ -count=1 -run '^TestLadoInteractionReplay'`<br>`cd backend && go test ./internal/adapters/chatdriver/codexappserver/ -count=1 -run '^TestLadoToolApprovalWithoutTurnNamesTheActiveTurn$'` | 해당 없음(#105 에서 더함) | 통과 | 통합 |
 | 76 | 계획 | 승인 묶음(오케스트레이터 제안·채팅 카드·한 증명 전부 승인·단계 대기·선행 실패와 대기 순환은 review_required, upstream 공유: `SessionChatSurface.tsx` 의 `connectorDock` 감싸기, `preload.ts`·`bridge.ts`·`test/setup.ts` 의 `approveBundle`, `httpd/api.go`·`daemon.go` 배선) | #141 | `cd backend && go test ./internal/domain/ -count=1 -run '^(TestValidateLadoApprovalBundleItems\|TestLadoApprovalBundleWaits\|TestLadoBundleWaitReaches)$'`<br>`cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^TestLadoMigrateApprovalBundles$'`<br>`cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^(TestApproveLadoPlanBundle\|TestInsertLadoApprovalBundle)'`<br>`cd backend && go test ./internal/service/ladotask/ -count=1 -run '^(TestApprovePlans\|TestOrchestratorSectionProposesApprovalBundles)'`<br>`cd backend && go test ./internal/service/ladobundle/ -count=1`<br>`cd backend && go test ./internal/service/ladoqueue/ -count=1 -run '^(TestAnEntryWaitsUntilItsPredecessorsMerged\|TestAFailedPredecessorSendsTheEntryToReview\|TestAWaitCycleSendsTheEntryToReview\|TestAnEntryWithoutWaitsDispatchesAsBefore\|TestAnEarlierEntryWaitingForThisTaskHoldsNoPaths)$'`<br>`cd backend && go test ./internal/httpd/controllers/ -count=1 -run 'Bundle'`<br>`cd backend && go test ./internal/cli/ -count=1 -run '^TestLadoBundlePropose'`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoBundleProposalsGoThroughTheDaemonWiring$'`<br>`npm --prefix frontend test -- src/main/lado-presence.test.ts src/renderer/lib/lado-bundles.test.ts src/renderer/components/chat/LadoApprovalBundleDock.test.tsx src/renderer/components/lado/lado-task-status.test.ts src/renderer/components/chat/SessionChatSurface.test.tsx` | 해당 없음(#141 에서 더함) | 통과 | 통합 |
+| 77 | PR | 같은 번호 PR 스레드 닫기(호출 세션·스레드 id 로 좁힘, 겹친 저장소 문구) | #175 | `cd backend && go test ./internal/service/pr/ -count=1 -run '^TestLadoResolveComments'`<br>`cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^TestLadoListActivePRsByNumber$'`<br>`cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoPRResolve'`<br>`cd backend && go test ./internal/cli/ -count=1 -run '^TestLadoPRResolveComments'` | 해당 없음(#175 에서 더함) | 통과 | 통합 |
 
 ### 첫 부모 커밋과 행의 대조
 
@@ -904,6 +907,11 @@ cd backend && go test ./internal/httpd/controllers/ -count=1 -run 'Bundle'
 cd backend && go test ./internal/cli/ -count=1 -run '^TestLadoBundlePropose'
 cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoBundleProposalsGoThroughTheDaemonWiring$'
 npm --prefix frontend test -- src/main/lado-presence.test.ts src/renderer/lib/lado-bundles.test.ts src/renderer/components/chat/LadoApprovalBundleDock.test.tsx src/renderer/components/lado/lado-task-status.test.ts src/renderer/components/chat/SessionChatSurface.test.tsx
+# 77. 같은 번호 PR 스레드 닫기 (#175)
+cd backend && go test ./internal/service/pr/ -count=1 -run '^TestLadoResolveComments'
+cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^TestLadoListActivePRsByNumber$'
+cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoPRResolve'
+cd backend && go test ./internal/cli/ -count=1 -run '^TestLadoPRResolveComments'
 ```
 
 </details>

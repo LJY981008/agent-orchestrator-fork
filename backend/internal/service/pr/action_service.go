@@ -613,7 +613,7 @@ func (s *ActionService) ResolveComments(ctx context.Context, prID string, commen
 	if s.resolve == nil || s.reader == nil || s.resolver == nil || s.threadWriter == nil {
 		return ResolveResult{}, errors.New("pr: resolve-comments action is not configured")
 	}
-	pr, err := s.lookupResolvePR(ctx, prID)
+	pr, err := s.lookupResolvePR(ctx, prID, commentIDs)
 	if err != nil {
 		return ResolveResult{}, err
 	}
@@ -671,7 +671,7 @@ func (s *ActionService) ResolveComments(ctx context.Context, prID string, commen
 	return ResolveResult{Resolved: resolved}, nil
 }
 
-func (s *ActionService) lookupResolvePR(ctx context.Context, prID string) (domain.PullRequest, error) {
+func (s *ActionService) lookupResolvePR(ctx context.Context, prID string, commentIDs []string) (domain.PullRequest, error) {
 	number, err := parsePRNumber(strings.TrimSpace(prID))
 	if err != nil {
 		return domain.PullRequest{}, errors.Errorf("%w: invalid pull request identity", ErrInvalidPR)
@@ -686,7 +686,7 @@ func (s *ActionService) lookupResolvePR(ctx context.Context, prID string) (domai
 			return domain.PullRequest{}, errors.Errorf("check pull request identity: %w", err)
 		}
 		if active > 1 {
-			return domain.PullRequest{}, errors.Errorf("%w: pull request number %d is tracked in multiple active repositories", ErrPRPreconditions, number)
+			return s.ladoNarrowResolvePR(ctx, number, commentIDs) // LADO fork, #175
 		}
 	}
 	if !ok {
