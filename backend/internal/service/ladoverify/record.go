@@ -536,6 +536,11 @@ func (s *Service) evaluate(ctx context.Context, in headInputs, opts verifyOption
 	if item, ok := s.dbChangesItem(ctx, in, branch); ok {
 		ev.items = append(ev.items, item)
 	}
+	// #122: the optional completion item comes last, only for a session
+	// with an enforce completion check (completion.go).
+	if item, ok := s.completionItem(ctx, in); ok {
+		ev.items = append(ev.items, item)
+	}
 	return ev
 }
 

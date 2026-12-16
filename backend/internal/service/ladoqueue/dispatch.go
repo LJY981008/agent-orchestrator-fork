@@ -243,6 +243,8 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 	}
 	skills := s.singleVerifySkills(ctx, dir, dispatchSHA, children != nil)
 	cfg := spawnConfig(task, entry, in, content, base.Branch, children != nil, checks, skills)
+	// #122: the conditions a separate model checks the worker's done against.
+	cfg.Prompt += s.completionPrompt(ctx, plan, domain.LadoRoleSingle, "", len(plan.Repos) > 1)
 	session, _, _, err := s.deps.Sessions.Spawn(ctx, cfg)
 	exec := domain.LadoExecution{
 		SessionID: session.ID, PlanRevisionID: in.Revision.ID, DispatchBaseSHA: dispatchSHA, BaseCommitsAhead: ahead,

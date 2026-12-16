@@ -208,6 +208,9 @@ type Deps struct {
 	Git Git
 	// PartGit writes the branches of parts runs; nil uses the system git.
 	PartGit PartGit
+	// Dirty reads what a part's worker left uncommitted for its completion
+	// check (#122); nil uses the system git.
+	Dirty DirtyReader
 	// Remote reads the tips of a PR's source and base branches on their
 	// remote for the resolve workers; nil uses the system git.
 	Remote RemoteGit

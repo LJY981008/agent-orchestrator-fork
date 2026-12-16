@@ -143,6 +143,10 @@ type partRun struct {
 	// only for a run in several (multi).
 	repos     []domain.LadoPartRunRepo
 	partRepos map[string][]domain.LadoTaskPartRepo
+	// checkedHeads are, by part id, the branch tips the passing completion
+	// check of a part that is done in this pass read (#122): its merge
+	// takes only those.
+	checkedHeads map[string]map[string]string
 }
 
 // multi reports whether the run keeps integration branches in several
@@ -207,11 +211,35 @@ func (s *Service) followPart(ctx context.Context, r *partRun, i int) error {
 		if !done {
 			return s.partAttemptFailed(ctx, r, i, "the part's worker ended without reporting done")
 		}
+		// #122: the done report's completion check is recorded while the
+		// worker's folder still exists, and an enforced part waits, its
+		// worker kept, until the check passes (completion.go).
+		gate, err := s.partCompletion(ctx, r, i)
+		switch {
+		case err != nil:
+			return err
+		case gate.failed != "":
+			return s.partAttemptFailed(ctx, r, i, gate.failed)
+		case gate.hold:
+			return s.holdPart(ctx, r, i, gate)
+		}
+		if gate.released && (part.WaitingReason == domain.LadoWaitingCompletionCheck || part.WaitingReason == domain.LadoWaitingCompletionEscalated) {
+			s.deps.Log.Info("LADO released a part its completion check held: the run is no longer enforced", "task", r.task.ID, "part", part.PartID)
+			s.appendAudit(ctx, completionAudit(s.deps.Clock(), domain.LadoCompletionAuditReleased, gate.check, map[string]any{
+				"task": r.task.ID, "session": part.SessionID, "part": part.PartID,
+			}))
+		}
 		s.stopFinished(ctx, r.task.ID, part.SessionID)
 		next := *part
 		next.State, next.Summary, next.WaitingReason, next.WaitingDetail = domain.LadoPartDone, note, "", ""
 		if err := s.writePart(ctx, part, next); err != nil {
 			return err
+		}
+		if gate.heads != nil {
+			if r.checkedHeads == nil {
+				r.checkedHeads = map[string]map[string]string{}
+			}
+			r.checkedHeads[part.PartID] = gate.heads
 		}
 		return s.mergeDone(ctx, r, i)
 	case domain.LadoPartDone:
@@ -289,6 +317,11 @@ func (s *Service) mergeDone(ctx context.Context, r *partRun, i int) error {
 	}
 	if tip == "" {
 		return s.partAttemptFailed(ctx, r, i, "the part's branch is gone")
+	}
+	if heads, ok := r.checkedHeads[part.PartID]; ok && heads[""] != tip {
+		// #122: the branch moved after its completion check passed and
+		// before the worker stopped; LADO merges only what the check read.
+		return s.partAttemptFailed(ctx, r, i, "the part's branch moved after its completion check passed")
 	}
 	if tip == part.StartSHA {
 		// A part done without a commit merges nothing. Only a part the plan
@@ -748,7 +781,8 @@ func (s *Service) startPart(ctx context.Context, r *partRun, i int, settings dom
 			return err
 		}
 	}
-	prompt := partPrompt(r.task, in, *part, r.parts, branch, r.folders())
+	prompt := partPrompt(r.task, in, *part, r.parts, branch, r.folders()) +
+		s.completionPrompt(ctx, planOf(in), domain.LadoRolePart, part.PartID, r.multi()) // #122
 	started, err := s.startRunWorker(ctx, r, req, in, branch, r.run.HeadSHA, r.allBranchesAt(), prompt, settings, &next, part.State)
 	if err != nil || started {
 		if started {
@@ -862,7 +896,8 @@ func (s *Service) startIntegration(ctx context.Context, r *partRun, settings dom
 	}
 	r.run.IntegrationAttempts = attempt
 	req := domain.LadoRunRequest{Entry: r.entry.ID, Role: domain.LadoRoleIntegration, Attempt: attempt}
-	prompt := integrationPrompt(r.task, in, checks, r.run, r.parts, r.repos, s.runKnowledge(ctx, r), s.integrationVerifySkills(ctx, r.repos))
+	prompt := integrationPrompt(r.task, in, checks, r.run, r.parts, r.repos, s.runKnowledge(ctx, r), s.integrationVerifySkills(ctx, r.repos)) +
+		s.completionPrompt(ctx, planOf(in), domain.LadoRoleIntegration, "", r.multi()) // #122
 	started, err := s.startRunWorker(ctx, r, req, in, r.run.Branch, r.run.HeadSHA, nil, prompt, settings, nil, "")
 	if started {
 		load.Workers++

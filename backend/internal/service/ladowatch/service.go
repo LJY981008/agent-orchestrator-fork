@@ -269,6 +269,9 @@ type worker struct {
 	watch   domain.LadoSessionWatch
 	// report is the session's last report state, "" without one.
 	report domain.ReportState
+	// reopened says the newest done was sent back by an enforce completion
+	// check that found conditions missing (#122, completion.go).
+	reopened bool
 }
 
 // resting reports whether the worker finished its turn and waits: AO shows it
@@ -288,8 +291,12 @@ func (w worker) ownerStopped() bool {
 }
 
 // answering reports whether the worker's last report waits for the owner or
-// says it is done; LADO never speaks for the owner.
+// says it is done; LADO never speaks for the owner. A done an enforce
+// completion check sent back is not one (#122).
 func (w worker) answering() bool {
+	if w.report == domain.ReportDone && w.reopened {
+		return false
+	}
 	return w.report == domain.ReportNeedsInput || w.report == domain.ReportDone
 }
 
@@ -315,6 +322,7 @@ func (s *Service) watch(ctx context.Context, pass *tickPass, exec domain.LadoExe
 	}
 	if reported {
 		w.report = state
+		w.reopened = state == domain.ReportDone && s.completionReopened(ctx, exec)
 	}
 	watch, ok, err := s.deps.Store.LadoSessionWatch(ctx, exec.SessionID)
 	if err != nil {
