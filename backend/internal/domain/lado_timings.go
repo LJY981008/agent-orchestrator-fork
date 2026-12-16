@@ -586,6 +586,12 @@ func ladoPROpenedToVerified(points []LadoTimingPoint) (time.Duration, bool) {
 	return max(verified.Sub(opened), 0), true
 }
 
+// MedianLado is medianLado for other packages: the review metrics (#126)
+// take their medians by the same rule as the stage timings.
+func MedianLado[T int | time.Duration](values []T) T {
+	return medianLado(values)
+}
+
 // medianLado is the middle value of values, the mean of the two middle ones
 // for an even count (rounded down), 0 for none.
 func medianLado[T int | time.Duration](values []T) T {

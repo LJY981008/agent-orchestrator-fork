@@ -121,6 +121,10 @@ type Store interface {
 	LadoExecutionsForEntry(ctx context.Context, entryID domain.LadoQueueEntryID) ([]domain.LadoExecution, error)
 	LadoSessionActivityFacts(ctx context.Context, session domain.SessionID) ([]domain.LadoActivityFact, error)
 	UpsertLadoSessionMetrics(ctx context.Context, m domain.LadoSessionMetrics) error
+	// The fails of verification items per head (verify_fails.go, #126).
+	OpenLadoVerifyItemFail(ctx context.Context, f domain.LadoVerifyItemFail) (bool, error)
+	ClearLadoVerifyItemFail(ctx context.Context, session domain.SessionID, head string, kind domain.LadoVerifyKind,
+		outcome domain.LadoVerifyOutcome, at time.Time) (bool, error)
 }
 
 // Tasks reads LADO's tasks (*store.Store).
@@ -268,6 +272,10 @@ type Service struct {
 	// review thread was first seen at and since when the review threads
 	// message's conditions hold (lado_review_threads.go, LADO #85).
 	reviewSeen map[domain.SessionID]reviewSeen
+	// itemFails holds, by execution, what the loop knows of the open fail
+	// rows of the head it verified last (verify_fails.go, #126); made on
+	// first use.
+	itemFails map[domain.SessionID]itemFailState
 	// runCtx is the context of the loop Start began, while it runs; the
 	// background reads RefreshProtection starts run under it.
 	runCtx context.Context

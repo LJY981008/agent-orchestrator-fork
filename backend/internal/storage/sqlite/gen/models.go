@@ -1514,6 +1514,18 @@ type LadoVerification struct {
 	ComputedAt         time.Time
 }
 
+type LadoVerifyItemFail struct {
+	ID                 string
+	ExecutionSessionID string
+	PRURL              string
+	HeadSha            string
+	Kind               string
+	Code               string
+	FailedAt           time.Time
+	ClearedAt          sql.NullTime
+	ClearedOutcome     string
+}
+
 type LadoWatchSetting struct {
 	ProjectID          string
 	CompactWindow      sql.NullInt64
