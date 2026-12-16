@@ -8,7 +8,8 @@
 // automation's extra allowances (#135) or raising its access to worker
 // (#164), or an approval bundle's items and released waits (#141), or a
 // project's repository harness entries to move to LADO and a split to put
-// back (#119), and nothing else.
+// back (#119), or a completion check whose session's work to accept or the
+// completion settings as they should be (#122), and nothing else.
 // Main reads the subject from the daemon, asks the human in a native dialog,
 // and signs the request itself, so the renderer never holds the key.
 import type { components } from "../api/schema";
@@ -29,6 +30,8 @@ export const LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL = "lado:presence:cha
 export const LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL = "lado:presence:approveBundle";
 export const LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL = "lado:presence:splitRepoSetup";
 export const LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL = "lado:presence:revertRepoSplit";
+export const LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL = "lado:presence:acceptCompletion";
+export const LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL = "lado:presence:changeCompletionSettings";
 
 /**
  * acceptIssueChanges asks main to approve while accepting the issue's changes
@@ -414,5 +417,79 @@ export type LadoPresenceRevertRepoSplitRequest = { splitId: string };
 
 export type LadoPresenceRevertRepoSplitResult =
 	| { status: "reverting"; split: LadoPresenceRepoSplit }
+	| { status: "cancelled" }
+	| LadoPresenceFailure;
+
+/**
+ * The completion check modes (#122, domain.LadoCompletionMode): off judges
+ * nothing, observe only records the verdicts, enforce sends what is missing
+ * back to the worker and holds the session's merge and integration.
+ */
+export const LADO_COMPLETION_MODES = ["off", "observe", "enforce"] as const;
+
+export type LadoCompletionMode = (typeof LADO_COMPLETION_MODES)[number];
+
+/** The bounds of a session's verdicts before LADO stops for a human (domain.LadoCompletionMaxChecksMin/Max). */
+export const LADO_COMPLETION_MAX_CHECKS_MIN = 1;
+export const LADO_COMPLETION_MAX_CHECKS_MAX = 10;
+
+/**
+ * The completion settings as they should be (#122). Every change can weaken
+ * the completion gate, so each needs the human (presence action
+ * completion.settings). Main reads the settings from the daemon, names what
+ * changes, and signs exactly these three fields; the daemon moves modeSince
+ * itself when the mode changes.
+ */
+export type LadoPresenceCompletionSettingsRequest = { mode: LadoCompletionMode; parts: boolean; maxChecks: number };
+
+/**
+ * The daemon's completion settings, from GET /api/v1/lado/completion-settings.
+ * modeSince is when the mode last changed: runs that start after it are
+ * enforced, and the observation period counts from it.
+ */
+export type LadoPresenceCompletionSettings = LadoPresenceCompletionSettingsRequest & { modeSince: string };
+
+export type LadoPresenceCompletionSettingsResult =
+	| { status: "changed"; settings: LadoPresenceCompletionSettings }
+	| { status: "cancelled" }
+	| LadoPresenceFailure;
+
+/** Why an enforce check stopped for a human (domain.LadoCompletionEscalation). */
+export const LADO_COMPLETION_ESCALATIONS = ["same_reason", "max_checks", "judge_failed"] as const;
+
+export type LadoCompletionEscalation = (typeof LADO_COMPLETION_ESCALATIONS)[number];
+
+/** A condition the judge found missing, by its id (W1, S<n>, A<n>, T<n>) and the judge's reason. */
+export type LadoPresenceCompletionMissing = { id: string; reason: string };
+
+/**
+ * A completion check as main reads it from the task's checks
+ * (GET /api/v1/lado/tasks/{taskId}/completion-checks, { checks }) and from
+ * the accept route's answer. Only the fields the confirmation names are
+ * typed; the daemon sends more.
+ */
+export type LadoPresenceCompletionCheck = {
+	id: string;
+	taskId: string;
+	mode: Exclude<LadoCompletionMode, "off">;
+	state: string;
+	role: string;
+	partId?: string;
+	missing: LadoPresenceCompletionMissing[];
+	escalation?: LadoCompletionEscalation | "";
+};
+
+/**
+ * Accepting the work of a session whose enforce completion check did not
+ * pass (#122, presence action completion.accept, its subject the check id).
+ * The renderer names the task and the check; main reads the check from the
+ * task's checks itself, does not ask about one the daemon would refuse (not
+ * enforce, or neither incomplete nor escalated), names what the judge found
+ * missing, and signs the accept route of that check.
+ */
+export type LadoPresenceAcceptCompletionRequest = { taskId: string; checkId: string };
+
+export type LadoPresenceAcceptCompletionResult =
+	| { status: "accepted"; check: LadoPresenceCompletionCheck }
 	| { status: "cancelled" }
 	| LadoPresenceFailure;

@@ -233,6 +233,33 @@ const KEYS = [
 	"lado.presence.repoSplitRevertMoreChanged",
 	"lado.presence.repoSplitRevertNote",
 	"lado.presence.repoSplitRevert",
+	// LADO fork: accepting a session's work without a passed completion check
+	// and changing the completion settings (#122).
+	"lado.presence.completionSettings.title",
+	"lado.presence.completionSettings.detail",
+	"lado.presence.completionSettings.mode",
+	"lado.presence.completionSettings.modeOff",
+	"lado.presence.completionSettings.modeObserve",
+	"lado.presence.completionSettings.modeEnforce",
+	"lado.presence.completionSettings.partsOn",
+	"lado.presence.completionSettings.partsOff",
+	"lado.presence.completionSettings.maxChecks",
+	"lado.presence.completionSettings.observeNote",
+	"lado.presence.completionSettings.enforceNote",
+	"lado.presence.completionSettings.releaseNote",
+	"lado.presence.completionSettings.offNote",
+	"lado.presence.completionSettings.confirm",
+	"lado.presence.completionAccept.title",
+	"lado.presence.completionAccept.task",
+	"lado.presence.completionAccept.part",
+	"lado.presence.completionAccept.incomplete",
+	"lado.presence.completionAccept.sameReason",
+	"lado.presence.completionAccept.maxChecks",
+	"lado.presence.completionAccept.judgeFailed",
+	"lado.presence.completionAccept.missing",
+	"lado.presence.completionAccept.moreMissing",
+	"lado.presence.completionAccept.warning",
+	"lado.presence.completionAccept.confirm",
 ];
 
 const catalogs = {};

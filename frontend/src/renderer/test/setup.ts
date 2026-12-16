@@ -687,6 +687,8 @@ if (typeof window !== "undefined") {
 				approveBundle: async () => null,
 				splitRepoSetup: async () => null,
 				revertRepoSplit: async () => null,
+				acceptCompletion: async () => null,
+				changeCompletionSettings: async () => null,
 			},
 		},
 	};
