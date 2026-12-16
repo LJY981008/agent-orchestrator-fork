@@ -285,7 +285,8 @@ func (s *Service) taskUsage(ctx context.Context, id domain.LadoTaskID, detail bo
 
 // taskSessions lists a task's sessions as its timings do: the plan sessions,
 // then each earlier plan worker attempt the timings miss, then the
-// executions. A session is listed once, with its first role.
+// executions, then the completion judges, which the timings do not have. A
+// session is listed once, with its first role.
 func (s *Service) taskSessions(ctx context.Context, facts domain.LadoTaskTimingFacts) ([]taskSession, error) {
 	attempts, err := s.deps.Store.ListLadoPlanWorkerSessions(ctx, facts.TaskID)
 	if err != nil {
@@ -313,6 +314,11 @@ func (s *Service) taskSessions(ctx context.Context, facts domain.LadoTaskTimingF
 	}
 	for _, e := range facts.Executions {
 		add(taskSession{id: e.SessionID, role: domain.LadoSessionRoleOfExecution(e.Role), part: e.PartID, queue: e.QueueEntryID})
+	}
+	// #122: the completion judges come last, each attempt with its own
+	// number (completion.go).
+	for _, j := range s.judgeSessions(ctx, facts) {
+		add(j)
 	}
 	// An execution's attempt is in its session's client request id.
 	for i := range out {
