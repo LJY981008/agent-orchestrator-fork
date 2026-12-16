@@ -7,13 +7,17 @@ import { useScanLadoSetup } from "../hooks/useLadoSetup";
 import { LadoApiError, type LadoRuleImpact } from "./lado";
 import {
 	adoptLadoSetup,
+	discardLadoSetupRepoSplit,
 	fetchLadoSetupConflicts,
+	fetchLadoSetupRepoSplitPreview,
 	fetchLadoSetupItems,
 	ladoSetupConflictsQueryKey,
 	ladoSetupItemsQueryKey,
 	ladoSetupPresenceRequest,
 	previewLadoSetupAdoption,
 	restoreLadoSetup,
+	revertLadoSetupRepoSplit,
+	splitLadoSetupRepo,
 	useLadoSetupChange,
 	type LadoSetupAdoptEntry,
 	type LadoSetupAdoptResult,
@@ -22,10 +26,12 @@ import {
 	type LadoSetupRestoreResult,
 } from "./lado-setup";
 
-const { adoptSetupMock, restoreSetupMock, changeSetupMock } = vi.hoisted(() => ({
+const { adoptSetupMock, restoreSetupMock, changeSetupMock, splitRepoSetupMock, revertRepoSplitMock } = vi.hoisted(() => ({
 	adoptSetupMock: vi.fn(),
 	restoreSetupMock: vi.fn(),
 	changeSetupMock: vi.fn(),
+	splitRepoSetupMock: vi.fn(),
+	revertRepoSplitMock: vi.fn(),
 }));
 
 vi.mock("./api-client", () => ({
@@ -36,7 +42,17 @@ vi.mock("./api-client", () => ({
 }));
 
 vi.mock("./bridge", () => ({
-	aoBridge: { lado: { presence: { adoptSetup: adoptSetupMock, restoreSetup: restoreSetupMock, changeSetup: changeSetupMock } } },
+	aoBridge: {
+		lado: {
+			presence: {
+				adoptSetup: adoptSetupMock,
+				restoreSetup: restoreSetupMock,
+				changeSetup: changeSetupMock,
+				splitRepoSetup: splitRepoSetupMock,
+				revertRepoSplit: revertRepoSplitMock,
+			},
+		},
+	},
 }));
 
 const get = apiClient.GET as unknown as ReturnType<typeof vi.fn>;
@@ -70,6 +86,7 @@ function changeResult(overrides: Partial<LadoSetupChangeResult> = {}): LadoSetup
 			live: true,
 			name: "search",
 			originPath: "",
+			projectId: "",
 			tool: "claude-code",
 		},
 		needsPresence: false,
@@ -456,5 +473,68 @@ describe("scanning again", () => {
 			["lado", "setup", "items"],
 			["lado", "effective"],
 		]);
+	});
+});
+
+// LADO fork: a project's repository harness split (#119).
+describe("repository harness split", () => {
+	const choices = [
+		{ tool: "claude-code" as const, kind: "setting" as const, name: "model", action: "move" as const },
+		{ tool: "claude-code" as const, kind: "instructions" as const, name: "CLAUDE.md", action: "move" as const, instructionTarget: "worker" as const },
+	];
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it("reads a project's harness and keys it under the setup root", async () => {
+		const preview = { projectId: "demo", entries: [], splits: [] };
+		get.mockResolvedValueOnce(answer(preview));
+		await expect(fetchLadoSetupRepoSplitPreview("demo")).resolves.toBe(preview);
+		expect(get).toHaveBeenCalledWith("/api/v1/lado/projects/{projectId}/setup/repo-split", { params: { path: { projectId: "demo" } } });
+	});
+
+	it("approves through the desktop app with only the choices, which previews and signs the plan itself", async () => {
+		splitRepoSetupMock.mockResolvedValueOnce({ status: "split", split: { id: "split-1" } });
+		await expect(splitLadoSetupRepo("demo", choices)).resolves.toBe("split-1");
+		expect(splitRepoSetupMock).toHaveBeenCalledWith({ projectId: "demo", entries: choices });
+		expect(post).not.toHaveBeenCalled();
+
+		splitRepoSetupMock.mockResolvedValueOnce({ status: "cancelled" });
+		await expect(splitLadoSetupRepo("demo", choices)).resolves.toBeNull();
+
+		splitRepoSetupMock.mockResolvedValueOnce({ status: "error", code: "LADO_SETUP_SPLIT_PENDING", message: "pending" });
+		await expect(splitLadoSetupRepo("demo", choices)).rejects.toMatchObject({ code: "LADO_SETUP_SPLIT_PENDING" });
+		expect(post).not.toHaveBeenCalled();
+	});
+
+	it("previews and sends the plan's hash without a desktop app", async () => {
+		splitRepoSetupMock.mockResolvedValueOnce(null);
+		post.mockResolvedValueOnce(answer({ planSha256: SHA })).mockResolvedValueOnce(answer({ applied: true, split: { id: "split-2" } }));
+		await expect(splitLadoSetupRepo("demo", choices)).resolves.toBe("split-2");
+		const path = "/api/v1/lado/projects/{projectId}/setup/repo-splits";
+		expect(post.mock.calls).toEqual([
+			[path, { params: { path: { projectId: "demo" } }, body: { entries: choices, dryRun: true } }],
+			[path, { params: { path: { projectId: "demo" } }, body: { entries: choices, planSha256: SHA } }],
+		]);
+	});
+
+	it("puts a split back through the desktop app, or the daemon without one, and discards without one", async () => {
+		revertRepoSplitMock.mockResolvedValueOnce({ status: "reverting", split: { id: "split-1" } });
+		await expect(revertLadoSetupRepoSplit("split-1")).resolves.toBe("split-1");
+		expect(revertRepoSplitMock).toHaveBeenCalledWith("split-1");
+
+		revertRepoSplitMock.mockResolvedValueOnce({ status: "cancelled" });
+		await expect(revertLadoSetupRepoSplit("split-1")).resolves.toBeNull();
+		expect(post).not.toHaveBeenCalled();
+
+		revertRepoSplitMock.mockResolvedValueOnce(null);
+		post.mockResolvedValueOnce(answer({ applied: true, split: { id: "split-1" } }));
+		await expect(revertLadoSetupRepoSplit("split-1")).resolves.toBe("split-1");
+		expect(post).toHaveBeenCalledWith("/api/v1/lado/setup/repo-splits/{splitId}/revert", { params: { path: { splitId: "split-1" } }, body: {} });
+
+		post.mockResolvedValueOnce(answer({ split: { id: "split-3", state: "abandoned" } }));
+		await expect(discardLadoSetupRepoSplit("split-3")).resolves.toEqual({ id: "split-3", state: "abandoned" });
+		expect(post).toHaveBeenLastCalledWith("/api/v1/lado/setup/repo-splits/{splitId}/discard", { params: { path: { splitId: "split-3" } } });
 	});
 });

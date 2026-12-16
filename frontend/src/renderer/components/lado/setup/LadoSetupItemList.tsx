@@ -5,7 +5,9 @@
 // run commands, and a menu: Edit, History, the review of a copy changed by
 // hand, and Delete. The files projects' repositories track, which reach
 // workers through the worktree, and what LADO never adopts or leaves to the
-// tool wait in their own collapsed groups under the card.
+// tool wait in their own collapsed groups under the card. A project's own
+// items (#119) stay out of it: they list on that project's page, as project
+// only, without a Global switch.
 import { agentLabel } from "@aoagents/product-ui";
 import { ChevronDown, FileDiff, History, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
@@ -36,6 +38,7 @@ import {
 	ladoSetupKinds,
 	ladoSetupManagedKeys,
 	ladoSetupOtherEntries,
+	ladoSetupProjectEntries,
 	ladoSetupRepoEntries,
 	ladoSetupShortPath,
 	ladoSetupShownEntries,
@@ -47,7 +50,11 @@ type Deleting = { open: boolean; entry: LadoSetupEntry | null; error: unknown };
 // The editor, the history or a drift review of one item. Each opening mounts it again.
 type Opening = { key: number; open: boolean; view: "edit" | "history" | "drift"; itemId: string | null };
 
-export function LadoSetupItemList({ tool, inventory }: { tool: LadoSetupTool; inventory: LadoSetupInventory }) {
+/**
+ * One tool's managed items at Global, or with projectId one project's own
+ * items, which have no Global switch and no adoptable or repository groups.
+ */
+export function LadoSetupItemList({ tool, inventory, projectId }: { tool: LadoSetupTool; inventory: LadoSetupInventory; projectId?: string }) {
 	const { t } = useTranslation();
 	const change = useLadoSetupChange();
 	const [changing, setChanging] = useState<string | null>(null);
@@ -55,10 +62,11 @@ export function LadoSetupItemList({ tool, inventory }: { tool: LadoSetupTool; in
 	const [deleting, setDeleting] = useState<Deleting>({ open: false, entry: null, error: null });
 	const [opening, setOpening] = useState<Opening>({ key: 0, open: false, view: "edit", itemId: null });
 
-	const shown = ladoSetupShownEntries(inventory, tool).sort(compareEntries);
-	const other = ladoSetupOtherEntries(inventory, tool).sort(compareEntries);
-	const repo = ladoSetupRepoEntries(inventory, tool).sort(compareEntries);
-	const rootErrors = inventory.roots.filter((root) => root.tool === tool && root.error);
+	const project = Boolean(projectId);
+	const shown = (projectId ? ladoSetupProjectEntries(inventory, tool, projectId) : ladoSetupShownEntries(inventory, tool)).sort(compareEntries);
+	const other = project ? [] : ladoSetupOtherEntries(inventory, tool).sort(compareEntries);
+	const repo = project ? [] : ladoSetupRepoEntries(inventory, tool).sort(compareEntries);
+	const rootErrors = project ? [] : inventory.roots.filter((root) => root.tool === tool && root.error);
 	if (shown.length === 0 && other.length === 0 && repo.length === 0 && rootErrors.length === 0) return null;
 
 	const context = {
@@ -99,15 +107,17 @@ export function LadoSetupItemList({ tool, inventory }: { tool: LadoSetupTool; in
 			.finally(() => setChanging(null));
 	};
 
+	const statusOf = (entry: LadoSetupEntry) => (project ? t("lado.setup.repoSplit.projectOnly") : ladoSetupStatusText(t, entry, context));
 	const row = (entry: LadoSetupEntry) => (
 		<EntryRow
 			key={`${entry.location}:${entry.path}`}
 			entry={entry}
 			status={
 				entry.status === "managed" && edited.has(entry.itemId)
-					? `${ladoSetupStatusText(t, entry, context)} · ${t("lado.setup.drift.changedStatus")}`
-					: ladoSetupStatusText(t, entry, context)
+					? `${statusOf(entry)} · ${t("lado.setup.drift.changedStatus")}`
+					: statusOf(entry)
 			}
+			showGlobal={!project}
 			path={ladoSetupShortPath(entry.path, inventory)}
 			busy={changing === entry.itemId}
 			error={entry.itemId && failure?.itemId === entry.itemId ? failure.error : undefined}
@@ -125,8 +135,11 @@ export function LadoSetupItemList({ tool, inventory }: { tool: LadoSetupTool; in
 
 	return (
 		<>
-			<div className="flex w-full flex-col gap-(--size-settings-section-inner-gap)" data-testid="lado-setup-tool" data-tool={tool}>
-				<SettingsSection title={agentLabel(tool)} grouped>
+			<div className="flex w-full flex-col gap-(--size-settings-section-inner-gap)" data-testid={project ? "lado-setup-project-items" : "lado-setup-tool"} data-tool={tool}>
+				<SettingsSection
+					title={project ? t("lado.setup.repoSplit.projectItemsTitle", { tool: agentLabel(tool) }) : agentLabel(tool)}
+					grouped
+				>
 					{rootErrors.map((root) => (
 						<p key={root.location} role="alert" className="settings-content-row text-control leading-4 text-error">
 							{t("lado.setup.list.rootError", { path: ladoSetupShortPath(root.path, inventory), error: root.error })}
@@ -235,6 +248,7 @@ function EntryRow({
 	busy,
 	error,
 	globalOn,
+	showGlobal = true,
 	onGlobalChange,
 	onEdit,
 	onHistory,
@@ -247,6 +261,8 @@ function EntryRow({
 	busy: boolean;
 	error?: unknown;
 	globalOn: boolean;
+	/** A project's own item has no Global switch: it applies only in its project. */
+	showGlobal?: boolean;
 	onGlobalChange: (on: boolean) => void;
 	onEdit: () => void;
 	onHistory: () => void;
@@ -278,12 +294,14 @@ function EntryRow({
 		>
 			{managed ? (
 				<div className="flex items-center gap-2">
-					<Switch
-						aria-label={t("lado.setup.list.global", { name: entry.name })}
-						checked={globalOn}
-						disabled={busy}
-						onCheckedChange={onGlobalChange}
-					/>
+					{showGlobal ? (
+						<Switch
+							aria-label={t("lado.setup.list.global", { name: entry.name })}
+							checked={globalOn}
+							disabled={busy}
+							onCheckedChange={onGlobalChange}
+						/>
+					) : null}
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild disabled={busy}>
 							<Button

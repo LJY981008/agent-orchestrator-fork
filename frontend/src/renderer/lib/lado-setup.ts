@@ -9,7 +9,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { components } from "../../api/schema";
-import type { LadoPresenceSetupChangeRequest } from "../../shared/lado-presence";
+import type { LadoPresenceRepoSplitEntry, LadoPresenceSetupChangeRequest } from "../../shared/lado-presence";
 import { apiClient } from "./api-client";
 import { aoBridge } from "./bridge";
 import { LadoApiError, ladoEffectiveQueryRoot, ladoError, ladoTasksQueryRoot, ladoTaskViewQueryRoot } from "./lado";
@@ -37,6 +37,14 @@ export type LadoSetupUpdateInput = components["schemas"]["UpdateLadoSetupItemReq
 export type LadoSetupBindingInput = components["schemas"]["SetLadoSetupBindingRequest"];
 export type LadoSetupDriftInput = components["schemas"]["ResolveLadoSetupDriftRequest"];
 export type LadoSetupAcceptInput = components["schemas"]["AcceptLadoSetupConflictRequest"];
+export type LadoSetupRepoSplitPreview = components["schemas"]["LadoSetupRepoSplitPreviewResponse"];
+export type LadoSetupRepoSplitCandidate = components["schemas"]["LadoSetupRepoSplitEntryResponse"];
+export type LadoSetupRepoSplit = components["schemas"]["LadoSetupRepoSplitResponse"];
+export type LadoSetupRepoSplitViewEntry = components["schemas"]["LadoSetupRepoSplitViewEntryResponse"];
+export type LadoSetupRepoSplitChoice = components["schemas"]["LadoSetupRepoSplitChoiceRequest"];
+export type LadoSetupRepoSplitPlan = components["schemas"]["LadoSetupRepoSplitApproveResponse"];
+export type LadoSetupRepoSplitRevertPreview = components["schemas"]["LadoSetupRepoSplitRevertResponse"];
+export type LadoSetupRepoSplitInstructionTarget = NonNullable<LadoSetupRepoSplitChoice["instructionTarget"]>;
 export type LadoSetupTool = LadoSetupItem["tool"];
 export type LadoSetupKind = LadoSetupItem["kind"];
 /** Where setup resolves: Global without ids, a project, or a task and its project. */
@@ -53,6 +61,10 @@ export const ladoSetupConflictsQueryKey = (scope: LadoSetupScope = {}) =>
 	["lado", "setup", "conflicts", scope.projectId ?? "", scope.taskId ?? ""] as const;
 export const ladoSetupItemQueryKey = (itemId: string) => ["lado", "setup", "item", itemId] as const;
 export const ladoSetupAdoptionQueryKey = (adoptionId: string) => ["lado", "setup", "adoption", adoptionId] as const;
+/** A project's repository harness and its splits (#119); under the setup root, so a setup change refreshes it. */
+export const ladoSetupRepoSplitPreviewQueryKey = (projectId: string) => ["lado", "setup", "repo-split", projectId] as const;
+export const ladoSetupRepoSplitQueryKey = (splitId: string) => ["lado", "setup", "repo-split-view", splitId] as const;
+export const ladoSetupRepoSplitRevertQueryKey = (splitId: string) => ["lado", "setup", "repo-split-revert", splitId] as const;
 export const ladoSetupAdoptionPreviewQueryKey = (entries: readonly LadoSetupAdoptEntry[]) =>
 	["lado", "setup", "adoption-preview", entries] as const;
 
@@ -368,4 +380,114 @@ export function useLadoSetupChange() {
 		error: mutation.error,
 		reset: mutation.reset,
 	};
+}
+
+// Splitting a project's repository harness (#119): what stays in the
+// repository, what moves to LADO (a project item, a block of the project's
+// instructions or a project connector) and what needs a decision. Approving
+// and putting back go through the desktop app's confirmation like an
+// adoption; discarding a split that never got its cleanup task does not.
+
+/**
+ * The project's repository harness at the tip of its remote default branch,
+ * classified, with LADO mode, the repository's connection, the OS and the
+ * project's splits, newest first.
+ */
+export async function fetchLadoSetupRepoSplitPreview(projectId: string): Promise<LadoSetupRepoSplitPreview> {
+	const { data, error } = await apiClient.GET("/api/v1/lado/projects/{projectId}/setup/repo-split", {
+		params: { path: { projectId } },
+	});
+	if (error) throw ladoError(error, "Could not read the repository harness");
+	return data;
+}
+
+/** One split with its tasks, its entries and their moved content. */
+export async function fetchLadoSetupRepoSplit(splitId: string): Promise<LadoSetupRepoSplit> {
+	const { data, error } = await apiClient.GET("/api/v1/lado/setup/repo-splits/{splitId}", {
+		params: { path: { splitId } },
+	});
+	if (error) throw ladoError(error, "Could not load the split");
+	return data;
+}
+
+/** What approving the choices would do; it changes nothing and needs no confirmation. */
+export async function previewLadoSetupRepoSplitPlan(projectId: string, entries: LadoSetupRepoSplitChoice[]): Promise<LadoSetupRepoSplitPlan> {
+	const { data, error } = await apiClient.POST("/api/v1/lado/projects/{projectId}/setup/repo-splits", {
+		params: { path: { projectId } },
+		body: { entries, dryRun: true },
+	});
+	if (error) throw ladoError(error, "Could not preview the split");
+	return data;
+}
+
+/** The choices as the desktop app's main process takes them: only the entries and their actions cross. */
+function presenceSplitEntries(entries: LadoSetupRepoSplitChoice[]): LadoPresenceRepoSplitEntry[] {
+	return entries.map((entry) => ({
+		tool: entry.tool,
+		kind: entry.kind,
+		name: entry.name,
+		action: entry.action,
+		...(entry.instructionTarget ? { instructionTarget: entry.instructionTarget } : {}),
+	}));
+}
+
+/**
+ * Approves a split. In the desktop app the main process previews it, asks
+ * the developer and signs the plan itself; null means the developer
+ * cancelled. In a browser the call previews and sends that plan's hash,
+ * which the daemon accepts only in development. The answer is the split's id.
+ */
+export async function splitLadoSetupRepo(projectId: string, entries: LadoSetupRepoSplitChoice[]): Promise<string | null> {
+	// The bridge answers null when there is no desktop main process to ask.
+	const result = (await aoBridge.lado?.presence?.splitRepoSetup({ projectId, entries: presenceSplitEntries(entries) })) ?? null;
+	if (result) {
+		if (result.status === "cancelled") return null;
+		if (result.status === "error") throw new LadoApiError(result.message, result.code, result.details);
+		return result.split.id;
+	}
+	const plan = await previewLadoSetupRepoSplitPlan(projectId, entries);
+	const { data, error } = await apiClient.POST("/api/v1/lado/projects/{projectId}/setup/repo-splits", {
+		params: { path: { projectId } },
+		body: { entries, planSha256: plan.planSha256 },
+	});
+	if (error) throw ladoError(error, "Could not split the repository harness");
+	return data.split?.id ?? "";
+}
+
+/** What putting a split back would write: each entry's moved and current hash, and whether it changed in LADO. */
+export async function previewLadoSetupRepoSplitRevert(splitId: string): Promise<LadoSetupRepoSplitRevertPreview> {
+	const { data, error } = await apiClient.POST("/api/v1/lado/setup/repo-splits/{splitId}/revert", {
+		params: { path: { splitId } },
+		body: { dryRun: true },
+	});
+	if (error) throw ladoError(error, "Could not preview putting the harness back");
+	return data;
+}
+
+/**
+ * Starts putting a split back, through the desktop app's confirmation like
+ * an approval; null means the developer cancelled. The answer is the split's id.
+ */
+export async function revertLadoSetupRepoSplit(splitId: string): Promise<string | null> {
+	const result = (await aoBridge.lado?.presence?.revertRepoSplit(splitId)) ?? null;
+	if (result) {
+		if (result.status === "cancelled") return null;
+		if (result.status === "error") throw new LadoApiError(result.message, result.code, result.details);
+		return result.split.id;
+	}
+	const { data, error } = await apiClient.POST("/api/v1/lado/setup/repo-splits/{splitId}/revert", {
+		params: { path: { splitId } },
+		body: {},
+	});
+	if (error) throw ladoError(error, "Could not put the harness back");
+	return data.split?.id ?? splitId;
+}
+
+/** Ends a split still waiting for a cleanup task it never got; nothing was created, so it needs no confirmation. */
+export async function discardLadoSetupRepoSplit(splitId: string): Promise<LadoSetupRepoSplit> {
+	const { data, error } = await apiClient.POST("/api/v1/lado/setup/repo-splits/{splitId}/discard", {
+		params: { path: { splitId } },
+	});
+	if (error) throw ladoError(error, "Could not discard the split");
+	return data.split;
 }

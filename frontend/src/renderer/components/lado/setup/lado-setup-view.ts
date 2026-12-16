@@ -62,9 +62,22 @@ export function ladoSetupEntryKey(entry: { tool: string; kind: string; name: str
 // repository tracks wait in their collapsed groups.
 const shownStatuses: ReadonlySet<string> = new Set(["managed", "adoptable", "not_adoptable"]);
 
-/** What a tool's card lists: managed items and what LADO can or cannot adopt. */
+/**
+ * A managed item that belongs to one project (#119): it reaches only that
+ * project's sessions, so it lists on that project's page, not at Global.
+ */
+export function ladoSetupProjectItem(entry: Pick<LadoSetupEntry, "location" | "projectId">): boolean {
+	return entry.location === "managed" && entry.projectId !== "";
+}
+
+/** What a tool's card lists: managed Global items and what LADO can or cannot adopt. */
 export function ladoSetupShownEntries(inventory: LadoSetupInventory, tool: LadoSetupTool): LadoSetupEntry[] {
-	return inventory.entries.filter((entry) => entry.tool === tool && shownStatuses.has(entry.status));
+	return inventory.entries.filter((entry) => entry.tool === tool && shownStatuses.has(entry.status) && !ladoSetupProjectItem(entry));
+}
+
+/** A project's own managed items of a tool (#119). */
+export function ladoSetupProjectEntries(inventory: LadoSetupInventory, tool: LadoSetupTool, projectId: string): LadoSetupEntry[] {
+	return inventory.entries.filter((entry) => entry.tool === tool && ladoSetupProjectItem(entry) && entry.projectId === projectId);
 }
 
 /** What LADO never adopts or leaves to the tool. */
@@ -99,9 +112,14 @@ export function ladoSetupCited(entry: Pick<LadoSetupEntry, "status" | "name">): 
 	return base === "CLAUDE.md" || base === "AGENTS.md";
 }
 
-/** The names LADO manages now. */
+/**
+ * The names LADO manages at Global now. A project's own item takes its name
+ * only in its project, so it does not hold the name for an adoption.
+ */
 export function ladoSetupManagedKeys(inventory: LadoSetupInventory): Set<string> {
-	return new Set(inventory.entries.filter((entry) => entry.location === "managed").map(ladoSetupEntryKey));
+	return new Set(
+		inventory.entries.filter((entry) => entry.location === "managed" && !ladoSetupProjectItem(entry)).map(ladoSetupEntryKey),
+	);
 }
 
 /**

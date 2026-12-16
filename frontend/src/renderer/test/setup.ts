@@ -685,6 +685,8 @@ if (typeof window !== "undefined") {
 				changeAutomationAllowances: async () => null,
 				changeAutomationAccess: async () => null,
 				approveBundle: async () => null,
+				splitRepoSetup: async () => null,
+				revertRepoSplit: async () => null,
 			},
 		},
 	};
