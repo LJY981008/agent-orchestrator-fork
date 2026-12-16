@@ -64,6 +64,13 @@ describe("LADO usage text", () => {
 		expect(ladoAlertText(t, ladoAlert({ kind: "conflict_unresolved", value: 2 }), "en")).toBe(
 			"Resolve workers failed 2 times in a row; resolve the conflict yourself",
 		);
+		// The completion check's escalation names its reason (issue #122).
+		expect(ladoAlertText(t, ladoAlert({ kind: "completion_escalated", value: 2 }), "en")).toBe(
+			"The completion check stopped for you: the session reached its maximum number of checks",
+		);
+		expect(ladoAlertText(t, ladoAlert({ kind: "completion_escalated", value: 3 }), "en")).toBe(
+			"The completion check stopped for you: the judge could not finish",
+		);
 		// A kind from a newer daemon reads as its own line.
 		expect(ladoAlertText(t, ladoAlert({ kind: "future" as LadoAlert["kind"] }), "en")).toBe(ladoAlert().line);
 	});

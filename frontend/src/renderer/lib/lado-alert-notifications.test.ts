@@ -171,4 +171,16 @@ describe("listenLadoAlertClicks", () => {
 		unsubscribe();
 		expect(clickListeners.size).toBe(0);
 	});
+	it("opens a completion escalation's task on its Completion tab (issue #122)", async () => {
+		const d = deps([alert({ id: 8, kind: "completion_escalated", level: 1, value: 1, threshold: 0 })]);
+		await showLadoAlertNotifications([event(8)], d);
+		expect(d.show).toHaveBeenCalledWith(
+			expect.objectContaining({ id: "lado-alert:8", body: "The completion check stopped for you: the same conditions were missing three times in a row" }),
+		);
+		const navigate = vi.fn();
+		const stop = listenLadoAlertClicks(navigate);
+		for (const listener of clickListeners) listener("lado-alert:8");
+		expect(takeLadoTaskOpenRequest("demo")).toEqual({ projectId: "demo", taskId: "lado-task-1", tab: "completion" });
+		stop();
+	});
 });

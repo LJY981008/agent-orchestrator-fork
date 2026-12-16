@@ -738,6 +738,11 @@ const reasonKeys: Record<LadoTaskStateReason | LadoQueueReason, LadoReasonKey> =
 	changes_requested: "lado.reason.changes_requested",
 	// A secret the database change settings name has no stored value (#97).
 	db_change_secrets_missing: "lado.reason.db_change_secrets_missing",
+	// The completion check of an enforced run (#122) has not passed.
+	completion_pending: "lado.reason.completion_pending",
+	completion_incomplete: "lado.reason.completion_incomplete",
+	completion_stale: "lado.reason.completion_stale",
+	completion_escalated: "lado.reason.completion_escalated",
 	status_not_posted: "lado.reason.status_not_posted",
 	merged_without_approval: "lado.reason.merged_without_approval",
 	// An open PR that conflicts, or whose base moved under its head with a
@@ -1162,6 +1167,11 @@ export function ladoPartWaitingText(t: TFunction, reason: LadoTaskPartWaitingRea
 			return t("lado.parts.waiting.part_dependency", { parts: detail ?? "" });
 		case "part_overlap":
 			return t("lado.parts.waiting.part_overlap", { part: detail ?? "" });
+		// A done part held by its enforce completion check (#122).
+		case "completion_check":
+			return t("lado.parts.waiting.completion_check");
+		case "completion_escalated":
+			return t("lado.parts.waiting.completion_escalated");
 		default:
 			return ladoReasonText(t, reason);
 	}

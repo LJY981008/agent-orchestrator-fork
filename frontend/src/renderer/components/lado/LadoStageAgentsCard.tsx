@@ -1,11 +1,13 @@
 // LADO fork: the model and effort of each LADO stage's workers (issue #103),
 // the global defaults in Settings → Runs and a project's overrides in
-// Project settings → LADO. Two cards: the plan worker and its review run
+// Project settings → LADO. Three cards: the plan worker and its review run
 // before an approval, so a change there touches no approval and applies from
 // the next plan request; the execution, integration and resolve workers run
 // what an approval fixed, so a change there sends approved, waiting tasks
 // back for review (a global one in every project), while a run already
-// started keeps its approved models. A stage without a value follows what it
+// started keeps its approved models; the completion judge (issue #122) runs
+// the plan harness, inherits the review's value and is fixed by no approval,
+// so a change applies from the next judge. A stage without a value follows what it
 // inherits, and the project card names what its workers run with now and
 // where that comes from. A value is a model, with an effort only next to a
 // model; an empty effort leaves the choice to AO. A global value names its
@@ -21,6 +23,7 @@ import { agentModelDisplayLabel, claudeChoiceModel } from "../../lib/agent-model
 import { ladoErrorText } from "../../lib/lado-errors";
 import {
 	LADO_EXECUTION_STAGES,
+	LADO_JUDGE_STAGES,
 	LADO_PLAN_STAGES,
 	LADO_STAGE_HARNESSES,
 	ladoProjectStageValues,
@@ -51,6 +54,7 @@ const inheritKeys = {
 	execution: "lado.stageAgents.inherit.execution",
 	integration: "lado.stageAgents.inherit.integration",
 	resolve: "lado.stageAgents.inherit.resolve",
+	completion: "lado.stageAgents.inherit.completion",
 } as const satisfies Record<LadoStage, string>;
 
 /** The two cards. Without a project they edit the global values. */
@@ -196,6 +200,18 @@ function StageAgentsCards({
 				}
 			>
 				{LADO_EXECUTION_STAGES.map(row)}
+			</SettingsSection>
+			<SettingsSection
+				title={t("lado.stageAgents.judgeTitle")}
+				grouped
+				testId="lado-stage-agents-judge"
+				toolbar={
+					<p className="px-(--settings-row-inset) pb-(--size-settings-section-inner-gap) text-control leading-4 text-settings-muted" data-testid="lado-stage-agents-judge-note">
+						{t("lado.stageAgents.judgeNote")}
+					</p>
+				}
+			>
+				{LADO_JUDGE_STAGES.map(row)}
 			</SettingsSection>
 		</>
 	);

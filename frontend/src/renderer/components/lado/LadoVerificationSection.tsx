@@ -339,6 +339,7 @@ const kindKeys: Record<LadoVerifyKind, MessageKey> = {
 	review: "lado.verify.item.review",
 	evidence: "lado.verify.item.evidence",
 	db_changes: "lado.verify.item.dbChanges",
+	completion: "lado.verify.item.completion",
 };
 
 // A pass is ready, a wait is LADO's verification in progress, a failure is
@@ -663,6 +664,35 @@ function itemDetail(t: TFunction, item: LadoVerifyItem, verification: LadoVerifi
 			return afterDeploy > 0
 				? t("lado.verify.db.filesAfterDeploy", { count: files.length, after: afterDeploy })
 				: t("lado.verify.db.files", { count: files.length });
+		}
+		// The enforce completion check of the run (issue #122): whether the
+		// judge found the plan's conditions done at a head the PR holds.
+		case "completion": {
+			const missing = details.missing ?? [];
+			switch (code) {
+				case "completion_pending":
+					return t("lado.verify.completion.pending");
+				case "completion_incomplete":
+					return missing.length > 0
+						? t("lado.verify.completion.incomplete", { conditions: missing.join(", ") })
+						: t("lado.reason.completion_incomplete");
+				case "completion_stale":
+					return t("lado.verify.completion.stale");
+				case "completion_escalated":
+					switch (details.escalation) {
+						case "same_reason":
+							return t("lado.verify.completion.escalatedSameReason");
+						case "max_checks":
+							return t("lado.verify.completion.escalatedMaxChecks");
+						case "judge_failed":
+							return t("lado.verify.completion.escalatedJudgeFailed");
+						default:
+							return t("lado.reason.completion_escalated");
+					}
+				case "completion_released":
+					return t("lado.verify.completion.released");
+			}
+			return code ? fallback : t("lado.verify.completion.passed");
 		}
 	}
 	return fallback;
