@@ -3848,6 +3848,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/projects/{projectId}/review-metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compute a project's review and verification metrics over the last days: merged PRs reverted or followed by a fix, executions the developer turned back before an integration approval, AO reviews asking for changes that led to a push, how each verification item's blocks ended, and the parallel efficiency of parts runs */
+        get: operations["getLadoReviewMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/projects/{projectId}/settings": {
         parameters: {
             query?: never;
@@ -14875,6 +14892,189 @@ export interface components {
             provider: "github" | "gitlab";
             /** @description Canonical repository id, such as github:owner/repo. */
             ref: string;
+        };
+        LadoReviewMetricsBaseResponse: {
+            ref: string;
+            /** @description The repository of the PRs whose base this is. */
+            repo?: string;
+            /** Format: date-time */
+            tipAt: string;
+            tipSha: string;
+        };
+        LadoReviewMetricsBeforeIntegrationBody: {
+            approved: number;
+            executions: number;
+            merged: number;
+            /** @description Settled closed without a merge, or the task was cancelled before a merge. */
+            rejected: number;
+            /** @description An orchestrator instruction reached a worker of the task before the integration approval. */
+            relayed: number;
+            /** @description The task was queued again with another plan revision after the execution started, and the execution did not merge. */
+            replanned: number;
+        };
+        LadoReviewMetricsCommentsResponse: {
+            /** @description Some comments carry no review id (GitLab): the first comment of each thread counted, which includes threads people opened. */
+            approximate: boolean;
+            p0: number;
+            p1: number;
+            p2: number;
+            untagged: number;
+        };
+        LadoReviewMetricsConcurrencyResponse: {
+            /** Format: double */
+            avgWorkers: number;
+            peakWorkers: number;
+            /** @description Ended workers whose end LADO could not tell; counted here and nowhere else. */
+            unknownEnd: number;
+            workers: number;
+        };
+        LadoReviewMetricsMergedItemResponse: {
+            /** @description The revert or fix commit; omitted for an unknown PR. */
+            commitSha?: string;
+            issueRef?: string;
+            /** @enum {string} */
+            kind: "revert" | "fix" | "unknown";
+            /** Format: date-time */
+            mergedAt: string;
+            prNumber: number;
+            prUrl: string;
+            /**
+             * @description Why the PR is unknown.
+             * @enum {string}
+             */
+            reason?: "no_commit_reader" | "no_merge_commit" | "read_failed";
+            repo?: string;
+            /** @description The commit's effective subject: a merge commit's first body line. */
+            subject?: string;
+            taskId: string;
+        };
+        LadoReviewMetricsMergedResponse: {
+            /** @description The base refs read, without a fetch: commits after their tip time are not seen. */
+            bases: components["schemas"]["LadoReviewMetricsBaseResponse"][];
+            clean: number;
+            followedByFix: number;
+            /** @description At most 20 reverted, fixed or unknown PRs: reverts first, then fixes, then unknowns, newest merge first. */
+            items: components["schemas"]["LadoReviewMetricsMergedItemResponse"][];
+            reverted: number;
+            total: number;
+            /** @description PRs without a merge commit, or whose base could not be read. */
+            unknown: number;
+        };
+        LadoReviewMetricsOverlapResponse: {
+            /** @description Integration approvals revoked for a base overlap. */
+            approvalsRevoked: number;
+            baseOverlapBlocks: number;
+            /** @description Integration approvals revoked because a sibling PR changed. */
+            siblingsRevoked: number;
+            /** @description The current state only. */
+            waitingPartsNow: number;
+            /** @description The current state only: LADO keeps no history of overlap waits. */
+            waitingTasksNow: number;
+        };
+        LadoReviewMetricsParallelResponse: {
+            /** @description One row per phase count: 1, 2, 3 and 4+. */
+            byPhases: components["schemas"]["LadoReviewMetricsPhaseBucketResponse"][];
+            /** @description Parts runs whose parts all merged with known start, done and merge times. */
+            completeRuns: number;
+            concurrency: components["schemas"]["LadoReviewMetricsConcurrencyResponse"];
+            /**
+             * Format: double
+             * @description Work over wall.
+             */
+            medianMultiplier: number;
+            /** Format: double */
+            medianOverallMultiplier: number;
+            /**
+             * Format: double
+             * @description The parts phase's share of the whole execution, to the first integration approval.
+             */
+            medianPartsShare: number;
+            /**
+             * Format: int64
+             * @description From the parts start to the last part's merge.
+             */
+            medianWallMs: number;
+            /**
+             * Format: int64
+             * @description The sum of each part's time from its start to its first done report.
+             */
+            medianWorkMs: number;
+            overlap: components["schemas"]["LadoReviewMetricsOverlapResponse"];
+            partRuns: number;
+            perPart: components["schemas"]["LadoReviewMetricsPerPartResponse"];
+            serial: components["schemas"]["LadoReviewMetricsSerialResponse"];
+        };
+        LadoReviewMetricsPerPartResponse: {
+            doneToMerged: components["schemas"]["LadoReviewMetricsSpanResponse"];
+            spawnToFirstSignal: components["schemas"]["LadoReviewMetricsSpanResponse"];
+        };
+        LadoReviewMetricsPhaseBucketResponse: {
+            /** Format: double */
+            medianMultiplier: number;
+            medianParts: number;
+            /** Format: int64 */
+            medianWallMs: number;
+            /** @enum {string} */
+            phases: "1" | "2" | "3" | "4+";
+            runs: number;
+        };
+        LadoReviewMetricsResponse: {
+            beforeIntegration: components["schemas"]["LadoReviewMetricsBeforeIntegrationBody"];
+            /** Format: date-time */
+            computedAt: string;
+            days: number;
+            merged: components["schemas"]["LadoReviewMetricsMergedResponse"];
+            parallel: components["schemas"]["LadoReviewMetricsParallelResponse"];
+            projectId: string;
+            review: components["schemas"]["LadoReviewMetricsReviewResponse"];
+            /**
+             * Format: date-time
+             * @description When LADO first recorded a verification item failing on a head; same head fails and their clearing are known only from then on. null while there is none.
+             */
+            sameHeadSince: null | string;
+            /**
+             * Format: date-time
+             * @description The start of the period: executions that started from then on count.
+             */
+            since: string;
+            /** @description The period has more executions, parts runs or workers than the bounds (500, 500, 2000); the metrics read the newest of them. */
+            truncated: boolean;
+            /** @description One row per verification item, in item order with database changes last. */
+            verify: components["schemas"]["LadoReviewMetricsVerifyKindResponse"][];
+        };
+        LadoReviewMetricsReviewResponse: {
+            /** @description Of those, the runs an approving review followed. */
+            approvedAfter: number;
+            changesRequested: number;
+            comments: components["schemas"]["LadoReviewMetricsCommentsResponse"];
+            /** @description Review runs asking for changes after which LADO first saw another head of the PR; the first-seen time is approximate. */
+            followedByPush: number;
+        };
+        LadoReviewMetricsSerialResponse: {
+            integrationToPr: components["schemas"]["LadoReviewMetricsSpanResponse"];
+            prToVerified: components["schemas"]["LadoReviewMetricsSpanResponse"];
+            verifiedToApproval: components["schemas"]["LadoReviewMetricsSpanResponse"];
+        };
+        LadoReviewMetricsSpanResponse: {
+            count: number;
+            /** Format: int64 */
+            medianMs: number;
+        };
+        LadoReviewMetricsVerifyKindResponse: {
+            /** @description Still blocking when the PR closed or the task was cancelled. */
+            abandoned: number;
+            blocked: number;
+            /** @description Another head of the PR passed. */
+            fixed: number;
+            /** @enum {string} */
+            kind: "required_checks" | "commands" | "commit_messages" | "paths" | "base_branch" | "protection" | "review" | "evidence" | "db_changes";
+            open: number;
+            /** @description Still blocking when the PR merged. */
+            overridden: number;
+            /** @description The same head passed after a change outside the code: a PR title, a plan, a rule, the base. */
+            resolvedOffCode: number;
+            /** @description The same head passed again on a rerun: commands, required checks and review only, counted as false positives. */
+            sameHead: number;
         };
         LadoRuleCeiling: {
             /**
@@ -34554,6 +34754,68 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoReviewMetrics: {
+        parameters: {
+            query?: {
+                /** @description How many days back the executions started. Defaults to 90. */
+                days?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Project whose metrics are computed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoReviewMetricsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

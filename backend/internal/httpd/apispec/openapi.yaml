@@ -11357,6 +11357,63 @@ paths:
       summary: List the repositories a project's issues can live in
       tags:
       - lado
+  /api/v1/lado/projects/{projectId}/review-metrics:
+    get:
+      operationId: getLadoReviewMetrics
+      parameters:
+      - description: How many days back the executions started. Defaults to 90.
+        in: query
+        name: days
+        schema:
+          description: How many days back the executions started. Defaults to 90.
+          maximum: 3650
+          minimum: 1
+          type: integer
+      - description: Project whose metrics are computed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose metrics are computed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoReviewMetricsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Compute a project''s review and verification metrics over the last
+        days: merged PRs reverted or followed by a fix, executions the developer turned
+        back before an integration approval, AO reviews asking for changes that led
+        to a push, how each verification item''s blocks ended, and the parallel efficiency
+        of parts runs'
+      tags:
+      - lado
   /api/v1/lado/projects/{projectId}/settings:
     get:
       operationId: getLadoProjectSettings
@@ -42868,6 +42925,423 @@ components:
       - provider
       - host
       - path
+      type: object
+    LadoReviewMetricsBaseResponse:
+      properties:
+        ref:
+          type: string
+        repo:
+          description: The repository of the PRs whose base this is.
+          type: string
+        tipAt:
+          format: date-time
+          type: string
+        tipSha:
+          type: string
+      required:
+      - ref
+      - tipSha
+      - tipAt
+      type: object
+    LadoReviewMetricsBeforeIntegrationBody:
+      properties:
+        approved:
+          type: integer
+        executions:
+          type: integer
+        merged:
+          type: integer
+        rejected:
+          description: Settled closed without a merge, or the task was cancelled before
+            a merge.
+          type: integer
+        relayed:
+          description: An orchestrator instruction reached a worker of the task before
+            the integration approval.
+          type: integer
+        replanned:
+          description: The task was queued again with another plan revision after
+            the execution started, and the execution did not merge.
+          type: integer
+      required:
+      - executions
+      - approved
+      - merged
+      - rejected
+      - replanned
+      - relayed
+      type: object
+    LadoReviewMetricsCommentsResponse:
+      properties:
+        approximate:
+          description: 'Some comments carry no review id (GitLab): the first comment
+            of each thread counted, which includes threads people opened.'
+          type: boolean
+        p0:
+          type: integer
+        p1:
+          type: integer
+        p2:
+          type: integer
+        untagged:
+          type: integer
+      required:
+      - p0
+      - p1
+      - p2
+      - untagged
+      - approximate
+      type: object
+    LadoReviewMetricsConcurrencyResponse:
+      properties:
+        avgWorkers:
+          format: double
+          type: number
+        peakWorkers:
+          type: integer
+        unknownEnd:
+          description: Ended workers whose end LADO could not tell; counted here and
+            nowhere else.
+          type: integer
+        workers:
+          type: integer
+      required:
+      - avgWorkers
+      - peakWorkers
+      - workers
+      - unknownEnd
+      type: object
+    LadoReviewMetricsMergedItemResponse:
+      properties:
+        commitSha:
+          description: The revert or fix commit; omitted for an unknown PR.
+          type: string
+        issueRef:
+          type: string
+        kind:
+          enum:
+          - revert
+          - fix
+          - unknown
+          type: string
+        mergedAt:
+          format: date-time
+          type: string
+        prNumber:
+          type: integer
+        prUrl:
+          type: string
+        reason:
+          description: Why the PR is unknown.
+          enum:
+          - no_commit_reader
+          - no_merge_commit
+          - read_failed
+          type: string
+        repo:
+          type: string
+        subject:
+          description: 'The commit''s effective subject: a merge commit''s first body
+            line.'
+          type: string
+        taskId:
+          type: string
+      required:
+      - taskId
+      - prUrl
+      - prNumber
+      - kind
+      - mergedAt
+      type: object
+    LadoReviewMetricsMergedResponse:
+      properties:
+        bases:
+          description: 'The base refs read, without a fetch: commits after their tip
+            time are not seen.'
+          items:
+            $ref: '#/components/schemas/LadoReviewMetricsBaseResponse'
+          type: array
+        clean:
+          type: integer
+        followedByFix:
+          type: integer
+        items:
+          description: 'At most 20 reverted, fixed or unknown PRs: reverts first,
+            then fixes, then unknowns, newest merge first.'
+          items:
+            $ref: '#/components/schemas/LadoReviewMetricsMergedItemResponse'
+          type: array
+        reverted:
+          type: integer
+        total:
+          type: integer
+        unknown:
+          description: PRs without a merge commit, or whose base could not be read.
+          type: integer
+      required:
+      - total
+      - reverted
+      - followedByFix
+      - clean
+      - unknown
+      - bases
+      - items
+      type: object
+    LadoReviewMetricsOverlapResponse:
+      properties:
+        approvalsRevoked:
+          description: Integration approvals revoked for a base overlap.
+          type: integer
+        baseOverlapBlocks:
+          type: integer
+        siblingsRevoked:
+          description: Integration approvals revoked because a sibling PR changed.
+          type: integer
+        waitingPartsNow:
+          description: The current state only.
+          type: integer
+        waitingTasksNow:
+          description: 'The current state only: LADO keeps no history of overlap waits.'
+          type: integer
+      required:
+      - approvalsRevoked
+      - siblingsRevoked
+      - baseOverlapBlocks
+      - waitingTasksNow
+      - waitingPartsNow
+      type: object
+    LadoReviewMetricsParallelResponse:
+      properties:
+        byPhases:
+          description: 'One row per phase count: 1, 2, 3 and 4+.'
+          items:
+            $ref: '#/components/schemas/LadoReviewMetricsPhaseBucketResponse'
+          type: array
+        completeRuns:
+          description: Parts runs whose parts all merged with known start, done and
+            merge times.
+          type: integer
+        concurrency:
+          $ref: '#/components/schemas/LadoReviewMetricsConcurrencyResponse'
+        medianMultiplier:
+          description: Work over wall.
+          format: double
+          type: number
+        medianOverallMultiplier:
+          format: double
+          type: number
+        medianPartsShare:
+          description: The parts phase's share of the whole execution, to the first
+            integration approval.
+          format: double
+          type: number
+        medianWallMs:
+          description: From the parts start to the last part's merge.
+          format: int64
+          type: integer
+        medianWorkMs:
+          description: The sum of each part's time from its start to its first done
+            report.
+          format: int64
+          type: integer
+        overlap:
+          $ref: '#/components/schemas/LadoReviewMetricsOverlapResponse'
+        partRuns:
+          type: integer
+        perPart:
+          $ref: '#/components/schemas/LadoReviewMetricsPerPartResponse'
+        serial:
+          $ref: '#/components/schemas/LadoReviewMetricsSerialResponse'
+      required:
+      - partRuns
+      - completeRuns
+      - medianWallMs
+      - medianWorkMs
+      - medianMultiplier
+      - medianPartsShare
+      - medianOverallMultiplier
+      - byPhases
+      - serial
+      - perPart
+      - overlap
+      - concurrency
+      type: object
+    LadoReviewMetricsPerPartResponse:
+      properties:
+        doneToMerged:
+          $ref: '#/components/schemas/LadoReviewMetricsSpanResponse'
+        spawnToFirstSignal:
+          $ref: '#/components/schemas/LadoReviewMetricsSpanResponse'
+      required:
+      - spawnToFirstSignal
+      - doneToMerged
+      type: object
+    LadoReviewMetricsPhaseBucketResponse:
+      properties:
+        medianMultiplier:
+          format: double
+          type: number
+        medianParts:
+          type: integer
+        medianWallMs:
+          format: int64
+          type: integer
+        phases:
+          enum:
+          - "1"
+          - "2"
+          - "3"
+          - 4+
+          type: string
+        runs:
+          type: integer
+      required:
+      - phases
+      - runs
+      - medianParts
+      - medianWallMs
+      - medianMultiplier
+      type: object
+    LadoReviewMetricsResponse:
+      properties:
+        beforeIntegration:
+          $ref: '#/components/schemas/LadoReviewMetricsBeforeIntegrationBody'
+        computedAt:
+          format: date-time
+          type: string
+        days:
+          type: integer
+        merged:
+          $ref: '#/components/schemas/LadoReviewMetricsMergedResponse'
+        parallel:
+          $ref: '#/components/schemas/LadoReviewMetricsParallelResponse'
+        projectId:
+          type: string
+        review:
+          $ref: '#/components/schemas/LadoReviewMetricsReviewResponse'
+        sameHeadSince:
+          description: When LADO first recorded a verification item failing on a head;
+            same head fails and their clearing are known only from then on. null while
+            there is none.
+          format: date-time
+          type:
+          - "null"
+          - string
+        since:
+          description: 'The start of the period: executions that started from then
+            on count.'
+          format: date-time
+          type: string
+        truncated:
+          description: The period has more executions, parts runs or workers than
+            the bounds (500, 500, 2000); the metrics read the newest of them.
+          type: boolean
+        verify:
+          description: One row per verification item, in item order with database
+            changes last.
+          items:
+            $ref: '#/components/schemas/LadoReviewMetricsVerifyKindResponse'
+          type: array
+      required:
+      - projectId
+      - days
+      - since
+      - computedAt
+      - truncated
+      - sameHeadSince
+      - merged
+      - beforeIntegration
+      - review
+      - verify
+      - parallel
+      type: object
+    LadoReviewMetricsReviewResponse:
+      properties:
+        approvedAfter:
+          description: Of those, the runs an approving review followed.
+          type: integer
+        changesRequested:
+          type: integer
+        comments:
+          $ref: '#/components/schemas/LadoReviewMetricsCommentsResponse'
+        followedByPush:
+          description: Review runs asking for changes after which LADO first saw another
+            head of the PR; the first-seen time is approximate.
+          type: integer
+      required:
+      - changesRequested
+      - followedByPush
+      - approvedAfter
+      - comments
+      type: object
+    LadoReviewMetricsSerialResponse:
+      properties:
+        integrationToPr:
+          $ref: '#/components/schemas/LadoReviewMetricsSpanResponse'
+        prToVerified:
+          $ref: '#/components/schemas/LadoReviewMetricsSpanResponse'
+        verifiedToApproval:
+          $ref: '#/components/schemas/LadoReviewMetricsSpanResponse'
+      required:
+      - integrationToPr
+      - prToVerified
+      - verifiedToApproval
+      type: object
+    LadoReviewMetricsSpanResponse:
+      properties:
+        count:
+          type: integer
+        medianMs:
+          format: int64
+          type: integer
+      required:
+      - count
+      - medianMs
+      type: object
+    LadoReviewMetricsVerifyKindResponse:
+      properties:
+        abandoned:
+          description: Still blocking when the PR closed or the task was cancelled.
+          type: integer
+        blocked:
+          type: integer
+        fixed:
+          description: Another head of the PR passed.
+          type: integer
+        kind:
+          enum:
+          - required_checks
+          - commands
+          - commit_messages
+          - paths
+          - base_branch
+          - protection
+          - review
+          - evidence
+          - db_changes
+          type: string
+        open:
+          type: integer
+        overridden:
+          description: Still blocking when the PR merged.
+          type: integer
+        resolvedOffCode:
+          description: 'The same head passed after a change outside the code: a PR
+            title, a plan, a rule, the base.'
+          type: integer
+        sameHead:
+          description: 'The same head passed again on a rerun: commands, required
+            checks and review only, counted as false positives.'
+          type: integer
+      required:
+      - kind
+      - blocked
+      - fixed
+      - sameHead
+      - resolvedOffCode
+      - overridden
+      - abandoned
+      - open
       type: object
     LadoRuleCeiling:
       properties:
