@@ -67,10 +67,10 @@ func (f LadoVerifyItemFail) ValidateOpen() error {
 	return nil
 }
 
-// LadoVerifyKnownKind reports whether kind is one of LadoVerifyKinds or
-// LadoVerifyDBChanges.
+// LadoVerifyKnownKind reports whether kind is one of LadoVerifyKinds or an
+// optional item (LadoVerifyDBChanges, LadoVerifyCompletion).
 func LadoVerifyKnownKind(kind LadoVerifyKind) bool {
-	return kind == LadoVerifyDBChanges || slices.Contains(LadoVerifyKinds(), kind)
+	return kind == LadoVerifyDBChanges || kind == LadoVerifyCompletion || slices.Contains(LadoVerifyKinds(), kind)
 }
 
 // LadoDatedCommit is one first-parent commit after a merge: its id, its

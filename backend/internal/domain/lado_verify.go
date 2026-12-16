@@ -43,8 +43,16 @@ const (
 // the hash it had before.
 const LadoVerifyDBChanges LadoVerifyKind = "db_changes"
 
+// LadoVerifyCompletion is the optional item of a single or integration
+// execution whose session has an enforce completion check (#122,
+// LadoCompletionGateOf). It comes after db_changes; a record without it, as
+// every record of an observe check, of a run started before enforce or of a
+// multi-repository run, keeps the items and the hash it had before.
+const LadoVerifyCompletion LadoVerifyKind = "completion"
+
 // LadoVerifyKinds returns the verification items every record has, in record
-// order. An optional item (LadoVerifyDBChanges) follows them.
+// order. The optional items (LadoVerifyDBChanges, then LadoVerifyCompletion)
+// follow them.
 func LadoVerifyKinds() []LadoVerifyKind {
 	return []LadoVerifyKind{
 		LadoVerifyRequiredChecks, LadoVerifyCommands, LadoVerifyCommitMessages, LadoVerifyPaths,
@@ -158,6 +166,20 @@ const (
 	LadoCodeDBChangeSecretsMissing  = "db_change_secrets_missing"  // fail
 	LadoCodeDBChangeAppliedModified = "db_change_applied_modified" // confirm
 	LadoCodeDBChangeUnplanned       = "db_change_unplanned"        // confirm
+
+	// completion (#122). pending: the worker has not reported done since the
+	// newest check, or the check waits for or is in its judgement.
+	// incomplete: the judge found conditions missing. stale: the check
+	// passed, but its head is not an ancestor of the PR head. escalated: the
+	// checks stopped and wait for a human (details name the check and the
+	// reason). released: the session had enforce checks, but the run is no
+	// longer enforced (the mode was lowered, or enforce restarted after the
+	// run began), so a gate that did not pass lets the run through.
+	LadoCodeCompletionPending    = "completion_pending"    // wait
+	LadoCodeCompletionIncomplete = "completion_incomplete" // wait
+	LadoCodeCompletionStale      = "completion_stale"      // wait
+	LadoCodeCompletionEscalated  = "completion_escalated"  // fail
+	LadoCodeCompletionReleased   = "completion_released"   // pass
 )
 
 // LadoVerifyItem is one item of a verification record. Details is the JSON
@@ -174,7 +196,7 @@ type LadoVerifyItem struct {
 // confirming item without a code, and details of another kind. Lists in the
 // details encode as [] when nil.
 func NewLadoVerifyItem(kind LadoVerifyKind, outcome LadoVerifyOutcome, code string, details any) (LadoVerifyItem, error) {
-	if !slices.Contains(LadoVerifyKinds(), kind) && kind != LadoVerifyDBChanges {
+	if !LadoVerifyKnownKind(kind) {
 		return LadoVerifyItem{}, errors.Errorf("unknown verification item %q", kind)
 	}
 	switch outcome {
@@ -250,6 +272,9 @@ func normalizeLadoVerifyDetails(details any) (LadoVerifyKind, any) {
 			d.Run = &run
 		}
 		return LadoVerifyEvidence, d
+	case LadoCompletionDetails:
+		d.Missing = ladoOrEmpty(d.Missing)
+		return LadoVerifyCompletion, d
 	case LadoDBChangesDetails:
 		d.Files, d.Modified = ladoOrEmpty(d.Files), ladoOrEmpty(d.Modified)
 		return LadoVerifyDBChanges, d
@@ -625,10 +650,20 @@ func (d LadoDBChangesDetails) phase(phase LadoDBChangePhase) []LadoDBChangeFileR
 	return files
 }
 
+// LadoCompletionDetails are the details of completion (#122): the check
+// that decided the item, the escalation reason of an escalated check and the
+// condition IDs the newest verdict found missing, sorted.
+type LadoCompletionDetails struct {
+	CheckID    LadoCompletionCheckID    `json:"checkId"`
+	Escalation LadoCompletionEscalation `json:"escalation"`
+	Missing    []string                 `json:"missing"`
+}
+
 // LadoVerification is what LADO verified about one head of an execution's PR
 // (docs/LJY-PRD/TDD.md §8). It is evidence about that head, like a check
 // run: a new head needs a new record. Items follow LadoVerifyKinds, then the
-// optional db_changes item (LadoVerifyDBChanges).
+// optional db_changes item (LadoVerifyDBChanges), then the optional
+// completion item (LadoVerifyCompletion).
 type LadoVerification struct {
 	ExecutionSessionID SessionID
 	HeadSHA            string
