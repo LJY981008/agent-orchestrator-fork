@@ -79,46 +79,49 @@ func (s *Service) scan(ctx context.Context) (Inventory, error) {
 	}, nil
 }
 
-// managed lists the live items with their latest versions. An entry at an
-// original location with the same name stays adoptable; drift tells the two
-// apart.
+// managed lists the live items with their latest versions, a project's items
+// with their project (issue #119). An entry at an original location with the
+// same name stays adoptable; drift tells the two apart.
 func (sc *scanner) managed(items []domain.LadoSetupItemWithVersion) {
 	for _, iv := range items {
 		sc.entries = append(sc.entries, domain.LadoSetupEntry{
-			Tool:     iv.Item.Tool,
-			Kind:     iv.Item.Kind,
-			Name:     iv.Item.Name,
-			Location: domain.LadoSetupLocationManaged,
-			Path:     managedPath(sc.deps.StateDir, iv.Item.Tool, iv.Item.Kind, iv.Item.Name),
-			Size:     iv.Version.Size,
-			SHA256:   iv.Version.SHA256,
-			Status:   domain.LadoSetupStatusManaged,
-			ItemID:   iv.Item.ID,
+			Tool:      iv.Item.Tool,
+			Kind:      iv.Item.Kind,
+			Name:      iv.Item.Name,
+			Location:  domain.LadoSetupLocationManaged,
+			Path:      managedPath(sc.deps.StateDir, iv.Item),
+			Size:      iv.Version.Size,
+			SHA256:    iv.Version.SHA256,
+			Status:    domain.LadoSetupStatusManaged,
+			ItemID:    iv.Item.ID,
+			ProjectID: iv.Item.ProjectID,
 		})
 	}
 }
 
 // managedPath is where LADO's managed folder keeps an item
-// (docs/LJY-PRD/HARNESS.md §9.3), with "#<key>" after the file for a key. It
-// is empty without a state dir.
-func managedPath(stateDir string, tool domain.LadoSetupTool, kind domain.LadoSetupKind, name string) string {
-	if stateDir == "" {
+// (docs/LJY-PRD/HARNESS.md §9.3), under its owner's managed root
+// (managedRoot), with "#<key>" after the file for a key. It is empty without
+// a state dir and for a project id that is no folder name.
+func managedPath(stateDir string, it domain.LadoSetupItem) string {
+	root := managedRoot(stateDir, it.Tool, it.ProjectID)
+	if root == "" {
 		return ""
 	}
-	switch kind {
+	switch it.Kind {
 	case domain.LadoSetupKindSetting:
-		return managedKeyFile(stateDir, tool, kind) + "#" + name
+		return managedKeyFile(stateDir, it) + "#" + it.Name
 	case domain.LadoSetupKindMCPServer:
-		if tool == domain.LadoSetupToolCodex {
-			return managedKeyFile(stateDir, tool, kind) + "#mcp_servers." + name
+		if it.Tool == domain.LadoSetupToolCodex {
+			return managedKeyFile(stateDir, it) + "#mcp_servers." + it.Name
 		}
-		return managedKeyFile(stateDir, tool, kind) + "#mcpServers." + name
+		return managedKeyFile(stateDir, it) + "#mcpServers." + it.Name
 	case domain.LadoSetupKindInstructions:
-		return filepath.Join(managedRoot(stateDir, tool), filepath.FromSlash(name))
+		return filepath.Join(root, filepath.FromSlash(it.Name))
 	}
 	for _, d := range claudeItemDirs {
-		if d.kind == kind {
-			return filepath.Join(managedRoot(stateDir, tool), d.name, filepath.FromSlash(name))
+		if d.kind == it.Kind {
+			return filepath.Join(root, d.name, filepath.FromSlash(it.Name))
 		}
 	}
 	return ""

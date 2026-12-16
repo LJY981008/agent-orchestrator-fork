@@ -305,7 +305,7 @@ func (s *Service) rescueCopy(ctx context.Context, r *homeRescue, p string, c hom
 	if !ok || len(versions) == 0 {
 		return errors.Errorf("LADO has no item %s for a managed copy", c.Item)
 	}
-	managed := managedPath(s.deps.StateDir, it.Tool, it.Kind, it.Name)
+	managed := managedPath(s.deps.StateDir, it)
 	if managed == "" {
 		return errors.Errorf("a %s item has no managed copy", it.Kind)
 	}

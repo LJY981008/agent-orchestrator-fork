@@ -76,7 +76,7 @@ func (s *Service) editedDrift(ctx context.Context, items []domain.LadoSetupItemW
 		it := iv.Item
 		out = append(out, domain.LadoSetupDrift{
 			ItemID: it.ID, Kind: domain.LadoSetupDriftEdited, Tool: it.Tool, ItemKind: it.Kind, Name: it.Name,
-			Path: managedPath(s.deps.StateDir, it.Tool, it.Kind, it.Name), SHA256: sum,
+			Path: managedPath(s.deps.StateDir, it), SHA256: sum,
 		})
 	}
 	return out
@@ -84,8 +84,9 @@ func (s *Service) editedDrift(ctx context.Context, items []domain.LadoSetupItemW
 
 // newLocalDrift lists the adoptable entries at the original locations that
 // baseline, sha256 by inventory path, does not hold with their content. A
-// new entry with the name of a live item names that item. Without a
-// baseline, before the first adoption, nothing is new.
+// new entry with the name of a live global item names that item; a project's
+// item (issue #119) is never one of the original locations' items. Without
+// a baseline, before the first adoption, nothing is new.
 func newLocalDrift(entries []domain.LadoSetupEntry, baseline map[string]string) []domain.LadoSetupDrift {
 	if baseline == nil {
 		return nil
@@ -97,7 +98,7 @@ func newLocalDrift(entries []domain.LadoSetupEntry, baseline map[string]string) 
 	}
 	live := map[name]domain.LadoSetupItemID{}
 	for _, e := range entries {
-		if e.Location == domain.LadoSetupLocationManaged {
+		if e.Location == domain.LadoSetupLocationManaged && e.ProjectID == "" {
 			live[name{e.Tool, e.Kind, e.Name}] = e.ItemID
 		}
 	}
@@ -310,14 +311,14 @@ func (s *Service) RevertDrift(ctx context.Context, itemID domain.LadoSetupItemID
 	// From the first write on, the revert runs to its end.
 	ctx = context.WithoutCancel(ctx)
 	if err := s.writeManaged(iv); err != nil {
-		if !isKeyKind(it.Kind) || s.managedKeyFileParses(it.Tool, it.Kind) {
+		if !isKeyKind(it.Kind) || s.managedKeyFileParses(it) {
 			return domain.LadoSetupItemVersion{}, errors.Errorf("revert %s: %w", it.Name, err)
 		}
 		// The managed key file no longer parses: it is written again from the
 		// versions of the items it holds. Edits in a file that parses are
 		// never thrown away so.
 		s.deps.Log.Warn("LADO writes a managed setup file again from its items", "item", it.Name, "err", err)
-		if err := s.rewriteManagedKeyFile(ctx, it.Tool, it.Kind); err != nil {
+		if err := s.rewriteManagedKeyFile(ctx, it); err != nil {
 			return domain.LadoSetupItemVersion{}, errors.Errorf("revert %s: %w", it.Name, err)
 		}
 	}
@@ -362,7 +363,7 @@ type managedContent struct {
 // keeps the latest version's executable bit where the file system has none.
 func (s *Service) readManaged(ctx context.Context, it domain.LadoSetupItem, latest domain.LadoSetupItemVersion) (managedContent, error) {
 	if isKeyKind(it.Kind) {
-		data, err := readRegularNoLink(managedKeyFile(s.deps.StateDir, it.Tool, it.Kind))
+		data, err := readRegularNoLink(managedKeyFile(s.deps.StateDir, it))
 		if err != nil {
 			return managedContent{}, err
 		}
@@ -375,7 +376,10 @@ func (s *Service) readManaged(ctx context.Context, it domain.LadoSetupItem, late
 			blobs:   [][]byte{value},
 		}, nil
 	}
-	path := managedPath(s.deps.StateDir, it.Tool, it.Kind, it.Name)
+	path := managedPath(s.deps.StateDir, it)
+	if path == "" {
+		return managedContent{}, errors.Errorf("%s %s has no managed path", it.Tool, it.Kind)
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return managedContent{}, err
@@ -440,16 +444,17 @@ func checkKeepable(it domain.LadoSetupItem, c managedContent) error {
 	return nil
 }
 
-// managedKeyFileParses reports whether the managed key file of a tool and
-// kind reads as JSON object or TOML; a missing file is empty and does.
-func (s *Service) managedKeyFileParses(tool domain.LadoSetupTool, kind domain.LadoSetupKind) bool {
-	data, err := readRegularNoLink(managedKeyFile(s.deps.StateDir, tool, kind))
+// managedKeyFileParses reports whether the managed key file of an item, its
+// owner's file of its tool and kind, reads as JSON object or TOML; a missing
+// file is empty and does.
+func (s *Service) managedKeyFileParses(it domain.LadoSetupItem) bool {
+	data, err := readRegularNoLink(managedKeyFile(s.deps.StateDir, it))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return true
 	case err != nil:
 		return false
-	case tool == domain.LadoSetupToolCodex:
+	case it.Tool == domain.LadoSetupToolCodex:
 		var doc map[string]any
 		return toml.Unmarshal(data, &doc) == nil
 	}
@@ -457,16 +462,17 @@ func (s *Service) managedKeyFileParses(tool domain.LadoSetupTool, kind domain.La
 	return err == nil
 }
 
-// rewriteManagedKeyFile writes the managed key file of a tool and kind from
-// scratch with the latest versions of the live items it holds.
-func (s *Service) rewriteManagedKeyFile(ctx context.Context, tool domain.LadoSetupTool, kind domain.LadoSetupKind) error {
+// rewriteManagedKeyFile writes the managed key file of an item from scratch
+// with the latest versions of the live items it holds: those of the item's
+// owner, the global items or one project's (issue #119), tool and kind.
+func (s *Service) rewriteManagedKeyFile(ctx context.Context, it domain.LadoSetupItem) error {
 	items, err := s.deps.Store.ListLiveLadoSetupItems(ctx)
 	if err != nil {
 		return errors.Errorf("list the managed setup items: %w", err)
 	}
 	var out []byte
 	for _, iv := range items {
-		if iv.Item.Tool != tool || iv.Item.Kind != kind {
+		if iv.Item.Tool != it.Tool || iv.Item.Kind != it.Kind || iv.Item.ProjectID != it.ProjectID {
 			continue
 		}
 		content, err := s.deps.Blobs.Get(iv.Version.SHA256, maxBlobBytes)
@@ -477,7 +483,10 @@ func (s *Service) rewriteManagedKeyFile(ctx context.Context, tool domain.LadoSet
 			return err
 		}
 	}
-	path := managedKeyFile(s.deps.StateDir, tool, kind)
+	path := managedKeyFile(s.deps.StateDir, it)
+	if path == "" {
+		return errors.Errorf("%s %s has no managed key file", it.Tool, it.Kind)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), privateDir); err != nil {
 		return err
 	}
