@@ -1121,6 +1121,7 @@ describe("LADO repository harness split errors", () => {
 		"LADO_SETUP_SPLIT_UNAVAILABLE",
 		"LADO_SETUP_SPLIT_INVALID",
 		"LADO_SETUP_SPLIT_ID_INVALID",
+		"LADO_SETUP_SPLIT_NOT_FOUND",
 	];
 	const reasons = [
 		"repo_relative_path",
@@ -1167,6 +1168,10 @@ describe("LADO repository harness split errors", () => {
 			"These changed entries look like they hold a secret, which the pull request would publish: .claude/settings.json, docs. " +
 				"Remove the value from the LADO item, then put the harness back again.",
 		);
+	});
+
+	it("reads a split the daemon does not know as not found", () => {
+		expect(ladoErrorText(en, new LadoApiError(daemon, "LADO_SETUP_SPLIT_NOT_FOUND"))).toBe(en("lado.error.setupNotFound"));
 	});
 
 	it("reads main's own codes as the daemon's", () => {

@@ -276,6 +276,7 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_SETUP_PROJECT_ITEM_SCOPE: "lado.error.setupProjectItemScope",
 	LADO_SETUP_SPLIT_INVALID: "lado.error.setupSplitInvalid",
 	LADO_SETUP_SPLIT_ID_INVALID: "lado.error.setupNotFound",
+	LADO_SETUP_SPLIT_NOT_FOUND: "lado.error.setupNotFound",
 	// The app sends the setup routes' bodies as the API defines them.
 	INVALID_JSON: "lado.error.internal",
 	// Verification, check commands, protected paths, the integration approval
