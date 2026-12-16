@@ -1,7 +1,7 @@
 package ladotask
 
 // LADO fork: the completion judge loop (issue #122,
-// docs/LJY-PRD/adr/0016-completion-check.md). On the plan loop's timer,
+// docs/LJY-PRD/adr/0023-completion-check.md). On the plan loop's timer,
 // after the knowledge gardener, LADO:
 //
 //   - starts a check of the newest done report of each running single or

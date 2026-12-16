@@ -1,7 +1,7 @@
 package daemon
 
 // LADO fork: the completion checks (issue #122,
-// docs/LJY-PRD/adr/0016-completion-check.md). Each LADO service finds the
+// docs/LJY-PRD/adr/0023-completion-check.md). Each LADO service finds the
 // completion checks by a type assertion on the store it already has, and the
 // completion routes find their services by a type assertion on the task and
 // usage services, so a signature mismatch would only turn completion off at

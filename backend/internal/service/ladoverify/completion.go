@@ -1,7 +1,7 @@
 package ladoverify
 
 // LADO fork: the completion verification item (#122,
-// docs/LJY-PRD/adr/0016-completion-check.md). A single or integration
+// docs/LJY-PRD/adr/0023-completion-check.md). A single or integration
 // execution whose session has an enforce completion check gets the optional
 // completion item after db_changes: it follows the enforce gate
 // (domain.LadoCompletionGateOf), so the integration approval waits until a

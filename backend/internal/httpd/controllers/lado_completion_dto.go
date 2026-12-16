@@ -1,7 +1,7 @@
 package controllers
 
 // LADO fork: DTOs of the completion checks (issue #122,
-// docs/LJY-PRD/adr/0016-completion-check.md). Times are RFC 3339 in UTC,
+// docs/LJY-PRD/adr/0023-completion-check.md). Times are RFC 3339 in UTC,
 // durations whole milliseconds and costs AO's estimates at API prices in
 // nanodollars.
 

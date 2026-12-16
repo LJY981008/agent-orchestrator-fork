@@ -1,7 +1,7 @@
 package controllers
 
 // LADO fork: the completion check routes (issue #122,
-// docs/LJY-PRD/adr/0016-completion-check.md). A separate model judges each
+// docs/LJY-PRD/adr/0023-completion-check.md). A separate model judges each
 // done report of a run against its plan's conditions. The routes read the
 // settings, the stats and a task's checks, take a judge's verdict, and take
 // the developer's acceptance and rating.

@@ -1,5 +1,5 @@
 -- LADO fork: the completion check (issue #122, domain.LadoCompletionCheck,
--- docs/LJY-PRD/adr/0016-completion-check.md).
+-- docs/LJY-PRD/adr/0023-completion-check.md).
 --
 -- lado_completion_checks keeps one row per done report of an execution: the
 -- facts the daemon recorded when the check started (the heads by repository
