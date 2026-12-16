@@ -6,8 +6,9 @@
 // approve, the Claude in Chrome setting, or a repository's production
 // database change settings and a pull request's SQL to apply (#97), or an
 // automation's extra allowances (#135) or raising its access to worker
-// (#164), or an approval bundle's items and released waits (#141), and
-// nothing else.
+// (#164), or an approval bundle's items and released waits (#141), or a
+// project's repository harness entries to move to LADO and a split to put
+// back (#119), and nothing else.
 // Main reads the subject from the daemon, asks the human in a native dialog,
 // and signs the request itself, so the renderer never holds the key.
 import type { components } from "../api/schema";
@@ -26,6 +27,8 @@ export const LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL = "lado:presence:applyDbChan
 export const LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL = "lado:presence:changeAutomationAllowances";
 export const LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL = "lado:presence:changeAutomationAccess";
 export const LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL = "lado:presence:approveBundle";
+export const LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL = "lado:presence:splitRepoSetup";
+export const LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL = "lado:presence:revertRepoSplit";
 
 /**
  * acceptIssueChanges asks main to approve while accepting the issue's changes
@@ -327,3 +330,89 @@ export function ladoBundleWaits(
 		return waits;
 	});
 }
+
+/** Where a moved instructions file goes in the project's instructions (#119). */
+export const LADO_REPO_SPLIT_INSTRUCTION_TARGETS = ["worker", "orchestrator", "both"] as const;
+
+export type LadoRepoSplitInstructionTarget = (typeof LADO_REPO_SPLIT_INSTRUCTION_TARGETS)[number];
+
+/**
+ * One repository harness entry and whether it moves to LADO or stays in the
+ * repository (#119). instructionTarget names where a moved root CLAUDE.md or
+ * AGENTS.md goes; the daemon takes both when it is left out.
+ */
+export type LadoPresenceRepoSplitEntry = {
+	tool: "claude-code" | "codex";
+	kind: string;
+	name: string;
+	action: "move" | "keep";
+	instructionTarget?: LadoRepoSplitInstructionTarget;
+};
+
+/**
+ * Splitting a project's repository harness (#119): the renderer names the
+ * project and the entries with their actions; nothing else crosses. Main
+ * previews the split itself (POST …/setup/repo-splits with dryRun), does not
+ * ask about one the daemon would refuse, names what moves where, and signs
+ * the plan hash it previewed (presence action setup.repo_split).
+ */
+export type LadoPresenceSplitRepoSetupRequest = { projectId: string; entries: LadoPresenceRepoSplitEntry[] };
+
+/** One entry of a split as the daemon records it (RepoSplitView.entries). */
+export type LadoPresenceRepoSplitViewEntry = {
+	position: number;
+	target: "item" | "instructions" | "connector";
+	entryState: string;
+	skipReason?: string;
+	tool: string;
+	kind: string;
+	name: string;
+	repoPath: string;
+	key: string;
+	sha256: string;
+	instructionTarget?: string;
+	connectorKey?: string;
+	itemId?: string;
+	connectorId?: string;
+	content?: string;
+	truncated?: boolean;
+};
+
+/** A split as the daemon shows it (GET /lado/setup/repo-splits/{splitId}). */
+export type LadoPresenceRepoSplit = {
+	id: string;
+	projectId: string;
+	state: string;
+	abandonReason?: string;
+	createdAt: string;
+	activatedAt?: string;
+	endedAt?: string;
+	taskId?: string;
+	taskState?: string;
+	issueUrl?: string;
+	revertTaskId?: string;
+	revertTaskState?: string;
+	revertIssueUrl?: string;
+	error?: string;
+	instructionsMissing?: boolean;
+	entries: LadoPresenceRepoSplitViewEntry[];
+	stillInRepo?: string[];
+};
+
+export type LadoPresenceSplitRepoSetupResult =
+	| { status: "split"; split: LadoPresenceRepoSplit }
+	| { status: "cancelled" }
+	| LadoPresenceFailure;
+
+/**
+ * Putting a split back in the repository (#119): the split id is all the
+ * renderer gives. Main sends the revert's dry run, refuses one whose changed
+ * content looks like a secret, names how many entries changed in LADO since
+ * the move, and signs the split (presence action setup.repo_split_revert).
+ */
+export type LadoPresenceRevertRepoSplitRequest = { splitId: string };
+
+export type LadoPresenceRevertRepoSplitResult =
+	| { status: "reverting"; split: LadoPresenceRepoSplit }
+	| { status: "cancelled" }
+	| LadoPresenceFailure;

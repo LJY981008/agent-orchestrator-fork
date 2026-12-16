@@ -214,6 +214,25 @@ const KEYS = [
 	"lado.presence.bundle.superseded",
 	"lado.presence.bundle.footer",
 	"lado.presence.bundle.approve",
+	// LADO fork: splitting a project's repository harness and putting it
+	// back (#119).
+	"lado.presence.repoSplitTitle",
+	"lado.presence.repoSplitDetail",
+	"lado.presence.repoSplitInstruction",
+	"lado.presence.repoSplitConnector",
+	"lado.presence.repoSplitMoreConnectors",
+	"lado.presence.repoSplitTargetWorker",
+	"lado.presence.repoSplitTargetOrchestrator",
+	"lado.presence.repoSplitTargetBoth",
+	"lado.presence.repoSplitWarnings",
+	"lado.presence.repoSplitNote",
+	"lado.presence.repoSplitApprove",
+	"lado.presence.repoSplitRevertTitle",
+	"lado.presence.repoSplitRevertDetail",
+	"lado.presence.repoSplitRevertChanged",
+	"lado.presence.repoSplitRevertMoreChanged",
+	"lado.presence.repoSplitRevertNote",
+	"lado.presence.repoSplitRevert",
 ];
 
 const catalogs = {};
