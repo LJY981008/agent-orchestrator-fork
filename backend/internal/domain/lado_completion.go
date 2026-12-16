@@ -256,7 +256,7 @@ func LadoCompletionConditions(plan LadoPlan, role, partID string) ([]LadoComplet
 }
 
 // ladoCompletionConditionID is the form of a condition id.
-var ladoCompletionConditionID = regexp.MustCompile(`^(W1|[SAT][1-9][0-9]{0,3})$`)
+var ladoCompletionConditionID = regexp.MustCompile(`^(W1|[SAT][1-9]\d{0,3})$`)
 
 // ValidLadoCompletionConditionID reports whether id has a condition id's
 // form.
