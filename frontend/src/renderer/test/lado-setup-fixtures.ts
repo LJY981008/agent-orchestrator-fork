@@ -134,6 +134,7 @@ export function setupChangeResult(fields: Partial<LadoSetupChangeResult> = {}): 
 			live: true,
 			name: "CLAUDE.md",
 			originPath: "",
+			projectId: "",
 			tool: "claude-code",
 		},
 		needsPresence: false,
@@ -146,7 +147,7 @@ export function setupChangeResult(fields: Partial<LadoSetupChangeResult> = {}): 
 
 /** A managed item as the item routes answer with it. */
 export function setupItemRecord(fields: Partial<LadoSetupItem> & Pick<LadoSetupItem, "id" | "kind" | "name">): LadoSetupItem {
-	return { adoptionId: "", createdAt: "2026-10-26T05:00:00Z", live: true, originPath: "", tool: "claude-code", ...fields };
+	return { adoptionId: "", createdAt: "2026-10-26T05:00:00Z", live: true, originPath: "", projectId: "", tool: "claude-code", ...fields };
 }
 
 /** An item's content: a file's text by default. */

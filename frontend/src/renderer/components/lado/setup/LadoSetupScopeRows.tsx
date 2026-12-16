@@ -9,8 +9,9 @@ import { agentLabel } from "@aoagents/product-ui";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLadoSetupInventory, useLadoSetupItems } from "../../../hooks/useLadoSetup";
+import { useLadoSetupInventory, useLadoSetupItems, useLadoSetupRepoSplitPreview } from "../../../hooks/useLadoSetup";
 import type { MessageKey } from "../../../i18n/messages";
+import { LadoApiError } from "../../../lib/lado";
 import { ladoErrorText, ladoSetupKindLabel } from "../../../lib/lado-errors";
 import { useLadoSetupChange, type LadoSetupItemState } from "../../../lib/lado-setup";
 import { useUiStore } from "../../../stores/ui-store";
@@ -19,7 +20,11 @@ import { SettingsRow } from "../../settings/SettingsRow";
 import { SettingsSection } from "../../settings/SettingsSection";
 import { Button } from "../../ui/button";
 import { LadoRuleImpactDialog } from "../LadoRuleImpactDialog";
-import { compareItems, ladoSetupSize } from "./lado-setup-view";
+import { compareItems, ladoSetupProjectItem, ladoSetupSize, ladoSetupTools } from "./lado-setup-view";
+import { LadoSetupItemList } from "./LadoSetupItemList";
+import { ladoRepoSplitsShown } from "./lado-setup-repo-split-view";
+import { LadoSetupRepoSplitCard } from "./LadoSetupRepoSplitCard";
+import { LadoSetupRepoSplitDialog } from "./LadoSetupRepoSplitDialog";
 
 type Scope = "project" | "task";
 type Override = LadoSetupItemState["project"];
@@ -130,10 +135,19 @@ export function LadoSetupScopeCard({
 	);
 }
 
-/** Project settings → Rules: the managed items of both tools for this project. Nothing shows before any is managed. */
+/**
+ * Project settings → Rules: the managed items of both tools for this
+ * project, each inheriting Global or forced on or off here, and the
+ * project's own items (#119), which apply only here and list as project
+ * only with their menu. Nothing shows before any is managed.
+ */
 export function LadoSetupProjectSection({ projectId }: { projectId: string }) {
 	const { t } = useTranslation();
 	const items = useLadoSetupItems({ projectId });
+	const inventory = useLadoSetupInventory();
+	const own = new Set(
+		(inventory.data?.entries ?? []).filter((entry) => ladoSetupProjectItem(entry) && entry.projectId === projectId).map((entry) => entry.itemId),
+	);
 	if (items.isError) {
 		return (
 			<SettingsSection title={t("lado.setup.project.title")}>
@@ -143,66 +157,132 @@ export function LadoSetupProjectSection({ projectId }: { projectId: string }) {
 			</SettingsSection>
 		);
 	}
-	return <LadoSetupScopeCard title={t("lado.setup.project.title")} scope="project" scopeId={projectId} items={items.data ?? []} showTool />;
+	return (
+		<>
+			<LadoSetupScopeCard
+				title={t("lado.setup.project.title")}
+				scope="project"
+				scopeId={projectId}
+				items={(items.data ?? []).filter((item) => !own.has(item.itemId))}
+				showTool
+			/>
+			{inventory.data && own.size > 0
+				? ladoSetupTools.map((tool) => <LadoSetupItemList key={tool} tool={tool} inventory={inventory.data} projectId={projectId} />)
+				: null}
+		</>
+	);
 }
+
+// A preview the project cannot have hides the split's controls: a project
+// with more than one repository, or a daemon without local setup or splits.
+const SPLIT_HIDDEN_CODES = new Set(["LADO_SETUP_SPLIT_INVALID", "LADO_SETUP_SPLIT_UNAVAILABLE", "LADO_SETUP_UNAVAILABLE"]);
 
 /**
  * The setup files this project's repository tracks, read only, with their
  * size. The tools read them from each task's worktree, so Edit starts a task
  * that changes one: the project's New Task composer, its first line naming
- * the file.
+ * the file. When the daemon proposes to move some of the harness to LADO
+ * (#119), Clean up opens the split dialog, and the project's splits show
+ * under the files.
  */
 export function LadoSetupRepositorySection({ projectId }: { projectId: string }) {
 	const { t, i18n } = useTranslation();
 	const inventory = useLadoSetupInventory();
+	const preview = useLadoSetupRepoSplitPreview(projectId);
 	const requestNewTask = useUiStore((state) => state.requestNewTask);
+	const [splitting, setSplitting] = useState({ key: 0, open: false });
 	const data = inventory.data;
 	if (!data) return null;
 	const files = data.entries
 		.filter((entry) => entry.location === "project" && entry.projectId === projectId && entry.status === "repo_tracked")
 		.sort((a, b) => a.name.localeCompare(b.name));
 	const scanError = data.projects.find((project) => project.id === projectId)?.error ?? "";
-	if (files.length === 0 && !scanError) return null;
+	const split = preview.data;
+	const splits = split ? ladoRepoSplitsShown(split.splits) : [];
+	const proposes = Boolean(split?.entries.some((entry) => entry.movable && entry.proposal !== "keep"));
+	const previewError =
+		preview.isError && !(preview.error instanceof LadoApiError && SPLIT_HIDDEN_CODES.has(preview.error.code ?? "")) ? preview.error : null;
+	if (files.length === 0 && !scanError && splits.length === 0 && !proposes && !previewError) return null;
 	return (
-		<SettingsSection
-			title={t("lado.setup.project.repoTitle")}
-			grouped
-			testId="lado-setup-repository"
-			toolbar={<p className="px-(--settings-row-inset) text-control leading-4 text-settings-muted">{t("lado.setup.project.repoNote")}</p>}
-		>
-			{scanError ? (
-				<p role="alert" className="settings-content-row text-control leading-4 text-error">
-					{t("lado.setup.project.repoError", { error: scanError })}
-				</p>
-			) : null}
-			{files.map((file) => {
-				const detail = [
-					agentLabel(file.tool),
-					...(file.kind ? [ladoSetupKindLabel(t, file.kind)] : []),
-					// A file deleted in the main checkout is still tracked, without its content.
-					...(file.sha256 ? [ladoSetupSize(file.size, i18n.language)] : []),
-				].join(" · ");
-				return (
-					<SettingsRow
-						key={file.path}
-						data-testid="lado-setup-repo-file"
-						data-path={file.path}
-						label={<span className="break-all font-mono text-control">{file.name}</span>}
-						description={detail}
-					>
+		<>
+			<SettingsSection
+				title={t("lado.setup.project.repoTitle")}
+				grouped
+				testId="lado-setup-repository"
+				action={
+					proposes ? (
 						<Button
 							type="button"
 							variant="ghost"
 							size="sm"
 							className="text-settings-muted hover:text-settings-label"
-							aria-label={t("lado.setup.project.editLabel", { path: file.name })}
-							onClick={() => requestNewTask(projectId, undefined, { prompt: t("lado.setup.project.taskTitle", { path: file.name }) })}
+							data-testid="lado-setup-repo-split-open"
+							onClick={() => setSplitting((current) => ({ key: current.key + 1, open: true }))}
 						>
-							<span className="text-control">{t("lado.rules.edit")}</span>
+							<span className="text-control">{t("lado.setup.repoSplit.open")}</span>
 						</Button>
-					</SettingsRow>
-				);
-			})}
-		</SettingsSection>
+					) : undefined
+				}
+				toolbar={<p className="px-(--settings-row-inset) text-control leading-4 text-settings-muted">{t("lado.setup.project.repoNote")}</p>}
+			>
+				{scanError ? (
+					<p role="alert" className="settings-content-row text-control leading-4 text-error">
+						{t("lado.setup.project.repoError", { error: scanError })}
+					</p>
+				) : null}
+				{previewError ? (
+					<p role="alert" className="settings-content-row text-control leading-4 text-error">
+						{ladoErrorText(t, previewError)}
+					</p>
+				) : null}
+				{files.map((file) => {
+					const detail = [
+						agentLabel(file.tool),
+						...(file.kind ? [ladoSetupKindLabel(t, file.kind)] : []),
+						// A file deleted in the main checkout is still tracked, without its content.
+						...(file.sha256 ? [ladoSetupSize(file.size, i18n.language)] : []),
+					].join(" · ");
+					return (
+						<SettingsRow
+							key={file.path}
+							data-testid="lado-setup-repo-file"
+							data-path={file.path}
+							label={<span className="break-all font-mono text-control">{file.name}</span>}
+							description={detail}
+						>
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								className="text-settings-muted hover:text-settings-label"
+								aria-label={t("lado.setup.project.editLabel", { path: file.name })}
+								onClick={() => requestNewTask(projectId, undefined, { prompt: t("lado.setup.project.taskTitle", { path: file.name }) })}
+							>
+								<span className="text-control">{t("lado.rules.edit")}</span>
+							</Button>
+						</SettingsRow>
+					);
+				})}
+				{files.length === 0 && !scanError && !previewError ? (
+					<p className="settings-content-row text-control leading-4 text-settings-muted">{t("lado.setup.repoSplit.noFiles")}</p>
+				) : null}
+			</SettingsSection>
+			{splits.length > 0 ? (
+				<SettingsSection title={t("lado.setup.repoSplit.splitsTitle")} grouped testId="lado-setup-repo-splits">
+					{splits.map((item) => (
+						<LadoSetupRepoSplitCard key={item.id} split={item} />
+					))}
+				</SettingsSection>
+			) : null}
+			{split ? (
+				<LadoSetupRepoSplitDialog
+					key={splitting.key}
+					open={splitting.open}
+					projectId={projectId}
+					preview={split}
+					onOpenChange={(open) => setSplitting((current) => ({ ...current, open }))}
+				/>
+			) : null}
+		</>
 	);
 }

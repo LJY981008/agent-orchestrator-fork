@@ -604,6 +604,8 @@ export const aoBridge: AoBridge =
 				changeAutomationAllowances: async () => null,
 				changeAutomationAccess: async () => null,
 				approveBundle: async () => null,
+				splitRepoSetup: async () => null,
+				revertRepoSplit: async () => null,
 			},
 		},
 	} satisfies AoBridge);

@@ -280,6 +280,7 @@ function setupItem(overrides: Partial<components["schemas"]["LadoSetupItemRespon
 		live: true,
 		name: "search",
 		originPath: "/home/dev/.claude.json#mcpServers.search",
+		projectId: "",
 		tool: "claude-code",
 		...overrides,
 	};

@@ -18,7 +18,9 @@ import {
 	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
 	LADO_PRESENCE_CHANGE_SETUP_CHANNEL,
 	LADO_PRESENCE_RESTORE_SETUP_CHANNEL,
+	LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL,
 	LADO_PRESENCE_SET_LADO_MODE_CHANNEL,
+	LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL,
 	type LadoCeilingMode,
 	type LadoPresenceAdoptSetupResult,
 	type LadoPresenceApplyDbChangesRequest,
@@ -41,11 +43,15 @@ import {
 	type LadoPresenceModeRequest,
 	type LadoPresenceModeResult,
 	type LadoPresenceRestoreSetupResult,
+	type LadoPresenceRevertRepoSplitRequest,
+	type LadoPresenceRevertRepoSplitResult,
 	type LadoPresenceRuleChangeRequest,
 	type LadoPresenceRuleChangeResult,
 	type LadoPresenceSetupChangeRequest,
 	type LadoPresenceSetupChangeResult,
 	type LadoPresenceSetupEntry,
+	type LadoPresenceSplitRepoSetupRequest,
+	type LadoPresenceSplitRepoSetupResult,
 } from "./shared/lado-presence";
 import { installRendererErrorHandlers } from "./shared/renderer-error-handlers";
 import { APP_MENU_ACTION_CHANNEL, SET_APP_MENU_AVAILABILITY_CHANNEL, type AppMenuActionId, type AppMenuAvailability, APP_SHORTCUT_CHANNEL, APP_SHORTCUT_PRESSED_CHANNEL, type AppShortcutId, CLOSE_SHELL_TERMINAL_SHORTCUT_CHANNEL, KEYBOARD_SHORTCUTS_HELP_CHANNEL, NEXT_SESSION_SHORTCUT_CHANNEL, NEXT_TAB_SHORTCUT_CHANNEL, NEW_SESSION_SHORTCUT_CHANNEL, NEW_SHELL_TERMINAL_SHORTCUT_CHANNEL, OPEN_SETTINGS_SHORTCUT_CHANNEL, PREVIOUS_SESSION_SHORTCUT_CHANNEL, PREVIOUS_TAB_SHORTCUT_CHANNEL, QUIT_CONFIRM_REQUEST_CHANNEL, QUIT_CONFIRM_RESULT_CHANNEL, SET_CLOSE_SHELL_TERMINAL_SHORTCUT_ENABLED_CHANNEL, SET_TERMINAL_FOCUSED_CHANNEL, TERMINAL_FONT_SIZE_SHORTCUT_CHANNEL, SET_ARTIFACT_ZOOM_ENGAGED_CHANNEL, ARTIFACT_ZOOM_SHORTCUT_CHANNEL, SET_ARTIFACT_ESCAPE_ARMED_CHANNEL, ARTIFACT_ESCAPE_CHANNEL, type ArtifactZoomAction, type AppShortcutEvent, type KeybindingOverrides, type QuitConfirmRequest } from "./shared/shortcuts";
@@ -1402,6 +1408,24 @@ const api = {
 					items: request.items.map((item) => ({ revisionId: item.revisionId, stage: item.stage })),
 					dropWaits: [...request.dropWaits],
 				} satisfies LadoPresenceApproveBundleRequest) as Promise<LadoPresenceApproveBundleResult | null>,
+			// A project's repository harness to split, or a split to put back
+			// (#119); only the project, the entries' choices and the split id
+			// cross, and main previews and signs what it shows.
+			splitRepoSetup: (request: LadoPresenceSplitRepoSetupRequest) =>
+				ipcRenderer.invoke(LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL, {
+					projectId: request.projectId,
+					entries: request.entries.map((entry) => ({
+						tool: entry.tool,
+						kind: entry.kind,
+						name: entry.name,
+						action: entry.action,
+						...(entry.instructionTarget ? { instructionTarget: entry.instructionTarget } : {}),
+					})),
+				} satisfies LadoPresenceSplitRepoSetupRequest) as Promise<LadoPresenceSplitRepoSetupResult | null>,
+			revertRepoSplit: (splitId: string) =>
+				ipcRenderer.invoke(LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL, {
+					splitId,
+				} satisfies LadoPresenceRevertRepoSplitRequest) as Promise<LadoPresenceRevertRepoSplitResult | null>,
 		},
 	},
 };
