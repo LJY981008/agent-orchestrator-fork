@@ -3,8 +3,8 @@
 // LADO's merged PRs afterwards (a revert or a quick fix), how often the
 // developer turned an execution back before its integration approval, whether
 // the AO review's change requests led to a push, how the review's inline
-// comments split by priority, and what each verification item blocked and how
-// the block ended. Everything is read from records LADO and AO already keep;
+// comments split by priority, what each verification item blocked and how
+// the block ended, and how well parts runs worked in parallel. Everything is read from records LADO and AO already keep;
 // nothing is stored.
 package ladometrics
 
@@ -42,6 +42,10 @@ type Store interface {
 	ListLadoPRReviewComments(ctx context.Context, prURLs []string) ([]domain.LadoMetricsPRComment, error)
 	ListLadoVerifyItemFails(ctx context.Context, sessions []domain.SessionID) ([]domain.LadoVerifyItemFail, error)
 	FirstLadoVerifyItemFailAt(ctx context.Context, project domain.ProjectID) (*time.Time, error)
+	ListLadoMetricsPartRuns(ctx context.Context, project domain.ProjectID, since time.Time, limit int) ([]domain.LadoMetricsPartRun, error)
+	ListLadoMetricsWorkers(ctx context.Context, project domain.ProjectID, since time.Time, limit int) ([]domain.LadoMetricsWorker, error)
+	ListLadoPartAuditEvents(ctx context.Context, entries []domain.LadoQueueEntryID) ([]domain.LadoMetricsPartEvent, error)
+	LadoMetricsOverlap(ctx context.Context, project domain.ProjectID, since time.Time) (domain.LadoMetricsOverlap, error)
 }
 
 // MergedCommits reads the first-parent commits after a PR's merge commit on
@@ -80,7 +84,8 @@ type Metrics struct {
 	Since      time.Time
 	ComputedAt time.Time
 	// Truncated is true when the period has more than MaxExecutions
-	// executions; the metrics read the newest of them.
+	// executions, MaxPartRuns parts runs or MaxWorkers workers; the metrics
+	// read the newest of them.
 	Truncated bool
 	// SameHeadSince is when the project's first fail row was recorded: same
 	// head fails and their clearing are known only from then on. Nil while
@@ -90,6 +95,7 @@ type Metrics struct {
 	BeforeIntegration BeforeIntegration
 	Review            ReviewSummary
 	Verify            []VerifyKindSummary
+	Parallel          ParallelSummary
 }
 
 // ProjectMetrics computes the metrics of the project's executions started
@@ -120,11 +126,55 @@ func (s *Service) ProjectMetrics(ctx context.Context, projectID domain.ProjectID
 		return Metrics{}, errors.Errorf("read the first LADO verify item fail: %w", err)
 	}
 
-	out.Verify = replayBlocks(facts).summaries()
+	parallel, truncated, err := s.readParallel(ctx, projectID, out.Since)
+	if err != nil {
+		return Metrics{}, err
+	}
+	out.Truncated = out.Truncated || truncated
+
+	replayed := replayBlocks(facts)
+	out.Verify = replayed.summaries()
 	out.Review = summarizeReview(facts)
 	out.BeforeIntegration = summarizeBeforeIntegration(facts, now)
 	out.Merged = s.summarizeMerged(ctx, facts)
+	parallel.blocks = replayed
+	out.Parallel = summarizeParallel(parallel, now)
 	return out, nil
+}
+
+// readParallel reads what the parallel efficiency of the period needs;
+// truncated is true when the period has more parts runs or workers than
+// the bounds.
+func (s *Service) readParallel(ctx context.Context, project domain.ProjectID, since time.Time) (parallelInput, bool, error) {
+	var in parallelInput
+	truncated := false
+	runs, err := s.deps.Store.ListLadoMetricsPartRuns(ctx, project, since, MaxPartRuns+1)
+	if err != nil {
+		return in, false, errors.Errorf("read the LADO metrics parts runs: %w", err)
+	}
+	if len(runs) > MaxPartRuns {
+		runs, truncated = runs[:MaxPartRuns], true
+	}
+	workers, err := s.deps.Store.ListLadoMetricsWorkers(ctx, project, since, MaxWorkers+1)
+	if err != nil {
+		return in, false, errors.Errorf("read the LADO metrics workers: %w", err)
+	}
+	if len(workers) > MaxWorkers {
+		workers, truncated = workers[:MaxWorkers], true
+	}
+	entries := make([]domain.LadoQueueEntryID, len(runs))
+	for i, run := range runs {
+		entries[i] = run.QueueEntryID
+	}
+	events, err := s.deps.Store.ListLadoPartAuditEvents(ctx, entries)
+	if err != nil {
+		return in, false, errors.Errorf("read the LADO metrics part audit events: %w", err)
+	}
+	overlap, err := s.deps.Store.LadoMetricsOverlap(ctx, project, since)
+	if err != nil {
+		return in, false, errors.Errorf("read the LADO metrics overlaps: %w", err)
+	}
+	return parallelInput{runs: runs, workers: workers, events: events, overlap: overlap}, truncated, nil
 }
 
 // facts is everything the metrics of one request read.
