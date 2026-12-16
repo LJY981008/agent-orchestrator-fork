@@ -34,6 +34,10 @@ vi.mock("./LadoLogWatchCard", () => ({ LadoLogWatchCard: () => <div data-testid=
 vi.mock("./LadoDBChangeSettingsCard", () => ({ LadoDBChangeSettingsCard: () => <div data-testid="lado-db-changes-card" /> }));
 // So does the upstream sync card (issue #136).
 vi.mock("./LadoUpstreamSyncCard", () => ({ LadoUpstreamSyncCard: () => <div data-testid="lado-upstream-sync-card" /> }));
+// So does the review and verification metrics card (issue #126).
+vi.mock("./LadoReviewMetricsCard", () => ({
+	LadoReviewMetricsCard: ({ projectId }: { projectId: string }) => <div data-testid="lado-review-metrics-card" data-project-id={projectId} />,
+}));
 // So does the stage models card (issue #103).
 vi.mock("./LadoStageAgentsCard", () => ({
 	LadoStageAgentsCard: ({ projectId }: { projectId?: string }) => <div data-testid="lado-stage-agents-card" data-project-id={projectId ?? ""} />,
@@ -144,6 +148,11 @@ describe("LadoProjectSection", () => {
 		expect(lado.fetchLadoProjectSettings).toHaveBeenCalledWith("demo");
 		expect(screen.getByTestId("lado-log-watch-card")).toBeInTheDocument();
 		expect(screen.getByTestId("lado-db-changes-card")).toBeInTheDocument();
+		// The review and verification metrics close the page (issue #126).
+		const metrics = screen.getByTestId("lado-review-metrics-card");
+		expect(metrics).toHaveAttribute("data-project-id", "demo");
+		expect(screen.getByTestId("lado-db-changes-card").compareDocumentPosition(metrics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(metrics.nextElementSibling).toBeNull();
 		// The upstream sync card follows the log watch card (issue #136).
 		const upstreamSync = screen.getByTestId("lado-upstream-sync-card");
 		expect(screen.getByTestId("lado-log-watch-card").compareDocumentPosition(upstreamSync) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
