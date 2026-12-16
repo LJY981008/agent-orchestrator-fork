@@ -147,6 +147,18 @@ func TestLadoCompletionEnforced(t *testing.T) {
 	if LadoCompletionEnforced(restarted, after, false) {
 		t.Error("a run that began before enforce restarted is enforced")
 	}
+	// A part is enforced only while parts are judged: turning parts off
+	// releases it as lowering the mode does.
+	part := after
+	part.Role = LadoRolePart
+	if LadoCompletionEnforced(enforce, part, false) {
+		t.Error("a part is enforced while parts are not judged")
+	}
+	withParts := enforce
+	withParts.Parts = true
+	if !LadoCompletionEnforced(withParts, part, false) {
+		t.Error("a part is not enforced while parts are judged")
+	}
 }
 
 func completionIDs(conditions []LadoCompletionCondition) []string {

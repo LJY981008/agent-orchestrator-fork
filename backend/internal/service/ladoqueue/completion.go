@@ -62,10 +62,11 @@ func (s *Service) completionStore() (CompletionStore, bool) {
 	return cs, ok
 }
 
-// partEnforced reports whether the part execution exec is enforced now:
-// parts are judged and the execution is (domain.LadoCompletionEnforced).
+// partEnforced reports whether the part execution exec is enforced now
+// (domain.LadoCompletionEnforced, which asks that parts are judged).
 func partEnforced(settings domain.LadoCompletionSettings, exec domain.LadoExecution, multi bool) bool {
-	return settings.Parts && domain.LadoCompletionEnforced(settings, exec, multi)
+	exec.Role = domain.LadoRolePart
+	return domain.LadoCompletionEnforced(settings, exec, multi)
 }
 
 // partGate is what a done part's completion check lets the pass do.

@@ -1,7 +1,7 @@
 package domain
 
 // LADO fork: the completion check (issue #122,
-// docs/LJY-PRD/adr/0016-completion-check.md). When a worker reports done, a
+// docs/LJY-PRD/adr/0023-completion-check.md). When a worker reports done, a
 // separate read-only judge session reads the head the daemon recorded and
 // says whether the plan's conditions are met. In the observe mode (the
 // default) LADO only records the verdict; in the enforce mode an incomplete
@@ -156,12 +156,17 @@ func LadoCompletionJudgedRole(s LadoCompletionSettings, role string) bool {
 }
 
 // LadoCompletionEnforced reports whether exec is enforced now: the mode is
-// enforce, exec started at or after ModeSince and it is no multi-repository
-// run (#64; its checks stay observe in this version). A run that started
-// before the switch to enforce stays observe, and a run stops being
-// enforced when the mode is lowered or enforce restarts after it began
-// (the gate then releases it, LadoCompletionGateOf).
+// enforce, exec started at or after ModeSince, it is no multi-repository
+// run (#64; its checks stay observe in this version) and, for a part, parts
+// are judged. A run that started before the switch to enforce stays
+// observe, and a run stops being enforced when the mode is lowered, enforce
+// restarts after it began or, for a part, parts are no longer judged (the
+// gate then releases it, LadoCompletionGateOf). The judge loop, the part
+// gate, the verification item and the stall watch all ask this one rule.
 func LadoCompletionEnforced(s LadoCompletionSettings, exec LadoExecution, multiRepo bool) bool {
+	if exec.Role == LadoRolePart && !s.Parts {
+		return false
+	}
 	return s.Mode == LadoCompletionEnforce && !exec.StartedAt.IsZero() && !exec.StartedAt.Before(s.ModeSince) && !multiRepo
 }
 

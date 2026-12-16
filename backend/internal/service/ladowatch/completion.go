@@ -51,9 +51,7 @@ func (s *Service) completionReopened(ctx context.Context, exec domain.LadoExecut
 	if err != nil {
 		return false
 	}
-	if exec.Role == domain.LadoRolePart && !settings.Parts {
-		return false
-	}
-	// An enforce check is never a multi-repository run's.
+	// An enforce check is never a multi-repository run's, and a part is
+	// enforced only while parts are judged (domain.LadoCompletionEnforced).
 	return domain.LadoCompletionEnforced(settings, exec, false)
 }
