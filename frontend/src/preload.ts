@@ -5,6 +5,7 @@ import type { VaultAuditEntry, VaultItemInput, VaultItemSummary } from "./main/b
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { LADO_DESKTOP_GET_CHANNEL, LADO_DESKTOP_SET_CHANNEL, type LadoDesktopSettings, type LadoDesktopSettingsPatch } from "./shared/lado-desktop";
 import {
+	LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL,
 	LADO_PRESENCE_ADOPT_SETUP_CHANNEL,
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL,
@@ -13,6 +14,7 @@ import {
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
+	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
 	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
@@ -22,6 +24,8 @@ import {
 	LADO_PRESENCE_SET_LADO_MODE_CHANNEL,
 	LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL,
 	type LadoCeilingMode,
+	type LadoPresenceAcceptCompletionRequest,
+	type LadoPresenceAcceptCompletionResult,
 	type LadoPresenceAdoptSetupResult,
 	type LadoPresenceApplyDbChangesRequest,
 	type LadoPresenceApplyDbChangesResult,
@@ -37,6 +41,8 @@ import {
 	type LadoPresenceChecksResult,
 	type LadoPresenceClaudeChromeRequest,
 	type LadoPresenceClaudeChromeResult,
+	type LadoPresenceCompletionSettingsRequest,
+	type LadoPresenceCompletionSettingsResult,
 	type LadoPresenceDbChangesRequest,
 	type LadoPresenceDbChangesResult,
 	type LadoPresenceIntegrationResult,
@@ -1426,6 +1432,21 @@ const api = {
 				ipcRenderer.invoke(LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL, {
 					splitId,
 				} satisfies LadoPresenceRevertRepoSplitRequest) as Promise<LadoPresenceRevertRepoSplitResult | null>,
+			// Accepting a session's work without a passed completion check, or
+			// the completion settings as they should be (#122); only the task
+			// and check ids or the three settings cross, and main reads the
+			// check or the settings from the daemon before signing.
+			acceptCompletion: (request: LadoPresenceAcceptCompletionRequest) =>
+				ipcRenderer.invoke(LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL, {
+					taskId: request.taskId,
+					checkId: request.checkId,
+				} satisfies LadoPresenceAcceptCompletionRequest) as Promise<LadoPresenceAcceptCompletionResult | null>,
+			changeCompletionSettings: (settings: LadoPresenceCompletionSettingsRequest) =>
+				ipcRenderer.invoke(LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL, {
+					mode: settings.mode,
+					parts: settings.parts,
+					maxChecks: settings.maxChecks,
+				} satisfies LadoPresenceCompletionSettingsRequest) as Promise<LadoPresenceCompletionSettingsResult | null>,
 		},
 	},
 };

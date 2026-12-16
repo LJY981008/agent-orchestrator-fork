@@ -596,6 +596,8 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 						approveBundle: async () => null,
 						splitRepoSetup: async () => null,
 						revertRepoSplit: async () => null,
+						acceptCompletion: async () => null,
+						changeCompletionSettings: async () => null,
 					},
 				},
 			} satisfies AoBridge;
@@ -1694,6 +1696,8 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 						approveBundle: async () => null,
 						splitRepoSetup: async () => null,
 						revertRepoSplit: async () => null,
+						acceptCompletion: async () => null,
+						changeCompletionSettings: async () => null,
 					},
 				},
 			} satisfies AoBridge;

@@ -606,6 +606,8 @@ export const aoBridge: AoBridge =
 				approveBundle: async () => null,
 				splitRepoSetup: async () => null,
 				revertRepoSplit: async () => null,
+				acceptCompletion: async () => null,
+				changeCompletionSettings: async () => null,
 			},
 		},
 	} satisfies AoBridge);
