@@ -119,6 +119,9 @@ type Service struct {
 	// ceilings caches the permission ceiling each plan revision asks for. A
 	// revision's pinned plan never changes.
 	ceilings map[domain.LadoPlanRevisionID]domain.PermissionMode
+	// warned keeps the keys warnOnce has warned of, by kind, task and plan
+	// revision, for the daemon's life.
+	warned map[string]bool
 }
 
 // New returns a Service.
@@ -132,7 +135,7 @@ func New(deps Deps) *Service {
 	if deps.Log == nil {
 		deps.Log = slog.Default()
 	}
-	return &Service{deps: deps, ceilings: map[domain.LadoPlanRevisionID]domain.PermissionMode{}}
+	return &Service{deps: deps, ceilings: map[domain.LadoPlanRevisionID]domain.PermissionMode{}, warned: map[string]bool{}}
 }
 
 // EnsureBuiltins seeds the built-in rules that do not exist yet, each as
@@ -259,6 +262,18 @@ type CreateInput struct {
 	// ProposalID is the rule proposal the rule comes from, kept in the audit
 	// payload as "proposal"; empty for a rule the developer wrote.
 	ProposalID string
+	// ImpactMemo, when set, lets a dry run reuse what an earlier dry run of
+	// the same request read for its impact; a change made reads afresh.
+	ImpactMemo *ImpactMemo
+}
+
+// dryRunMemo is memo for a dry run, and nil for a change made, which reads
+// the impact as it is right before writing.
+func dryRunMemo(dryRun bool, memo *ImpactMemo) *ImpactMemo {
+	if !dryRun {
+		return nil
+	}
+	return memo
 }
 
 // userRuleIDPrefix starts every user rule's id; built-in ids do not.
@@ -321,7 +336,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (ChangeResult, err
 		rule.Overrides = []domain.LadoRuleBinding{{RuleID: rule.ID, Scope: in.Scope, ScopeID: in.ScopeID, State: domain.LadoBindingForceOn, UpdatedAt: now}}
 	}
 	rule.Version = s.newVersion(rule.ID, 1, content, actorAPI, now)
-	impact, err := s.impact(ctx, rules, append(slices.Clone(rules), rule))
+	impact, err := s.impact(ctx, rules, append(slices.Clone(rules), rule), dryRunMemo(in.DryRun, in.ImpactMemo))
 	if err != nil {
 		return ChangeResult{}, err
 	}
@@ -361,6 +376,10 @@ type UpdateInput struct {
 	ProposalID string
 	// DryRun shows the change without making it; it needs no presence.
 	DryRun bool
+	// ImpactMemo, when set, lets a dry run of a content or archive change
+	// reuse what an earlier dry run of the same request read for its impact;
+	// a change made, and a protected rule's setting, read afresh.
+	ImpactMemo *ImpactMemo
 	// Presence returns the human-presence proof of the request for action
 	// and subject. It is nil when the request carried none.
 	Presence func(action, subject string) (domain.LadoPresenceProof, error)
@@ -435,7 +454,7 @@ func (s *Service) Update(ctx context.Context, id domain.LadoRuleID, in UpdateInp
 	if !versioned && !archiving {
 		return ChangeResult{Rule: s.views(ctx, rule)[0], Impact: noImpact(), Applied: !in.DryRun}, nil
 	}
-	impact, err := s.impact(ctx, rules, replaceRule(rules, after))
+	impact, err := s.impact(ctx, rules, replaceRule(rules, after), dryRunMemo(in.DryRun, in.ImpactMemo))
 	if err != nil {
 		return ChangeResult{}, err
 	}
@@ -566,7 +585,7 @@ func (s *Service) changeSetting(ctx context.Context, rules []domain.LadoRule, ru
 	}
 	after := rule
 	after.Version = s.newVersion(rule.ID, rule.Version.Number+1, content, actorHuman, now)
-	impact, err := s.impact(ctx, rules, replaceRule(rules, after))
+	impact, err := s.impact(ctx, rules, replaceRule(rules, after), nil)
 	if err != nil {
 		return ChangeResult{}, err
 	}
@@ -689,7 +708,7 @@ func (s *Service) SetBinding(ctx context.Context, in BindingInput) (ChangeResult
 	now := s.now()
 	binding := domain.LadoRuleBinding{RuleID: rule.ID, Scope: in.Scope, ScopeID: in.ScopeID, State: in.State, UpdatedAt: now}
 	after := withBinding(rule, binding)
-	impact, err := s.impact(ctx, rules, replaceRule(rules, after))
+	impact, err := s.impact(ctx, rules, replaceRule(rules, after), nil)
 	if err != nil {
 		return ChangeResult{}, err
 	}
@@ -1037,7 +1056,10 @@ func (s *Service) projectInput(ctx context.Context, rules []domain.LadoRule, sco
 func (s *Service) taskInput(ctx context.Context, rules []domain.LadoRule, task domain.LadoTask, scope projectScope, rev domain.LadoPlanRevision) (Input, error) {
 	ceiling, err := s.planCeiling(ctx, rev)
 	if err != nil {
-		s.deps.Log.Warn("LADO could not read a pinned plan for its rules", "revision", rev.ID, "err", err)
+		// Once per revision: resolveTask, CurrentSHA256s (the task list),
+		// Snapshot and the impact all come here, and a missing pin stays
+		// missing. Its read is not cached, so a restored pin serves at once.
+		s.warnOnce(ctx, "pinned-plan:"+string(rev.ID), err, "LADO could not read a pinned plan for its rules", "revision", rev.ID, "err", err)
 		return Input{}, apierr.Conflict("LADO_PLAN_BLOB_MISSING",
 			"The pinned copy of this plan is missing or changed on disk, so LADO cannot tell which rules apply to it.",
 			map[string]any{"revision": string(rev.ID)})

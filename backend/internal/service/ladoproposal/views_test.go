@@ -136,3 +136,53 @@ func TestListRetireProposalCarriesTarget(t *testing.T) {
 		}
 	}
 }
+
+// Every dry run of one list shares one impact memo, so the rule service reads
+// the projects and the tasks once per list; the next list takes a new one
+// (issue #173).
+func TestListSharesOneImpactMemo(t *testing.T) {
+	f := newFixture(t)
+	f.rules.projects = []domain.ProjectID{testProject}
+	rule := oldRule(f, "lado-rule-old", 200*day)
+	f.rules.put(rule)
+	addProposal(t, f, "first")
+	addProposal(t, f, "second")
+	retireProposal(t, f, rule)
+
+	memos := func(t *testing.T) []*ladopolicy.ImpactMemo {
+		t.Helper()
+		f.rules.mu.Lock()
+		defer f.rules.mu.Unlock()
+		var out []*ladopolicy.ImpactMemo
+		for _, in := range f.rules.creates {
+			out = append(out, in.ImpactMemo)
+		}
+		for _, in := range f.rules.updates {
+			out = append(out, in.ImpactMemo)
+		}
+		f.rules.creates, f.rules.updates = nil, nil
+		return out
+	}
+	list := func(t *testing.T) *ladopolicy.ImpactMemo {
+		t.Helper()
+		if _, err := f.svc.List(context.Background(), domain.LadoRuleProposalFilter{State: domain.LadoRuleProposalPending}); err != nil {
+			t.Fatal(err)
+		}
+		got := memos(t)
+		// Two dry runs for each add proposal and one for the retire one.
+		if len(got) != 5 || got[0] == nil {
+			t.Fatalf("dry runs carried memos %v, want five, the first not nil", got)
+		}
+		for _, m := range got {
+			if m != got[0] {
+				t.Fatalf("dry runs carried memos %v, want one for the whole list", got)
+			}
+		}
+		return got[0]
+	}
+
+	first := list(t)
+	if second := list(t); second == first {
+		t.Fatal("the next list reused the memo of the one before")
+	}
+}

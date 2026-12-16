@@ -173,7 +173,7 @@ func (s *Service) ImpactOfSetupChange(ctx context.Context, change SetupChange) (
 		}
 		in.Setup = setup
 		return in, nil
-	})
+	}, nil)
 }
 
 // SnapshotSetup are the setup item versions the snapshot uses, which the
