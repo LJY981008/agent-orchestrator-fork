@@ -239,7 +239,11 @@ func shellPipeline(command string) ([][]string, bool) {
 // answerLadoPlanWorker answers a plan worker's PreToolUse or PermissionRequest
 // hook with LadoPlanWorkerToolDecision. It reports whether the hook is done:
 // a permission prompt it answered reports no activity, since nothing waits.
-// A read-only automation session (#135), marked as a plan worker too, gets
+// A completion judge (#122), marked as a plan worker too, gets
+// ladoJudgeToolDecision and its own refusal; it is checked first, and a
+// session that carries the judge's mark beside a gardener's or a read-only
+// automation's is refused every call, so no other mark widens a judge. A
+// read-only automation session (#135), marked as a plan worker too, gets
 // ladoReadOnlyAutomationToolDecision and its own refusal; it is checked
 // before the gardener's mark, so no other mark widens it. A knowledge
 // gardener, marked as a plan worker too, gets ladoGardenerToolDecision and
@@ -248,6 +252,11 @@ func answerLadoPlanWorker(out io.Writer, event string, payload []byte) (bool, er
 	var allow bool
 	var denyMessage, allowReason string
 	switch {
+	case ladoJudgeMarkConflict():
+		allow, denyMessage = false, ladoJudgeMarkConflictMessage
+	case ladoJudgeSession():
+		allow = ladoJudgeToolDecision(payload)
+		denyMessage, allowReason = ladoJudgeDenyMessage, "LADO completion judge: read-only call"
 	case ladoReadOnlyAutomationSession():
 		allow = ladoReadOnlyAutomationToolDecision(payload)
 		denyMessage, allowReason = ladoReadOnlyAutomationDenyMessage(), "LADO read-only automation: allowed call"

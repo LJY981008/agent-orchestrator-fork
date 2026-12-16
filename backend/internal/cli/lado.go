@@ -6,7 +6,9 @@ package cli
 // it pipes the text in, and the daemon checks that the calling session is the
 // request's designer or running critic. `ao lado knowledge write` is in
 // lado_knowledge.go, `ao lado relay` in lado_relay.go, `ao lado timings`
-// in lado_timings.go and `ao lado limits` in lado_limits.go.
+// in lado_timings.go, `ao lado limits` in lado_limits.go and `ao lado
+// completion submit`, a completion judge's verdict (#122), in
+// lado_completion.go.
 
 import (
 	"encoding/json"
@@ -56,14 +58,15 @@ type ladoPlanSubmitResponse struct {
 func newLadoCommand(ctx *commandContext) *cobra.Command {
 	lado := &cobra.Command{
 		Use:   "lado",
-		Short: "LADO commands: hand LADO a plan or a review, write project knowledge, relay the developer's instruction to a worker, show how long tasks took, and list or release account usage limits",
+		Short: "LADO commands: hand LADO a plan, a review or a completion verdict, write project knowledge, relay the developer's instruction to a worker, show how long tasks took, and list or release account usage limits",
 	}
 	plan := &cobra.Command{
 		Use:   "plan",
 		Short: "Hand LADO a plan or a review of one",
 	}
 	plan.AddCommand(newLadoPlanSubmitCommand(ctx), newLadoCritiqueCommand(ctx))
-	lado.AddCommand(plan, newLadoKnowledgeCommand(ctx), newLadoRelayCommand(ctx), newLadoTimingsCommand(ctx), newLadoLimitsCommand(ctx), newLadoBundleCommand(ctx))
+	lado.AddCommand(plan, newLadoKnowledgeCommand(ctx), newLadoRelayCommand(ctx), newLadoTimingsCommand(ctx), newLadoLimitsCommand(ctx), newLadoBundleCommand(ctx),
+		newLadoCompletionCommand(ctx))
 	return lado
 }
 
