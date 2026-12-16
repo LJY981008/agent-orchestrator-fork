@@ -15,7 +15,9 @@ import (
 // ImpactGlobal. A retire proposal of any state carries its target rule as
 // it is now and when signals about it were last seen. A dry run the rule
 // service refuses, such as for a project that was archived, leaves its
-// impact out and does not fail the list.
+// impact out and does not fail the list. All dry runs of one list share an
+// impact memo, so the rule service reads the projects and the tasks once
+// per list rather than once per dry run (issue #173).
 func (s *Service) List(ctx context.Context, filter domain.LadoRuleProposalFilter) ([]domain.LadoRuleProposalView, error) {
 	proposals, err := s.deps.Store.ListLadoRuleProposals(ctx, filter)
 	if err != nil {
@@ -35,14 +37,15 @@ func (s *Service) List(ctx context.Context, filter domain.LadoRuleProposalFilter
 			}
 		}
 	}
+	memo := ladopolicy.NewImpactMemo()
 	views := make([]domain.LadoRuleProposalView, 0, len(proposals))
 	for _, p := range proposals {
 		view := domain.LadoRuleProposalView{LadoRuleProposal: p}
 		switch p.Kind {
 		case domain.LadoRuleProposalAdd:
 			if p.State == domain.LadoRuleProposalPending {
-				view.ImpactProject = s.addImpact(ctx, p, domain.LadoScopeProject)
-				view.ImpactGlobal = s.addImpact(ctx, p, domain.LadoScopeGlobal)
+				view.ImpactProject = s.addImpact(ctx, p, domain.LadoScopeProject, memo)
+				view.ImpactGlobal = s.addImpact(ctx, p, domain.LadoScopeGlobal, memo)
 			}
 		case domain.LadoRuleProposalRetire:
 			if rule, ok := rules[p.TargetRuleID]; ok {
@@ -55,7 +58,7 @@ func (s *Service) List(ctx context.Context, filter domain.LadoRuleProposalFilter
 				view.TargetLastHitAt = &at
 			}
 			if p.State == domain.LadoRuleProposalPending {
-				view.ImpactGlobal = s.retireImpact(ctx, p)
+				view.ImpactGlobal = s.retireImpact(ctx, p, memo)
 			}
 		}
 		views = append(views, view)
@@ -64,8 +67,9 @@ func (s *Service) List(ctx context.Context, filter domain.LadoRuleProposalFilter
 }
 
 // addImpact is what approving an add proposal unchanged in scope would reach,
-// or nil when the rule service refuses the dry run.
-func (s *Service) addImpact(ctx context.Context, p domain.LadoRuleProposal, scope domain.LadoRuleScope) *domain.LadoRuleProposalImpact {
+// or nil when the rule service refuses the dry run. The dry run reads its
+// impact through memo, the list's.
+func (s *Service) addImpact(ctx context.Context, p domain.LadoRuleProposal, scope domain.LadoRuleScope, memo *ladopolicy.ImpactMemo) *domain.LadoRuleProposalImpact {
 	in, _, err := addInput(p, domain.LadoRuleProposalApproval{Scope: scope})
 	if err != nil {
 		s.deps.Log.Warn("lado rule proposal impact", "proposal", p.ID, "scope", scope, "err", err)
@@ -73,7 +77,7 @@ func (s *Service) addImpact(ctx context.Context, p domain.LadoRuleProposal, scop
 	}
 	// A dry run without the rule id: the rule a retried approval made would
 	// return without its impact.
-	in.RuleID, in.DryRun = "", true
+	in.RuleID, in.DryRun, in.ImpactMemo = "", true, memo
 	result, err := s.deps.Rules.Create(ctx, in)
 	if err != nil {
 		s.deps.Log.Warn("lado rule proposal impact", "proposal", p.ID, "scope", scope, "err", err)
@@ -84,10 +88,11 @@ func (s *Service) addImpact(ctx context.Context, p domain.LadoRuleProposal, scop
 
 // retireImpact is what approving a retire proposal would reach, or nil when
 // the rule service refuses the dry run, as it does for a target that changed.
-func (s *Service) retireImpact(ctx context.Context, p domain.LadoRuleProposal) *domain.LadoRuleProposalImpact {
+// The dry run reads its impact through memo, the list's.
+func (s *Service) retireImpact(ctx context.Context, p domain.LadoRuleProposal, memo *ladopolicy.ImpactMemo) *domain.LadoRuleProposalImpact {
 	archived := true
 	result, err := s.deps.Rules.Update(ctx, p.TargetRuleID, ladopolicy.UpdateInput{
-		BaseVersion: p.TargetVersion, Archived: &archived, DryRun: true,
+		BaseVersion: p.TargetVersion, Archived: &archived, DryRun: true, ImpactMemo: memo,
 	})
 	if err != nil {
 		s.deps.Log.Debug("lado rule proposal impact", "proposal", p.ID, "err", err)
