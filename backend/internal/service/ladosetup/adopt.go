@@ -409,7 +409,8 @@ func (s *Service) plan(ctx context.Context, req []AdoptEntry) (adoptionPlan, err
 		e := pe.entry
 		p := PreviewEntry{Tool: e.Tool, Kind: e.Kind, Name: e.Name, Action: pe.action, OriginPath: e.Path, SHA256: e.SHA256, Size: e.Size}
 		if pe.action == domain.LadoSetupActionMove {
-			p.ManagedPath = managedPath(s.deps.StateDir, e.Tool, e.Kind, e.Name)
+			// An adoption makes global items.
+			p.ManagedPath = managedPath(s.deps.StateDir, domain.LadoSetupItem{Tool: e.Tool, Kind: e.Kind, Name: e.Name})
 			p.Delivery = DeliveryHome
 			if e.Tool == domain.LadoSetupToolCodex {
 				p.Delivery = DeliveryOverlay
@@ -493,7 +494,8 @@ func isKeyKind(kind domain.LadoSetupKind) bool {
 }
 
 // findAdoptable finds the requested entry at an original location. It must
-// be adoptable, and no live item may hold its name.
+// be adoptable, and no live global item may hold its name: an adoption makes
+// global items, which live beside a project's items (issue #119).
 func findAdoptable(inv Inventory, r AdoptEntry) (domain.LadoSetupEntry, error) {
 	refuse := func(reason string) error {
 		return apierr.Invalid(CodeNotAdoptable, "LADO cannot adopt this entry.", map[string]any{
@@ -501,7 +503,7 @@ func findAdoptable(inv Inventory, r AdoptEntry) (domain.LadoSetupEntry, error) {
 		})
 	}
 	for _, e := range inv.Entries {
-		if e.Location == domain.LadoSetupLocationManaged && e.Tool == r.Tool && e.Kind == r.Kind && e.Name == r.Name {
+		if e.Location == domain.LadoSetupLocationManaged && e.ProjectID == "" && e.Tool == r.Tool && e.Kind == r.Kind && e.Name == r.Name {
 			return domain.LadoSetupEntry{}, refuse(reasonAlreadyManaged)
 		}
 	}
@@ -567,7 +569,7 @@ func (r keyFileReader) read(path string) ([]byte, error) {
 // adoptionConflicts runs the conflict checks over the setup as it would be
 // after the adoption: the moved entries with their rewritten values, the
 // settings and servers that stay where they are (login keys and a moved
-// env's login variables included), and the managed items. It keeps the
+// env's login variables included), and the global managed items. It keeps the
 // results about the moved entries and every reference to a moved path that
 // cannot be rewritten.
 func (s *Service) adoptionConflicts(ctx context.Context, plan adoptionPlan, files keyFileReader) ([]Conflict, error) {
@@ -599,7 +601,9 @@ func (s *Service) adoptionConflicts(ctx context.Context, plan adoptionPlan, file
 		if err != nil {
 			return nil, errors.Errorf("list the managed setup items: %w", err)
 		}
-		for _, iv := range managed {
+		// An adoption makes global items: the items a project owns
+		// (issue #119) reach only that project's sessions.
+		for _, iv := range scopeItems(managed, "") {
 			c := SetupContent{ItemID: iv.Item.ID, Tool: iv.Item.Tool, Kind: iv.Item.Kind, Name: iv.Item.Name, SHA256: iv.Version.SHA256}
 			if isKeyKind(iv.Item.Kind) {
 				if content, err := s.deps.Blobs.Get(iv.Version.SHA256, maxBlobBytes); err == nil {
@@ -1271,7 +1275,7 @@ func (s *Service) finish(ctx context.Context, rec recorded) AdoptResult {
 		iv := it.iv
 		res.Items = append(res.Items, AdoptedItem{
 			ItemID: iv.Item.ID, VersionID: iv.Version.ID, Tool: iv.Item.Tool, Kind: iv.Item.Kind, Name: iv.Item.Name,
-			ManagedPath: managedPath(s.deps.StateDir, iv.Item.Tool, iv.Item.Kind, iv.Item.Name), SHA256: iv.Version.SHA256,
+			ManagedPath: managedPath(s.deps.StateDir, iv.Item), SHA256: iv.Version.SHA256,
 		})
 	}
 	if err := s.saveBaseline(ctx); err != nil {

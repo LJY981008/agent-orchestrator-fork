@@ -16,7 +16,9 @@ import {
 	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
 	LADO_PRESENCE_CHANGE_SETUP_CHANNEL,
 	LADO_PRESENCE_RESTORE_SETUP_CHANNEL,
+	LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL,
 	LADO_PRESENCE_SET_LADO_MODE_CHANNEL,
+	LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL,
 	type LadoPresenceAdoptSetupResult,
 	type LadoPresenceApplyDbChangesResult,
 	type LadoPresenceApproval,
@@ -38,7 +40,11 @@ import {
 	type LadoPresenceRule,
 	type LadoPresenceRuleChangeResult,
 	type LadoPresenceSetupChangeResult,
+	type LadoPresenceRepoSplit,
+	type LadoPresenceRepoSplitEntry,
+	type LadoPresenceRevertRepoSplitResult,
 	type LadoPresenceSetupEntry,
+	type LadoPresenceSplitRepoSetupResult,
 } from "../shared/lado-presence";
 import { APP_LOCALES, type AppLocale } from "../shared/ui-locale";
 import {
@@ -274,6 +280,7 @@ function setupItem(overrides: Partial<components["schemas"]["LadoSetupItemRespon
 		live: true,
 		name: "search",
 		originPath: "/home/dev/.claude.json#mcpServers.search",
+		projectId: "",
 		tool: "claude-code",
 		...overrides,
 	};
@@ -4142,5 +4149,351 @@ describe("approveBundle", () => {
 		await expect(
 			approveBundle({ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-2", stage: 2 }], dropWaits: [] }),
 		).resolves.toMatchObject({ status: "error", code: "LADO_BUNDLE_WAIT_CYCLE", details: { cycle: ["lado-task-2", "lado-task-9", "lado-task-2"] } });
+	});
+});
+
+// LADO fork: splitting a project's repository harness and putting it back
+// (#119). The daemon's routes come from the plan's API contract.
+describe("splitting a repository harness", () => {
+	const splitsPath = "/api/v1/lado/projects/demo/setup/repo-splits";
+	const entries: LadoPresenceRepoSplitEntry[] = [
+		{ tool: "claude-code", kind: "instructions", name: "CLAUDE.md", action: "move", instructionTarget: "worker" },
+		{ tool: "claude-code", kind: "agent", name: "reviewer", action: "move" },
+		{ tool: "claude-code", kind: "mcp_server", name: "docs", action: "move" },
+		{ tool: "claude-code", kind: "skill", name: "domain", action: "keep" },
+	];
+	const previewBody = JSON.stringify({ entries, dryRun: true });
+	const splitBody = JSON.stringify({ entries, planSha256: PLAN_SHA });
+
+	function dryRun(overrides: Record<string, unknown> = {}) {
+		return {
+			planSha256: PLAN_SHA,
+			os: "linux",
+			osVerified: true,
+			ladoMode: true,
+			repositoryConnected: true,
+			items: 2,
+			instructions: [{ repoPath: "CLAUDE.md", instructionTarget: "worker" }],
+			connectors: [{ name: "docs", key: "docs" }],
+			kept: 1,
+			deletePaths: [".claude/agents/reviewer.md", "CLAUDE.md"],
+			editKeys: [{ path: ".mcp.json", key: "mcpServers.docs" }],
+			warnings: [],
+			conflicts: [],
+			pending: false,
+			...overrides,
+		};
+	}
+
+	function splitView(overrides: Partial<LadoPresenceRepoSplit> = {}): LadoPresenceRepoSplit {
+		return { id: "split-1", projectId: "demo", state: "pending_merge", createdAt: "2026-12-16T00:00:00Z", entries: [], ...overrides };
+	}
+
+	function harness(routes: { preview?: () => Response; split?: () => Response; revertPreview?: () => Response; revert?: () => Response } = {}) {
+		type Handler = (event: unknown, input?: unknown) => Promise<unknown>;
+		const handlers = new Map<string, Handler>();
+		const shell = { id: 1 } as unknown as WebContents;
+		const window = { id: 2 } as unknown as BaseWindow;
+		const calls: { url: string; init: RequestInit }[] = [];
+		const fetch = vi.fn(async (url: string, init: RequestInit) => {
+			calls.push({ url, init });
+			const { pathname } = new URL(url);
+			const isDryRun = typeof init.body === "string" && init.body !== "" && JSON.parse(init.body).dryRun === true;
+			if (pathname.endsWith("/revert")) {
+				if (isDryRun) {
+					return routes.revertPreview
+						? routes.revertPreview()
+						: json(200, { splitId: "split-1", entries: [revertEntry()], changedCount: 0 });
+				}
+				return routes.revert ? routes.revert() : json(200, { applied: true, split: splitView({ state: "reverting" }) });
+			}
+			if (isDryRun) return routes.preview ? routes.preview() : json(200, dryRun());
+			return routes.split ? routes.split() : json(200, { applied: true, split: splitView() });
+		});
+		const dialog = { showMessageBox: vi.fn(async (..._args: unknown[]) => ({ response: 1, checkboxChecked: false })) };
+		let locale: AppLocale = "en";
+		registerLadoPresenceIpc({
+			ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) } as unknown as LadoPresenceDeps["ipcMain"],
+			dialog: dialog as unknown as LadoPresenceDeps["dialog"],
+			fetch,
+			token: () => "desktop-token",
+			daemonBaseUrl: () => BASE,
+			parentWindow: () => window,
+			locale: () => locale,
+			isTrustedSender: (sender) => sender === shell,
+			now: () => 1_792_399_940_000,
+			randomBytes: (size) => new Uint8Array(size),
+		});
+		const splitHandler = handlers.get(LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL);
+		const revertHandler = handlers.get(LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL);
+		if (!splitHandler || !revertHandler) throw new Error("a repository split channel is not registered");
+		return {
+			split: (input: unknown, sender: unknown = shell) => splitHandler({ sender }, input) as Promise<LadoPresenceSplitRepoSetupResult>,
+			revert: (input: unknown, sender: unknown = shell) => revertHandler({ sender }, input) as Promise<LadoPresenceRevertRepoSplitResult>,
+			setLocale: (next: AppLocale) => {
+				locale = next;
+			},
+			calls,
+			dialog,
+			fetch,
+			window,
+		};
+	}
+
+	function revertEntry(overrides: Record<string, unknown> = {}) {
+		return {
+			target: "item",
+			name: "reviewer",
+			repoPath: ".claude/agents/reviewer.md",
+			key: "",
+			originalSha256: "1".repeat(64),
+			currentSha256: "1".repeat(64),
+			version: 1,
+			changed: false,
+			secretSuspected: false,
+			...overrides,
+		};
+	}
+
+	it("previews the split itself, names what moves where, then signs that plan", async () => {
+		const { split, calls, dialog, window } = harness();
+		// The renderer cannot pick the plan, add fields to an entry or add headers.
+		const result = await split({
+			projectId: "demo",
+			entries: entries.map((entry) => ({ ...entry, content: "forged" })),
+			planSha256: "f".repeat(64),
+			headers: { [LADO_PRESENCE_HEADER]: "v1.forged" },
+		});
+
+		expect(result).toEqual({ status: "split", split: splitView() });
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["POST", `${BASE}${splitsPath}`],
+			["POST", `${BASE}${splitsPath}`],
+		]);
+		expectUnsigned(calls[0]!, "POST", previewBody);
+		expectSigned(calls[1]!, "POST", splitBody);
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({
+				type: "question",
+				message: "Move this repository harness to LADO?",
+				detail:
+					"Project: demo\nLADO project items: 2\nLeft in the repository: 1\nPaths the cleanup pull request deletes: 2\n" +
+					"Keys it removes from repository files: 1\nplan sha256 eeeeeeeeeeee\n\n" +
+					"CLAUDE.md → project instructions (workers)\nMCP server docs → project connector docs\n\n" +
+					"Nothing turns on yet. LADO creates a cleanup task now and turns the moved items, instructions and connectors on for this " +
+					"project's sessions only after its pull request merges. Project instructions reach every agent's sessions, not only Claude Code's or Codex's.",
+				buttons: ["Cancel", "Move to LADO"],
+				defaultId: 0,
+				cancelId: 0,
+			}),
+		);
+	});
+
+	it("names each instructions target, the warnings and connectors past the limit", async () => {
+		const connectors = Array.from({ length: 32 }, (_, i) => ({ name: `server-${i}`, key: `server-${i}` }));
+		const { split, dialog } = harness({
+			preview: () =>
+				json(
+					200,
+					dryRun({
+						instructions: [
+							{ repoPath: "CLAUDE.md", instructionTarget: "both" },
+							{ repoPath: "AGENTS.md", instructionTarget: "orchestrator" },
+						],
+						connectors,
+						warnings: [{ code: "permission_rule_key" }, { code: "head_differs" }],
+					}),
+				),
+		});
+		await expect(split({ projectId: "demo", entries })).resolves.toMatchObject({ status: "split" });
+		const detail = dialogOptions(dialog).detail ?? "";
+		expect(detail).toContain("CLAUDE.md → project instructions (workers and orchestrator)\nAGENTS.md → project instructions (orchestrator)");
+		expect(detail).toContain("MCP server server-29 → project connector server-29\n…and 2 more connectors");
+		expect(detail).not.toContain("server-30");
+		expect(detail).toContain("Warnings: 2. Review them in the app before you confirm.");
+	});
+
+	it("sends nothing when the human cancels", async () => {
+		const { split, calls, dialog } = harness();
+		dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(split({ projectId: "demo", entries })).resolves.toEqual({ status: "cancelled" });
+		expect(calls).toHaveLength(1);
+		expectUnsigned(calls[0]!, "POST", previewBody);
+	});
+
+	it("refuses a request the daemon does not take, before asking it anything", async () => {
+		const entry = entries[0]!;
+		for (const [input, code] of [
+			[{ entries }, "LADO_PROJECT_ID_INVALID"],
+			[{ projectId: "../demo", entries }, "LADO_PROJECT_ID_INVALID"],
+			[{ projectId: "demo" }, "LADO_SETUP_SPLIT_INVALID"],
+			[{ projectId: "demo", entries: [] }, "LADO_SETUP_SPLIT_INVALID"],
+			[{ projectId: "demo", entries: [{ ...entry, action: "delete" }] }, "LADO_SETUP_SPLIT_INVALID"],
+			[{ projectId: "demo", entries: [{ ...entry, tool: "cursor" }] }, "LADO_SETUP_SPLIT_INVALID"],
+			[{ projectId: "demo", entries: [{ ...entry, instructionTarget: "everyone" }] }, "LADO_SETUP_SPLIT_INVALID"],
+			[{ projectId: "demo", entries: Array.from({ length: 501 }, (_, i) => ({ ...entry, name: `a-${i}` })) }, "LADO_SETUP_SPLIT_INVALID"],
+		] as const) {
+			const { split, fetch, dialog } = harness();
+			await expect(split(input), JSON.stringify(input).slice(0, 80)).resolves.toMatchObject({ status: "error", code });
+			expect(fetch).not.toHaveBeenCalled();
+			expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+		const { split, fetch } = harness();
+		await expect(split({ projectId: "demo", entries }, { id: 9 })).resolves.toMatchObject({ code: "LADO_PRESENCE_UNTRUSTED_SENDER" });
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("does not ask about a split the daemon would refuse", async () => {
+		const notMovable = { code: "LADO_SETUP_SPLIT_NOT_MOVABLE", details: { name: "lint", reason: "repo_relative_path" } };
+		for (const [overrides, code, details] of [
+			[{ ladoMode: false }, "LADO_MODE_OFF", undefined],
+			[{ repositoryConnected: false }, "LADO_REPOSITORY_NOT_CONNECTED", undefined],
+			[{ osVerified: false, os: "windows" }, "LADO_SETUP_OS_UNVERIFIED", { os: "windows" }],
+			[{ pending: true }, "LADO_SETUP_SPLIT_PENDING", undefined],
+			[{ pending: { id: "split-0", state: "pending_merge" } }, "LADO_SETUP_SPLIT_PENDING", undefined],
+			[{ conflicts: [notMovable] }, "LADO_SETUP_SPLIT_NOT_MOVABLE", notMovable.details],
+			[{ items: 0, instructions: [], connectors: [] }, "LADO_SETUP_SPLIT_INVALID", undefined],
+		] as const) {
+			const { split, calls, dialog } = harness({ preview: () => json(200, dryRun(overrides)) });
+			const result = await split({ projectId: "demo", entries });
+			expect(result, code).toMatchObject({ status: "error", code });
+			if (details) expect(result, code).toMatchObject({ details });
+			expect(dialog.showMessageBox).not.toHaveBeenCalled();
+			expect(calls).toHaveLength(1);
+		}
+		// The LADO mode check comes before the others, as the daemon's does.
+		const { split } = harness({ preview: () => json(200, dryRun({ ladoMode: false, osVerified: false, pending: true })) });
+		await expect(split({ projectId: "demo", entries })).resolves.toMatchObject({ code: "LADO_MODE_OFF" });
+	});
+
+	it("passes the daemon's refusal of the preview through", async () => {
+		const refusal = { error: "bad", code: "LADO_SETUP_SPLIT_NOT_MOVABLE", message: "not movable", details: { reason: "literal_credentials" } };
+		const { split, dialog } = harness({ preview: () => json(400, refusal) });
+		await expect(split({ projectId: "demo", entries })).resolves.toEqual({
+			status: "error",
+			code: "LADO_SETUP_SPLIT_NOT_MOVABLE",
+			message: "not movable",
+			details: { reason: "literal_credentials" },
+		});
+		expect(dialog.showMessageBox).not.toHaveBeenCalled();
+	});
+
+	it("does not ask about a preview it cannot read, and does not take another project's split", async () => {
+		for (const body of [
+			dryRun({ planSha256: "short" }),
+			dryRun({ osVerified: "yes" }),
+			dryRun({ instructions: [{ repoPath: "CLAUDE.md", instructionTarget: "all" }] }),
+			dryRun({ connectors: [{ name: "docs" }] }),
+			dryRun({ items: -1 }),
+			dryRun({ deletePaths: 2 }),
+		]) {
+			const { split, dialog } = harness({ preview: () => json(200, body) });
+			await expect(split({ projectId: "demo", entries })).resolves.toMatchObject({ code: "LADO_PRESENCE_ANSWER_UNREADABLE" });
+			expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+		const { split } = harness({ split: () => json(200, { applied: true, split: splitView({ projectId: "other" }) }) });
+		await expect(split({ projectId: "demo", entries })).resolves.toMatchObject({ code: "LADO_PRESENCE_ANSWER_UNREADABLE" });
+	});
+
+	it("words the confirmation in every language", async () => {
+		for (const locale of APP_LOCALES) {
+			const { split, revert, dialog, setLocale } = harness({
+				preview: () => json(200, dryRun({ warnings: [{}], connectors: Array.from({ length: 31 }, (_, i) => ({ name: `s${i}`, key: `s${i}` })) })),
+				revertPreview: () =>
+					json(200, {
+						splitId: "split-1",
+						entries: Array.from({ length: 11 }, (_, i) => revertEntry({ name: `a${i}`, changed: true, currentSha256: "2".repeat(64) })),
+						changedCount: 11,
+					}),
+			});
+			setLocale(locale);
+			await split({ projectId: "demo", entries });
+			await revert({ splitId: "split-1" });
+			for (const call of dialog.showMessageBox.mock.calls) {
+				const options = call[call.length - 1] as MessageBoxOptions;
+				for (const text of [options.message, options.detail ?? "", ...(options.buttons ?? [])]) {
+					expect(text, locale).not.toMatch(/{{|}}|lado\.presence\./);
+				}
+				expect(options.message, locale).toBe(
+					trayCatalogs[locale][call === dialog.showMessageBox.mock.calls[0] ? "lado.presence.repoSplitTitle" : "lado.presence.repoSplitRevertTitle"],
+				);
+			}
+		}
+	});
+
+	it("previews the revert, names what changed since the move, then signs the split", async () => {
+		const changed = revertEntry({
+			target: "item",
+			name: "model",
+			repoPath: ".claude/settings.json",
+			key: "model",
+			currentSha256: "2".repeat(64),
+			version: 2,
+			changed: true,
+		});
+		const { revert, calls, dialog, window } = harness({
+			revertPreview: () => json(200, { splitId: "split-1", entries: [revertEntry(), changed], changedCount: 1 }),
+		});
+		const revertPath = "/api/v1/lado/setup/repo-splits/split-1/revert";
+		const result = await revert({ splitId: "split-1", body: "{\"forged\":true}", headers: { [LADO_PRESENCE_HEADER]: "v1.forged" } });
+
+		expect(result).toEqual({ status: "reverting", split: splitView({ state: "reverting" }) });
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["POST", `${BASE}${revertPath}`],
+			["POST", `${BASE}${revertPath}`],
+		]);
+		expectUnsigned(calls[0]!, "POST", JSON.stringify({ dryRun: true }));
+		expectSigned(calls[1]!, "POST", "{}");
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({
+				message: "Put this harness back in the repository?",
+				detail:
+					"Entries to put back: 2\nChanged in LADO since the move: 1\nsplit split-1\n\n" +
+					".claude/settings.json (model): sha256 111111111111 → 222222222222\n\n" +
+					"LADO creates a task whose pull request writes these entries back into the repository, changed ones as they are now. " +
+					"When it merges, LADO removes the moved items, the instructions block and the connectors; until then they stay on.",
+				buttons: ["Cancel", "Put back"],
+			}),
+		);
+	});
+
+	it("does not ask about a revert whose changed content looks like a secret", async () => {
+		const secret = revertEntry({ target: "item", name: "env", repoPath: ".claude/settings.json", key: "env", changed: true, secretSuspected: true });
+		const { revert, calls, dialog } = harness({
+			revertPreview: () => json(200, { splitId: "split-1", entries: [revertEntry(), secret], changedCount: 1 }),
+		});
+		await expect(revert({ splitId: "split-1" })).resolves.toMatchObject({
+			status: "error",
+			code: "LADO_SETUP_SPLIT_REVERT_SECRET",
+			details: { entries: [{ target: "item", name: "env", repoPath: ".claude/settings.json", key: "env" }] },
+		});
+		expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(calls).toHaveLength(1);
+	});
+
+	it("refuses an invalid split id, an untrusted sender, a cancel and an answer it cannot read", async () => {
+		for (const input of [null, {}, { splitId: 7 }, { splitId: "" }, { splitId: "../split-1" }, { splitId: "x".repeat(129) }]) {
+			const { revert, fetch } = harness();
+			await expect(revert(input), JSON.stringify(input)).resolves.toMatchObject({ code: "LADO_SETUP_SPLIT_ID_INVALID" });
+			expect(fetch).not.toHaveBeenCalled();
+		}
+		const untrusted = harness();
+		await expect(untrusted.revert({ splitId: "split-1" }, { id: 9 })).resolves.toMatchObject({ code: "LADO_PRESENCE_UNTRUSTED_SENDER" });
+		expect(untrusted.fetch).not.toHaveBeenCalled();
+
+		const cancelled = harness();
+		cancelled.dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(cancelled.revert({ splitId: "split-1" })).resolves.toEqual({ status: "cancelled" });
+		expect(cancelled.calls).toHaveLength(1);
+
+		for (const body of [{ splitId: "split-2", entries: [] }, { splitId: "split-1", entries: [revertEntry({ changed: "yes" })] }]) {
+			const { revert, dialog } = harness({ revertPreview: () => json(200, body) });
+			await expect(revert({ splitId: "split-1" })).resolves.toMatchObject({ code: "LADO_PRESENCE_ANSWER_UNREADABLE" });
+			expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+		const other = harness({ revert: () => json(200, { applied: true, split: splitView({ id: "split-2" }) }) });
+		await expect(other.revert({ splitId: "split-1" })).resolves.toMatchObject({ code: "LADO_PRESENCE_ANSWER_UNREADABLE" });
 	});
 });

@@ -69,6 +69,10 @@ const (
 	// CodeConflictNotFound is an acceptance of a warning the item's content
 	// does not give.
 	CodeConflictNotFound = "LADO_SETUP_CONFLICT_NOT_FOUND"
+	// CodeProjectItemScope is a binding of a project's item (issue #119)
+	// outside its project: at Global, for another project, or for a task of
+	// another project. A project item reaches only its project's sessions.
+	CodeProjectItemScope = "LADO_SETUP_PROJECT_ITEM_SCOPE"
 )
 
 // The codes of rule bindings and scopes, which setup bindings and
@@ -110,6 +114,10 @@ const (
 	reasonNotObject   = "not_object"
 	reasonFrontMatter = "front_matter"
 	reasonServerShape = "server_shape"
+	// reasonNotForProject is a project item (issue #119) of a tool and kind
+	// a project cannot own: only Claude Code settings, skills, agents and
+	// commands (domain.LadoSetupProjectItemAllowed).
+	reasonNotForProject = "not_for_project"
 )
 
 // Audit of changes.
@@ -139,6 +147,11 @@ type Change struct {
 	Tool domain.LadoSetupTool
 	Kind domain.LadoSetupKind
 	Name string
+	// ProjectID makes create's item one the project owns (issue #119); it
+	// is empty for a global item, and only create takes it. A project item
+	// is a Claude Code setting, skill, agent or command, its name is its own
+	// within the project, and it binds only in the project.
+	ProjectID domain.ProjectID
 	// Content is the content create and edit give the item, as one JSON
 	// value: a string, the text, for a file or a skill's SKILL.md, and the
 	// value itself for a setting or an MCP server.
@@ -354,12 +367,15 @@ var opFields = map[ChangeOp][]string{
 }
 
 // check refuses a change whose op is unknown, or that misses a field its op
-// takes or sets one it does not take. The values are checked against the
-// store later.
+// takes or sets one it does not take. projectId, which only create takes,
+// may be left out. The values are checked against the store later.
 func (c Change) check() error {
 	takes, ok := opFields[c.Op]
 	if !ok {
 		return changeInvalid(c.Op, "op", reasonUnknown)
+	}
+	if c.ProjectID != "" && c.Op != OpCreate {
+		return changeInvalid(c.Op, "projectId", reasonNotTaken)
 	}
 	set := map[string]bool{
 		"itemId": c.ItemID != "", "tool": c.Tool != "", "kind": c.Kind != "", "name": c.Name != "",
@@ -379,6 +395,8 @@ func (c Change) check() error {
 		return changeInvalid(c.Op, "tool", reasonUnknown)
 	case c.Op == OpCreate && !slices.Contains(setupKinds, c.Kind):
 		return changeInvalid(c.Op, "kind", reasonUnknown)
+	case c.ProjectID != "" && !domain.LadoSetupProjectItemAllowed(c.Tool, c.Kind):
+		return changeInvalid(c.Op, "kind", reasonNotForProject)
 	case c.Op == OpEdit && c.BaseVersion < 1:
 		return changeInvalid(c.Op, "baseVersion", reasonInvalid)
 	case c.Op == OpAccept && c.Acceptance.Code == "":
@@ -394,7 +412,7 @@ func (c Change) sha256() (string, error) {
 	form := map[string]any{"op": string(c.Op)}
 	for key, value := range map[string]string{
 		"itemId": string(c.ItemID), "tool": string(c.Tool), "kind": string(c.Kind), "name": c.Name,
-		"acceptanceId": string(c.AcceptanceID), "driftSha256": c.DriftSHA256,
+		"acceptanceId": string(c.AcceptanceID), "driftSha256": c.DriftSHA256, "projectId": string(c.ProjectID),
 	} {
 		if value != "" {
 			form[key] = value
@@ -483,11 +501,24 @@ func (s *Service) prepare(ctx context.Context, c Change) (*preparedChange, error
 	return nil, errors.Errorf("unknown setup change %q", c.Op)
 }
 
-// prepareCreate checks a new item's name and content. No live item may
-// hold its tool, kind and name.
+// prepareCreate checks a new item's name and content. No live item of its
+// owner, the global items or its project's (issue #119), may hold its tool,
+// kind and name; a project item and a global one of a name live side by
+// side. A project item's project must be one LADO knows, and its conflicts
+// are compared in that project.
 func (s *Service) prepareCreate(ctx context.Context, c Change) (*preparedChange, error) {
 	if err := checkNewName(c.Tool, c.Kind, c.Name); err != nil {
 		return nil, err
+	}
+	var scope scopeRef
+	if c.ProjectID != "" {
+		var err error
+		if scope, err = s.scopeOf(ctx, domain.LadoScopeProject, string(c.ProjectID), true); err != nil {
+			return nil, err
+		}
+		if managedRoot(s.deps.StateDir, c.Tool, c.ProjectID) == "" {
+			return nil, changeInvalid(c.Op, "projectId", reasonInvalid)
+		}
 	}
 	// A new item reaches sessions as an adopted one does, which this OS was
 	// not measured for.
@@ -504,16 +535,19 @@ func (s *Service) prepareCreate(ctx context.Context, c Change) (*preparedChange,
 		return nil, errors.Errorf("list the managed setup items: %w", err)
 	}
 	for _, iv := range items {
+		if iv.Item.ProjectID != c.ProjectID {
+			continue
+		}
 		if iv.Item.Tool == c.Tool && iv.Item.Kind == c.Kind && (iv.Item.Name == c.Name || !isKeyKind(c.Kind) && samePlace(iv.Item.Name, c.Name)) {
 			return nil, itemExists(iv.Item)
 		}
 	}
 	now := s.now()
-	item := domain.LadoSetupItem{ID: domain.LadoSetupItemID(s.deps.NewID()), Tool: c.Tool, Kind: c.Kind, Name: c.Name, CreatedAt: now}
+	item := domain.LadoSetupItem{ID: domain.LadoSetupItemID(s.deps.NewID()), Tool: c.Tool, Kind: c.Kind, Name: c.Name, ProjectID: c.ProjectID, CreatedAt: now}
 	v := content.version
 	v.ID, v.ItemID, v.Version, v.CreatedAt = domain.LadoSetupItemVersionID(s.deps.NewID()), item.ID, 1, now
 	return &preparedChange{
-		op: OpCreate, item: item, content: &content, version: v, after: content.view,
+		op: OpCreate, item: item, content: &content, version: v, after: content.view, scope: scope,
 		change:        ladopolicy.SetupChange{Item: &domain.LadoSetupItemWithVersion{Item: item, Version: v}, Content: content.value},
 		needsPresence: domain.LadoSetupNeedsPresence(c.Kind, c.Name, content.blobs[0]),
 	}, nil
@@ -555,7 +589,7 @@ func (s *Service) prepareEdit(ctx context.Context, c Change) (*preparedChange, e
 	if err != nil {
 		return nil, err
 	}
-	p := &preparedChange{op: OpEdit, item: it, latest: latest, after: content.view}
+	p := &preparedChange{op: OpEdit, item: it, latest: latest, after: content.view, scope: itemScope(it)}
 	p.before = s.beforeView(it, latest, &p.warnings)
 	before := p.before
 	if content.version.SHA256 == latest.SHA256 && content.version.Executable == latest.Executable {
@@ -587,7 +621,7 @@ func (s *Service) prepareDelete(ctx context.Context, c Change) (*preparedChange,
 		return nil, err
 	}
 	p := &preparedChange{op: OpDelete, item: it, latest: latest, pins: pins, change: ladopolicy.SetupChange{Remove: it.ID},
-		needsPresence: s.versionNeedsPresence(it, latest)}
+		scope: itemScope(it), needsPresence: s.versionNeedsPresence(it, latest)}
 	p.before = s.beforeView(it, latest, &p.warnings)
 	return p, nil
 }
@@ -605,7 +639,8 @@ func (s *Service) refuseOverDrift(ctx context.Context, iv domain.LadoSetupItemWi
 		map[string]any{"item": string(iv.Item.ID)})
 }
 
-// prepareBinding checks a binding. Any binding of an item that can run code
+// prepareBinding checks a binding. A project item's binding is refused
+// outside its project. Any binding of an item that can run code
 // or widen access needs presence: turning it off can lift a deny or a guard
 // hook as turning it on can add a command (owner decision 2026-10-27).
 func (s *Service) prepareBinding(ctx context.Context, c Change) (*preparedChange, error) {
@@ -620,6 +655,11 @@ func (s *Service) prepareBinding(ctx context.Context, c Change) (*preparedChange
 	scope, err := s.scopeOf(ctx, b.Scope, b.ScopeID, b.State != domain.LadoBindingInherit)
 	if err != nil {
 		return nil, err
+	}
+	// A project's item (issue #119) binds in its project and the project's
+	// tasks only.
+	if err := iv.Item.ValidateBinding(domain.LadoSetupBinding{ItemID: iv.Item.ID, Scope: b.Scope, ScopeID: b.ScopeID, State: b.State}, scope.project); err != nil {
+		return nil, projectItemScope(iv.Item, b.Scope, b.ScopeID)
 	}
 	from, err := s.storedBinding(ctx, iv.Item.ID, b.Scope, b.ScopeID)
 	if err != nil {
@@ -925,6 +965,10 @@ func changeFailed(err error, it domain.LadoSetupItem) error {
 		return itemNotFound()
 	case errors.Is(err, domain.ErrLadoPresenceReplayed):
 		return ladopresence.Replayed()
+	case errors.Is(err, domain.ErrLadoSetupProjectItemScope):
+		return projectItemScope(it, "", "")
+	case errors.Is(err, domain.ErrLadoSetupProjectItemKind):
+		return changeInvalid(OpCreate, "kind", reasonNotForProject)
 	}
 	return errors.Errorf("change %s: %w", it.Name, err)
 }
@@ -997,7 +1041,7 @@ func (s *Service) applyDrift(ctx context.Context, c Change, sum string, presence
 			return ChangeResult{}, err
 		}
 	}
-	s.preview(ctx, scopeRef{}, change, &res)
+	s.preview(ctx, itemScope(it), change, &res)
 	if c.DryRun {
 		v.ID = ""
 		res.Version = &v
@@ -1610,5 +1654,28 @@ func acceptanceNotFound() error {
 }
 
 func itemDetails(it domain.LadoSetupItem) map[string]any {
-	return map[string]any{"tool": string(it.Tool), "kind": string(it.Kind), "name": it.Name}
+	details := map[string]any{"tool": string(it.Tool), "kind": string(it.Kind), "name": it.Name}
+	if it.ProjectID != "" {
+		details["projectId"] = string(it.ProjectID)
+	}
+	return details
+}
+
+// itemScope is where a change of an item's content compares its conflicts:
+// Global for a global item, and its project for a project's item (issue
+// #119), which reaches no other scope.
+func itemScope(it domain.LadoSetupItem) scopeRef {
+	return scopeRef{project: it.ProjectID}
+}
+
+// projectItemScope is CodeProjectItemScope for a binding of a project's item
+// at scope and id, empty when the store refused it.
+func projectItemScope(it domain.LadoSetupItem, scope domain.LadoRuleScope, id string) error {
+	details := itemDetails(it)
+	details["item"] = string(it.ID)
+	if scope != "" {
+		details["scope"], details["scopeId"] = string(scope), id
+	}
+	return apierr.Invalid(CodeProjectItemScope,
+		"This item belongs to one project. Turn it on or off for that project or for a task of it, not at Global or elsewhere.", details)
 }

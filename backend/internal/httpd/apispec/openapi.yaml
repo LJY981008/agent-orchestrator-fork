@@ -11468,6 +11468,138 @@ paths:
         check commands need a human-presence proof
       tags:
       - lado
+  /api/v1/lado/projects/{projectId}/setup/repo-split:
+    get:
+      operationId: previewLadoSetupRepoSplit
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSetupRepoSplitPreviewResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Service Unavailable
+      summary: 'Classify a project''s repository harness at the tip of its remote
+        default branch: what stays in the repository, what moves to LADO and what
+        needs a decision, with the project''s splits (issue #119)'
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/setup/repo-splits:
+    post:
+      operationId: approveLadoSetupRepoSplit
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      - description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the
+          AO desktop app over the method, path and body.
+        in: header
+        name: X-LADO-Presence
+        schema:
+          description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by
+            the AO desktop app over the method, path and body.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SplitLadoSetupRepoRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSetupRepoSplitApproveResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Service Unavailable
+      summary: 'Preview a repository harness split with dryRun, or approve the previewed
+        plan with a human-presence proof: the split waits for its cleanup task''s
+        pull request to merge before LADO delivers what moved'
+      tags:
+      - lado
   /api/v1/lado/projects/{projectId}/stage-agents:
     get:
       operationId: getLadoProjectStageAgents
@@ -13438,6 +13570,183 @@ paths:
           description: Service Unavailable
       summary: Keep a managed copy's drift as a new version or revert the copy; keeping
         code or wider access needs a human-presence proof
+      tags:
+      - lado
+  /api/v1/lado/setup/repo-splits/{splitId}:
+    get:
+      operationId: getLadoSetupRepoSplit
+      parameters:
+      - description: LADO repository harness split id.
+        in: path
+        name: splitId
+        required: true
+        schema:
+          description: LADO repository harness split id.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSetupRepoSplitResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Service Unavailable
+      summary: Get a repository harness split with its tasks, its entries and their
+        moved content
+      tags:
+      - lado
+  /api/v1/lado/setup/repo-splits/{splitId}/discard:
+    post:
+      operationId: discardLadoSetupRepoSplit
+      parameters:
+      - description: LADO repository harness split id.
+        in: path
+        name: splitId
+        required: true
+        schema:
+          description: LADO repository harness split id.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSetupRepoSplitDiscardResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Service Unavailable
+      summary: Abandon a split still waiting for a cleanup task it never got; nothing
+        was created, so it needs no confirmation
+      tags:
+      - lado
+  /api/v1/lado/setup/repo-splits/{splitId}/revert:
+    post:
+      operationId: revertLadoSetupRepoSplit
+      parameters:
+      - description: LADO repository harness split id.
+        in: path
+        name: splitId
+        required: true
+        schema:
+          description: LADO repository harness split id.
+          type: string
+      - description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the
+          AO desktop app over the method, path and body.
+        in: header
+        name: X-LADO-Presence
+        schema:
+          description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by
+            the AO desktop app over the method, path and body.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevertLadoSetupRepoSplitRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSetupRepoSplitRevertResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Service Unavailable
+      summary: 'Preview putting an active split back in the repository with dryRun,
+        or start it with a human-presence proof: a revert task''s pull request writes
+        the entries back, and its merge removes what moved'
       tags:
       - lado
   /api/v1/lado/setup/scan:
@@ -44103,7 +44412,9 @@ components:
             of one name can share it, so the app keys its list by path.'
           type: string
         projectId:
-          description: The project of an entry found in a project; empty for the others.
+          description: 'The project of an entry found in a project, and the owner
+            of a managed project item (issue #119); empty for the others, a managed
+            Global item included.'
           type: string
         reason:
           description: Why the entry is not adoptable, a stable code the app translates;
@@ -44297,6 +44608,10 @@ components:
         originPath:
           description: Where adoption found the item; empty for an item made in LADO.
           type: string
+        projectId:
+          description: 'The project that owns the item (issue #119); empty for a Global
+            item. A project''s item reaches only that project''s sessions.'
+          type: string
         restoredAt:
           format: date-time
           type:
@@ -44312,6 +44627,7 @@ components:
       - tool
       - kind
       - name
+      - projectId
       - originPath
       - adoptionId
       - live
@@ -44536,6 +44852,589 @@ components:
       - name
       - path
       - error
+      type: object
+    LadoSetupRepoSplitApproveResponse:
+      properties:
+        applied:
+          description: False for a dry run, which changes nothing.
+          type: boolean
+        conflicts:
+          description: The entries chosen to move that cannot (LADO_SETUP_SPLIT_NOT_MOVABLE).
+          items:
+            $ref: '#/components/schemas/LadoSetupRepoSplitConflictResponse'
+          type: array
+        connectors:
+          items:
+            $ref: '#/components/schemas/LadoSetupRepoSplitConnectorResponse'
+          type: array
+        deletePaths:
+          description: The files and folders the cleanup removes.
+          items:
+            type: string
+          type: array
+        editKeys:
+          description: The keys and servers the cleanup removes from a file.
+          items:
+            $ref: '#/components/schemas/LadoSetupRepoSplitKeyEditResponse'
+          type: array
+        instructions:
+          items:
+            $ref: '#/components/schemas/LadoSetupRepoSplitInstructionResponse'
+          type: array
+        items:
+          description: How many entries become project items.
+          type: integer
+        kept:
+          description: How many entries stay in the repository.
+          type: integer
+        ladoMode:
+          type: boolean
+        os:
+          type: string
+        osVerified:
+          type: boolean
+        pending:
+          description: The project has a split pending_merge or reverting, which refuses
+            an approval with LADO_SETUP_SPLIT_PENDING.
+          type: boolean
+        planSha256:
+          description: The hash the desktop app's confirmation signs (presence action
+            setup.repo_split).
+          type: string
+        repositoryConnected:
+          type: boolean
+        split:
+          $ref: '#/components/schemas/LadoSetupRepoSplitResponse'
+          description: The split an approval recorded; omitted for a dry run.
+        taskWarnings:
+          description: What went wrong after the split was recorded, such as LADO_ISSUE_CREATE_UNCONFIRMED
+            for a cleanup task whose issue LADO could not confirm.
+          items:
+            type: string
+          type: array
+        warnings:
+          items:
+            $ref: '#/components/schemas/LadoSetupRepoSplitWarningResponse'
+          type: array
+      required:
+      - planSha256
+      - os
+      - osVerified
+      - ladoMode
+      - repositoryConnected
+      - items
+      - instructions
+      - connectors
+      - kept
+      - deletePaths
+      - editKeys
+      - warnings
+      - conflicts
+      - pending
+      - applied
+      - taskWarnings
+      type: object
+    LadoSetupRepoSplitChoiceRequest:
+      properties:
+        action:
+          enum:
+          - move
+          - keep
+          type: string
+        instructionTarget:
+          description: Where a moved instruction file goes; both when left out.
+          enum:
+          - worker
+          - orchestrator
+          - both
+          type: string
+        kind:
+          enum:
+          - instructions
+          - setting
+          - skill
+          - agent
+          - command
+          - output_style
+          - hook_script
+          - mcp_server
+          type: string
+        name:
+          type: string
+        tool:
+          enum:
+          - claude-code
+          - codex
+          type: string
+      required:
+      - tool
+      - kind
+      - name
+      - action
+      type: object
+    LadoSetupRepoSplitConflictResponse:
+      properties:
+        code:
+          description: An API error code, such as LADO_SETUP_SPLIT_NOT_MOVABLE.
+          type: string
+        details:
+          additionalProperties: {}
+          description: The entry and its reason.
+          type: object
+      required:
+      - code
+      - details
+      type: object
+    LadoSetupRepoSplitConnectorResponse:
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+      required:
+      - name
+      - key
+      type: object
+    LadoSetupRepoSplitDiscardResponse:
+      properties:
+        split:
+          $ref: '#/components/schemas/LadoSetupRepoSplitResponse'
+      required:
+      - split
+      type: object
+    LadoSetupRepoSplitEntryResponse:
+      properties:
+        connectorKey:
+          description: The connector key a server would get; empty for other targets.
+          type: string
+        key:
+          description: The settings key or server name in repoPath; empty for a whole
+            file or folder.
+          type: string
+        kind:
+          enum:
+          - instructions
+          - setting
+          - skill
+          - agent
+          - command
+          - output_style
+          - hook_script
+          - mcp_server
+          type: string
+        movable:
+          description: False when the entry cannot move; reason says why. Choosing
+            it to move is refused with LADO_SETUP_SPLIT_NOT_MOVABLE.
+          type: boolean
+        name:
+          description: The item's name for an item target (the settings key, the skill
+            folder, the path under agents/ or commands/), the repository path of an
+            instruction file and of a .codex or .agents entry, and the server's name.
+          type: string
+        proposal:
+          enum:
+          - move
+          - keep
+          - decide
+          type: string
+        reason:
+          description: Why the entry has its proposal or cannot move, a stable code
+            the app translates.
+          type: string
+        repoPath:
+          description: The file or folder in the repository, relative to its root
+            with slashes.
+          type: string
+        sha256:
+          description: 'The entry as the repository holds it at the base commit: the
+            file''s bytes, the key''s JSON value as written, or the folder''s manifest.'
+          type: string
+        size:
+          format: int64
+          type: integer
+        target:
+          description: 'Where the entry moves: a LADO item of the project, a block
+            of the project''s instructions, or a project connector.'
+          enum:
+          - item
+          - instructions
+          - connector
+          type: string
+        tool:
+          enum:
+          - claude-code
+          - codex
+          type: string
+        warnings:
+          description: Stable codes, such as connector_key_renamed or literal_credentials.
+          items:
+            type: string
+          type: array
+      required:
+      - tool
+      - kind
+      - name
+      - repoPath
+      - key
+      - sha256
+      - size
+      - target
+      - connectorKey
+      - proposal
+      - reason
+      - movable
+      - warnings
+      type: object
+    LadoSetupRepoSplitInstructionResponse:
+      properties:
+        instructionTarget:
+          enum:
+          - worker
+          - orchestrator
+          - both
+          type: string
+        repoPath:
+          type: string
+      required:
+      - repoPath
+      - instructionTarget
+      type: object
+    LadoSetupRepoSplitKeyEditResponse:
+      properties:
+        key:
+          type: string
+        path:
+          type: string
+      required:
+      - path
+      - key
+      type: object
+    LadoSetupRepoSplitPreviewResponse:
+      properties:
+        baseCommit:
+          description: Its tip; empty when the repository has none, which refuses
+            an approval with LADO_SETUP_SPLIT_NO_BASE.
+          type: string
+        baseRef:
+          description: The remote default branch the preview read, such as origin/main;
+            empty when the repository has none.
+          type: string
+        entries:
+          items:
+            $ref: '#/components/schemas/LadoSetupRepoSplitEntryResponse'
+          type: array
+        headDiffers:
+          description: The main checkout's HEAD is not the base commit.
+          type: boolean
+        ladoMode:
+          type: boolean
+        os:
+          type: string
+        osVerified:
+          description: LADO measured that sessions get project items on this OS; an
+            approval needs it.
+          type: boolean
+        projectId:
+          type: string
+        repositoryConnected:
+          type: boolean
+        splits:
+          description: The project's splits, newest first.
+          items:
+            $ref: '#/components/schemas/LadoSetupRepoSplitResponse'
+          type: array
+      required:
+      - projectId
+      - baseRef
+      - baseCommit
+      - headDiffers
+      - os
+      - osVerified
+      - ladoMode
+      - repositoryConnected
+      - entries
+      - splits
+      type: object
+    LadoSetupRepoSplitResponse:
+      properties:
+        abandonReason:
+          description: 'Why an abandoned split ended: task_cancelled, task_closed_unmerged,
+            task_missing or discarded; empty otherwise.'
+          type: string
+        activatedAt:
+          format: date-time
+          type:
+          - "null"
+          - string
+        actor:
+          type: string
+        baseCommit:
+          type: string
+        baseRef:
+          description: The remote default branch the split read the repository at.
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        endedAt:
+          description: When it was reverted or abandoned.
+          format: date-time
+          type:
+          - "null"
+          - string
+        entries:
+          items:
+            $ref: '#/components/schemas/LadoSetupRepoSplitViewEntryResponse'
+          type: array
+        error:
+          description: The last error of the loop that drives the split; empty once
+            a step succeeds.
+          type: string
+        id:
+          type: string
+        instructionsMissing:
+          description: A block of an activated split is no longer in the project's
+            instructions.
+          type: boolean
+        issueUrl:
+          type: string
+        os:
+          type: string
+        planSha256:
+          description: The plan the approval's confirmation signed.
+          type: string
+        projectId:
+          type: string
+        revertIssueUrl:
+          type: string
+        revertRequestedAt:
+          format: date-time
+          type:
+          - "null"
+          - string
+        revertTaskId:
+          description: The latest revert's task; empty before one.
+          type: string
+        revertTaskState:
+          type: string
+        state:
+          enum:
+          - pending_merge
+          - active
+          - reverting
+          - reverted
+          - abandoned
+          type: string
+        stillInRepo:
+          description: 'The moved paths (with #<key> for a key) the main checkout
+            still holds after activation: it was not pulled yet.'
+          items:
+            type: string
+          type: array
+        taskId:
+          description: The cleanup task; empty until it is recorded.
+          type: string
+        taskState:
+          description: The cleanup task's state; empty without a task. A failed one
+            keeps the split pending_merge.
+          type: string
+      required:
+      - id
+      - projectId
+      - state
+      - abandonReason
+      - baseRef
+      - baseCommit
+      - planSha256
+      - os
+      - actor
+      - createdAt
+      - taskId
+      - taskState
+      - issueUrl
+      - revertTaskId
+      - revertTaskState
+      - revertIssueUrl
+      - error
+      - instructionsMissing
+      - entries
+      - stillInRepo
+      type: object
+    LadoSetupRepoSplitRevertEntryResponse:
+      properties:
+        changed:
+          description: LADO's content differs from what moved; the revert puts the
+            current content back.
+          type: boolean
+        currentSha256:
+          description: What LADO holds now.
+          type: string
+        key:
+          type: string
+        name:
+          type: string
+        originalSha256:
+          description: The moved content's hash.
+          type: string
+        repoPath:
+          type: string
+        secretSuspected:
+          description: The changed content looks like it holds a secret, which the
+            revert's commit would publish; the revert is refused with LADO_SETUP_SPLIT_REVERT_SECRET.
+          type: boolean
+        target:
+          enum:
+          - item
+          - instructions
+          - connector
+          type: string
+        version:
+          description: The item's latest version; 1 for what is not an item.
+          type: integer
+      required:
+      - target
+      - name
+      - repoPath
+      - key
+      - originalSha256
+      - currentSha256
+      - version
+      - changed
+      - secretSuspected
+      type: object
+    LadoSetupRepoSplitRevertResponse:
+      properties:
+        applied:
+          description: False for a dry run, which changes nothing.
+          type: boolean
+        changedCount:
+          type: integer
+        entries:
+          items:
+            $ref: '#/components/schemas/LadoSetupRepoSplitRevertEntryResponse'
+          type: array
+        split:
+          $ref: '#/components/schemas/LadoSetupRepoSplitResponse'
+          description: The split now reverting; omitted for a dry run.
+        splitId:
+          type: string
+        taskWarnings:
+          description: What went wrong after the revert started, such as LADO_ISSUE_CREATE_UNCONFIRMED.
+          items:
+            type: string
+          type: array
+      required:
+      - splitId
+      - entries
+      - changedCount
+      - applied
+      - taskWarnings
+      type: object
+    LadoSetupRepoSplitViewEntryResponse:
+      properties:
+        connectorId:
+          description: The connector a connector entry created; empty before.
+          type: string
+        connectorKey:
+          description: The connector key of a server; empty for other targets.
+          type: string
+        content:
+          description: The moved content as text, at most 64 KiB; a folder shows its
+            manifest.
+          type: string
+        contentSha256:
+          description: 'The moved content LADO stored: the item''s version 1, the
+            block''s text or the server''s definition.'
+          type: string
+        entryState:
+          enum:
+          - pending
+          - active
+          - skipped
+          - reverted
+          type: string
+        instructionTarget:
+          description: worker, orchestrator or both for an instruction file; empty
+            for other targets.
+          type: string
+        itemId:
+          description: The item an activated item entry created; empty before.
+          type: string
+        key:
+          type: string
+        kind:
+          enum:
+          - instructions
+          - setting
+          - skill
+          - agent
+          - command
+          - output_style
+          - hook_script
+          - mcp_server
+          type: string
+        name:
+          type: string
+        position:
+          type: integer
+        repoPath:
+          type: string
+        sha256:
+          description: The entry as the repository held it at the base commit.
+          type: string
+        size:
+          format: int64
+          type: integer
+        skipReason:
+          description: Why a skipped connector was not created, such as connector_key_taken;
+            empty for the others.
+          type: string
+        target:
+          enum:
+          - item
+          - instructions
+          - connector
+          type: string
+        tool:
+          enum:
+          - claude-code
+          - codex
+          type: string
+        truncated:
+          description: The content has more than the 64 KiB shown.
+          type: boolean
+      required:
+      - position
+      - target
+      - entryState
+      - skipReason
+      - tool
+      - kind
+      - name
+      - repoPath
+      - key
+      - sha256
+      - contentSha256
+      - size
+      - instructionTarget
+      - connectorKey
+      - itemId
+      - connectorId
+      - content
+      - truncated
+      type: object
+    LadoSetupRepoSplitWarningResponse:
+      properties:
+        code:
+          type: string
+        key:
+          type: string
+        repoPath:
+          type: string
+      required:
+      - repoPath
+      - key
+      - code
       type: object
     LadoSetupRestoreReportResponse:
       properties:
@@ -49329,6 +50228,12 @@ components:
         turnId:
           type: string
       type: object
+    RevertLadoSetupRepoSplitRequest:
+      properties:
+        dryRun:
+          description: Preview the revert without starting it; needs no presence proof.
+          type: boolean
+      type: object
     ReviewRun:
       properties:
         autoInjectReview:
@@ -52150,6 +53055,22 @@ components:
       - session
       - promptBytes
       - systemPromptBytes
+      type: object
+    SplitLadoSetupRepoRequest:
+      properties:
+        dryRun:
+          description: Preview the split without making it; needs no presence proof.
+          type: boolean
+        entries:
+          items:
+            $ref: '#/components/schemas/LadoSetupRepoSplitChoiceRequest'
+          type: array
+        planSha256:
+          description: The preview's planSha256; an approval refuses another one with
+            LADO_SETUP_CHANGED.
+          type: string
+      required:
+      - entries
       type: object
     StageSessionAttachmentsRequest:
       properties:

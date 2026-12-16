@@ -265,6 +265,18 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_SETUP_ROOT_IS_LINK: "lado.error.setupRootIsLink",
 	// The desktop app's main process, before it reaches the daemon.
 	LADO_SETUP_ADOPTION_ID_INVALID: "lado.error.setupNotFound",
+	// Splitting a project's repository harness and putting it back (#119);
+	// the last two come from the desktop app's main process.
+	LADO_SETUP_SPLIT_NOT_MOVABLE: "lado.error.setupSplitNotMovable",
+	LADO_SETUP_SPLIT_PENDING: "lado.error.setupSplitPending",
+	LADO_SETUP_SPLIT_NO_BASE: "lado.error.setupSplitNoBase",
+	LADO_SETUP_SPLIT_REVERT_SECRET: "lado.error.setupSplitRevertSecret",
+	LADO_SETUP_SPLIT_STATE: "lado.error.setupSplitState",
+	LADO_SETUP_SPLIT_UNAVAILABLE: "lado.error.setupSplitUnavailable",
+	LADO_SETUP_PROJECT_ITEM_SCOPE: "lado.error.setupProjectItemScope",
+	LADO_SETUP_SPLIT_INVALID: "lado.error.setupSplitInvalid",
+	LADO_SETUP_SPLIT_ID_INVALID: "lado.error.setupNotFound",
+	LADO_SETUP_SPLIT_NOT_FOUND: "lado.error.setupNotFound",
 	// The app sends the setup routes' bodies as the API defines them.
 	INVALID_JSON: "lado.error.internal",
 	// Verification, check commands, protected paths, the integration approval
@@ -327,7 +339,23 @@ const setupStageKeys: Partial<Record<string, Partial<Record<string, LadoErrorKey
 	LADO_SETUP_RESTORE_FAILED: { manifest: "lado.error.setupRestoreBackupUnreadable", record: "lado.error.setupRestoreNotRecorded" },
 };
 
+// Why an entry chosen to move cannot move (#119), by the classification's
+// reason; one from a newer daemon reads as the plain refusal.
+const splitNotMovableKeys: Partial<Record<string, LadoErrorKey>> = {
+	repo_relative_path: "lado.error.setupSplitNotMovableRepoPath",
+	literal_credentials: "lado.error.setupSplitNotMovableCredentials",
+	needs_connector_values: "lado.error.setupSplitNotMovableConnectorValues",
+	connector_unsupported: "lado.error.setupSplitNotMovableConnectorUnsupported",
+	connector_key_taken: "lado.error.setupSplitNotMovableConnectorKeyTaken",
+	ao_rules_file: "lado.error.setupSplitNotMovableAoRulesFile",
+	login_key: "lado.error.setupSplitNotMovableLoginKey",
+	already_managed: "lado.error.setupSplitNotMovableAlreadyManaged",
+};
+
 function errorKey(code: string, details: Record<string, unknown> | undefined): MessageKey | undefined {
+	if (code === "LADO_SETUP_SPLIT_NOT_MOVABLE" && typeof details?.reason === "string") {
+		return splitNotMovableKeys[details.reason] ?? errorKeys[code];
+	}
 	// A head without a CI pipeline says so on its own; any other refusal
 	// names what holds the merge, and one without names a plain refusal (#21).
 	if (code === "PR_PRECONDITIONS_UNMET") {
@@ -406,6 +434,8 @@ function detailValues(t: TFunction, code: string, details: Record<string, unknow
 		return typeof value === "string" || typeof value === "number" ? String(value) : "";
 	};
 	const sessions = list("sessions", (session) => `${field(session, "id")} (${agentLabel(field(session, "tool"))})`);
+	// The entries a refused revert names by their repository path (#119).
+	const entries = list("entries", (entry) => field(entry, "repoPath") || field(entry, "name")).filter(Boolean);
 	const processes = list("processes", (program) => `${field(program, "name")} (PID ${field(program, "pid")})`);
 	const putBackFailed = details?.putBackFailed;
 	const paths = Array.isArray(putBackFailed) ? putBackFailed.filter((path): path is string => typeof path === "string") : [];
@@ -455,6 +485,7 @@ function detailValues(t: TFunction, code: string, details: Record<string, unknow
 		sessions: sessions.join(", "),
 		processes: processes.join(", "),
 		running: [...sessions, ...processes].join(", "),
+		entries: entries.join(", "),
 		tools: tools.join(", "),
 		pair: text("pair"),
 		paths: paths.join(", "),

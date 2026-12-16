@@ -42,7 +42,7 @@ func (s *Store) RecordLadoSetupAdoption(ctx context.Context, adoption domain.Lad
 		adoption.State = state
 		return completeLadoSetupAdoptionTx(ctx, q, adoption, items, versions, event)
 	})
-	return unwrapLadoSentinel(err)
+	return unwrapLadoSetupSentinel(err)
 }
 
 // BeginLadoSetupAdoption records a pending adoption with its presence proof
@@ -60,7 +60,7 @@ func (s *Store) BeginLadoSetupAdoption(ctx context.Context, adoption domain.Lado
 	err := s.inTx(ctx, "begin LADO setup adoption", func(q *gen.Queries) error {
 		return beginLadoSetupAdoptionTx(ctx, q, adoption, proof)
 	})
-	return unwrapLadoSentinel(err)
+	return unwrapLadoSetupSentinel(err)
 }
 
 // CompleteLadoSetupAdoption ends a pending adoption as adoption.State,
@@ -79,7 +79,7 @@ func (s *Store) CompleteLadoSetupAdoption(ctx context.Context, adoption domain.L
 	err := s.inTx(ctx, "complete LADO setup adoption", func(q *gen.Queries) error {
 		return completeLadoSetupAdoptionTx(ctx, q, adoption, items, versions, event)
 	})
-	return unwrapLadoSentinel(err)
+	return unwrapLadoSetupSentinel(err)
 }
 
 // AbandonLadoSetupAdoption removes a pending adoption that removed nothing.
@@ -235,7 +235,7 @@ func (s *Store) RestoreLadoSetupAdoption(ctx context.Context, id domain.LadoSetu
 		_, err = appendLadoAuditEventTx(ctx, q, event)
 		return err
 	})
-	return unwrapLadoSentinel(err)
+	return unwrapLadoSetupSentinel(err)
 }
 
 // CreateLadoSetupItem stores an item made in LADO with version as its version
@@ -262,7 +262,7 @@ func (s *Store) CreateLadoSetupItem(ctx context.Context, item domain.LadoSetupIt
 		_, err := appendLadoAuditEventTx(ctx, q, event)
 		return err
 	})
-	return unwrapLadoSentinel(err)
+	return unwrapLadoSetupSentinel(err)
 }
 
 // AddLadoSetupItemVersion stores version as the item's next version, the
@@ -298,7 +298,7 @@ func (s *Store) AddLadoSetupItemVersion(ctx context.Context, itemID domain.LadoS
 		_, err = appendLadoAuditEventTx(ctx, q, event)
 		return err
 	})
-	return unwrapLadoSentinel(err)
+	return unwrapLadoSetupSentinel(err)
 }
 
 // DeleteLadoSetupItem ends a live item at at together with its audit event.
@@ -315,8 +315,9 @@ func (s *Store) DeleteLadoSetupItem(ctx context.Context, id domain.LadoSetupItem
 // inherit removes the scope's binding instead: a Project or Task scope then
 // inherits, and an item without a Global binding is on. A binding that cannot
 // be stored is refused with domain.ErrLadoSetupBindingInvalid, an item that
-// is not live with domain.ErrLadoSetupItemNotLive, and a proof whose nonce
-// was used before with domain.ErrLadoPresenceReplayed.
+// is not live with domain.ErrLadoSetupItemNotLive, a binding of a project
+// item outside its project with domain.ErrLadoSetupProjectItemScope, and a
+// proof whose nonce was used before with domain.ErrLadoPresenceReplayed.
 func (s *Store) SetLadoSetupBinding(ctx context.Context, b domain.LadoSetupBinding, inherit bool, event domain.LadoAuditEvent, proof *domain.LadoPresenceProof) error {
 	if !inherit {
 		if err := b.Validate(); err != nil {
@@ -330,6 +331,11 @@ func (s *Store) SetLadoSetupBinding(ctx context.Context, b domain.LadoSetupBindi
 	err := s.inTx(ctx, "set LADO setup binding", func(q *gen.Queries) error {
 		if err := requireLiveLadoSetupItemTx(ctx, q, b.ItemID); err != nil {
 			return err
+		}
+		if !inherit {
+			if err := checkLadoSetupProjectBindingTx(ctx, q, b); err != nil {
+				return err
+			}
 		}
 		if err := insertLadoPresenceProofIfAny(ctx, q, proof); err != nil {
 			return err
@@ -354,7 +360,7 @@ func (s *Store) SetLadoSetupBinding(ctx context.Context, b domain.LadoSetupBindi
 		_, err := appendLadoAuditEventTx(ctx, q, event)
 		return err
 	})
-	return unwrapLadoSentinel(err)
+	return unwrapLadoSetupSentinel(err)
 }
 
 // AcceptLadoConflict stores the acceptance of a conflict warning on a live
@@ -386,7 +392,7 @@ func (s *Store) AcceptLadoConflict(ctx context.Context, a domain.LadoConflictAcc
 		_, err := appendLadoAuditEventTx(ctx, q, event)
 		return err
 	})
-	return unwrapLadoSentinel(err)
+	return unwrapLadoSetupSentinel(err)
 }
 
 // RevokeLadoConflictAcceptance revokes an acceptance at at together with its
@@ -617,7 +623,7 @@ func (s *Store) endLadoSetupRow(ctx context.Context, what string, at time.Time, 
 		_, err = appendLadoAuditEventTx(ctx, q, event)
 		return err
 	})
-	return unwrapLadoSentinel(err)
+	return unwrapLadoSetupSentinel(err)
 }
 
 // checkLadoSetupFirstVersions checks that each item has exactly one of the
@@ -643,9 +649,13 @@ func checkLadoSetupFirstVersions(items []domain.LadoSetupItem, versions []domain
 }
 
 // insertLadoSetupItemTx inserts an item. The live index refuses a second
-// live item with the same tool, kind and name as
-// domain.ErrLadoSetupItemExists.
+// live item of the same owner, global or one project, with the same tool,
+// kind and name as domain.ErrLadoSetupItemExists, and a project item of a
+// kind a project cannot own is refused with domain.ErrLadoSetupProjectItemKind.
 func insertLadoSetupItemTx(ctx context.Context, q *gen.Queries, item domain.LadoSetupItem) error {
+	if err := item.ValidateOwner(); err != nil {
+		return err
+	}
 	err := q.InsertLadoSetupItem(ctx, gen.InsertLadoSetupItemParams{
 		ID:         string(item.ID),
 		Tool:       string(item.Tool),
@@ -654,6 +664,7 @@ func insertLadoSetupItemTx(ctx context.Context, q *gen.Queries, item domain.Lado
 		OriginPath: item.OriginPath,
 		AdoptionID: sql.NullString{String: string(item.AdoptionID), Valid: item.AdoptionID != ""},
 		CreatedAt:  item.CreatedAt.UTC(),
+		ProjectID:  string(item.ProjectID),
 	})
 	if isSQLiteUnique(err) {
 		return domain.ErrLadoSetupItemExists
@@ -708,6 +719,7 @@ func ladoSetupItemFromGen(row gen.LadoSetupItem) domain.LadoSetupItem {
 		Tool:       domain.LadoSetupTool(row.Tool),
 		Kind:       domain.LadoSetupKind(row.Kind),
 		Name:       row.Name,
+		ProjectID:  domain.ProjectID(row.ProjectID),
 		OriginPath: row.OriginPath,
 		AdoptionID: domain.LadoSetupAdoptionID(row.AdoptionID.String),
 		CreatedAt:  row.CreatedAt.UTC(),

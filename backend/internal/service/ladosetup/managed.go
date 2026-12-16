@@ -1,7 +1,9 @@
 package ladosetup
 
 // LADO's managed folder (docs/LJY-PRD/HARNESS.md §9.3): <state>/lado/harness/
-// claude/ and codex/ hold the live items as files a person can read. Every
+// claude/ and codex/ hold the live global items as files a person can read,
+// and projects/<project id>/claude/ the items a project owns (issue #119),
+// each owner with its own key files. Every
 // write comes from a stored version (a blob), never from what the folder held
 // before, so the folder always shows versions LADO recorded: files and
 // folders at their managed paths (managedPath), settings keys in
@@ -39,31 +41,64 @@ const (
 	privateExec fs.FileMode = 0o700
 )
 
-// managedKeyFile is the managed file that holds the items of a key kind:
-// Claude's settings.json and mcp.json, and Codex's config.toml. It is empty
-// for the other kinds and without a state dir.
-func managedKeyFile(stateDir string, tool domain.LadoSetupTool, kind domain.LadoSetupKind) string {
-	if stateDir == "" {
+// managedKeyFile is the managed file that holds the key items of an item's
+// owner, tool and kind: Claude's settings.json and mcp.json, and Codex's
+// config.toml, under the item's managed root (managedRoot), so a project's
+// keys never land in the global file (issue #119). It is empty for the other
+// kinds, without a state dir and for a project id that is no folder name.
+func managedKeyFile(stateDir string, it domain.LadoSetupItem) string {
+	root := managedRoot(stateDir, it.Tool, it.ProjectID)
+	if root == "" {
 		return ""
 	}
-	root := managedRoot(stateDir, tool)
 	switch {
-	case tool == domain.LadoSetupToolCodex && kind == domain.LadoSetupKindMCPServer:
+	case it.Tool == domain.LadoSetupToolCodex && it.Kind == domain.LadoSetupKindMCPServer:
 		return filepath.Join(root, codexConfig)
-	case tool == domain.LadoSetupToolClaudeCode && kind == domain.LadoSetupKindMCPServer:
+	case it.Tool == domain.LadoSetupToolClaudeCode && it.Kind == domain.LadoSetupKindMCPServer:
 		return filepath.Join(root, "mcp.json")
-	case tool == domain.LadoSetupToolClaudeCode && kind == domain.LadoSetupKindSetting:
+	case it.Tool == domain.LadoSetupToolClaudeCode && it.Kind == domain.LadoSetupKindSetting:
 		return filepath.Join(root, claudeSettings)
 	}
 	return ""
 }
 
-// managedRoot is a tool's part of the managed folder.
-func managedRoot(stateDir string, tool domain.LadoSetupTool) string {
-	if tool == domain.LadoSetupToolCodex {
-		return filepath.Join(stateDir, "lado", "harness", "codex")
+// managedRoot is a tool's part of the managed folder for an owner: <state>/
+// lado/harness/claude/ or codex/ for the global items, and <state>/lado/
+// harness/projects/<project id>/claude/ or codex/ for a project's items
+// (issue #119). It is empty without a state dir and for a project id that is
+// no single folder name, as AO's project ids always are.
+func managedRoot(stateDir string, tool domain.LadoSetupTool, project domain.ProjectID) string {
+	if stateDir == "" {
+		return ""
 	}
-	return filepath.Join(stateDir, "lado", "harness", "claude")
+	dir := "claude"
+	if tool == domain.LadoSetupToolCodex {
+		dir = "codex"
+	}
+	if project == "" {
+		return filepath.Join(stateDir, "lado", "harness", dir)
+	}
+	if !managedProjectDir(string(project)) {
+		return ""
+	}
+	return filepath.Join(stateDir, "lado", "harness", "projects", string(project), dir)
+}
+
+// managedProjectDir reports whether a project id is one folder name under
+// the managed folder's projects/: AO's project id form (service/project
+// validateProjectID), letters, digits, ".", "_" and "-", starting with a
+// letter or digit, without "..".
+func managedProjectDir(id string) bool {
+	if id == "" || strings.Contains(id, "..") {
+		return false
+	}
+	for i, r := range id {
+		alnum := r < 0x80 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9')
+		if !alnum && (i == 0 || (r != '.' && r != '_' && r != '-')) {
+			return false
+		}
+	}
+	return true
 }
 
 // keyValue reads the content of a key item from the bytes of the file that
@@ -137,7 +172,10 @@ func (s *Service) writeManaged(iv domain.LadoSetupItemWithVersion) error {
 		if v.Executable {
 			mode = privateExec
 		}
-		path := managedPath(s.deps.StateDir, it.Tool, it.Kind, it.Name)
+		path := managedPath(s.deps.StateDir, it)
+		if path == "" {
+			return errors.Errorf("%s %s has no managed path", it.Tool, it.Kind)
+		}
 		if err := os.MkdirAll(filepath.Dir(path), privateDir); err != nil {
 			return err
 		}
@@ -149,7 +187,11 @@ func (s *Service) writeManaged(iv domain.LadoSetupItemWithVersion) error {
 		}
 		return atomicWrite(path, data, mode, os.Rename)
 	case domain.LadoSetupContentTree:
-		return s.writeManagedTree(managedPath(s.deps.StateDir, it.Tool, it.Kind, it.Name), v)
+		path := managedPath(s.deps.StateDir, it)
+		if path == "" {
+			return errors.Errorf("%s %s has no managed path", it.Tool, it.Kind)
+		}
+		return s.writeManagedTree(path, v)
 	case domain.LadoSetupContentJSON:
 		content, err := s.deps.Blobs.Get(v.SHA256, maxBlobBytes)
 		if err != nil {
@@ -169,13 +211,17 @@ func (s *Service) removeManaged(it domain.LadoSetupItem) error {
 	if it.Kind == domain.LadoSetupKindSetting || it.Kind == domain.LadoSetupKindMCPServer {
 		return s.editManagedKeys(it, func(file []byte) ([]byte, error) { return withoutKey(it, file) })
 	}
-	return os.RemoveAll(managedPath(s.deps.StateDir, it.Tool, it.Kind, it.Name))
+	path := managedPath(s.deps.StateDir, it)
+	if path == "" {
+		return errors.Errorf("%s %s has no managed path", it.Tool, it.Kind)
+	}
+	return os.RemoveAll(path)
 }
 
 // editManagedKeys rewrites the managed key file of an item with edit. A file
 // that does not exist yet is empty.
 func (s *Service) editManagedKeys(it domain.LadoSetupItem, edit func([]byte) ([]byte, error)) error {
-	path := managedKeyFile(s.deps.StateDir, it.Tool, it.Kind)
+	path := managedKeyFile(s.deps.StateDir, it)
 	if path == "" {
 		return errors.Errorf("%s %s has no managed key file", it.Tool, it.Kind)
 	}
@@ -321,7 +367,7 @@ func (s *Service) treeOfVersion(v domain.LadoSetupItemVersion) (domain.LadoSetup
 func (s *Service) managedSum(ctx context.Context, it domain.LadoSetupItem) (string, error) {
 	switch it.Kind {
 	case domain.LadoSetupKindSetting, domain.LadoSetupKindMCPServer:
-		data, err := readRegularNoLink(managedKeyFile(s.deps.StateDir, it.Tool, it.Kind))
+		data, err := readRegularNoLink(managedKeyFile(s.deps.StateDir, it))
 		if err != nil {
 			return "", err
 		}
@@ -331,7 +377,10 @@ func (s *Service) managedSum(ctx context.Context, it domain.LadoSetupItem) (stri
 		}
 		return sha256Hex(content), nil
 	}
-	path := managedPath(s.deps.StateDir, it.Tool, it.Kind, it.Name)
+	path := managedPath(s.deps.StateDir, it)
+	if path == "" {
+		return "", errors.Errorf("%s %s has no managed path", it.Tool, it.Kind)
+	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		return "", err
@@ -365,7 +414,7 @@ func (s *Service) compareManaged(iv domain.LadoSetupItemWithVersion, sum string)
 		return errors.Errorf("the managed copy hashes to %s, not %s", sum, iv.Version.SHA256)
 	}
 	if iv.Version.ContentKind == domain.LadoSetupContentFile && runtime.GOOS != "windows" {
-		info, err := os.Lstat(managedPath(s.deps.StateDir, iv.Item.Tool, iv.Item.Kind, iv.Item.Name))
+		info, err := os.Lstat(managedPath(s.deps.StateDir, iv.Item))
 		if err != nil {
 			return err
 		}
