@@ -59,6 +59,9 @@ func wireLado(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGateTarg
 	if gardens, ok := knowledge.(ladogate.Gardens); ok {
 		gate.SetGardens(gardens)
 	}
+	// A completion judge (issue #122) starts only while its check is judging
+	// that attempt.
+	gate.SetCompletions(store)
 	// Issue #135: automations of a project in LADO mode start as read-only
 	// workers, by their LADO access and the project's worker harness.
 	gate.SetAutomations(store)
@@ -149,6 +152,9 @@ func wireLadoWork(ctx context.Context, cfg config.Config, store *sqlite.Store, p
 	if work.preflight != nil {
 		deps.Preflight = work.preflight
 	}
+	// The completion judge loop's notice to the orchestrators (issue #122)
+	// follows the response language.
+	deps.Language = ladoResponseLanguage(cfg, log)
 	if work.sender != nil {
 		deps.Orchestrators = ladoOrchestrators{sender: work.sender, store: store, dataDir: cfg.DataDir}
 		notices := ladonotify.Deps{Store: store, Orchestrators: ladoNoticeOrchestrators{store: store, sender: work.sender}, Language: ladoResponseLanguage(cfg, log), Log: log}

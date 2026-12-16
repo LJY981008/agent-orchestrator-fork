@@ -166,7 +166,7 @@ func TestLadoAPI_StageAgentsProject(t *testing.T) {
 		t.Fatalf("PUT = %d %s", status, body)
 	}
 	got := decodeLadoJSON[controllers.LadoProjectStageAgentsResponse](t, body)
-	if got.ProjectID != "mer" || len(got.Stages) != 5 {
+	if got.ProjectID != "mer" || len(got.Stages) != 6 {
 		t.Fatalf("view = %+v", got)
 	}
 	order := make([]string, 0, len(got.Stages))
@@ -175,7 +175,7 @@ func TestLadoAPI_StageAgentsProject(t *testing.T) {
 		order = append(order, s.Stage)
 		byStage[s.Stage] = s
 	}
-	if strings.Join(order, ",") != "plan,critic,execution,integration,resolve" {
+	if strings.Join(order, ",") != "plan,critic,execution,integration,resolve,completion" {
 		t.Fatalf("stage order = %v", order)
 	}
 	plan := byStage["plan"]
@@ -196,12 +196,18 @@ func TestLadoAPI_StageAgentsProject(t *testing.T) {
 	if resolve := byStage["resolve"]; resolve.Effective.Source != "execution_stage" || resolve.Effective.Model != "claude-opus-5-5" {
 		t.Errorf("resolve = %+v, want the execution's value", resolve)
 	}
+	// The completion judge (#122) runs the plan harness and inherits the
+	// critic's final value.
+	if completion := byStage["completion"]; completion.Harness != "claude-code" ||
+		completion.Effective != (controllers.LadoStageResolvedResponse{Harness: "claude-code", Model: "claude-opus-5-5", Effort: "low", Source: "critic_stage"}) {
+		t.Errorf("completion = %+v, want the critic's value", completion)
+	}
 	if strings.Contains(string(body), `"projectReason"`) {
 		t.Errorf("body = %s, want no projectReason while every project value applies", body)
 	}
 
 	body, status, _ = doRequest(t, server, "GET", path, "")
-	if status != http.StatusOK || len(decodeLadoJSON[controllers.LadoProjectStageAgentsResponse](t, body).Stages) != 5 {
+	if status != http.StatusOK || len(decodeLadoJSON[controllers.LadoProjectStageAgentsResponse](t, body).Stages) != len(domain.LadoStages) {
 		t.Fatalf("GET = %d %s", status, body)
 	}
 }
