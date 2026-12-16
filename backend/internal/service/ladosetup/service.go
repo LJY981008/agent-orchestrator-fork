@@ -24,6 +24,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/procmem"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/connectors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
 )
 
@@ -56,8 +57,112 @@ type Store interface {
 	SetLadoSetupBinding(ctx context.Context, b domain.LadoSetupBinding, inherit bool, event domain.LadoAuditEvent, proof *domain.LadoPresenceProof) error
 	AcceptLadoConflict(ctx context.Context, a domain.LadoConflictAcceptance, event domain.LadoAuditEvent) error
 	RevokeLadoConflictAcceptance(ctx context.Context, id domain.LadoConflictAcceptanceID, at time.Time, event domain.LadoAuditEvent) error
-	// LadoTask reads the task a binding or an acceptance names.
+	// LadoTask reads the task a binding or an acceptance names, and a
+	// repository split's cleanup and revert tasks.
 	LadoTask(ctx context.Context, id domain.LadoTaskID) (domain.LadoTask, bool, error)
+
+	// Repository harness splits (issue #119, repo_split*.go).
+	CreateLadoSetupRepoSplit(ctx context.Context, split domain.LadoSetupRepoSplit, entries []domain.LadoSetupRepoSplitEntry, event domain.LadoAuditEvent, proof *domain.LadoPresenceProof) error
+	LadoSetupRepoSplit(ctx context.Context, id domain.LadoSetupRepoSplitID) (domain.LadoSetupRepoSplit, []domain.LadoSetupRepoSplitEntry, bool, error)
+	ListLadoSetupRepoSplits(ctx context.Context, projectID domain.ProjectID) ([]domain.LadoSetupRepoSplit, error)
+	ListOpenLadoSetupRepoSplits(ctx context.Context) ([]domain.LadoSetupRepoSplit, error)
+	SetLadoSetupRepoSplitTask(ctx context.Context, id domain.LadoSetupRepoSplitID, taskID domain.LadoTaskID, at time.Time) error
+	SetLadoSetupRepoSplitRevertTask(ctx context.Context, id domain.LadoSetupRepoSplitID, taskID domain.LadoTaskID, at time.Time) error
+	SetLadoSetupRepoSplitError(ctx context.Context, id domain.LadoSetupRepoSplitID, message string, at time.Time) error
+	SetLadoSetupRepoSplitEntryConnector(ctx context.Context, id domain.LadoSetupRepoSplitID, position int, connectorID string) error
+	SkipLadoSetupRepoSplitEntry(ctx context.Context, id domain.LadoSetupRepoSplitID, position int, reason domain.LadoSetupRepoSplitReason, event domain.LadoAuditEvent) error
+	ActivateLadoSetupRepoSplit(ctx context.Context, id domain.LadoSetupRepoSplitID, at time.Time, items []domain.LadoSetupItemWithVersion, entries []domain.LadoSetupRepoSplitEntry, event domain.LadoAuditEvent) error
+	AbandonLadoSetupRepoSplit(ctx context.Context, id domain.LadoSetupRepoSplitID, reason domain.LadoSetupRepoSplitAbandonReason, at time.Time, event domain.LadoAuditEvent) error
+	BeginLadoSetupRepoSplitRevert(ctx context.Context, id domain.LadoSetupRepoSplitID, at time.Time, event domain.LadoAuditEvent, proof *domain.LadoPresenceProof) error
+	CancelLadoSetupRepoSplitRevert(ctx context.Context, id domain.LadoSetupRepoSplitID, at time.Time, event domain.LadoAuditEvent) error
+	CompleteLadoSetupRepoSplitRevert(ctx context.Context, id domain.LadoSetupRepoSplitID, at time.Time, event domain.LadoAuditEvent) error
+}
+
+// SplitTasks creates the LADO tasks of repository harness splits (issue
+// #119): the cleanup task whose PR removes the moved entries from the
+// repository, and the revert task whose PR puts them back. The daemon
+// adapts the LADO task service to it.
+type SplitTasks interface {
+	// SetupSplitReady checks that the project is in LADO mode with a
+	// connected repository. It returns the API errors LADO_MODE_OFF and
+	// LADO_REPOSITORY_NOT_CONNECTED, or nil.
+	SetupSplitReady(ctx context.Context, project domain.ProjectID) error
+	// CreateSetupSplitTask creates the task and requests its plan. A task
+	// whose issue or link LADO could not confirm comes back with its id and
+	// the error (LADO_ISSUE_CREATE_UNCONFIRMED, LADO_TASK_LINK_FAILED); any
+	// other failure has no id.
+	CreateSetupSplitTask(ctx context.Context, req SplitTaskRequest) (domain.LadoTaskID, error)
+}
+
+// SplitTaskKind is which task of a split SplitTasks creates.
+type SplitTaskKind string
+
+// Split task kinds.
+const (
+	SplitTaskCleanup SplitTaskKind = "cleanup"
+	SplitTaskRevert  SplitTaskKind = "revert"
+)
+
+// SplitTaskRequest is what a split's task is about. It never holds the
+// moved content: the issue names paths, keys and hashes only.
+type SplitTaskRequest struct {
+	Kind  SplitTaskKind
+	Split domain.LadoSetupRepoSplit
+	// Entries are the moved entries: all of them for a cleanup, the active
+	// ones for a revert.
+	Entries []SplitTaskEntry
+}
+
+// SplitTaskEntry is one entry a split task removes or puts back.
+type SplitTaskEntry struct {
+	Target            domain.LadoSetupRepoSplitTarget
+	Tool              domain.LadoSetupTool
+	Kind              domain.LadoSetupKind
+	Name              string
+	RepoPath          string
+	Key               string
+	OriginalSHA256    string
+	InstructionTarget domain.LadoSetupInstructionTarget
+	ConnectorKey      string
+	// A revert entry that changed in LADO since the move has Changed set,
+	// with the version it has now, the sha256 of its current content and the
+	// local file (0600, on this computer) that holds that content. One that
+	// did not change goes back as git show <base commit>:<RepoPath> has it.
+	Version       int
+	Changed       bool
+	CurrentSHA256 string
+	LocalPath     string
+}
+
+// ProjectInstructions reads and writes a project's instructions, the
+// agentRules and orchestratorRules a split's moved instruction files become
+// blocks of. The daemon adapts project.Service (SetInstructions) to it. A
+// nil field of SetProjectRules keeps that field.
+type ProjectInstructions interface {
+	ProjectRules(ctx context.Context, project domain.ProjectID) (agentRules, orchestratorRules string, err error)
+	SetProjectRules(ctx context.Context, project domain.ProjectID, agentRules, orchestratorRules *string) error
+}
+
+// ProjectConnectors checks, lists, creates and deletes AO connectors, which
+// a split's moved .mcp.json servers become. *connectors.Service implements
+// it: LadoValidate returns connectors.ErrLadoConnectorUnsupported and
+// ErrLadoConnectorKeyTaken.
+type ProjectConnectors interface {
+	LadoValidate(ctx context.Context, in connectors.Input) (string, error)
+	List(ctx context.Context) ([]connectors.Connector, error)
+	Create(ctx context.Context, in connectors.Input) (connectors.Connector, error)
+	Delete(ctx context.Context, ref string) error
+}
+
+// repoSplitPorts are the ports of repository harness splits.
+type repoSplitPorts struct {
+	tasks        SplitTasks
+	instructions ProjectInstructions
+	connectors   ProjectConnectors
+}
+
+func (p repoSplitPorts) ready() bool {
+	return p.tasks != nil && p.instructions != nil && p.connectors != nil
 }
 
 // Policy finds what a setup change reaches: the LADO projects whose rules
@@ -152,6 +257,9 @@ type Service struct {
 	last *Inventory
 	// policy finds what a change reaches; nil until SetPolicy.
 	policy Policy
+	// split are the ports of repository harness splits; unset until
+	// SetRepoSplitPorts.
+	split repoSplitPorts
 
 	// homesMu guards homesPrepared, when each session's config home was last
 	// prepared, which keeps CleanupHomes off a home a launch is using.
@@ -192,6 +300,24 @@ func (s *Service) SetPolicy(p Policy) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.policy = p
+}
+
+// SetRepoSplitPorts gives the service what repository harness splits (issue
+// #119) need besides the store: the LADO task service that creates their
+// tasks, the project instructions their instruction files go to, and the
+// connectors their servers become. The daemon sets them once those services
+// exist. Until then a split can be previewed and viewed, and approving one
+// is refused with LADO_SETUP_SPLIT_UNAVAILABLE.
+func (s *Service) SetRepoSplitPorts(tasks SplitTasks, instructions ProjectInstructions, conns ProjectConnectors) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.split = repoSplitPorts{tasks: tasks, instructions: instructions, connectors: conns}
+}
+
+func (s *Service) splitPorts() repoSplitPorts {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.split
 }
 
 // fileOps remove and replace originals. Tests stand in for them to fail the
