@@ -155,7 +155,7 @@ func (s *Service) Item(ctx context.Context, id domain.LadoSetupItemID) (ItemView
 	}
 	view := ItemView{Item: it, Versions: make([]VersionView, 0, len(versions)), Warnings: []string{}}
 	if it.Live() {
-		view.ManagedPath = managedPath(s.deps.StateDir, it.Tool, it.Kind, it.Name)
+		view.ManagedPath = managedPath(s.deps.StateDir, it)
 	}
 	for _, v := range versions {
 		content, err := s.versionView(it, v)
