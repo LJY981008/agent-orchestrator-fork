@@ -95,12 +95,13 @@ func hasItem(record domain.LadoVerification, kind domain.LadoVerifyKind) bool {
 	return false
 }
 
-// A session without an enforce check gets no completion item: its record,
-// and so its hash, is what it was before #122, whether it has observe
-// checks or none, and even when the mode is enforce now (a run started
-// before the switch only has observe checks).
+// A session that is not enforced and has no enforce check gets no
+// completion item: its record, and so its hash, is what it was before
+// #122, whether it has observe checks or none, even when the mode is
+// enforce now (the run started before the switch).
 func TestCompletionNoItemWithoutAnEnforceCheck(t *testing.T) {
 	f, cs := newCompletionFixture(t)
+	cs.setMode(domain.LadoCompletionEnforce, t0.Add(time.Hour))
 	exec := f.add("1", verifyHead1)
 	f.tick()
 	before := f.record(exec.SessionID, verifyHead1)
@@ -119,6 +120,54 @@ func TestCompletionNoItemWithoutAnEnforceCheck(t *testing.T) {
 	preview := f.preview(exec)
 	if _, err := f.approve(exec, preview.SHA256, preview.Confirm, "nonce-observe"); err != nil {
 		t.Fatalf("approval of an observed run = %v", err)
+	}
+}
+
+// An enforced run waits as completion_pending before it has a check: the
+// worker has not reported done yet, or the judge loop has not recorded the
+// check of its done. Its integration approval is refused until a check
+// passes (review of PR #183).
+func TestCompletionEnforcedRunWithoutACheckWaits(t *testing.T) {
+	f, cs := newCompletionFixture(t)
+	exec := f.add("1", verifyHead1)
+	f.tick()
+	item := verifyItemOf(t, f.record(exec.SessionID, verifyHead1), domain.LadoVerifyCompletion)
+	if item.Outcome != domain.LadoVerifyWait || item.Code != domain.LadoCodeCompletionPending {
+		t.Fatalf("item = %s %q, want wait completion_pending", item.Outcome, item.Code)
+	}
+	preview := f.preview(exec)
+	_, err := f.approve(exec, preview.SHA256, preview.Confirm, "nonce-pending")
+	requireAPIError(t, err, apierr.KindConflict, "LADO_INTEGRATION_NOT_READY")
+	if f.store.approvalCount() != 0 {
+		t.Fatalf("an enforced run without a passing check was approved")
+	}
+
+	cs.check(exec.SessionID, domain.LadoCompletionEnforce, domain.LadoCompletionComplete, verifyHead1)
+	f.tick()
+	if item := verifyItemOf(t, f.record(exec.SessionID, verifyHead1), domain.LadoVerifyCompletion); item.Outcome != domain.LadoVerifyPass {
+		t.Fatalf("item after a passing check = %s %q, want pass", item.Outcome, item.Code)
+	}
+	preview = f.preview(exec)
+	if _, err := f.approve(exec, preview.SHA256, preview.Confirm, "nonce-passed"); err != nil {
+		t.Fatalf("approval after a passing check = %v", err)
+	}
+}
+
+// LADO only observes a multi-repository run: one with several PRs gets no
+// completion item under enforce, and neither does a run whose checks the
+// judge loop recorded as observe (it found the worker's folder in several
+// repositories). Either would otherwise wait as completion_pending for an
+// enforce check that never comes.
+func TestCompletionNoItemForAnObservedMultiRepositoryRun(t *testing.T) {
+	f, cs := newCompletionFixture(t)
+	exec := domain.LadoExecution{SessionID: "lado-multi", Role: domain.LadoRoleSingle, StartedAt: t0, PRRepos: []string{"back", "front"}}
+	if item, ok := f.svc.completionItem(f.ctx, headInputs{exec: exec}); ok {
+		t.Fatalf("a run with several PRs has a completion item: %+v", item)
+	}
+	exec.PRRepos = nil
+	cs.check(exec.SessionID, domain.LadoCompletionObserve, domain.LadoCompletionIncomplete, verifyHead1)
+	if item, ok := f.svc.completionItem(f.ctx, headInputs{exec: exec}); ok {
+		t.Fatalf("a run the judge loop observed has a completion item: %+v", item)
 	}
 }
 

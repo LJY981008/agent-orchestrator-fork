@@ -2,15 +2,19 @@ package ladoverify
 
 // LADO fork: the completion verification item (#122,
 // docs/LJY-PRD/adr/0023-completion-check.md). A single or integration
-// execution whose session has an enforce completion check gets the optional
-// completion item after db_changes: it follows the enforce gate
-// (domain.LadoCompletionGateOf), so the integration approval waits until a
-// check of the newest done passes on a head the PR holds, and an escalated
-// check fails the item for a human. A session with only observe checks, a
-// run started before enforce and a multi-repository run never get an enforce
-// check, so their records keep the items and the hash they had before. When
-// the run is no longer enforced, the gate releases it: a passing item stays
-// the same pass, anything else passes as completion_released.
+// execution that is enforced now, or whose session has an enforce completion
+// check, gets the optional completion item after db_changes: it follows the
+// enforce gate (domain.LadoCompletionGateOf), so the integration approval
+// waits until a check of the newest done passes on a head the PR holds —
+// as completion_pending while the worker has not reported done or the judge
+// loop has not recorded the check yet — and an escalated check fails the
+// item for a human. A run started before enforce, an observe run and a
+// multi-repository run are not enforced and never get an enforce check, so
+// their records keep the items and the hash they had before; so does a run
+// whose checks the judge loop recorded as observe (it read a worker folder
+// in several repositories). When the run is no longer enforced, the gate
+// releases it: a passing item stays the same pass, anything else passes as
+// completion_released.
 //
 // The item is never a fix request (fixable): the judge loop tells the worker
 // what is missing.
@@ -33,8 +37,8 @@ type CompletionStore interface {
 
 // completionItem computes the head's completion item, false for an
 // execution that gets none: no store of checks, a role LADO does not judge
-// here, or a session without an enforce check. An input it cannot read
-// makes the item wait as verifying.
+// here, or a session that is not enforced and has no enforce check. An
+// input it cannot read makes the item wait as verifying.
 func (s *Service) completionItem(ctx context.Context, in headInputs) (domain.LadoVerifyItem, bool) {
 	cs, ok := s.deps.Store.(CompletionStore)
 	if !ok || (in.exec.Role != domain.LadoRoleSingle && in.exec.Role != domain.LadoRoleIntegration) {
@@ -42,25 +46,27 @@ func (s *Service) completionItem(ctx context.Context, in headInputs) (domain.Lad
 	}
 	checks, err := cs.LadoCompletionChecksBySession(ctx, in.exec.SessionID)
 	if err != nil {
-		s.deps.Log.Warn("LADO could not read the completion checks; the record keeps no completion item", "session", in.exec.SessionID, "err", err)
-		return domain.LadoVerifyItem{}, false
-	}
-	if !slices.ContainsFunc(checks, func(c domain.LadoCompletionCheck) bool { return c.Mode == domain.LadoCompletionEnforce }) {
-		return domain.LadoVerifyItem{}, false
+		s.deps.Log.Warn("LADO could not read the completion checks; the completion item waits", "session", in.exec.SessionID, "err", err)
+		return verifyingItem(domain.LadoVerifyCompletion), true
 	}
 	settings, err := cs.LadoCompletionSettings(ctx)
 	if err != nil {
 		s.deps.Log.Warn("LADO could not read the completion settings; the completion item waits", "session", in.exec.SessionID, "err", err)
 		return verifyingItem(domain.LadoVerifyCompletion), true
 	}
+	hadEnforce := slices.ContainsFunc(checks, func(c domain.LadoCompletionCheck) bool { return c.Mode == domain.LadoCompletionEnforce })
+	// A run with several PRs is a multi-repository run (#64), which LADO
+	// only observes. A run with checks but none of them enforce is one the
+	// judge loop found in several repositories: it is not held either.
+	enforced := domain.LadoCompletionEnforced(settings, in.exec, severalPRs(in.exec)) && (hadEnforce || len(checks) == 0)
+	if !enforced && !hadEnforce {
+		return domain.LadoVerifyItem{}, false
+	}
 	done, _, err := cs.LatestLadoDoneReport(ctx, in.exec.SessionID)
 	if err != nil {
 		s.deps.Log.Warn("LADO could not read the worker's done report; the completion item waits", "session", in.exec.SessionID, "err", err)
 		return verifyingItem(domain.LadoVerifyCompletion), true
 	}
-	// An enforce check is never a multi-repository run's (#64), so the
-	// session is enforced by the mode and its start alone.
-	enforced := domain.LadoCompletionEnforced(settings, in.exec, false)
 	gate := domain.LadoCompletionGateOf(checks, done, enforced, func(heads map[string]string) bool {
 		return s.completionHeadHeld(ctx, in, heads)
 	})
