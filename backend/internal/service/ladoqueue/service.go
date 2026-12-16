@@ -258,6 +258,11 @@ type Service struct {
 	// resolveRecheck is, by execution, when the resolver looks at its PR's
 	// branches again after a look that found nothing to do yet.
 	resolveRecheck map[domain.SessionID]time.Time
+	// staleNudged are the passing completion checks of parts whose branch
+	// moved past the judged tip and whose worker LADO already asked to
+	// report done again (#122, completion.go). It starts again empty when
+	// the daemon does, which asks once more.
+	staleNudged map[domain.LadoCompletionCheckID]bool
 }
 
 // New returns a Service.

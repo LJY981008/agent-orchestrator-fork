@@ -10,7 +10,9 @@ package ladoqueue
 // An enforced part (domain.LadoCompletionEnforced, with Parts on) merges
 // only once its gate passes, and only the tip the passing check recorded:
 // until then its worker keeps running and the part waits as
-// completion_check, or completion_escalated once its checks escalated. A
+// completion_check, or completion_escalated once its checks escalated. When
+// the branch moved past the tip a passing check judged, LADO asks the
+// worker once to report done again, and an ended worker fails the attempt. A
 // part that is not enforced records its check and merges at once, as
 // before. Lowering the mode, or turning Parts off, releases a held part.
 // Every worker prompt of a judged role carries the conditions and what the
@@ -155,10 +157,47 @@ func (s *Service) partCompletion(ctx context.Context, r *partRun, i int) (partGa
 		g.reason = domain.LadoWaitingCompletionEscalated
 	}
 	ended := !known || exec.SessionTerminated
-	if ended && gate.Code == domain.LadoCodeCompletionIncomplete {
+	switch {
+	case ended && gate.Code == domain.LadoCodeCompletionIncomplete:
 		g.failed = "the part's worker ended while its completion check found conditions missing"
+	case ended && gate.Code == domain.LadoCodeCompletionStale:
+		g.failed = "the part's worker ended after its branch moved past the tip its passing completion check judged"
+	case gate.Code == domain.LadoCodeCompletionStale:
+		// No new check comes without a new done report: ask the worker for
+		// one at its current tip.
+		s.nudgeStalePart(ctx, r, part, gate.Check)
 	}
 	return g, nil
+}
+
+// nudgeStalePart asks a held part's worker, once for each check, to report
+// done again: its check passed, but its branch moved past the tip the check
+// judged, and LADO merges only a judged tip. The new done report gets a new
+// check of the current tip.
+func (s *Service) nudgeStalePart(ctx context.Context, r *partRun, part domain.LadoTaskPart, check domain.LadoCompletionCheck) {
+	if s.deps.Sender == nil || check.ID == "" {
+		return
+	}
+	s.mu.Lock()
+	sent := s.staleNudged[check.ID]
+	s.mu.Unlock()
+	if sent {
+		return
+	}
+	message := fmt.Sprintf("LADO's completion check %s passed your done report, but your branch has moved since the tip it judged, "+
+		"and LADO merges only a tip its completion check judged. Commit every change, then report done again with `ao report --done` "+
+		"so LADO judges your branch's current tip.", check.ID)
+	if err := s.deps.Sender.Send(ctx, part.SessionID, message); err != nil {
+		s.deps.Log.Warn("LADO could not ask a part's worker to report done again after its branch moved", "task", r.task.ID, "part", part.PartID, "check", check.ID, "err", err)
+		return
+	}
+	s.mu.Lock()
+	if s.staleNudged == nil {
+		s.staleNudged = map[domain.LadoCompletionCheckID]bool{}
+	}
+	s.staleNudged[check.ID] = true
+	s.mu.Unlock()
+	s.deps.Log.Info("LADO asked a part's worker to report done again: its branch moved past the judged tip", "task", r.task.ID, "part", part.PartID, "check", check.ID)
 }
 
 // recordPartCheck makes the check of a part's done report when it has none:

@@ -141,6 +141,8 @@ func TestCompletionPartsOffMergesWithoutACheck(t *testing.T) {
 // merges the tip the check read. A tip that moved after the check holds it.
 func TestCompletionEnforcedPartMergesOnlyTheCheckedHeadAfterItPasses(t *testing.T) {
 	pf := newPartsFixture(t)
+	sender := &fakeSender{}
+	pf.svc.deps.Sender = sender
 	pf.setCompletion(t, domain.LadoCompletionEnforce, true, t0.Add(-time.Hour))
 	pf.tick(t, t0)
 	a := pf.parts(t, storeEntry)["a"]
@@ -173,6 +175,13 @@ func TestCompletionEnforcedPartMergesOnlyTheCheckedHeadAfterItPasses(t *testing.
 	if got := pf.parts(t, storeEntry)["a"]; got.State != domain.LadoPartRunning || got.WaitingReason != domain.LadoWaitingCompletionCheck ||
 		pf.branch(t, integration) != pf.main {
 		t.Fatalf("part a = %+v, integration %s; want it held while its tip %s is not the checked %s", got, pf.branch(t, integration), moved, tip)
+	}
+	// No new check comes without a new done: LADO asks the worker for one,
+	// once (review of PR #183).
+	pf.tick(t, t0.Add(2*time.Minute+30*time.Second))
+	if sent := sender.messages(); len(sent) != 1 || !strings.HasPrefix(sent[0], string(a.SessionID)+": ") ||
+		!strings.Contains(sent[0], string(checks[0].ID)) || !strings.Contains(sent[0], "ao report --done") {
+		t.Fatalf("messages = %q, want one asking the worker to report done again", sent)
 	}
 
 	// A new done is checked again; once that check passes, the part merges.
@@ -214,6 +223,31 @@ func TestCompletionIncompletePartWaitsAndFailsWhenItsWorkerEnds(t *testing.T) {
 	if got := pf.parts(t, storeEntry)["a"]; got.Attempts != 2 || got.SessionID == a.SessionID ||
 		!strings.Contains(got.Error, "completion check found conditions missing") {
 		t.Fatalf("part a = %+v, want a new attempt after its worker ended incomplete", got)
+	}
+}
+
+// A part whose check passed while its branch moved on, and whose worker
+// ended without a new done, fails its attempt instead of waiting forever
+// (review of PR #183).
+func TestCompletionStalePartFailsWhenItsWorkerEnds(t *testing.T) {
+	pf := newPartsFixture(t)
+	pf.setCompletion(t, domain.LadoCompletionEnforce, true, t0.Add(-time.Hour))
+	pf.tick(t, t0)
+	a := pf.parts(t, storeEntry)["a"]
+	pf.commitParts(t, "a")
+	pf.reportDone(t, a.SessionID, "done")
+	pf.tick(t, t0.Add(time.Minute))
+	pf.judge(t, pf.checks(t, a.SessionID)[0], domain.LadoCompletionComplete, "")
+	commitOn(t, pf.repo, a.Branch, map[string]string{"svc/late.go": "package svc\n"})
+	pf.tick(t, t0.Add(2*time.Minute))
+	if got := pf.parts(t, storeEntry)["a"]; got.State != domain.LadoPartRunning || got.WaitingReason != domain.LadoWaitingCompletionCheck {
+		t.Fatalf("part a = %+v, want it held while its tip is not the checked one", got)
+	}
+	endStoreSession(t, pf.storeFixture, a.SessionID)
+	pf.tick(t, t0.Add(3*time.Minute))
+	if got := pf.parts(t, storeEntry)["a"]; got.Attempts != 2 || got.SessionID == a.SessionID ||
+		!strings.Contains(got.Error, "moved past the tip its passing completion check judged") {
+		t.Fatalf("part a = %+v, want a new attempt after its worker ended with a stale check", got)
 	}
 }
 
