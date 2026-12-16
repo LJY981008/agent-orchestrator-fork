@@ -473,7 +473,9 @@ func TestLadoMigrateCreatesSetupTables(t *testing.T) {
 		columns []string
 	}{
 		{"lado_setup_adoptions", []string{"id", "created_at", "actor", "os", "plan_sha256", "manifest_sha256", "state", "error_message", "restored_at", "restore_report"}},
-		{"lado_setup_items", []string{"id", "tool", "kind", "name", "origin_path", "adoption_id", "created_at", "deleted_at", "restored_at"}},
+		{"lado_setup_items", []string{"id", "tool", "kind", "name", "origin_path", "adoption_id", "created_at", "deleted_at", "restored_at",
+			// 0032 adds the last one.
+			"project_id"}},
 		{"lado_setup_item_versions", []string{"id", "item_id", "version", "content_kind", "sha256", "size_bytes", "executable", "actor", "created_at"}},
 		{"lado_setup_bindings", []string{"item_id", "scope", "scope_id", "state", "updated_at"}},
 		{"lado_conflict_acceptances", []string{"id", "code", "item_id", "detail", "content_sha256", "scope", "scope_id", "actor", "created_at", "revoked_at"}},
