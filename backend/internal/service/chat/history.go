@@ -174,6 +174,9 @@ func (s *Service) EditMessage(
 	turnID string,
 	msg ports.ChatUserMessage,
 ) (EditMessageResult, error) {
+	if err := s.authorizeLadoMessage(ctx, id, msg); err != nil { // LADO fork (#143)
+		return EditMessageResult{}, err
+	}
 	requestJSON, err := encodeEditDeliveryRequest(turnID, msg)
 	if err != nil {
 		return EditMessageResult{}, err

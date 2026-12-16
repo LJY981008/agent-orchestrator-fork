@@ -303,6 +303,7 @@ import { keepDaemonAlive, shouldLinkOnAttach } from "./main/daemon-owner";
 import { createLadoDesktop, registerLadoDesktopIpc } from "./main/lado-desktop";
 // LADO fork: plan approvals confirmed and signed here (ADR 0002).
 import { registerLadoPresenceIpc } from "./main/lado-presence";
+import { installLadoDesktopOrigin } from "./main/lado-desktop-origin";
 import { planDaemonScope, raiseOomScoreAdj, type DaemonScopePlan } from "./main/linux-daemon-scope";
 import { createLifecycleLog, linuxProcessContext, markRunStarted, observeUnhandledRejections, type LifecycleRecord } from "./main/lifecycle-log";
 import { planDaemonAutoRestart, daemonExitWasUngraceful } from "./main/daemon-auto-restart";
@@ -1503,6 +1504,9 @@ async function createWindowInternal(): Promise<void> {
 			() => callback({ cancel: true }),
 		);
 	});
+	// LADO fork (#143): sign the app's own requests to the daemon, so a
+	// person's input to a LADO worker can be told from other local processes'.
+	installLadoDesktopOrigin({ webContents: shellWebContents, token: () => browserRuntimeToken, daemonPort: () => (daemonStatus.state === "ready" ? daemonStatus.port : null) });
 
 	shellWebContents.on("will-prevent-unload", (event) => {
 		if (

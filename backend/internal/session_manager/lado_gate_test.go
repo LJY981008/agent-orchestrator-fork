@@ -12,6 +12,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladogate"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopresence"
 )
 
 // recordingWorkGate records what the session manager asks the LADO gate and
@@ -230,6 +231,47 @@ func TestLadoRelayLabelPassesTheGateOnlyWithoutASenderSession(t *testing.T) {
 	}
 	if len(msg.msgs) != 1 || !strings.Contains(msg.msgs[0], "후속 2건을 이어서 하세요.") {
 		t.Fatalf("delivered %q, want the relayed instruction", msg.msgs)
+	}
+}
+
+// ladoAuditSink takes the gate's audit events.
+type ladoAuditSink struct{ events []domain.LadoAuditEvent }
+
+func (s *ladoAuditSink) AppendLadoAuditEvent(_ context.Context, ev domain.LadoAuditEvent) (domain.LadoAuditEvent, error) {
+	s.events = append(s.events, ev)
+	return ev, nil
+}
+
+// The /send route's userAuthored message (#143): with LADO's real gate and
+// its human input rule on, a person's message to a LADO worker is delivered
+// only with the desktop app's origin proof on the request's context.
+func TestUserAuthoredSendToALadoWorkerNeedsTheDesktopApp(t *testing.T) {
+	st := newFakeStore()
+	st.sessions["mer-1"] = pastStartupGate(domain.SessionRecord{ID: "mer-1", ProjectID: "mer", Kind: domain.KindWorker, Harness: "claude-code"})
+	msg := &fakeMessenger{}
+	m := newSendTestManager(t, fakeAgent{}, msg, st)
+	gate := ladogate.New(ladoModeOn{}, st, nil, nil, nil)
+	audit := &ladoAuditSink{}
+	gate.SetHumanInput(audit)
+	m.SetWorkGate(gate)
+	person := ports.MessageDeliveryOptions{AuthoredByUser: true}
+
+	missing := ladopresence.WithDesktop(ctx, ladopresence.DesktopOrigin{Reason: ladopresence.DesktopMissing, DirectSession: "mer-1"})
+	err := m.SendWithOptions(missing, "mer-1", "make it blue", nil, person)
+	var apiErr *apierr.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != domain.LadoHumanInputRequiresApp {
+		t.Fatalf("send without the proof = %v, want %s", err, domain.LadoHumanInputRequiresApp)
+	}
+	if len(msg.msgs) != 0 || len(audit.events) != 1 || audit.events[0].Action != domain.LadoHumanInputAuditRefused {
+		t.Fatalf("delivered %q, audited %+v; want nothing delivered and one refusal", msg.msgs, audit.events)
+	}
+
+	verified := ladopresence.WithDesktop(ctx, ladopresence.DesktopOrigin{Verified: true, DirectSession: "mer-1"})
+	if err := m.SendWithOptions(verified, "mer-1", "make it blue", nil, person); err != nil {
+		t.Fatalf("send with the proof = %v", err)
+	}
+	if len(msg.msgs) != 1 || len(audit.events) != 1 {
+		t.Fatalf("delivered %q, audited %d; want the message and no new audit", msg.msgs, len(audit.events))
 	}
 }
 
