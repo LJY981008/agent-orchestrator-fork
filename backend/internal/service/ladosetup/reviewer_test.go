@@ -102,3 +102,62 @@ func TestReviewerSectionUsesPinnedInstructions(t *testing.T) {
 		t.Fatalf("Codex reviewer with AGENTS.md off for the project got %q, want no section", got)
 	}
 }
+
+// TestReviewerSectionCarriesMovedRules is issue #119: the blocks a
+// repository harness split moved into the worker project's agentRules reach
+// AO's reviewer on either tool, after the files LADO manages and also while
+// it manages none. The project's own text and its orchestrator blocks stay
+// out, as does any block for a worker of another project.
+func TestReviewerSectionCarriesMovedRules(t *testing.T) {
+	f := newAdoption(t)
+	rules, _, err := domain.LadoRepoSplitAppendInstructionBlock("Run make check first.\n", "split-1", "CLAUDE.md", "# Workflow\n\nPlan before coding.\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, _, err = domain.LadoRepoSplitAppendInstructionBlock(rules, "split-1", "AGENTS.md", "Use small commits.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	orchestrator, _, err := domain.LadoRepoSplitAppendInstructionBlock("", "split-1", "ORCH.md", "Orchestrator only.\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.deps.Projects = fakeProjects{
+		{ID: "p", Config: domain.ProjectConfig{AgentRules: rules, OrchestratorRules: orchestrator}},
+		{ID: "q", Config: domain.ProjectConfig{AgentRules: "Plain rules.\n"}},
+	}
+	// The workers are live, which would hold an adoption back, so only the
+	// services that read reviewer sections list them.
+	reviewers := func() *Service {
+		deps := f.deps
+		deps.Sessions = fakeSessions{
+			{ID: "worker", ProjectID: "p", Harness: domain.HarnessClaudeCode},
+			{ID: "elsewhere", ProjectID: "q", Harness: domain.HarnessClaudeCode},
+			{ID: "loose", Harness: domain.HarnessClaudeCode},
+		}
+		return New(deps)
+	}
+	moved := reviewerMovedRulesHeading + "\n\n" +
+		"<!-- lado:repo-split split-1 CLAUDE.md begin -->\n# Workflow\n\nPlan before coding.\n<!-- lado:repo-split split-1 CLAUDE.md end -->\n\n" +
+		"<!-- lado:repo-split split-1 AGENTS.md begin -->\nUse small commits.\n<!-- lado:repo-split split-1 AGENTS.md end -->"
+	want := wantReviewerSection() + "\n\n" + moved
+	svc := reviewers()
+	for _, harness := range []domain.AgentHarness{domain.HarnessClaudeCode, domain.HarnessCodex} {
+		if got := reviewerSection(t, svc, "worker", harness); got != want {
+			t.Fatalf("%s reviewer before any adoption got\n%q\nwant the moved blocks\n%q", harness, got, want)
+		}
+		for _, worker := range []domain.SessionID{"elsewhere", "loose"} {
+			if got := reviewerSection(t, svc, worker, harness); got != "" {
+				t.Fatalf("%s reviewer of %s got %q, want no section", harness, worker, got)
+			}
+		}
+	}
+	if got := reviewerSection(t, svc, "worker", domain.HarnessOpenCode); got != "" {
+		t.Fatalf("OpenCode reviewer got %q, want no section", got)
+	}
+
+	f.mustAdopt(f.service(), claudeMove(domain.LadoSetupKindInstructions, "CLAUDE.md"))
+	if got, want := reviewerSection(t, reviewers(), "worker", domain.HarnessClaudeCode), wantReviewerSection("CLAUDE.md", "# me")+"\n\n"+moved; got != want {
+		t.Fatalf("Claude Code reviewer after the adoption got\n%q\nwant the file, then the moved blocks\n%q", got, want)
+	}
+}

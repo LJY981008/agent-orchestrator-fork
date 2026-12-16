@@ -3866,6 +3866,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/projects/{projectId}/setup/repo-split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Classify a project's repository harness at the tip of its remote default branch: what stays in the repository, what moves to LADO and what needs a decision, with the project's splits (issue #119) */
+        get: operations["previewLadoSetupRepoSplit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/setup/repo-splits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a repository harness split with dryRun, or approve the previewed plan with a human-presence proof: the split waits for its cleanup task's pull request to merge before LADO delivers what moved */
+        post: operations["approveLadoSetupRepoSplit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/projects/{projectId}/stage-agents": {
         parameters: {
             query?: never;
@@ -4347,6 +4381,57 @@ export interface paths {
         put?: never;
         /** Keep a managed copy's drift as a new version or revert the copy; keeping code or wider access needs a human-presence proof */
         post: operations["resolveLadoSetupDrift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/setup/repo-splits/{splitId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a repository harness split with its tasks, its entries and their moved content */
+        get: operations["getLadoSetupRepoSplit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/setup/repo-splits/{splitId}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Abandon a split still waiting for a cleanup task it never got; nothing was created, so it needs no confirmation */
+        post: operations["discardLadoSetupRepoSplit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/setup/repo-splits/{splitId}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview putting an active split back in the repository with dryRun, or start it with a human-presence proof: a revert task's pull request writes the entries back, and its merge removes what moved */
+        post: operations["revertLadoSetupRepoSplit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15432,7 +15517,7 @@ export interface components {
             name: string;
             /** @description Absolute path, with #<key> after the file for a key. Entries of one name can share it, so the app keys its list by path. */
             path: string;
-            /** @description The project of an entry found in a project; empty for the others. */
+            /** @description The project of an entry found in a project, and the owner of a managed project item (issue #119); empty for the others, a managed Global item included. */
             projectId: string;
             /** @description Why the entry is not adoptable, a stable code the app translates; empty for managed and adoptable entries. */
             reason: string;
@@ -15505,6 +15590,8 @@ export interface components {
             name: string;
             /** @description Where adoption found the item; empty for an item made in LADO. */
             originPath: string;
+            /** @description The project that owns the item (issue #119); empty for a Global item. A project's item reaches only that project's sessions. */
+            projectId: string;
             /** Format: date-time */
             restoredAt?: null | string;
             /** @enum {string} */
@@ -15595,6 +15682,230 @@ export interface components {
             id: string;
             name: string;
             path: string;
+        };
+        LadoSetupRepoSplitApproveResponse: {
+            /** @description False for a dry run, which changes nothing. */
+            applied: boolean;
+            /** @description The entries chosen to move that cannot (LADO_SETUP_SPLIT_NOT_MOVABLE). */
+            conflicts: components["schemas"]["LadoSetupRepoSplitConflictResponse"][];
+            connectors: components["schemas"]["LadoSetupRepoSplitConnectorResponse"][];
+            /** @description The files and folders the cleanup removes. */
+            deletePaths: string[];
+            /** @description The keys and servers the cleanup removes from a file. */
+            editKeys: components["schemas"]["LadoSetupRepoSplitKeyEditResponse"][];
+            instructions: components["schemas"]["LadoSetupRepoSplitInstructionResponse"][];
+            /** @description How many entries become project items. */
+            items: number;
+            /** @description How many entries stay in the repository. */
+            kept: number;
+            ladoMode: boolean;
+            os: string;
+            osVerified: boolean;
+            /** @description The project has a split pending_merge or reverting, which refuses an approval with LADO_SETUP_SPLIT_PENDING. */
+            pending: boolean;
+            /** @description The hash the desktop app's confirmation signs (presence action setup.repo_split). */
+            planSha256: string;
+            repositoryConnected: boolean;
+            /** @description The split an approval recorded; omitted for a dry run. */
+            split?: components["schemas"]["LadoSetupRepoSplitResponse"];
+            /** @description What went wrong after the split was recorded, such as LADO_ISSUE_CREATE_UNCONFIRMED for a cleanup task whose issue LADO could not confirm. */
+            taskWarnings: string[];
+            warnings: components["schemas"]["LadoSetupRepoSplitWarningResponse"][];
+        };
+        LadoSetupRepoSplitChoiceRequest: {
+            /** @enum {string} */
+            action: "move" | "keep";
+            /**
+             * @description Where a moved instruction file goes; both when left out.
+             * @enum {string}
+             */
+            instructionTarget?: "worker" | "orchestrator" | "both";
+            /** @enum {string} */
+            kind: "instructions" | "setting" | "skill" | "agent" | "command" | "output_style" | "hook_script" | "mcp_server";
+            name: string;
+            /** @enum {string} */
+            tool: "claude-code" | "codex";
+        };
+        LadoSetupRepoSplitConflictResponse: {
+            /** @description An API error code, such as LADO_SETUP_SPLIT_NOT_MOVABLE. */
+            code: string;
+            /** @description The entry and its reason. */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        LadoSetupRepoSplitConnectorResponse: {
+            key: string;
+            name: string;
+        };
+        LadoSetupRepoSplitDiscardResponse: {
+            split: components["schemas"]["LadoSetupRepoSplitResponse"];
+        };
+        LadoSetupRepoSplitEntryResponse: {
+            /** @description The connector key a server would get; empty for other targets. */
+            connectorKey: string;
+            /** @description The settings key or server name in repoPath; empty for a whole file or folder. */
+            key: string;
+            /** @enum {string} */
+            kind: "instructions" | "setting" | "skill" | "agent" | "command" | "output_style" | "hook_script" | "mcp_server";
+            /** @description False when the entry cannot move; reason says why. Choosing it to move is refused with LADO_SETUP_SPLIT_NOT_MOVABLE. */
+            movable: boolean;
+            /** @description The item's name for an item target (the settings key, the skill folder, the path under agents/ or commands/), the repository path of an instruction file and of a .codex or .agents entry, and the server's name. */
+            name: string;
+            /** @enum {string} */
+            proposal: "move" | "keep" | "decide";
+            /** @description Why the entry has its proposal or cannot move, a stable code the app translates. */
+            reason: string;
+            /** @description The file or folder in the repository, relative to its root with slashes. */
+            repoPath: string;
+            /** @description The entry as the repository holds it at the base commit: the file's bytes, the key's JSON value as written, or the folder's manifest. */
+            sha256: string;
+            /** Format: int64 */
+            size: number;
+            /**
+             * @description Where the entry moves: a LADO item of the project, a block of the project's instructions, or a project connector.
+             * @enum {string}
+             */
+            target: "item" | "instructions" | "connector";
+            /** @enum {string} */
+            tool: "claude-code" | "codex";
+            /** @description Stable codes, such as connector_key_renamed or literal_credentials. */
+            warnings: string[];
+        };
+        LadoSetupRepoSplitInstructionResponse: {
+            /** @enum {string} */
+            instructionTarget: "worker" | "orchestrator" | "both";
+            repoPath: string;
+        };
+        LadoSetupRepoSplitKeyEditResponse: {
+            key: string;
+            path: string;
+        };
+        LadoSetupRepoSplitPreviewResponse: {
+            /** @description Its tip; empty when the repository has none, which refuses an approval with LADO_SETUP_SPLIT_NO_BASE. */
+            baseCommit: string;
+            /** @description The remote default branch the preview read, such as origin/main; empty when the repository has none. */
+            baseRef: string;
+            entries: components["schemas"]["LadoSetupRepoSplitEntryResponse"][];
+            /** @description The main checkout's HEAD is not the base commit. */
+            headDiffers: boolean;
+            ladoMode: boolean;
+            os: string;
+            /** @description LADO measured that sessions get project items on this OS; an approval needs it. */
+            osVerified: boolean;
+            projectId: string;
+            repositoryConnected: boolean;
+            /** @description The project's splits, newest first. */
+            splits: components["schemas"]["LadoSetupRepoSplitResponse"][];
+        };
+        LadoSetupRepoSplitResponse: {
+            /** @description Why an abandoned split ended: task_cancelled, task_closed_unmerged, task_missing or discarded; empty otherwise. */
+            abandonReason: string;
+            /** Format: date-time */
+            activatedAt?: null | string;
+            actor: string;
+            baseCommit: string;
+            /** @description The remote default branch the split read the repository at. */
+            baseRef: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When it was reverted or abandoned.
+             */
+            endedAt?: null | string;
+            entries: components["schemas"]["LadoSetupRepoSplitViewEntryResponse"][];
+            /** @description The last error of the loop that drives the split; empty once a step succeeds. */
+            error: string;
+            id: string;
+            /** @description A block of an activated split is no longer in the project's instructions. */
+            instructionsMissing: boolean;
+            issueUrl: string;
+            os: string;
+            /** @description The plan the approval's confirmation signed. */
+            planSha256: string;
+            projectId: string;
+            revertIssueUrl: string;
+            /** Format: date-time */
+            revertRequestedAt?: null | string;
+            /** @description The latest revert's task; empty before one. */
+            revertTaskId: string;
+            revertTaskState: string;
+            /** @enum {string} */
+            state: "pending_merge" | "active" | "reverting" | "reverted" | "abandoned";
+            /** @description The moved paths (with #<key> for a key) the main checkout still holds after activation: it was not pulled yet. */
+            stillInRepo: string[];
+            /** @description The cleanup task; empty until it is recorded. */
+            taskId: string;
+            /** @description The cleanup task's state; empty without a task. A failed one keeps the split pending_merge. */
+            taskState: string;
+        };
+        LadoSetupRepoSplitRevertEntryResponse: {
+            /** @description LADO's content differs from what moved; the revert puts the current content back. */
+            changed: boolean;
+            /** @description What LADO holds now. */
+            currentSha256: string;
+            key: string;
+            name: string;
+            /** @description The moved content's hash. */
+            originalSha256: string;
+            repoPath: string;
+            /** @description The changed content looks like it holds a secret, which the revert's commit would publish; the revert is refused with LADO_SETUP_SPLIT_REVERT_SECRET. */
+            secretSuspected: boolean;
+            /** @enum {string} */
+            target: "item" | "instructions" | "connector";
+            /** @description The item's latest version; 1 for what is not an item. */
+            version: number;
+        };
+        LadoSetupRepoSplitRevertResponse: {
+            /** @description False for a dry run, which changes nothing. */
+            applied: boolean;
+            changedCount: number;
+            entries: components["schemas"]["LadoSetupRepoSplitRevertEntryResponse"][];
+            /** @description The split now reverting; omitted for a dry run. */
+            split?: components["schemas"]["LadoSetupRepoSplitResponse"];
+            splitId: string;
+            /** @description What went wrong after the revert started, such as LADO_ISSUE_CREATE_UNCONFIRMED. */
+            taskWarnings: string[];
+        };
+        LadoSetupRepoSplitViewEntryResponse: {
+            /** @description The connector a connector entry created; empty before. */
+            connectorId: string;
+            /** @description The connector key of a server; empty for other targets. */
+            connectorKey: string;
+            /** @description The moved content as text, at most 64 KiB; a folder shows its manifest. */
+            content: string;
+            /** @description The moved content LADO stored: the item's version 1, the block's text or the server's definition. */
+            contentSha256: string;
+            /** @enum {string} */
+            entryState: "pending" | "active" | "skipped" | "reverted";
+            /** @description worker, orchestrator or both for an instruction file; empty for other targets. */
+            instructionTarget: string;
+            /** @description The item an activated item entry created; empty before. */
+            itemId: string;
+            key: string;
+            /** @enum {string} */
+            kind: "instructions" | "setting" | "skill" | "agent" | "command" | "output_style" | "hook_script" | "mcp_server";
+            name: string;
+            position: number;
+            repoPath: string;
+            /** @description The entry as the repository held it at the base commit. */
+            sha256: string;
+            /** Format: int64 */
+            size: number;
+            /** @description Why a skipped connector was not created, such as connector_key_taken; empty for the others. */
+            skipReason: string;
+            /** @enum {string} */
+            target: "item" | "instructions" | "connector";
+            /** @enum {string} */
+            tool: "claude-code" | "codex";
+            /** @description The content has more than the 64 KiB shown. */
+            truncated: boolean;
+        };
+        LadoSetupRepoSplitWarningResponse: {
+            code: string;
+            key: string;
+            repoPath: string;
         };
         LadoSetupRestoreReportResponse: {
             entries: components["schemas"]["LadoSetupRestoredEntryResponse"][];
@@ -17491,6 +17802,10 @@ export interface components {
             state?: "queued" | "running" | "completed" | "recovered" | "interrupted" | "failed";
             turnId?: string;
         };
+        RevertLadoSetupRepoSplitRequest: {
+            /** @description Preview the revert without starting it; needs no presence proof. */
+            dryRun?: boolean;
+        };
         ReviewRun: {
             autoInjectReview: boolean;
             batchId: string;
@@ -18598,6 +18913,13 @@ export interface components {
             promptBytes: number;
             session: components["schemas"]["ControllersSessionView"];
             systemPromptBytes: number;
+        };
+        SplitLadoSetupRepoRequest: {
+            /** @description Preview the split without making it; needs no presence proof. */
+            dryRun?: boolean;
+            entries: components["schemas"]["LadoSetupRepoSplitChoiceRequest"][];
+            /** @description The preview's planSha256; an approval refuses another one with LADO_SETUP_CHANGED. */
+            planSha256?: string;
         };
         StageSessionAttachmentsRequest: {
             attachments: components["schemas"]["AttachmentInput"][];
@@ -34393,6 +34715,167 @@ export interface operations {
             };
         };
     };
+    previewLadoSetupRepoSplit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSetupRepoSplitPreviewResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    approveLadoSetupRepoSplit: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the AO desktop app over the method, path and body. */
+                "X-LADO-Presence"?: string;
+            };
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitLadoSetupRepoRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSetupRepoSplitApproveResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     getLadoProjectStageAgents: {
         parameters: {
             query?: never;
@@ -36791,6 +37274,226 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LadoSetupChangeResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoSetupRepoSplit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LADO repository harness split id. */
+                splitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSetupRepoSplitResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    discardLadoSetupRepoSplit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LADO repository harness split id. */
+                splitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSetupRepoSplitDiscardResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    revertLadoSetupRepoSplit: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the AO desktop app over the method, path and body. */
+                "X-LADO-Presence"?: string;
+            };
+            path: {
+                /** @description LADO repository harness split id. */
+                splitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevertLadoSetupRepoSplitRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSetupRepoSplitRevertResponse"];
                 };
             };
             /** @description Bad Request */

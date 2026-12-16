@@ -329,6 +329,25 @@ var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, n
 	// The workspace asset folder list (issues #22, #137).
 	"ControllersLadoWorkspaceAssetsResponse":      "LadoWorkspaceAssetsResponse",
 	"ControllersLadoWorkspaceAssetFolderResponse": "LadoWorkspaceAssetFolderResponse",
+
+	// Repository harness splits (issue #119).
+	"ControllersLadoSetupRepoSplitIDParam":             "LadoSetupRepoSplitIDParam",
+	"ControllersLadoSetupRepoSplitEntryResponse":       "LadoSetupRepoSplitEntryResponse",
+	"ControllersLadoSetupRepoSplitViewEntryResponse":   "LadoSetupRepoSplitViewEntryResponse",
+	"ControllersLadoSetupRepoSplitResponse":            "LadoSetupRepoSplitResponse",
+	"ControllersLadoSetupRepoSplitPreviewResponse":     "LadoSetupRepoSplitPreviewResponse",
+	"ControllersLadoSetupRepoSplitChoiceRequest":       "LadoSetupRepoSplitChoiceRequest",
+	"ControllersSplitLadoSetupRepoRequest":             "SplitLadoSetupRepoRequest",
+	"ControllersLadoSetupRepoSplitInstructionResponse": "LadoSetupRepoSplitInstructionResponse",
+	"ControllersLadoSetupRepoSplitConnectorResponse":   "LadoSetupRepoSplitConnectorResponse",
+	"ControllersLadoSetupRepoSplitKeyEditResponse":     "LadoSetupRepoSplitKeyEditResponse",
+	"ControllersLadoSetupRepoSplitWarningResponse":     "LadoSetupRepoSplitWarningResponse",
+	"ControllersLadoSetupRepoSplitConflictResponse":    "LadoSetupRepoSplitConflictResponse",
+	"ControllersLadoSetupRepoSplitApproveResponse":     "LadoSetupRepoSplitApproveResponse",
+	"ControllersRevertLadoSetupRepoSplitRequest":       "RevertLadoSetupRepoSplitRequest",
+	"ControllersLadoSetupRepoSplitRevertEntryResponse": "LadoSetupRepoSplitRevertEntryResponse",
+	"ControllersLadoSetupRepoSplitRevertResponse":      "LadoSetupRepoSplitRevertResponse",
+	"ControllersLadoSetupRepoSplitDiscardResponse":     "LadoSetupRepoSplitDiscardResponse",
 }
 
 func ladoOperations() []operation {
@@ -824,6 +843,38 @@ func ladoSetupOperations() []operation {
 			summary:    "Put back what an adoption removed; needs a human-presence proof from the AO desktop app",
 			pathParams: []any{controllers.LadoSetupAdoptionIDParam{}, controllers.LadoPresenceHeaderParam{}},
 			resps:      ladoResps(http.StatusOK, controllers.LadoSetupRestoreResponse{}, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable),
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/lado/projects/{projectId}/setup/repo-split", id: "previewLadoSetupRepoSplit", tag: "lado",
+			summary:    "Classify a project's repository harness at the tip of its remote default branch: what stays in the repository, what moves to LADO and what needs a decision, with the project's splits (issue #119)",
+			pathParams: []any{controllers.LadoProjectIDParam{}},
+			resps:      ladoResps(http.StatusOK, controllers.LadoSetupRepoSplitPreviewResponse{}, http.StatusBadRequest, http.StatusNotFound, http.StatusServiceUnavailable),
+		},
+		{
+			method: http.MethodPost, path: "/api/v1/lado/projects/{projectId}/setup/repo-splits", id: "approveLadoSetupRepoSplit", tag: "lado",
+			summary:    "Preview a repository harness split with dryRun, or approve the previewed plan with a human-presence proof: the split waits for its cleanup task's pull request to merge before LADO delivers what moved",
+			pathParams: []any{controllers.LadoProjectIDParam{}, controllers.LadoPresenceHeaderParam{}},
+			reqBody:    controllers.SplitLadoSetupRepoRequest{},
+			resps:      ladoResps(http.StatusOK, controllers.LadoSetupRepoSplitApproveResponse{}, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable),
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/lado/setup/repo-splits/{splitId}", id: "getLadoSetupRepoSplit", tag: "lado",
+			summary:    "Get a repository harness split with its tasks, its entries and their moved content",
+			pathParams: []any{controllers.LadoSetupRepoSplitIDParam{}},
+			resps:      ladoResps(http.StatusOK, controllers.LadoSetupRepoSplitResponse{}, http.StatusNotFound, http.StatusServiceUnavailable),
+		},
+		{
+			method: http.MethodPost, path: "/api/v1/lado/setup/repo-splits/{splitId}/revert", id: "revertLadoSetupRepoSplit", tag: "lado",
+			summary:    "Preview putting an active split back in the repository with dryRun, or start it with a human-presence proof: a revert task's pull request writes the entries back, and its merge removes what moved",
+			pathParams: []any{controllers.LadoSetupRepoSplitIDParam{}, controllers.LadoPresenceHeaderParam{}},
+			reqBody:    controllers.RevertLadoSetupRepoSplitRequest{},
+			resps:      ladoResps(http.StatusOK, controllers.LadoSetupRepoSplitRevertResponse{}, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable),
+		},
+		{
+			method: http.MethodPost, path: "/api/v1/lado/setup/repo-splits/{splitId}/discard", id: "discardLadoSetupRepoSplit", tag: "lado",
+			summary:    "Abandon a split still waiting for a cleanup task it never got; nothing was created, so it needs no confirmation",
+			pathParams: []any{controllers.LadoSetupRepoSplitIDParam{}},
+			resps:      ladoResps(http.StatusOK, controllers.LadoSetupRepoSplitDiscardResponse{}, http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable),
 		},
 	}
 }

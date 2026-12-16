@@ -1102,6 +1102,7 @@ func Run(buildVersion string) (retErr error) {
 	sessMgr.SetComputerUseSessionTarget(computerUse.SessionBinding)
 	connectorSvc := connectors.New(cfg.DataDir, fmt.Sprintf("http://%s:%d", config.LoopbackHost, cfg.Port))
 	wireConnectors(connectorSvc, store, sessMgr)
+	ladoRepoSplitsDone := startLadoRepoSplits(ctx, cfg, ladoSetup, ladoTasks, store, projectSvc, connectorSvc, log) // LADO fork: repository harness splits (#119)
 	sessMgr.SetVersionRefreshPolicy(func() sessionmanager.VersionRefreshPolicy {
 		return versionRefreshPolicy(ctx, cfg, settingsSvc)
 	})
@@ -2022,6 +2023,8 @@ func Run(buildVersion string) (retErr error) {
 	<-ladoQueueDone // LADO fork
 	<-ladoSetupDone // LADO fork
 	<-ladoWatchDone // LADO fork
+	// LADO fork: the repository harness split loop (#119).
+	<-ladoRepoSplitsDone
 	// LADO fork: the log watch has closed every log stream.
 	<-ladoLogWatchDone
 	// LADO fork: the verification loop and the check commands it started.

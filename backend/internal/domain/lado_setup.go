@@ -89,8 +89,15 @@ type LadoSetupItem struct {
 	// Name is the item's key within its tool and kind: the file name of
 	// instructions and output styles, the settings key, the entry under
 	// skills/ or hooks/, the path under agents/ or commands/, or the MCP
-	// server's name. Only one live item holds a name.
+	// server's name. Only one live item of an owner (ProjectID) holds a
+	// name.
 	Name string
+	// ProjectID is the project that owns the item, empty for a global item
+	// (issue #119, LadoSetupProjectItemAllowed). A project item reaches only
+	// its project's sessions; there it takes the place of the global item of
+	// its tool, kind and name, except for a merged setting key
+	// (LadoSetupIsMergedSetting), where both stay.
+	ProjectID ProjectID
 	// OriginPath is where adoption found the item, an absolute path with
 	// "#<key>" after the file for a key. It is empty, as is AdoptionID, for
 	// an item created in LADO.
@@ -703,8 +710,8 @@ type LadoSetupItemWithVersion struct {
 	Version LadoSetupItemVersion
 }
 
-// ErrLadoSetupItemExists means a live item already holds the tool, kind and
-// name.
+// ErrLadoSetupItemExists means a live item of the same owner, global or one
+// project, already holds the tool, kind and name.
 var ErrLadoSetupItemExists = errors.New("a live setup item has that name")
 
 // ErrLadoSetupItemChanged means the item got a newer version than the one an

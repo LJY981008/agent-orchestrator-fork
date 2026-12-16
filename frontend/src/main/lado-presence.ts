@@ -4,7 +4,8 @@
 // turning Claude in Chrome on, and changing a repository's production
 // database change settings or applying a pull request's SQL by hand (#97),
 // or changing an automation's extra allowances (#135) or raising its access
-// to worker (#164), through the human at the desktop app
+// to worker (#164), or splitting a project's repository harness and putting
+// it back (#119), through the human at the desktop app
 // (docs/LJY-PRD/adr/0002-human-presence-approval-channel.md).
 // Any local process can call the daemon's loopback API, so these must come
 // from here. The renderer names a plan revision, the ceiling and a mode or the
@@ -35,7 +36,10 @@ import {
 	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
 	LADO_PRESENCE_CHANGE_SETUP_CHANNEL,
 	LADO_PRESENCE_RESTORE_SETUP_CHANNEL,
+	LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL,
 	LADO_PRESENCE_SET_LADO_MODE_CHANNEL,
+	LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL,
+	LADO_REPO_SPLIT_INSTRUCTION_TARGETS,
 	ladoBundleWaits,
 	type LadoCeilingMode,
 	type LadoPresenceAdoptSetupResult,
@@ -65,7 +69,10 @@ import {
 	type LadoPresenceIntegrationResult,
 	type LadoPresenceModeResult,
 	type LadoPresenceProjectSettings,
+	type LadoPresenceRepoSplit,
+	type LadoPresenceRepoSplitEntry,
 	type LadoPresenceRestoreSetupResult,
+	type LadoPresenceRevertRepoSplitResult,
 	type LadoPresenceRule,
 	type LadoPresenceRuleChangeResult,
 	type LadoPresenceSetupAdoption,
@@ -73,6 +80,8 @@ import {
 	type LadoPresenceSetupChangeResult,
 	type LadoPresenceSetupEntry,
 	type LadoPresenceSetupRestore,
+	type LadoPresenceSplitRepoSetupResult,
+	type LadoRepoSplitInstructionTarget,
 } from "../shared/lado-presence";
 import type { AppLocale } from "../shared/ui-locale";
 // Main's own catalog: the dialog's words never come from the renderer.
@@ -122,6 +131,7 @@ const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u
 // One such character, for refusing a value outright.
 const UNSAFE_CHAR = new RegExp(UNSAFE_TEXT.source);
 const SETUP_ADOPTIONS_PATH = "/api/v1/lado/setup/adoptions";
+const SETUP_REPO_SPLITS_PATH = "/api/v1/lado/setup/repo-splits";
 const CLAUDE_CHROME_PATH = "/api/v1/lado/claude-chrome";
 const SETUP_ITEMS_PATH = "/api/v1/lado/setup/items";
 const SETUP_BINDINGS_PATH = "/api/v1/lado/setup/bindings";
@@ -179,6 +189,12 @@ const SCOPED_BINDING_STATES: readonly unknown[] = ["inherit", "force_on", "force
 const MAX_AUTOMATION_ALLOWANCES = 20;
 const MAX_AUTOMATION_ALLOWANCE_VALUE = 512;
 const MAX_AUTOMATION_NAME = 120;
+// How many connectors a repository split's confirmation names one by one;
+// each is a server sessions start, so the dialog names each up to a .mcp.json
+// far larger than any real one.
+const MAX_SPLIT_CONNECTORS_SHOWN = 30;
+// How many changed entries a revert's confirmation names one by one.
+const MAX_REVERT_CHANGED_SHOWN = 10;
 const SETUP_TOOLS = ["claude-code", "codex"] as const;
 const SETUP_KINDS = [
 	"instructions",
@@ -269,6 +285,37 @@ type SetupChange = {
 // What the change's preview names, from LadoSetupChangeResponse: the item,
 // the daemon's own form of the content it sets as one line, and the blocking
 // conflicts it adds.
+// What a repository split's dry run moves where and what holds it back, from
+// the dry run of POST /lado/projects/{projectId}/setup/repo-splits (#119).
+type RepoSplitSubject = {
+	sha256: string;
+	os: string;
+	osVerified: boolean;
+	ladoMode: boolean;
+	repositoryConnected: boolean;
+	pending: boolean;
+	items: number;
+	kept: number;
+	instructions: { repoPath: string; instructionTarget: LadoRepoSplitInstructionTarget }[];
+	connectors: { name: string; key: string }[];
+	deletePaths: number;
+	editKeys: number;
+	warnings: number;
+	// The first entry the daemon says cannot move, with its details.
+	notMovable: Record<string, unknown> | null;
+};
+// One entry a revert's dry run names, from the dry run of
+// POST /lado/setup/repo-splits/{splitId}/revert.
+type RevertEntry = {
+	target: string;
+	name: string;
+	repoPath: string;
+	key: string;
+	originalSha256: string;
+	currentSha256: string;
+	changed: boolean;
+	secretSuspected: boolean;
+};
 type ChangeSubject = {
 	sha256: string;
 	needsPresence: boolean;
@@ -338,6 +385,12 @@ const MODE_KEYS: Record<LadoCeilingMode, PresenceMessageKey> = {
 
 // Product names stay as they are in every language.
 const SETUP_TOOL_NAMES: Record<SetupTool, string> = { "claude-code": "Claude Code", codex: "Codex" };
+
+const REPO_SPLIT_TARGET_KEYS: Record<LadoRepoSplitInstructionTarget, PresenceMessageKey> = {
+	worker: "lado.presence.repoSplitTargetWorker",
+	orchestrator: "lado.presence.repoSplitTargetOrchestrator",
+	both: "lado.presence.repoSplitTargetBoth",
+};
 
 const ALLOWANCE_KIND_KEYS: Record<LadoPresenceAutomationAllowanceKind, PresenceMessageKey> = {
 	command: "lado.presence.automationAllowances.kindCommand",
@@ -430,6 +483,8 @@ export function registerLadoPresenceIpc(deps: LadoPresenceDeps): void {
 	handle(LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL, changeAutomationAllowances, "The automation's allowances change failed.");
 	handle(LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL, changeAutomationAccess, "The automation's access change failed.");
 	handle(LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL, approveBundle, "The bundle approval failed.");
+	handle(LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL, splitRepoSetup, "The repository harness split failed.");
+	handle(LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL, revertRepoSplit, "Putting the harness back failed.");
 }
 
 async function approvePlan(
@@ -880,6 +935,184 @@ async function changeSetup(
 	const changed = record(sent.body);
 	if (changed?.applied !== true) return failure(ANSWER_UNREADABLE, "The change was sent, but the AO daemon's answer could not be read.");
 	return { status: "changed", change: changed as LadoPresenceSetupChange };
+}
+
+// Splitting a project's repository harness (#119) turns LADO project items,
+// project instructions and project connectors on for the project's sessions
+// once the cleanup pull request merges, so only the human may approve it.
+// Main previews the split itself, does not ask about one the daemon would
+// refuse, names what moves where and how much leaves the repository, then
+// signs the plan it previewed.
+async function splitRepoSetup(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceSplitRepoSetupResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can split a repository harness.");
+	}
+	// The project id and the entries are all the renderer gives; anything else it sends is ignored.
+	const request = record(input);
+	const projectId = request?.projectId;
+	if (typeof projectId !== "string" || !PROJECT_ID.test(projectId) || projectId.includes("..")) {
+		return failure("LADO_PROJECT_ID_INVALID", "Invalid project id.");
+	}
+	const entries = repoSplitEntries(request?.entries);
+	if (!entries) {
+		return failure(
+			"LADO_SETUP_SPLIT_INVALID",
+			`Choose 1 to ${MAX_SETUP_ENTRIES} entries, each with its tool, kind, name and action, and for instructions where they go.`,
+		);
+	}
+	const splitsPath = `/api/v1/lado/projects/${encodeURIComponent(projectId)}/setup/repo-splits`;
+	const preview = await callDaemon(deps, splitsPath, jsonRequest("POST", JSON.stringify({ entries, dryRun: true })), SETUP_TIMEOUT_MS);
+	if (!preview.ok) return preview.failure;
+	const plan = repoSplitSubject(preview.body);
+	if (!plan) return failure(ANSWER_UNREADABLE, "The AO daemon's preview of this split could not be read.");
+	// The daemon refuses these as well, before it reads a proof; asking the
+	// human first would only waste a confirmation.
+	if (!plan.ladoMode) return failure("LADO_MODE_OFF", "This project is not in LADO mode.");
+	if (!plan.repositoryConnected) {
+		return failure("LADO_REPOSITORY_NOT_CONNECTED", "Connect this project's repository to LADO first.");
+	}
+	if (!plan.osVerified) {
+		return failure(
+			"LADO_SETUP_OS_UNVERIFIED",
+			"Moving a repository harness is not available on this OS yet: LADO has not checked that sessions get the managed setup here.",
+			{ os: plan.os },
+		);
+	}
+	if (plan.pending) {
+		return failure(
+			"LADO_SETUP_SPLIT_PENDING",
+			"This project already has a split waiting for its pull request or being put back. Finish or discard it first.",
+		);
+	}
+	if (plan.notMovable) {
+		return failure("LADO_SETUP_SPLIT_NOT_MOVABLE", "An entry chosen to move cannot move to LADO.", plan.notMovable);
+	}
+	if (plan.items + plan.instructions.length + plan.connectors.length === 0) {
+		return failure("LADO_SETUP_SPLIT_INVALID", "Choose at least one entry to move.");
+	}
+	const t = await translator(deps);
+	const shown = plan.connectors.slice(0, MAX_SPLIT_CONNECTORS_SHOWN);
+	const moves = [
+		...plan.instructions.map((entry) =>
+			t("lado.presence.repoSplitInstruction", {
+				path: excerpt(entry.repoPath, MAX_EXAMPLE_CHARS),
+				target: t(REPO_SPLIT_TARGET_KEYS[entry.instructionTarget]),
+			}),
+		),
+		...shown.map((connector) =>
+			t("lado.presence.repoSplitConnector", {
+				name: excerpt(connector.name, MAX_EXAMPLE_CHARS),
+				key: excerpt(connector.key, MAX_EXAMPLE_CHARS),
+			}),
+		),
+		...(plan.connectors.length > shown.length
+			? [t("lado.presence.repoSplitMoreConnectors", { count: plan.connectors.length - shown.length })]
+			: []),
+	];
+	const detail = [
+		t("lado.presence.repoSplitDetail", {
+			project: projectId,
+			items: plan.items,
+			kept: plan.kept,
+			deletePaths: plan.deletePaths,
+			editKeys: plan.editKeys,
+			sha: plan.sha256.slice(0, 12),
+		}),
+		...(moves.length > 0 ? [moves.join("\n")] : []),
+		...(plan.warnings > 0 ? [t("lado.presence.repoSplitWarnings", { count: plan.warnings })] : []),
+		t("lado.presence.repoSplitNote"),
+	].join("\n\n");
+	if (!(await confirm(deps, t, t("lado.presence.repoSplitTitle"), detail, t("lado.presence.repoSplitApprove")))) {
+		return { status: "cancelled" };
+	}
+
+	// The daemon reads the repository again and records the split only when
+	// the same entries still hash to this plan; it checks the proof against
+	// these bytes.
+	const body = JSON.stringify({ entries, planSha256: plan.sha256 });
+	const sent = await callDaemon(deps, splitsPath, signed(deps, "POST", splitsPath, body), SETUP_TIMEOUT_MS);
+	if (!sent.ok) return sent.failure;
+	const split = repoSplitView(sent.body, projectId);
+	if (!split) return failure(ANSWER_UNREADABLE, "The split was sent, but the AO daemon's answer could not be read.");
+	return { status: "split", split };
+}
+
+// Putting a split back creates a task whose pull request writes the moved
+// entries into the repository again, with what LADO changed since the move,
+// and its completion takes the items, the instructions block and the
+// connectors away. Main sends the revert's dry run itself, does not ask when
+// a changed entry looks like it holds a secret the commit would publish,
+// names how many entries changed since the move, then signs the split.
+async function revertRepoSplit(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceRevertRepoSplitResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can put a harness back.");
+	}
+	// The split id is all the renderer gives; anything else it sends is ignored.
+	const splitId = record(input)?.splitId;
+	if (typeof splitId !== "string" || !SETUP_ID.test(splitId)) {
+		return failure("LADO_SETUP_SPLIT_ID_INVALID", "Invalid split id.");
+	}
+	const revertPath = `${SETUP_REPO_SPLITS_PATH}/${encodeURIComponent(splitId)}/revert`;
+	const preview = await callDaemon(deps, revertPath, jsonRequest("POST", JSON.stringify({ dryRun: true })), SETUP_TIMEOUT_MS);
+	if (!preview.ok) return preview.failure;
+	const entries = revertEntries(preview.body, splitId);
+	if (!entries) return failure(ANSWER_UNREADABLE, "The AO daemon's preview of this revert could not be read.");
+	// The changed content goes into the pull request's commit: the daemon
+	// refuses one that looks like a secret, so main does not ask.
+	const secrets = entries.filter((entry) => entry.secretSuspected);
+	if (secrets.length > 0) {
+		return failure(
+			"LADO_SETUP_SPLIT_REVERT_SECRET",
+			"A changed entry looks like it holds a secret, which the pull request would publish. Remove the value in LADO, then put the harness back again.",
+			{ entries: secrets.map(({ target, name, repoPath, key }) => ({ target, name, repoPath, key })) },
+		);
+	}
+	const changed = entries.filter((entry) => entry.changed);
+	const shown = changed.slice(0, MAX_REVERT_CHANGED_SHOWN);
+	const t = await translator(deps);
+	const detail = [
+		t("lado.presence.repoSplitRevertDetail", { count: entries.length, changed: changed.length, split: splitId }),
+		...(shown.length > 0
+			? [
+					[
+						...shown.map((entry) =>
+							t("lado.presence.repoSplitRevertChanged", {
+								// A setting or a server names its key in the file it came from.
+								name: excerpt(entry.key ? `${entry.repoPath || entry.name} (${entry.key})` : entry.repoPath || entry.name, MAX_EXAMPLE_CHARS),
+								from: entry.originalSha256.slice(0, 12),
+								to: entry.currentSha256.slice(0, 12),
+							}),
+						),
+						...(changed.length > shown.length
+							? [t("lado.presence.repoSplitRevertMoreChanged", { count: changed.length - shown.length })]
+							: []),
+					].join("\n"),
+				]
+			: []),
+		t("lado.presence.repoSplitRevertNote"),
+	].join("\n\n");
+	if (!(await confirm(deps, t, t("lado.presence.repoSplitRevertTitle"), detail, t("lado.presence.repoSplitRevert")))) {
+		return { status: "cancelled" };
+	}
+
+	// The proof binds the split through its path; the daemon checks it
+	// against exactly these bytes.
+	const body = "{}";
+	const sent = await callDaemon(deps, revertPath, signed(deps, "POST", revertPath, body), SETUP_TIMEOUT_MS);
+	if (!sent.ok) return sent.failure;
+	const split = repoSplitView(sent.body);
+	if (!split || split.id !== splitId) {
+		return failure(ANSWER_UNREADABLE, "The revert was sent, but the AO daemon's answer could not be read.");
+	}
+	return { status: "reverting", split };
 }
 
 // Approving a head's integration lets its pull request merge
@@ -1839,6 +2072,150 @@ function setupEntry(value: unknown): LadoPresenceSetupEntry | null {
 
 function setupEntryKey(entry: LadoPresenceSetupEntry): string {
 	return `${entry.tool}\0${entry.kind}\0${entry.name}`;
+}
+
+// The entries of a repository split, each with exactly its tool, kind, name,
+// action and, when given, instructions' target; null when any is not one the
+// daemon takes.
+function repoSplitEntries(value: unknown): LadoPresenceRepoSplitEntry[] | null {
+	if (!Array.isArray(value) || value.length === 0 || value.length > MAX_SETUP_ENTRIES) return null;
+	const entries: LadoPresenceRepoSplitEntry[] = [];
+	for (const item of value) {
+		const entry = setupEntry(item);
+		const target = record(item)?.instructionTarget;
+		if (!entry || (target !== undefined && !isInstructionTarget(target))) return null;
+		entries.push(target === undefined ? entry : { ...entry, instructionTarget: target });
+	}
+	return entries;
+}
+
+// A count the daemon sends as a number or as the list it counts.
+function count(value: unknown): number | null {
+	if (Array.isArray(value)) return value.length;
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+// The split's dry run (#119). pending is whether the project has a split
+// waiting for its pull request or being put back: true, or that split.
+function repoSplitSubject(body: unknown): RepoSplitSubject | null {
+	const plan = record(body);
+	const sha256 = plan?.planSha256;
+	const items = count(plan?.items);
+	const kept = count(plan?.kept);
+	const instructions = plan?.instructions;
+	const connectors = plan?.connectors;
+	const deletePaths = plan?.deletePaths;
+	const editKeys = plan?.editKeys;
+	const conflicts = plan?.conflicts ?? [];
+	const warnings = plan?.warnings ?? [];
+	if (
+		!plan ||
+		typeof sha256 !== "string" ||
+		!SHA256_HEX.test(sha256) ||
+		typeof plan.os !== "string" ||
+		typeof plan.osVerified !== "boolean" ||
+		typeof plan.ladoMode !== "boolean" ||
+		typeof plan.repositoryConnected !== "boolean" ||
+		items === null ||
+		kept === null ||
+		!Array.isArray(instructions) ||
+		!Array.isArray(connectors) ||
+		!Array.isArray(deletePaths) ||
+		!Array.isArray(editKeys) ||
+		!Array.isArray(conflicts) ||
+		!Array.isArray(warnings)
+	) {
+		return null;
+	}
+	const moved: RepoSplitSubject["instructions"] = [];
+	for (const value of instructions) {
+		const entry = record(value);
+		const target = entry?.instructionTarget;
+		if (typeof entry?.repoPath !== "string" || entry.repoPath === "" || !isInstructionTarget(target)) return null;
+		moved.push({ repoPath: entry.repoPath, instructionTarget: target });
+	}
+	const servers: RepoSplitSubject["connectors"] = [];
+	for (const value of connectors) {
+		const connector = record(value);
+		if (typeof connector?.name !== "string" || typeof connector.key !== "string" || connector.key === "") return null;
+		servers.push({ name: connector.name, key: connector.key });
+	}
+	let notMovable: Record<string, unknown> | null = null;
+	for (const value of conflicts) {
+		const conflict = record(value);
+		if (conflict?.code === "LADO_SETUP_SPLIT_NOT_MOVABLE") notMovable ??= record(conflict.details) ?? {};
+	}
+	const pending = plan.pending;
+	return {
+		sha256,
+		os: plan.os,
+		osVerified: plan.osVerified,
+		ladoMode: plan.ladoMode,
+		repositoryConnected: plan.repositoryConnected,
+		pending: pending === true || record(pending) !== null || (typeof pending === "string" && pending !== ""),
+		items,
+		kept,
+		instructions: moved,
+		connectors: servers,
+		deletePaths: deletePaths.length,
+		editKeys: editKeys.length,
+		warnings: warnings.length,
+		notMovable,
+	};
+}
+
+// The entries a revert's dry run names; null unless it is this split's and
+// each entry says whether it changed and whether it looks like a secret.
+function revertEntries(body: unknown, splitId: string): RevertEntry[] | null {
+	const preview = record(body);
+	const entries = preview?.entries;
+	if (preview?.splitId !== splitId || !Array.isArray(entries)) return null;
+	const read: RevertEntry[] = [];
+	for (const value of entries) {
+		const entry = record(value);
+		if (
+			!entry ||
+			typeof entry.changed !== "boolean" ||
+			typeof entry.secretSuspected !== "boolean" ||
+			typeof entry.originalSha256 !== "string" ||
+			typeof entry.currentSha256 !== "string"
+		) {
+			return null;
+		}
+		read.push({
+			target: typeof entry.target === "string" ? entry.target : "",
+			name: typeof entry.name === "string" ? entry.name : "",
+			repoPath: typeof entry.repoPath === "string" ? entry.repoPath : "",
+			key: typeof entry.key === "string" ? entry.key : "",
+			originalSha256: entry.originalSha256,
+			currentSha256: entry.currentSha256,
+			changed: entry.changed,
+			secretSuspected: entry.secretSuspected,
+		});
+	}
+	return read;
+}
+
+// The split an applied split or revert answers with, { applied: true, split }.
+function repoSplitView(body: unknown, projectId?: string): LadoPresenceRepoSplit | null {
+	const answer = record(body);
+	const split = record(answer?.split);
+	if (
+		answer?.applied !== true ||
+		!split ||
+		typeof split.id !== "string" ||
+		split.id === "" ||
+		typeof split.state !== "string" ||
+		!Array.isArray(split.entries) ||
+		(projectId !== undefined && split.projectId !== projectId)
+	) {
+		return null;
+	}
+	return split as LadoPresenceRepoSplit;
+}
+
+function isInstructionTarget(value: unknown): value is LadoRepoSplitInstructionTarget {
+	return typeof value === "string" && (LADO_REPO_SPLIT_INSTRUCTION_TARGETS as readonly string[]).includes(value);
 }
 
 // The adoption's preview: it must name exactly the entries asked for, each

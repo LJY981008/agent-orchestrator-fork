@@ -1098,3 +1098,84 @@ describe("LADO rule proposal errors (issue #125)", () => {
 		);
 	});
 });
+
+// LADO fork: splitting a project's repository harness and putting it back
+// (#119): every code the plan's API contract names, and the two main's
+// presence handler sends before it reaches the daemon.
+describe("LADO repository harness split errors", () => {
+	const daemon = "The daemon's English text";
+	const en = createFullAppI18n("en").t;
+	const splitCodes = [
+		"LADO_SETUP_SPLIT_NOT_MOVABLE",
+		"LADO_SETUP_SPLIT_PENDING",
+		"LADO_SETUP_SPLIT_NO_BASE",
+		"LADO_SETUP_CHANGED",
+		"LADO_SETUP_OS_UNVERIFIED",
+		"LADO_MODE_OFF",
+		"LADO_REPOSITORY_NOT_CONNECTED",
+		"LADO_PRESENCE_REQUIRED",
+		"LADO_PRESENCE_REPLAYED",
+		"LADO_SETUP_SPLIT_REVERT_SECRET",
+		"LADO_SETUP_SPLIT_STATE",
+		"LADO_SETUP_PROJECT_ITEM_SCOPE",
+		"LADO_SETUP_SPLIT_UNAVAILABLE",
+		"LADO_SETUP_SPLIT_INVALID",
+		"LADO_SETUP_SPLIT_ID_INVALID",
+		"LADO_SETUP_SPLIT_NOT_FOUND",
+	];
+	const reasons = [
+		"repo_relative_path",
+		"literal_credentials",
+		"needs_connector_values",
+		"connector_unsupported",
+		"connector_key_taken",
+		"ao_rules_file",
+		"login_key",
+		"already_managed",
+	];
+	const secretDetails = { entries: [{ target: "item", name: "env", repoPath: ".claude/settings.json", key: "env" }, { name: "docs" }] };
+
+	it("translates every split code and reason in every language", () => {
+		for (const locale of APP_LOCALES) {
+			const t = createFullAppI18n(locale).t;
+			const texts = [
+				...splitCodes.map((code) => [code, ladoErrorText(t, new LadoApiError(daemon, code, secretDetails))] as const),
+				...reasons.map(
+					(reason) => [reason, ladoErrorText(t, new LadoApiError(daemon, "LADO_SETUP_SPLIT_NOT_MOVABLE", { reason }))] as const,
+				),
+			];
+			for (const [what, text] of texts) {
+				expect(text, `${locale} ${what}`).not.toBe(daemon);
+				expect(text, `${locale} ${what}`).not.toMatch(/^lado\./);
+				expect(text, `${locale} ${what}`).not.toMatch(/{{|}}/);
+			}
+			// Each reason has its own words.
+			expect(new Set(texts.slice(splitCodes.length).map(([, text]) => text)).size, locale).toBe(reasons.length);
+		}
+	});
+
+	it("names why an entry cannot move, and the plain refusal for a reason from a newer daemon", () => {
+		const notMovable = (details?: Record<string, unknown>) =>
+			ladoErrorText(en, new LadoApiError(daemon, "LADO_SETUP_SPLIT_NOT_MOVABLE", details));
+		expect(notMovable({ reason: "repo_relative_path" })).toBe(en("lado.error.setupSplitNotMovableRepoPath"));
+		expect(notMovable({ reason: "connector_key_taken" })).toBe(en("lado.error.setupSplitNotMovableConnectorKeyTaken"));
+		expect(notMovable({ reason: "something_new" })).toBe(en("lado.error.setupSplitNotMovable"));
+		expect(notMovable()).toBe(en("lado.error.setupSplitNotMovable"));
+	});
+
+	it("names the entries a refused revert holds back by their repository path", () => {
+		expect(ladoErrorText(en, new LadoApiError(daemon, "LADO_SETUP_SPLIT_REVERT_SECRET", secretDetails))).toBe(
+			"These changed entries look like they hold a secret, which the pull request would publish: .claude/settings.json, docs. " +
+				"Remove the value from the LADO item, then put the harness back again.",
+		);
+	});
+
+	it("reads a split the daemon does not know as not found", () => {
+		expect(ladoErrorText(en, new LadoApiError(daemon, "LADO_SETUP_SPLIT_NOT_FOUND"))).toBe(en("lado.error.setupNotFound"));
+	});
+
+	it("reads main's own codes as the daemon's", () => {
+		expect(ladoErrorText(en, new LadoApiError(daemon, "LADO_SETUP_SPLIT_ID_INVALID"))).toBe(en("lado.error.setupNotFound"));
+		expect(ladoErrorText(en, new LadoApiError(daemon, "LADO_SETUP_SPLIT_INVALID"))).toBe(en("lado.error.setupSplitInvalid"));
+	});
+});

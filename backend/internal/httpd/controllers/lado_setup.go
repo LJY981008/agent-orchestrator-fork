@@ -32,6 +32,13 @@ type LadoSetupService interface {
 	Restore(ctx context.Context, id domain.LadoSetupAdoptionID, presence func(action, subject string) (domain.LadoPresenceProof, error)) (ladosetup.RestoreResult, error)
 	Item(ctx context.Context, id domain.LadoSetupItemID) (ladosetup.ItemView, error)
 	Apply(ctx context.Context, c ladosetup.Change, presence func(action, subject string) (domain.LadoPresenceProof, error)) (ladosetup.ChangeResult, error)
+
+	// Repository harness splits (issue #119, lado_setup_split.go).
+	RepoSplitPreview(ctx context.Context, project domain.ProjectID) (ladosetup.RepoSplitPreview, error)
+	ApproveRepoSplit(ctx context.Context, req ladosetup.RepoSplitRequest) (ladosetup.RepoSplitResult, error)
+	RepoSplit(ctx context.Context, id domain.LadoSetupRepoSplitID) (ladosetup.RepoSplitView, error)
+	RevertRepoSplit(ctx context.Context, req ladosetup.RevertRequest) (ladosetup.RevertResult, error)
+	DiscardRepoSplit(ctx context.Context, id domain.LadoSetupRepoSplitID) (ladosetup.RepoSplitView, error)
 }
 
 const (
@@ -72,6 +79,7 @@ func (c *LadoController) registerSetup(r chi.Router) { //nolint:dupl // route ta
 	r.Post("/lado/setup/adoptions", c.adoptSetup)
 	r.Get("/lado/setup/adoptions/{adoptionId}", c.getSetupAdoption)
 	r.Post("/lado/setup/adoptions/{adoptionId}/restore", c.restoreSetup)
+	c.registerSetupSplit(r)
 }
 
 func (c *LadoController) getSetupInventory(w http.ResponseWriter, r *http.Request) {
@@ -590,7 +598,7 @@ func ladoSetupRestoreReportResponse(report ladosetup.RestoreReport) LadoSetupRes
 
 func ladoSetupItemResponse(it domain.LadoSetupItem) LadoSetupItemResponse {
 	return LadoSetupItemResponse{
-		ID: string(it.ID), Tool: string(it.Tool), Kind: string(it.Kind), Name: it.Name, OriginPath: it.OriginPath,
+		ID: string(it.ID), Tool: string(it.Tool), Kind: string(it.Kind), Name: it.Name, ProjectID: string(it.ProjectID), OriginPath: it.OriginPath,
 		AdoptionID: string(it.AdoptionID), Live: it.Live(), CreatedAt: it.CreatedAt,
 		DeletedAt: ladoOptionalTime(it.DeletedAt), RestoredAt: ladoOptionalTime(it.RestoredAt),
 	}

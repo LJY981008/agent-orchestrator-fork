@@ -594,6 +594,8 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 						changeAutomationAllowances: async () => null,
 						changeAutomationAccess: async () => null,
 						approveBundle: async () => null,
+						splitRepoSetup: async () => null,
+						revertRepoSplit: async () => null,
 					},
 				},
 			} satisfies AoBridge;
@@ -1690,6 +1692,8 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 						changeAutomationAllowances: async () => null,
 						changeAutomationAccess: async () => null,
 						approveBundle: async () => null,
+						splitRepoSetup: async () => null,
+						revertRepoSplit: async () => null,
 					},
 				},
 			} satisfies AoBridge;

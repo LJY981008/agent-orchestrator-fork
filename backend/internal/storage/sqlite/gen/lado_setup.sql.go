@@ -148,7 +148,7 @@ func (q *Queries) GetLadoSetupAdoption(ctx context.Context, id string) (LadoSetu
 }
 
 const getLadoSetupItem = `-- name: GetLadoSetupItem :one
-SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at
+SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at, project_id
 FROM lado_setup_items
 WHERE id = ?
 `
@@ -166,6 +166,7 @@ func (q *Queries) GetLadoSetupItem(ctx context.Context, id string) (LadoSetupIte
 		&i.CreatedAt,
 		&i.DeletedAt,
 		&i.RestoredAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -194,20 +195,27 @@ func (q *Queries) GetLadoSetupItemVersion(ctx context.Context, id string) (LadoS
 }
 
 const getLiveLadoSetupItemByName = `-- name: GetLiveLadoSetupItemByName :one
-SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at
+SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at, project_id
 FROM lado_setup_items
-WHERE tool = ? AND kind = ? AND name = ? AND deleted_at IS NULL AND restored_at IS NULL
+WHERE tool = ? AND kind = ? AND name = ? AND project_id = ? AND deleted_at IS NULL AND restored_at IS NULL
 `
 
 type GetLiveLadoSetupItemByNameParams struct {
-	Tool string
-	Kind string
-	Name string
+	Tool      string
+	Kind      string
+	Name      string
+	ProjectID string
 }
 
-// The live item lado_setup_items_live allows for a tool, kind and name.
+// The live item lado_setup_items_live allows for a tool, kind, name and
+// owner: an empty project id for the global item.
 func (q *Queries) GetLiveLadoSetupItemByName(ctx context.Context, arg GetLiveLadoSetupItemByNameParams) (LadoSetupItem, error) {
-	row := q.db.QueryRowContext(ctx, getLiveLadoSetupItemByName, arg.Tool, arg.Kind, arg.Name)
+	row := q.db.QueryRowContext(ctx, getLiveLadoSetupItemByName,
+		arg.Tool,
+		arg.Kind,
+		arg.Name,
+		arg.ProjectID,
+	)
 	var i LadoSetupItem
 	err := row.Scan(
 		&i.ID,
@@ -219,6 +227,7 @@ func (q *Queries) GetLiveLadoSetupItemByName(ctx context.Context, arg GetLiveLad
 		&i.CreatedAt,
 		&i.DeletedAt,
 		&i.RestoredAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -303,8 +312,8 @@ func (q *Queries) InsertLadoSetupAdoption(ctx context.Context, arg InsertLadoSet
 }
 
 const insertLadoSetupItem = `-- name: InsertLadoSetupItem :exec
-INSERT INTO lado_setup_items (id, tool, kind, name, origin_path, adoption_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO lado_setup_items (id, tool, kind, name, origin_path, adoption_id, created_at, project_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLadoSetupItemParams struct {
@@ -315,6 +324,7 @@ type InsertLadoSetupItemParams struct {
 	OriginPath string
 	AdoptionID sql.NullString
 	CreatedAt  time.Time
+	ProjectID  string
 }
 
 func (q *Queries) InsertLadoSetupItem(ctx context.Context, arg InsertLadoSetupItemParams) error {
@@ -326,6 +336,7 @@ func (q *Queries) InsertLadoSetupItem(ctx context.Context, arg InsertLadoSetupIt
 		arg.OriginPath,
 		arg.AdoptionID,
 		arg.CreatedAt,
+		arg.ProjectID,
 	)
 	return err
 }
@@ -389,12 +400,12 @@ func (q *Queries) LatestLadoSetupItemVersion(ctx context.Context, itemID string)
 }
 
 const listLadoPolicySnapshotSetupVersions = `-- name: ListLadoPolicySnapshotSetupVersions :many
-SELECT i.id, i.tool, i.kind, i.name, i.origin_path, i.adoption_id, i.created_at, i.deleted_at, i.restored_at, v.id, v.item_id, v.version, v.content_kind, v.sha256, v.size_bytes, v.executable, v.actor, v.created_at
+SELECT i.id, i.tool, i.kind, i.name, i.origin_path, i.adoption_id, i.created_at, i.deleted_at, i.restored_at, i.project_id, v.id, v.item_id, v.version, v.content_kind, v.sha256, v.size_bytes, v.executable, v.actor, v.created_at
 FROM lado_policy_snapshot_setup p
 JOIN lado_setup_item_versions v ON v.id = p.item_version_id
 JOIN lado_setup_items i ON i.id = v.item_id
 WHERE p.snapshot_id = ?
-ORDER BY i.tool, i.kind, i.name, i.id
+ORDER BY i.tool, i.kind, i.name, i.project_id, i.id
 `
 
 type ListLadoPolicySnapshotSetupVersionsRow struct {
@@ -422,6 +433,7 @@ func (q *Queries) ListLadoPolicySnapshotSetupVersions(ctx context.Context, snaps
 			&i.LadoSetupItem.CreatedAt,
 			&i.LadoSetupItem.DeletedAt,
 			&i.LadoSetupItem.RestoredAt,
+			&i.LadoSetupItem.ProjectID,
 			&i.LadoSetupItemVersion.ID,
 			&i.LadoSetupItemVersion.ItemID,
 			&i.LadoSetupItemVersion.Version,
@@ -604,10 +616,10 @@ func (q *Queries) ListLadoSetupItemVersions(ctx context.Context, itemID string) 
 }
 
 const listLadoSetupItemsForAdoption = `-- name: ListLadoSetupItemsForAdoption :many
-SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at
+SELECT id, tool, kind, name, origin_path, adoption_id, created_at, deleted_at, restored_at, project_id
 FROM lado_setup_items
 WHERE adoption_id = ?
-ORDER BY tool, kind, name, id
+ORDER BY tool, kind, name, project_id, id
 `
 
 // Every item an adoption recorded, deleted and restored ones included:
@@ -631,6 +643,7 @@ func (q *Queries) ListLadoSetupItemsForAdoption(ctx context.Context, adoptionID 
 			&i.CreatedAt,
 			&i.DeletedAt,
 			&i.RestoredAt,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -687,12 +700,12 @@ func (q *Queries) ListLiveLadoConflictAcceptances(ctx context.Context) ([]LadoCo
 }
 
 const listLiveLadoSetupItemsWithLatestVersion = `-- name: ListLiveLadoSetupItemsWithLatestVersion :many
-SELECT i.id, i.tool, i.kind, i.name, i.origin_path, i.adoption_id, i.created_at, i.deleted_at, i.restored_at, v.id, v.item_id, v.version, v.content_kind, v.sha256, v.size_bytes, v.executable, v.actor, v.created_at
+SELECT i.id, i.tool, i.kind, i.name, i.origin_path, i.adoption_id, i.created_at, i.deleted_at, i.restored_at, i.project_id, v.id, v.item_id, v.version, v.content_kind, v.sha256, v.size_bytes, v.executable, v.actor, v.created_at
 FROM lado_setup_items i
 JOIN lado_setup_item_versions v ON v.item_id = i.id
 WHERE i.deleted_at IS NULL AND i.restored_at IS NULL
   AND v.version = (SELECT MAX(v2.version) FROM lado_setup_item_versions v2 WHERE v2.item_id = i.id)
-ORDER BY i.tool, i.kind, i.name
+ORDER BY i.tool, i.kind, i.name, i.project_id
 `
 
 type ListLiveLadoSetupItemsWithLatestVersionRow struct {
@@ -700,7 +713,8 @@ type ListLiveLadoSetupItemsWithLatestVersionRow struct {
 	LadoSetupItemVersion LadoSetupItemVersion
 }
 
-// Each live item with its latest version, in snapshot order.
+// Each live item with its latest version, in snapshot order: a global item
+// before the project items of its tool, kind and name.
 func (q *Queries) ListLiveLadoSetupItemsWithLatestVersion(ctx context.Context) ([]ListLiveLadoSetupItemsWithLatestVersionRow, error) {
 	rows, err := q.db.QueryContext(ctx, listLiveLadoSetupItemsWithLatestVersion)
 	if err != nil {
@@ -720,6 +734,7 @@ func (q *Queries) ListLiveLadoSetupItemsWithLatestVersion(ctx context.Context) (
 			&i.LadoSetupItem.CreatedAt,
 			&i.LadoSetupItem.DeletedAt,
 			&i.LadoSetupItem.RestoredAt,
+			&i.LadoSetupItem.ProjectID,
 			&i.LadoSetupItemVersion.ID,
 			&i.LadoSetupItemVersion.ItemID,
 			&i.LadoSetupItemVersion.Version,
