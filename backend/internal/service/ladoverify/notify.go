@@ -227,14 +227,22 @@ func commitsFailure(details domain.LadoCommitMessagesDetails) string {
 	return strings.Join(lines, "\n")
 }
 
-// reviewFailure is the deciding review's text, at most fixReviewBodyMax
-// bytes.
+// reviewRequiredNote comes before the review's text in its fix request
+// (#126): the reviewer puts the changes it requires in inline comments and
+// optional suggestions only in its summary, which the request quotes whole,
+// so the worker is told not to change code for what the summary alone says.
+const reviewRequiredNote = "Only the review's inline comments on the pull request are required changes. " +
+	"Suggestions that appear only in this summary, and problems in code this pull request does not change, " +
+	"are optional: do not change code for them."
+
+// reviewFailure is reviewRequiredNote and the deciding review's text, at
+// most fixReviewBodyMax bytes.
 func reviewFailure(runs []domain.ReviewRun, details domain.LadoReviewDetails) string {
 	i := slices.IndexFunc(runs, func(run domain.ReviewRun) bool { return run.ID == details.RunID })
 	if i < 0 || strings.TrimSpace(runs[i].Body) == "" {
 		return "The review has no text here; read it on the pull request."
 	}
-	return headBytes(strings.TrimSpace(runs[i].Body), fixReviewBodyMax)
+	return reviewRequiredNote + "\n\n" + headBytes(strings.TrimSpace(runs[i].Body), fixReviewBodyMax)
 }
 
 // fitFixMessage joins a fix request's header, body and footer, cutting the
