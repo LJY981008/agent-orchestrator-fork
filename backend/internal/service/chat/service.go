@@ -2010,6 +2010,9 @@ func (s *Service) Resolve(
 	requestID string,
 	decision ports.ChatDecision,
 ) error {
+	if err := s.authorizeLadoAnswer(ctx, id); err != nil { // LADO fork (#143)
+		return err
+	}
 	if _, err := s.requireChatSession(ctx, id); err != nil {
 		return err
 	}
@@ -2038,6 +2041,9 @@ func (s *Service) ResolveInput(
 	requestID string,
 	response ports.ChatInputResponse,
 ) error {
+	if err := s.authorizeLadoAnswer(ctx, id); err != nil { // LADO fork (#143)
+		return err
+	}
 	if _, err := s.requireChatSession(ctx, id); err != nil {
 		return err
 	}

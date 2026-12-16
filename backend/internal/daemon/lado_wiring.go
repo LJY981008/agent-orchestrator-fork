@@ -65,6 +65,9 @@ func wireLado(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGateTarg
 	gate.SetProjects(store)
 	// Issue #164: a worker automation runs at the rules' permission ceiling.
 	gate.SetCeilings(ladoRuleCeilings{store: store})
+	// Issue #143: a person's message or answer to a LADO worker comes from
+	// the desktop app; the gate audits what it refuses.
+	gate.SetHumanInput(store)
 	sessions.SetWorkGate(gate)
 	chat.SetWorkGate(gate)
 	sessions.SetLadoPrompt(ladotask.PromptSource{Settings: store, Sessions: store, Policies: store, Rules: store, Knowledge: knowledge, DBChanges: store, Log: log, Automations: gate}.Standing)

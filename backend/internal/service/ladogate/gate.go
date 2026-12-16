@@ -80,6 +80,10 @@ type Gate struct {
 	// ceilings reads the rules' permission ceiling a worker automation
 	// session runs with (#164).
 	ceilings Ceilings
+	// humanInput audits the refusals of a person's input to a worker that
+	// did not come from the desktop app (human_input.go, #143); nil keeps
+	// that input unchecked.
+	humanInput HumanInputAudit
 }
 
 var _ ports.WorkGate = (*Gate)(nil)
@@ -160,11 +164,12 @@ func (g *Gate) AuthorizeSpawn(ctx context.Context, cfg ports.SpawnConfig) error 
 
 // AuthorizeSend refuses messages from other sessions and from automation to a
 // worker of a LADO project. People, AO's report relay and AO's own nudges still
-// reach it, and messages to orchestrators are never refused.
+// reach it, a person's only from the desktop app (#143, human_input.go), and
+// messages to orchestrators are never refused.
 func (g *Gate) AuthorizeSend(ctx context.Context, target domain.SessionID, origin ports.SendOrigin) error {
 	switch origin {
 	case ports.SendOriginHuman, ports.SendOriginCoordination, ports.SendOriginDaemon:
-		return nil
+		return g.authorizeHumanInput(ctx, target, origin, domain.LadoHumanInputMessage)
 	}
 	rec, found, err := g.sessions.GetSession(ctx, target)
 	if err != nil {

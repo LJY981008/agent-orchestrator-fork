@@ -54,6 +54,20 @@ func ladoReadOnlyMarked(env map[string]string) bool {
 	return false
 }
 
+// authorizeLadoAnswer asks the gate about a person's answer to a session's
+// approval or input request (#143): a LADO worker's must come from the
+// desktop app. The gate answers through an optional method, as for
+// ReadOnlySession, so the worker gate's port stays as it is.
+func (s *Service) authorizeLadoAnswer(ctx context.Context, id domain.SessionID) error {
+	gate, ok := s.workGate.(interface {
+		AuthorizeAnswer(context.Context, domain.SessionID) error
+	})
+	if !ok {
+		return nil
+	}
+	return gate.AuthorizeAnswer(ctx, id)
+}
+
 func (s *Service) authorizeLadoMessage(ctx context.Context, id domain.SessionID, msg ports.ChatUserMessage) error {
 	if s.workGate == nil {
 		return nil
