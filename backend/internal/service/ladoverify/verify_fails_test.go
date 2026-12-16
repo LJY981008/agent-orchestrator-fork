@@ -51,6 +51,15 @@ func TestRecordItemFails(t *testing.T) {
 			[]row{{verifyHead1, "confirm"}, {verifyHead2, "info"}}},
 		{"a fail after the clearing is a new row", []step{{verifyHead1, "fail"}, {verifyHead1, "pass"}, {verifyHead1, "fail"}},
 			[]row{{verifyHead1, "pass"}, {verifyHead1, ""}}},
+		// A new head's first record is mostly a wait (CI pending, commands
+		// running, review pending): the fail after it is still recorded.
+		{"wait, fail, pass on a new head", []step{{verifyHead1, "wait"}, {verifyHead1, "fail"}, {verifyHead1, "pass"}},
+			[]row{{verifyHead1, "pass"}}},
+		{"wait, fail stays open", []step{{verifyHead1, "wait"}, {verifyHead1, "fail"}}, []row{{verifyHead1, ""}}},
+		{"pass, wait, fail on the same head", []step{{verifyHead1, "pass"}, {verifyHead1, "wait"}, {verifyHead1, "fail"}},
+			[]row{{verifyHead1, ""}}},
+		{"back to a head after another", []step{{verifyHead1, "fail"}, {verifyHead2, "wait"}, {verifyHead1, "wait"}, {verifyHead1, "fail"}, {verifyHead1, "pass"}},
+			[]row{{verifyHead1, "pass"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -101,6 +110,17 @@ func TestRecordItemFailsWritesOnChange(t *testing.T) {
 		t.Errorf("writes = %d after passes again, want still %d", again, writes)
 	}
 
+	// A restarted loop whose first record of the head waits still records
+	// the fail after it, once.
+	waited := New(f.svc.deps)
+	waited.recordItemFails(f.ctx, failRecord(verifyHead2, t0.Add(150*time.Minute), domain.LadoVerifyWait))
+	waited.recordItemFails(f.ctx, failRecord(verifyHead2, t0.Add(151*time.Minute), domain.LadoVerifyFail))
+	_, opened := f.store.itemFailRows()
+	waited.recordItemFails(f.ctx, failRecord(verifyHead2, t0.Add(152*time.Minute), domain.LadoVerifyFail))
+	if rows, again := f.store.itemFailRows(); again != opened || len(rows) != 2 || rows[1].HeadSHA != verifyHead2 || !rows[1].Open() {
+		t.Fatalf("rows = %+v writes %d (then %d), want one open fail of the new head written once", rows, opened, again)
+	}
+
 	// A failed write is tried at the next pass.
 	f.store.mu.Lock()
 	f.store.itemFailErr = errors.New("database is locked")
@@ -110,7 +130,7 @@ func TestRecordItemFailsWritesOnChange(t *testing.T) {
 	f.store.itemFailErr = nil
 	f.store.mu.Unlock()
 	restarted.recordItemFails(f.ctx, failRecord(verifyHead1, t0.Add(4*time.Hour), domain.LadoVerifyFail))
-	if rows, _ := f.store.itemFailRows(); len(rows) != 2 || !rows[1].Open() || !rows[1].FailedAt.Equal(t0.Add(4*time.Hour)) {
+	if rows, _ := f.store.itemFailRows(); len(rows) != 3 || !rows[2].Open() || !rows[2].FailedAt.Equal(t0.Add(4*time.Hour)) {
 		t.Errorf("rows = %+v, want a new open fail from the pass after the failed write", rows)
 	}
 }

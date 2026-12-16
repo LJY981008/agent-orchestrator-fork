@@ -19,14 +19,16 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
 
-// itemFailState is what the loop knows of an execution's open fail rows on
-// one head, so that it writes only when an item changes: mayOpen holds the
-// kinds whose row may be open. Until the loop wrote the head once (after a
-// restart, or when the execution moves to another head and back), every
-// kind may have an open row: all is true.
+// itemFailState is what the loop knows of an execution's fail rows on one
+// head, so that it writes only when an item changes. open holds the kinds
+// whose row the loop opened itself: a fail again writes nothing. mayOpen
+// holds the kinds that may have a row from before the loop knew the head
+// (after a restart, or when the execution moves to another head and back):
+// a pass, confirm or info clears it, and a fail asks the store, which opens
+// a row only when none is open. A wait changes neither.
 type itemFailState struct {
 	head    string
-	all     bool
+	open    map[domain.LadoVerifyKind]bool
 	mayOpen map[domain.LadoVerifyKind]bool
 }
 
@@ -37,12 +39,10 @@ func (s *Service) recordItemFails(ctx context.Context, record domain.LadoVerific
 		return
 	}
 	state := s.itemFailState(record.ExecutionSessionID, record.HeadSHA)
-	seen := map[domain.LadoVerifyKind]bool{}
 	for _, item := range record.Items {
-		seen[item.Kind] = true
 		switch {
 		case item.Outcome == domain.LadoVerifyFail:
-			if !state.all && state.mayOpen[item.Kind] {
+			if state.open[item.Kind] {
 				continue
 			}
 			_, err := s.deps.Store.OpenLadoVerifyItemFail(ctx, domain.LadoVerifyItemFail{
@@ -57,12 +57,13 @@ func (s *Service) recordItemFails(ctx context.Context, record domain.LadoVerific
 				s.deps.Log.Warn("LADO could not record a verification item's fail", "session", record.ExecutionSessionID,
 					"head", record.HeadSHA, "item", item.Kind, "err", err)
 				// The next pass opens it again; an open row is kept as it is.
-				delete(state.mayOpen, item.Kind)
+				state.mayOpen[item.Kind] = true
 				continue
 			}
-			state.mayOpen[item.Kind] = true
+			state.open[item.Kind] = true
+			delete(state.mayOpen, item.Kind)
 		case domain.LadoVerifyFailClears(item.Outcome):
-			if !state.all && !state.mayOpen[item.Kind] {
+			if !state.open[item.Kind] && !state.mayOpen[item.Kind] {
 				continue
 			}
 			if _, err := s.deps.Store.ClearLadoVerifyItemFail(ctx, record.ExecutionSessionID, record.HeadSHA, item.Kind,
@@ -72,37 +73,28 @@ func (s *Service) recordItemFails(ctx context.Context, record domain.LadoVerific
 				state.mayOpen[item.Kind] = true
 				continue
 			}
+			delete(state.open, item.Kind)
 			delete(state.mayOpen, item.Kind)
-		default:
-			// A wait leaves a row as it is, and so does the loop's
-			// knowledge of it.
-			if state.all {
-				state.mayOpen[item.Kind] = true
-			}
 		}
-	}
-	if state.all {
-		// A kind the record does not hold may still have a row from
-		// before.
-		for _, kind := range append(domain.LadoVerifyKinds(), domain.LadoVerifyDBChanges) {
-			if !seen[kind] {
-				state.mayOpen[kind] = true
-			}
-		}
-		state.all = false
 	}
 	s.setItemFailState(record.ExecutionSessionID, state)
 }
 
 // itemFailState returns a copy of what the loop knows of the execution's
-// fail rows on head; all for a head it has not written yet.
+// fail rows on head. For a head it did not write last, every kind may have
+// a row and none is known open.
 func (s *Service) itemFailState(session domain.SessionID, head string) itemFailState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state, ok := s.itemFails[session]
 	if !ok || state.head != head {
-		return itemFailState{head: head, all: true, mayOpen: map[domain.LadoVerifyKind]bool{}}
+		state = itemFailState{head: head, open: map[domain.LadoVerifyKind]bool{}, mayOpen: map[domain.LadoVerifyKind]bool{}}
+		for _, kind := range append(domain.LadoVerifyKinds(), domain.LadoVerifyDBChanges) {
+			state.mayOpen[kind] = true
+		}
+		return state
 	}
+	state.open = maps.Clone(state.open)
 	state.mayOpen = maps.Clone(state.mayOpen)
 	return state
 }
