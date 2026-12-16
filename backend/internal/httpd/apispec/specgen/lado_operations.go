@@ -16,6 +16,9 @@ func init() {
 	for defaultName, clean := range ladoSchemaNames {
 		schemaNames[defaultName] = clean
 	}
+	for defaultName, clean := range ladoReviewMetricsSchemaNames {
+		schemaNames[defaultName] = clean
+	}
 }
 
 var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, not credentials.
@@ -718,7 +721,7 @@ func ladoOperations() []operation {
 			reqBody:    controllers.WriteLadoKnowledgeNoteRequest{},
 			resps:      ladoResps(http.StatusOK, controllers.LadoKnowledgeNoteResponse{}, http.StatusBadRequest, http.StatusNotFound, http.StatusConflict),
 		},
-	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoUpstreamSyncOperations(), ladoWorkspaceAssetOperations(), ladoAutomationOperations(), ladoAskOperations(), ladoRuleProposalOperations(), ladoBundleOperations())...)
+	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoUpstreamSyncOperations(), ladoWorkspaceAssetOperations(), ladoAutomationOperations(), ladoAskOperations(), ladoRuleProposalOperations(), ladoBundleOperations(), ladoReviewMetricsOperations())...)
 }
 
 // ladoSetupOperations are the local setup routes (step 7 plan §13). Routes
@@ -1066,6 +1069,40 @@ func ladoWorkspaceAssetOperations() []operation {
 			summary:    "List the non-repository folders a new session of a workspace project gets, by the rule session start uses: the registered folders of a workspace that has them, otherwise the top-level non-repository folders the root repository ignores, without folders named in symlinks and common build output names. A project that is not a workspace answers applies false and no folders",
 			pathParams: []any{controllers.LadoProjectIDParam{}},
 			resps:      ladoResps(http.StatusOK, controllers.LadoWorkspaceAssetsResponse{}, http.StatusNotFound),
+		},
+	}
+}
+
+// ladoReviewMetricsSchemaNames are the schema names of the review and
+// verification metrics (issue #126).
+var ladoReviewMetricsSchemaNames = map[string]string{
+	"ControllersLadoReviewMetricsQuery":                 "LadoReviewMetricsQuery",
+	"ControllersLadoReviewMetricsResponse":              "LadoReviewMetricsResponse",
+	"ControllersLadoReviewMetricsMergedResponse":        "LadoReviewMetricsMergedResponse",
+	"ControllersLadoReviewMetricsBaseResponse":          "LadoReviewMetricsBaseResponse",
+	"ControllersLadoReviewMetricsMergedItemResponse":    "LadoReviewMetricsMergedItemResponse",
+	"ControllersLadoReviewMetricsBeforeIntegrationBody": "LadoReviewMetricsBeforeIntegrationBody",
+	"ControllersLadoReviewMetricsReviewResponse":        "LadoReviewMetricsReviewResponse",
+	"ControllersLadoReviewMetricsCommentsResponse":      "LadoReviewMetricsCommentsResponse",
+	"ControllersLadoReviewMetricsVerifyKindResponse":    "LadoReviewMetricsVerifyKindResponse",
+	"ControllersLadoReviewMetricsParallelResponse":      "LadoReviewMetricsParallelResponse",
+	"ControllersLadoReviewMetricsPhaseBucketResponse":   "LadoReviewMetricsPhaseBucketResponse",
+	"ControllersLadoReviewMetricsSpanResponse":          "LadoReviewMetricsSpanResponse",
+	"ControllersLadoReviewMetricsSerialResponse":        "LadoReviewMetricsSerialResponse",
+	"ControllersLadoReviewMetricsPerPartResponse":       "LadoReviewMetricsPerPartResponse",
+	"ControllersLadoReviewMetricsOverlapResponse":       "LadoReviewMetricsOverlapResponse",
+	"ControllersLadoReviewMetricsConcurrencyResponse":   "LadoReviewMetricsConcurrencyResponse",
+}
+
+// ladoReviewMetricsOperations are the review and verification metrics
+// route (issue #126).
+func ladoReviewMetricsOperations() []operation {
+	return []operation{
+		{
+			method: http.MethodGet, path: "/api/v1/lado/projects/{projectId}/review-metrics", id: "getLadoReviewMetrics", tag: "lado",
+			summary:    "Compute a project's review and verification metrics over the last days: merged PRs reverted or followed by a fix, executions the developer turned back before an integration approval, AO reviews asking for changes that led to a push, how each verification item's blocks ended, and the parallel efficiency of parts runs",
+			pathParams: []any{controllers.LadoReviewMetricsQuery{}},
+			resps:      ladoResps(http.StatusOK, controllers.LadoReviewMetricsResponse{}, http.StatusBadRequest, http.StatusNotFound),
 		},
 	}
 }
