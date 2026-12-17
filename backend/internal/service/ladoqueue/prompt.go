@@ -52,6 +52,7 @@ func workerPrompt(task domain.LadoTask, in ladotask.RunInput, base string, works
 	b.WriteString(verificationParagraph(in.Snapshot, checks, skills))
 	b.WriteString("\n\n" + evidenceForm)
 	b.WriteString(doneQuestionsParagraph)
+	b.WriteString("\n" + askFormParagraph())
 	b.WriteString(sharedFilesParagraph(in, roleSingle))
 	return b.String()
 }
@@ -61,7 +62,8 @@ func workerPrompt(task domain.LadoTask, in ladotask.RunInput, base string, works
 // which the AO daemon runs on GitHub and GitLab alike, naming only the
 // threads it addressed, since the command without ids resolves every open
 // thread. A thread it leaves is reported, not resolved, and a failure is
-// handed to the developer rather than retried with another tool. The
+// reported with --stuck, a tool problem for the orchestrator rather than a
+// question for the developer (#192), not retried with another tool. The
 // provider tool it names is the task's own, so a GitHub prompt does not talk
 // of glab. It ends with a line break.
 func reviewThreadsParagraph(task domain.LadoTask) string {
@@ -79,7 +81,7 @@ func reviewThreadsParagraph(task domain.LadoTask) string {
 		"Name only the thread ids you addressed: without ids the command resolves every open thread. " +
 		"Do not resolve a thread you did not address; leave it open and report why with `ao report --checkpoint --note \"<thread id>: <why>\"`. " +
 		"If the command fails (for example because AO tracks the same number in several repositories), do not try another tool: " +
-		"run `ao report --needs-input --note \"<PR URL> <thread id...>: <the error>\"`. " +
+		"run `ao report --stuck --note \"<PR URL> <thread id...>: <the error>\"`. " +
 		"An open review thread keeps the pull request from being ready to merge, and LADO reminds you once when one is still open after you push and stop or report done.\n"
 }
 

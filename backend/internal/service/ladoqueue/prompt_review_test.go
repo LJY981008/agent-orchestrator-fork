@@ -15,7 +15,7 @@ var reviewThreadGuidance = []string{
 	"and no token",
 	"Name only the thread ids you addressed: without ids the command resolves every open thread.",
 	"Do not resolve a thread you did not address; leave it open and report why with `ao report --checkpoint",
-	"do not try another tool: run `ao report --needs-input --note \"<PR URL> <thread id...>: <the error>\"`",
+	"do not try another tool: run `ao report --stuck --note \"<PR URL> <thread id...>: <the error>\"`",
 	"LADO reminds you once",
 }
 

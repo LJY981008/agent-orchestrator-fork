@@ -66,7 +66,7 @@ func migrationsSection(reservations []domain.LadoMigrationReservation, role shar
 	b.WriteString("If the branch already has a new migration file on the track with another number, move it to the reserved number with `git mv` " +
 		"and fix the tests and code that name its old number. ")
 	b.WriteString("If the reserved number is not above every number the track already has in your worktree's base, do not pick another one: " +
-		"run `ao report --needs-input --note \"<track>: reserved <number>, the base has <its largest number>\"` and wait. ")
+		"run `ao report --needs-input --note \"LADO reserved <number> for <track> but the base has <its largest number>: which number should <track> use?\"` and wait. ")
 	b.WriteString("A track numbered by time (14 digits or more) gets no reservation: add its migrations the way the repository's rules say.\n")
 	return b.String()
 }
