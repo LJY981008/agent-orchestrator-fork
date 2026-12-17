@@ -312,6 +312,9 @@ func TestGardenHoldsNoticeTheOrchestratorOnce(t *testing.T) {
 			}
 			out = append(out, text)
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		return out
 	}
 	until := pf.now.Add(168 * time.Hour)

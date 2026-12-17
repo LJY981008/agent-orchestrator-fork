@@ -235,7 +235,7 @@ func (g *gardenFile) unsettled() *GardenRun {
 // needsTidy reports whether GardenDue has something to write with the notes as
 // m: a run to settle, or a hold that ended.
 func (g *gardenFile) needsTidy(set domain.LadoKnowledgeGardenSettings, m GardenMeasure, now time.Time) bool {
-	if r := g.unsettled(); r != nil && !(r.Trigger == GardenTriggerStaleCount && !m.Compared) {
+	if r := g.unsettled(); r != nil && (r.Trigger != GardenTriggerStaleCount || m.Compared) {
 		return true
 	}
 	for _, h := range g.Holds {
