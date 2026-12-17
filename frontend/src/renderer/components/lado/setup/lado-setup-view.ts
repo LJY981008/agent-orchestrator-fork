@@ -169,7 +169,7 @@ export function ladoSetupStatusText(
 		case "adoptable":
 			return entry.location !== "managed" && context.managed.has(ladoSetupEntryKey(entry))
 				? why("lado.setup.status.notAdoptable", "already_managed")
-				: t("lado.setup.status.adoptable");
+				: `${t("lado.setup.status.adoptable")} · ${t("lado.setup.reason.notAdoptedStaysOut")}`;
 		case "not_adoptable":
 			return why("lado.setup.status.notAdoptable", entry.reason);
 		case "never":

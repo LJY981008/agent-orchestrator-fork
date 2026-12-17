@@ -444,6 +444,7 @@ const setupReasons = [
 	"login_key",
 	"app_state",
 	"plugins_stay",
+	"auto_memory",
 	"tool_state",
 	"no_tui_path",
 	"deprecated",
@@ -653,7 +654,14 @@ describe("LADO local setup errors", () => {
 		}
 		expect(ladoSetupReasonText(en, "worktrees_do_not_load")).toBe("AO worktrees do not load this file.");
 		expect(ladoSetupReasonText(ko, "plugins_stay")).toBe(
-			"플러그인은 Claude Code가 설치한 곳에 그대로 둡니다. 어떤 플러그인을 켤지는 enabledPlugins 설정을 채택해 관리하세요.",
+			"플러그인은 Claude Code가 설치한 곳에 그대로 둡니다. 어떤 플러그인을 켤지는 enabledPlugins 설정을 채택해 관리하세요. 채택하지 않으면 LADO 워커에게 가지 않습니다.",
+		);
+		// Issue #187: LADO workers read no auto memory and get only what was adopted.
+		expect(ladoSetupReasonText(ko, "auto_memory")).toBe(
+			"LADO 워커는 자동 메모리를 읽지 않습니다. 프로젝트 사실은 프로젝트 지식 노트로 옮기세요.",
+		);
+		expect(ladoSetupReasonText(en, "auto_memory")).toBe(
+			"LADO workers do not read auto memory. Move project facts to the project knowledge notes.",
 		);
 		expect(ladoSetupKindLabel(ko, "hook_script")).toBe("hook 스크립트");
 		expect(ladoSetupRestoreStatusText(en, "restored_beside")).toBe("Put beside what is there now");
