@@ -6,13 +6,15 @@
 // request ids of the form lado:<entry>/<attempt> are the dispatcher's alone,
 // and those of the form lado:plan/<request>/<role>/<attempt> LADO's plan
 // workers', which run read-only (docs/LJY-PRD/TDD.md §5.1), as do LADO's
-// knowledge gardeners, lado:garden/<project>/<run>/<attempt> (#113), and
-// LADO's completion judges, lado:judge/<check>/<attempt> (#122).
+// knowledge gardeners, lado:garden/<project>/<run>/<attempt> (#113),
+// LADO's completion judges, lado:judge/<check>/<attempt> (#122), and LADO's
+// self-watch analysts, lado:selfwatch/<project>/<incident>/<attempt> (#170).
 package ladogate
 
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -71,6 +73,13 @@ type Completions interface {
 	LadoCompletionCheck(ctx context.Context, id domain.LadoCompletionCheckID) (domain.LadoCompletionCheck, bool, error)
 }
 
+// SelfAnalysts reads whether LADO's self-watch analysis loop starts an
+// analysis session now: the project's self-watch is analyzing that incident in
+// that attempt and has no session for it yet (#170).
+type SelfAnalysts interface {
+	SelfAnalysisGranted(ctx context.Context, project domain.ProjectID, id domain.LadoSelfIncidentID, attempt int) (bool, error)
+}
+
 // Gate implements ports.WorkGate. Every read error refuses the work.
 type Gate struct {
 	settings   Settings
@@ -93,6 +102,11 @@ type Gate struct {
 	// did not come from the desktop app (human_input.go, #143); nil keeps
 	// that input unchecked.
 	humanInput HumanInputAudit
+	// selfAnalysts decides self-watch analysis sessions (#170); nil starts
+	// none. The daemon installs it after both services exist, so it is read
+	// under selfMu.
+	selfMu       sync.RWMutex
+	selfAnalysts SelfAnalysts
 }
 
 var _ ports.WorkGate = (*Gate)(nil)
@@ -121,14 +135,30 @@ func (g *Gate) SetCompletions(completions Completions) {
 	g.completions = completions
 }
 
+// SetSelfAnalysts installs the reads of self-watch analyses (#170). The
+// daemon calls it once the self-watch service exists, which may be after the
+// gate is in use; without it no analysis session starts.
+func (g *Gate) SetSelfAnalysts(a SelfAnalysts) {
+	g.selfMu.Lock()
+	defer g.selfMu.Unlock()
+	g.selfAnalysts = a
+}
+
+// selfAnalystReads is the installed SelfAnalysts, nil when none is.
+func (g *Gate) selfAnalystReads() SelfAnalysts {
+	g.selfMu.RLock()
+	defer g.selfMu.RUnlock()
+	return g.selfAnalysts
+}
+
 // AuthorizeSpawn refuses every new worker in a LADO project but the one
 // LADO's dispatcher starts for the queue entry it holds, the plan workers
 // LADO starts and the read-only automation workers AuthorizeAutomation
 // admits; orchestrators still start there, but not from an automation. In every
 // project, and outside them, a LADO client request id needs LADO's grant: the
 // dispatcher takes the session that holds one for its queue entry's worker,
-// and a plan worker's, a knowledge gardener's or a completion judge's id is
-// granted only while LADO starts that session.
+// and a plan worker's, a knowledge gardener's, a completion judge's or a
+// self-watch analyst's id is granted only while LADO starts that session.
 func (g *Gate) AuthorizeSpawn(ctx context.Context, cfg ports.SpawnConfig) error {
 	if judge, granted, err := g.judgeGranted(ctx, cfg); err != nil {
 		return err
@@ -146,6 +176,16 @@ func (g *Gate) AuthorizeSpawn(ctx context.Context, cfg ports.SpawnConfig) error 
 		if !granted {
 			return apierr.Conflict("LADO_GARDENER_REQUIRED",
 				"Client request ids that start with lado:garden/ are LADO's: only its knowledge gardener loop starts sessions with them.",
+				map[string]any{"projectId": string(cfg.ProjectID), "clientRequestId": cfg.ClientRequestID})
+		}
+		return nil
+	}
+	if analyst, granted, err := g.selfAnalystGranted(ctx, cfg); err != nil {
+		return err
+	} else if analyst {
+		if !granted {
+			return apierr.Conflict("LADO_SELF_ANALYST_REQUIRED",
+				"Client request ids that start with lado:selfwatch/ are LADO's: only its self-watch analysis loop starts sessions with them.",
 				map[string]any{"projectId": string(cfg.ProjectID), "clientRequestId": cfg.ClientRequestID})
 		}
 		return nil
@@ -296,6 +336,31 @@ func (g *Gate) gardenerGranted(ctx context.Context, cfg ports.SpawnConfig) (bool
 // ladoGardenerPrefix starts every knowledge gardener's client request id.
 const ladoGardenerPrefix = "lado:garden/"
 
+// selfAnalystGranted reports whether the spawn is a self-watch analyst's, and
+// whether LADO starts it now: its hash fits its client request id, it is a
+// worker of the project its id names, and that project's self-watch is
+// starting that attempt of the incident (#170). Any other id under
+// lado:selfwatch/ counts as an analyst's and is never granted.
+func (g *Gate) selfAnalystGranted(ctx context.Context, cfg ports.SpawnConfig) (bool, bool, error) {
+	project, id, attempt, ok := domain.ParseLadoSelfAnalystClientRequestID(cfg.ClientRequestID)
+	if !ok {
+		return strings.HasPrefix(cfg.ClientRequestID, ladoSelfAnalystPrefix), false, nil
+	}
+	analysts := g.selfAnalystReads()
+	if analysts == nil || cfg.Kind != domain.KindWorker || project != cfg.ProjectID ||
+		cfg.ClientRequestHash != domain.LadoSelfAnalystHash(cfg.ClientRequestID) {
+		return true, false, nil
+	}
+	granted, err := analysts.SelfAnalysisGranted(ctx, project, id, attempt)
+	if err != nil {
+		return true, false, errors.Errorf("LADO gate: read self-watch incident %s/%s: %w", project, id, err)
+	}
+	return true, granted, nil
+}
+
+// ladoSelfAnalystPrefix starts every self-watch analyst's client request id.
+const ladoSelfAnalystPrefix = "lado:selfwatch/"
+
 // judgeGranted reports whether the spawn is a completion judge's, and whether
 // LADO starts it now: its hash fits its client request id, it is a worker of
 // the project of the check's task, and the check is judging that very
@@ -328,8 +393,8 @@ func (g *Gate) judgeGranted(ctx context.Context, cfg ports.SpawnConfig) (bool, b
 const ladoJudgePrefix = "lado:judge/"
 
 // ReadOnlySession reports whether a session must run read-only: a plan
-// worker, a knowledge gardener, a completion judge (#122) or a read-only
-// automation session (#135), not
+// worker, a knowledge gardener, a completion judge (#122), a self-watch
+// analyst (#170) or a read-only automation session (#135), not
 // a worker automation session (#164). The
 // Chat service then asks the provider for a read-only sandbox, which Codex
 // enforces. A session that cannot be read is not one.
@@ -418,8 +483,9 @@ func (g *Gate) AuthorizeRestore(ctx context.Context, target domain.SessionID) er
 // execution reads whether target is an execution, a session started for a
 // queue entry, and what it keeps from the entry's rule snapshot. The session's
 // client request id finds the entry, so this holds from the spawn on, before
-// the dispatcher links the execution. A plan worker and a knowledge gardener
-// count as one with the rules' permission ceiling (#171), a read-only
+// the dispatcher links the execution. A plan worker, a knowledge gardener, a
+// completion judge and a self-watch analyst (#170) count as one with the
+// rules' permission ceiling (#171), a read-only
 // automation session with the ceiling auto, and a worker automation session
 // (#164) with the rules' permission ceiling.
 func (g *Gate) execution(ctx context.Context, target domain.SessionID) (domain.LadoEntryPolicy, bool, error) {

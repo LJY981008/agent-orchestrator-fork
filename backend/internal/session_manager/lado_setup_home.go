@@ -144,9 +144,12 @@ func sameAgent(a, b ports.Agent) bool {
 // allows its knowledge commands (#113). A completion judge gets
 // domain.LadoCompletionJudgeEnv and loses a gardener mark, so the hook
 // allows its verdict command only (#122). A plan worker loses a gardener
-// mark it inherited, which would allow it more knowledge commands; every
-// session that is no judge loses an inherited judge mark, and other
-// read-only marks of other sessions are left as they are, as before.
+// mark it inherited, which would allow it more knowledge commands. A
+// self-watch analyst gets domain.LadoSelfAnalystEnv and loses a gardener
+// mark, so the hook allows its report command only (#170). Every session
+// that is no judge loses an inherited judge mark, and every one that is no
+// analyst an inherited analyst mark; other read-only marks of other sessions
+// are left as they are, as before.
 func markLadoReadOnlyEnv(rec domain.SessionRecord, env map[string]string) {
 	if env == nil {
 		return
@@ -155,12 +158,19 @@ func markLadoReadOnlyEnv(rec domain.SessionRecord, env map[string]string) {
 	if !judge {
 		deleteProtectedEnv(env, domain.LadoCompletionJudgeEnv, envKeysCaseInsensitive)
 	}
+	analyst := domain.IsLadoSelfAnalystClientRequestID(rec.ClientRequestID)
+	if !analyst {
+		deleteProtectedEnv(env, domain.LadoSelfAnalystEnv, envKeysCaseInsensitive)
+	}
 	if !domain.IsLadoReadOnlyClientRequestID(rec.ClientRequestID) {
 		return
 	}
 	setProtectedEnv(env, domain.LadoPlanWorkerEnv, "1", envKeysCaseInsensitive)
 	if judge {
 		setProtectedEnv(env, domain.LadoCompletionJudgeEnv, "1", envKeysCaseInsensitive)
+	}
+	if analyst {
+		setProtectedEnv(env, domain.LadoSelfAnalystEnv, "1", envKeysCaseInsensitive)
 	}
 	if domain.IsLadoGardenerClientRequestID(rec.ClientRequestID) {
 		setProtectedEnv(env, domain.LadoKnowledgeGardenerEnv, "1", envKeysCaseInsensitive)
