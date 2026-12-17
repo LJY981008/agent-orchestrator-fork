@@ -230,10 +230,14 @@ func isFile(path string) bool {
 
 func writeLadoContext(out io.Writer, sessions []ladoContextSession, sections bool) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "SESSION\tROLE\tPROMPT B\tPROMPT ~TOK\tHOME\tMD B\tRULES\tSKILLS\tAGENTS\tCMDS\tPLUGINS\tMCP\tMEMORY B\tFIRST CALL\tIN+CC+CR")
+	if _, err := fmt.Fprintln(w, "SESSION\tROLE\tPROMPT B\tPROMPT ~TOK\tHOME\tMD B\tRULES\tSKILLS\tAGENTS\tCMDS\tPLUGINS\tMCP\tMEMORY B\tFIRST CALL\tIN+CC+CR"); err != nil {
+		return err
+	}
 	for _, s := range sessions {
 		if !s.Found {
-			fmt.Fprintf(w, "%s\t%s\tnot found\t\t\t\t\t\t\t\t\t\t\t\t\n", s.SessionID, ladoOrDash(s.Role))
+			if _, err := fmt.Fprintf(w, "%s\t%s\tnot found\t\t\t\t\t\t\t\t\t\t\t\t\n", s.SessionID, ladoOrDash(s.Role)); err != nil {
+				return err
+			}
 			continue
 		}
 		h := s.Home
@@ -256,10 +260,12 @@ func writeLadoContext(out io.Writer, sessions []ladoContextSession, sections boo
 				first += " (by time)"
 			}
 		}
-		fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%s\t%d\t%d\t%s\t%s\t%s\t%d\t%d/%d\t%s\t%s\t%s\n",
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%s\t%d\t%d\t%s\t%s\t%s\t%d\t%d/%d\t%s\t%s\t%s\n",
 			s.SessionID, ladoOrDash(s.Role), s.PromptTotal.Bytes, s.PromptTotal.EstTokens, home,
 			h.MarkdownBytes, h.Rules.Count, ladoContextItems(h.Skills), ladoContextItems(h.Agents),
-			ladoContextItems(h.Commands), len(h.EnabledPlugins), h.MCPServers, h.ProjectMCPServers, memory, first, parts)
+			ladoContextItems(h.Commands), len(h.EnabledPlugins), h.MCPServers, h.ProjectMCPServers, memory, first, parts); err != nil {
+			return err
+		}
 	}
 	if err := w.Flush(); err != nil {
 		return err
@@ -275,11 +281,17 @@ func writeLadoContext(out io.Writer, sessions []ladoContextSession, sections boo
 			return err
 		}
 		w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "SECTION\tBYTES\tCHARS\t~TOK")
+		if _, err := fmt.Fprintln(w, "SECTION\tBYTES\tCHARS\t~TOK"); err != nil {
+			return err
+		}
 		for _, sec := range s.Prompt {
-			fmt.Fprintf(w, "%s\t%d\t%d\t%d\n", ladoContextHeading(sec.Heading), sec.Size.Bytes, sec.Size.Chars, sec.Size.EstTokens)
+			if _, err := fmt.Fprintf(w, "%s\t%d\t%d\t%d\n", ladoContextHeading(sec.Heading), sec.Size.Bytes, sec.Size.Chars, sec.Size.EstTokens); err != nil {
+				return err
+			}
 			for _, sub := range sec.Subsections {
-				fmt.Fprintf(w, "  %s\t%d\t%d\t%d\n", ladoContextHeading(sub.Heading), sub.Size.Bytes, sub.Size.Chars, sub.Size.EstTokens)
+				if _, err := fmt.Fprintf(w, "  %s\t%d\t%d\t%d\n", ladoContextHeading(sub.Heading), sub.Size.Bytes, sub.Size.Chars, sub.Size.EstTokens); err != nil {
+					return err
+				}
 			}
 		}
 		if err := w.Flush(); err != nil {

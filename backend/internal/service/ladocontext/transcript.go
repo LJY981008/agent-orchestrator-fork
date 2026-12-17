@@ -3,13 +3,14 @@ package ladocontext
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // maxTranscriptLine bounds one JSONL line. A line with a large tool result
