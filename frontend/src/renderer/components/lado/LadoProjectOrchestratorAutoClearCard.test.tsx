@@ -110,6 +110,22 @@ describe("LadoProjectOrchestratorAutoClearCard", () => {
 		);
 	});
 
+	it("shows a size saved off the thousand rounded and keeps it when only the minutes change", async () => {
+		const user = userEvent.setup();
+		renderCard({ ...settings, orchestratorAutoClear: { enabled: true, idleMinutes: 60, contextTokens: 80500 } });
+		expect(screen.getByRole("textbox", { name: CONTEXT })).toHaveValue("81");
+		expect(screen.queryByTestId("lado-auto-clear-range-contextThousands")).not.toBeInTheDocument();
+		await user.clear(screen.getByRole("textbox", { name: IDLE }));
+		await user.type(screen.getByRole("textbox", { name: IDLE }), "45");
+		await user.click(screen.getByTestId("lado-auto-clear-save"));
+		await waitFor(() =>
+			expect(put).toHaveBeenCalledWith(path, {
+				params: { path: { projectId: "demo" } },
+				body: { orchestratorAutoClear: { enabled: true, idleMinutes: 45, contextTokens: 80500 } },
+			}),
+		);
+	});
+
 	it("names an out-of-range value and does not save it", async () => {
 		const user = userEvent.setup();
 		renderCard();

@@ -21,8 +21,10 @@ const inputClass = "settings-field-control h-(--size-settings-action-height) rou
 type Draft = { idleMinutes: string; contextThousands: string };
 type Field = keyof Draft;
 
+// A size the API saved off the thousand (say 80500) shows rounded, so the
+// field stays a whole number and the other field can still be saved.
 function draftOf(value: LadoOrchestratorAutoClear): Draft {
-	return { idleMinutes: String(value.idleMinutes), contextThousands: String(value.contextTokens / 1000) };
+	return { idleMinutes: String(value.idleMinutes), contextThousands: String(Math.round(value.contextTokens / 1000)) };
 }
 
 function sameDraft(a: Draft, b: Draft): boolean {
@@ -76,7 +78,11 @@ export function LadoProjectOrchestratorAutoClearCard({ projectId, settings }: { 
 		update.mutate({
 			enabled: saved.enabled,
 			idleMinutes: wholeNumber(draft.idleMinutes) ?? saved.idleMinutes,
-			contextTokens: (wholeNumber(draft.contextThousands) ?? saved.contextTokens / 1000) * 1000,
+			// An untouched size keeps its exact saved tokens.
+			contextTokens:
+				draft.contextThousands === savedDraft.contextThousands
+					? saved.contextTokens
+					: (wholeNumber(draft.contextThousands) ?? 0) * 1000,
 		});
 	};
 
