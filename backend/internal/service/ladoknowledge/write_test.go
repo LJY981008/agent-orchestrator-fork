@@ -185,6 +185,8 @@ func TestWriteRefusals(t *testing.T) {
 	e.store.sessions["solo"] = domain.SessionRecord{ID: "solo"}
 	e.store.sessions["critic"] = domain.SessionRecord{ID: "critic", ProjectID: "app",
 		ClientRequestID: domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleCritic, 1)}
+	e.store.sessions["reviewer"] = domain.SessionRecord{ID: "reviewer", ProjectID: "app", Metadata: domain.SessionMetadata{WorkspacePath: e.repo},
+		ClientRequestID: domain.LadoPartReviewerClientRequestID("lado-part-review-1")}
 	e.store.sessions["designer"] = domain.SessionRecord{ID: "designer", ProjectID: "app", Metadata: domain.SessionMetadata{WorkspacePath: e.repo},
 		ClientRequestID: domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleDesigner, 1)}
 
@@ -200,6 +202,7 @@ func TestWriteRefusals(t *testing.T) {
 		{"not LADO mode", "plain-1", "a", note("t", "map"), CodeNotLadoProject},
 		{"no project", "solo", "a", note("t", "map"), CodeNotLadoProject},
 		{"critic", "critic", "a", note("t", "map"), CodeReadOnly},
+		{"part reviewer", "reviewer", "a", note("t", "map"), CodeReadOnly},
 		{"slug escape", "app-1", "../x", note("t", "map"), CodeInvalidNote},
 		{"slug folder", "app-1", "a/b", note("t", "map"), CodeInvalidNote},
 		{"pathspec magic", "app-1", "a", note("t", "map", ":!x"), CodeInvalidNote},

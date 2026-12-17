@@ -137,19 +137,25 @@ func sameAgent(a, b ports.Agent) bool {
 }
 
 // markLadoReadOnlyEnv marks the launch environment of a read-only LADO
-// session (domain.IsLadoReadOnlyClientRequestID): a plan worker and a
-// knowledge gardener both get domain.LadoPlanWorkerEnv, so the Chat driver
-// passes the read-only tool lists and AO's hook command decides each tool
-// call, and a gardener gets domain.LadoKnowledgeGardenerEnv too, so the hook
-// allows its knowledge commands (#113). A completion judge gets
-// domain.LadoCompletionJudgeEnv and loses a gardener mark, so the hook
-// allows its verdict command only (#122). A plan worker loses a gardener
-// mark it inherited, which would allow it more knowledge commands; every
-// session that is no judge loses an inherited judge mark, and other
-// read-only marks of other sessions are left as they are, as before.
+// session (domain.IsLadoReadOnlyClientRequestID): a plan worker, a knowledge
+// gardener, a completion judge and a part reviewer all get
+// domain.LadoPlanWorkerEnv, so the Chat driver passes the read-only tool
+// lists and AO's hook command decides each tool call. A gardener gets
+// domain.LadoKnowledgeGardenerEnv too, so the hook allows its knowledge
+// commands (#113); a completion judge gets domain.LadoCompletionJudgeEnv, so
+// the hook allows its verdict command only (#122); and a part reviewer gets
+// domain.LadoPartReviewerEnv, so the hook allows its submit command (#106).
+// A read-only session loses a gardener mark it inherited, which would allow
+// it more commands. Every session that is no judge loses an inherited judge
+// mark and every one that is no part reviewer an inherited part reviewer
+// mark, so no execution inherits a read-only hook path from a base
+// environment; other sessions keep the rest as before.
 func markLadoReadOnlyEnv(rec domain.SessionRecord, env map[string]string) {
 	if env == nil {
 		return
+	}
+	if !domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {
+		deleteProtectedEnv(env, domain.LadoPartReviewerEnv, envKeysCaseInsensitive)
 	}
 	judge := domain.IsLadoJudgeClientRequestID(rec.ClientRequestID)
 	if !judge {
@@ -166,5 +172,8 @@ func markLadoReadOnlyEnv(rec domain.SessionRecord, env map[string]string) {
 		setProtectedEnv(env, domain.LadoKnowledgeGardenerEnv, "1", envKeysCaseInsensitive)
 	} else {
 		deleteProtectedEnv(env, domain.LadoKnowledgeGardenerEnv, envKeysCaseInsensitive)
+	}
+	if domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {
+		setProtectedEnv(env, domain.LadoPartReviewerEnv, "1", envKeysCaseInsensitive)
 	}
 }

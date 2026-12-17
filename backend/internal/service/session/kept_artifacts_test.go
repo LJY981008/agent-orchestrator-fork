@@ -208,7 +208,9 @@ func TestDeleteExpiredKeepsArtifactsOfTheSessionsItDeletes(t *testing.T) {
 	f := newKeptFixture(t)
 	withFiles := f.archivedSession(t, "Report", "report.md")
 	without := f.archivedSession(t, "Nothing")
-	f.svc.clock = func() time.Time { return f.now.AddDate(0, 0, 60) }
+	// The store's trigger stamps terminated_at with the real time, not the
+	// fixture's clock, so the cutoff counts from the real time too.
+	f.svc.clock = func() time.Time { return time.Now().AddDate(0, 0, 60) }
 
 	if err := f.svc.DeleteExpired(ctx, 30); err != nil {
 		t.Fatalf("DeleteExpired: %v", err)

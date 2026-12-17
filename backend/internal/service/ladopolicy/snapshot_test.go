@@ -147,17 +147,20 @@ func TestSnapshotIsDeterministic(t *testing.T) {
 // when the seeded globs apply.
 const protectedGlobsLine = "Protected paths: `.github/**`, `.gitlab-ci.yml`, `.gitlab/**`, `**/CLAUDE.md`, `**/AGENTS.md`, `.claude/**`, `.codex/**`, `.mcp.json`, `.ao/**`"
 
-// TestSnapshotFormatIsLadoPolicy4 pins the lado-policy/4 bytes: a change to a
+// TestSnapshotFormatIsLadoPolicy5 pins the lado-policy/5 bytes: a change to a
 // field, its name or its place needs a new format name. The agent's effort
 // comes between its model and permission mode, the stages right after the
-// agent, and the validators right after the workflow gates. Where the stage
-// values came from stays out.
-func TestSnapshotFormatIsLadoPolicy4(t *testing.T) {
+// agent with the part and boundary reviews after resolve, and the validators
+// right after the workflow gates. Where the stage values came from stays
+// out; the boundary review keeps its harness.
+func TestSnapshotFormatIsLadoPolicy5(t *testing.T) {
 	in := fullInput(t)
 	in.Agent.Effort = "high"
 	in.Agent.Stages = ladopolicy.AgentStages{
-		Integration: domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "sonnet", Effort: "low", Source: domain.LadoStageFromProject},
-		Resolve:     domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "opus", Effort: "high", Source: domain.LadoStageFromExecutionStage},
+		PartReview:     domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "haiku", Source: domain.LadoStageFromGlobal},
+		Integration:    domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "sonnet", Effort: "low", Source: domain.LadoStageFromProject},
+		BoundaryReview: domain.LadoStageResolved{Harness: domain.HarnessCodex, Model: "gpt-5.1-codex", Effort: "high", Source: domain.LadoStageFromProject},
+		Resolve:        domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "opus", Effort: "high", Source: domain.LadoStageFromExecutionStage},
 	}
 	shas := []string{}
 	for _, rule := range in.Rules {
@@ -171,12 +174,13 @@ func TestSnapshotFormatIsLadoPolicy4(t *testing.T) {
 		"<protected>", protectedPathsInstruction, "<protected globs>", protectedGlobsLine, "<tests>", testsMustPassInstruction,
 		"<korean config>", koreanCommitsConfig, "<protected config>", protectedPathsConfig,
 		"<installed>", hexSHA256("review 1.2.0"), "<ao system>", hexSHA256("ao system"))...).Replace(`{
-		"compiler": "lado-policy/4",
+		"compiler": "lado-policy/5",
 		"aoBuild": "1.0.0",
 		"projectId": "proj-a",
 		"taskId": "task-a",
 		"agent": {"harness": "claude-code", "model": "opus", "effort": "high", "permissionMode": "auto"},
-		"stages": {"integration": {"model": "sonnet", "effort": "low"}, "resolve": {"model": "opus", "effort": "high"}},
+		"stages": {"integration": {"model": "sonnet", "effort": "low"}, "resolve": {"model": "opus", "effort": "high"},
+			"part_review": {"model": "haiku", "effort": ""}, "boundary_review": {"harness": "codex", "model": "gpt-5.1-codex", "effort": "high"}},
 		"permissionCeiling": "auto",
 		"rules": [
 			{"ruleId": "agent.permission.ceiling", "versionId": "ver-agent.permission.ceiling-1", "version": 1, "sha256": "<agent.permission.ceiling>",
@@ -250,7 +254,7 @@ func TestSnapshotFormatIsLadoPolicy4(t *testing.T) {
 	if !bytes.Equal(r.JSON, compact.Bytes()) {
 		t.Errorf("snapshot\n%s\nwant\n%s", r.JSON, compact.Bytes())
 	}
-	if ladopolicy.Compiler != "lado-policy/4" {
+	if ladopolicy.Compiler != "lado-policy/5" {
 		t.Errorf("Compiler = %q", ladopolicy.Compiler)
 	}
 	wantRules := []domain.LadoPolicySnapshotRule{
@@ -350,6 +354,27 @@ func TestSnapshotHashFollowsWhatApplies(t *testing.T) {
 			change: func(t *testing.T, in *ladopolicy.Input) {
 				in.Agent.Stages.Resolve = domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "opus", Effort: "low", Source: domain.LadoStageFromProject}
 			},
+		},
+		{
+			name: "another part review model changes it",
+			change: func(t *testing.T, in *ladopolicy.Input) {
+				in.Agent.Stages.PartReview = domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "haiku", Source: domain.LadoStageFromGlobal}
+			},
+		},
+		{
+			name: "a boundary review model changes it",
+			change: func(t *testing.T, in *ladopolicy.Input) {
+				in.Agent.Stages.BoundaryReview = domain.LadoStageResolved{Harness: domain.HarnessCodex, Model: "gpt-5.1-codex", Source: domain.LadoStageFromProject}
+			},
+		},
+		{
+			// Without a model the boundary review is AO's reviewer default,
+			// whatever harness that reviewer runs.
+			name: "the reviewer harness of AO's reviewer default is not part of it",
+			change: func(t *testing.T, in *ladopolicy.Input) {
+				in.Agent.Stages.BoundaryReview = domain.LadoStageResolved{Harness: domain.HarnessCodex, Source: domain.LadoStageFromReviewer}
+			},
+			same: true,
 		},
 		{
 			name: "where a stage's value came from is not part of it",
@@ -692,39 +717,70 @@ func TestValidatorsFollowTheOnRules(t *testing.T) {
 	}
 }
 
-// StageAgent gives each worker its stage's model and effort, and a
-// lado-policy/3 snapshot, which has no effort or stages, the agent's model
-// with no effort, as such executions spawned.
+// StageAgent gives each worker its stage's model and effort; a
+// lado-policy/3 snapshot, which has no effort or stages, gives the agent's
+// model with no effort, as such executions spawned, and a lado-policy/4 one,
+// which has no part or boundary review, gives the part reviewer the agent's
+// pair and the boundary review AO's reviewer default.
 func TestSnapshotStageAgent(t *testing.T) {
-	v4 := ladopolicy.SnapshotContent{
+	v5 := ladopolicy.SnapshotContent{
 		Agent: ladopolicy.SnapshotAgent{Harness: domain.HarnessClaudeCode, Model: "opus", Effort: "high"},
 		Stages: ladopolicy.SnapshotStages{
-			Integration: ladopolicy.SnapshotStageAgent{Model: "sonnet", Effort: "low"},
-			Resolve:     ladopolicy.SnapshotStageAgent{Model: "haiku"},
+			Integration:    ladopolicy.SnapshotStageAgent{Model: "sonnet", Effort: "low"},
+			Resolve:        ladopolicy.SnapshotStageAgent{Model: "haiku"},
+			PartReview:     ladopolicy.SnapshotStageAgent{Model: "haiku", Effort: "medium"},
+			BoundaryReview: ladopolicy.SnapshotReviewStageAgent{Harness: domain.HarnessCodex, Model: "gpt-5.1-codex", Effort: "high"},
 		},
 	}
-	var v3 ladopolicy.SnapshotContent
+	var v4, v3 ladopolicy.SnapshotContent
+	if err := json.Unmarshal([]byte(`{"compiler":"lado-policy/4","agent":{"harness":"claude-code","model":"opus","effort":"high","permissionMode":"auto"},`+
+		`"stages":{"integration":{"model":"sonnet","effort":"low"},"resolve":{"model":"","effort":""}}}`), &v4); err != nil {
+		t.Fatal(err)
+	}
 	if err := json.Unmarshal([]byte(`{"compiler":"lado-policy/3","agent":{"harness":"claude-code","model":"opus","permissionMode":"auto"}}`), &v3); err != nil {
 		t.Fatal(err)
 	}
 	opus := ladopolicy.SnapshotStageAgent{Model: "opus"}
+	opusHigh := ladopolicy.SnapshotStageAgent{Model: "opus", Effort: "high"}
 	cases := []struct {
 		name    string
 		content ladopolicy.SnapshotContent
 		stage   domain.LadoStage
 		want    ladopolicy.SnapshotStageAgent
 	}{
-		{"execution", v4, domain.LadoStageExecution, ladopolicy.SnapshotStageAgent{Model: "opus", Effort: "high"}},
-		{"integration", v4, domain.LadoStageIntegration, ladopolicy.SnapshotStageAgent{Model: "sonnet", Effort: "low"}},
-		{"resolve without an effort", v4, domain.LadoStageResolve, ladopolicy.SnapshotStageAgent{Model: "haiku"}},
-		{"unknown stage", v4, "review", ladopolicy.SnapshotStageAgent{Model: "opus", Effort: "high"}},
+		{"execution", v5, domain.LadoStageExecution, opusHigh},
+		{"part review", v5, domain.LadoStagePartReview, ladopolicy.SnapshotStageAgent{Model: "haiku", Effort: "medium"}},
+		{"integration", v5, domain.LadoStageIntegration, ladopolicy.SnapshotStageAgent{Model: "sonnet", Effort: "low"}},
+		{"boundary review", v5, domain.LadoStageBoundaryReview, ladopolicy.SnapshotStageAgent{Model: "gpt-5.1-codex", Effort: "high"}},
+		{"resolve without an effort", v5, domain.LadoStageResolve, ladopolicy.SnapshotStageAgent{Model: "haiku"}},
+		{"unknown stage", v5, "review", opusHigh},
+		{"lado-policy/4 part review", v4, domain.LadoStagePartReview, opusHigh},
+		{"lado-policy/4 integration", v4, domain.LadoStageIntegration, ladopolicy.SnapshotStageAgent{Model: "sonnet", Effort: "low"}},
+		{"lado-policy/4 resolve", v4, domain.LadoStageResolve, opusHigh},
+		{"lado-policy/4 boundary review", v4, domain.LadoStageBoundaryReview, ladopolicy.SnapshotStageAgent{}},
 		{"lado-policy/3 execution", v3, domain.LadoStageExecution, opus},
+		{"lado-policy/3 part review", v3, domain.LadoStagePartReview, opus},
 		{"lado-policy/3 integration", v3, domain.LadoStageIntegration, opus},
 		{"lado-policy/3 resolve", v3, domain.LadoStageResolve, opus},
+		{"lado-policy/3 boundary review", v3, domain.LadoStageBoundaryReview, ladopolicy.SnapshotStageAgent{}},
 	}
 	for _, c := range cases {
 		if got := c.content.StageAgent(c.stage); got != c.want {
 			t.Errorf("%s: StageAgent(%s) = %+v, want %+v", c.name, c.stage, got, c.want)
 		}
+	}
+	if got, want := v5.BoundaryReviewAgent(), v5.Stages.BoundaryReview; got != want {
+		t.Errorf("BoundaryReviewAgent() = %+v, want %+v", got, want)
+	}
+	for name, content := range map[string]ladopolicy.SnapshotContent{"lado-policy/4": v4, "lado-policy/3": v3} {
+		if got := content.BoundaryReviewAgent(); got != (ladopolicy.SnapshotReviewStageAgent{}) {
+			t.Errorf("%s BoundaryReviewAgent() = %+v, want AO's reviewer default", name, got)
+		}
+	}
+	// A harness without a model is no value: AO's reviewer default.
+	stray := v5
+	stray.Stages.BoundaryReview = ladopolicy.SnapshotReviewStageAgent{Harness: domain.HarnessCodex}
+	if got := stray.BoundaryReviewAgent(); got != (ladopolicy.SnapshotReviewStageAgent{}) {
+		t.Errorf("BoundaryReviewAgent() of a harness alone = %+v", got)
 	}
 }

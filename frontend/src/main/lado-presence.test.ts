@@ -146,6 +146,8 @@ function effectiveResponse(overrides: EffectiveOverrides = {}): components["sche
 			stages: {
 				integration: { harness: "claude-code", model: "", effort: "", source: "execution_stage" },
 				resolve: { harness: "claude-code", model: "", effort: "", source: "execution_stage" },
+				partReview: { harness: "claude-code", model: "", effort: "", source: "execution_stage" },
+				boundaryReview: { harness: "", model: "", effort: "", source: "reviewer" },
 			},
 		},
 		aoRules: [],
@@ -395,7 +397,7 @@ function executionResponse(overrides: Partial<ExecutionResponse> = {}): Executio
 			rules: [],
 			setup: [],
 			sha256: POLICY_SHA,
-			stages: { integration: { model: "", effort: "" }, resolve: { model: "", effort: "" } },
+			stages: { integration: { model: "", effort: "" }, resolve: { model: "", effort: "" }, partReview: { model: "", effort: "" }, boundaryReview: { harness: "", model: "", effort: "" } },
 		},
 		startedAt: "2026-10-27T00:00:00Z",
 		task: { id: "lado-task-1", issueRef: "github:acme/demo#12", issueUrl: "https://github.com/acme/demo/issues/12", title: "Fix the flaky login test" },
@@ -2252,6 +2254,37 @@ describe("approving an integration", () => {
 			].join("\n"),
 		);
 		expect(JSON.parse(String(calls[2]!.init.body)).acknowledge).toEqual(codes);
+	});
+
+	// #106: parts merged without their reviewer's approval, by part and state.
+	it("names the parts merged without their reviewer's approval, in the developer's language", async () => {
+		const items: VerifyItem[] = [
+			{
+				kind: "review",
+				outcome: "confirm",
+				code: "part_review_unapproved",
+				details: {
+					boundary: true,
+					parts: [
+						{ part: "core", round: 1, state: "approved" },
+						{ part: "queue", round: 3, state: "handed_off" },
+						{ part: "gate\nApprove: yes", round: 1, state: "failed" },
+					],
+				},
+			},
+		];
+		const codes = ["part_review_unapproved"];
+		const preview = () => json(200, integrationPreview({ items, confirm: codes }));
+		const { approveIntegration, calls, dialog } = setup({}, { integrationPreview: preview });
+		await approveIntegration({ sessionId: "demo-7" });
+		expect(dialogOptions(dialog).detail).toContain(
+			"Parts merged without their reviewer's approval (2): queue (Handed to integration), gate Approve: yes (Review failed)",
+		);
+		expect(JSON.parse(String(calls[2]!.init.body)).acknowledge).toEqual(codes);
+
+		const ko = setup({ locale: () => "ko" }, { integrationPreview: preview });
+		await ko.approveIntegration({ sessionId: "demo-7" });
+		expect(dialogOptions(ko.dialog).detail).toContain("리뷰 승인 없이 병합된 파트 (2): queue (통합 워커에게 넘김), gate Approve: yes (리뷰 실패)");
 	});
 
 	it("does not ask while LADO still verifies the head or a check on it failed", async () => {

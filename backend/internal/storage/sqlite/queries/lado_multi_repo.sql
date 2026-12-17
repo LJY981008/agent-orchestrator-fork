@@ -243,7 +243,7 @@ WHERE execution_session_id = sqlc.arg(execution_session_id)
   AND (pr_url = sqlc.arg(pr_url) OR pr_url = '');
 
 -- name: ListLadoExecutionPRReviews :many
-SELECT review_run_id, execution_session_id, head_sha, round, created_at, cancelled_at, pr_url
+SELECT review_run_id, execution_session_id, head_sha, round, created_at, cancelled_at, pr_url, verdict_seen_at
 FROM lado_execution_reviews
 WHERE execution_session_id = sqlc.arg(execution_session_id)
   AND (pr_url = sqlc.arg(pr_url) OR pr_url = '')

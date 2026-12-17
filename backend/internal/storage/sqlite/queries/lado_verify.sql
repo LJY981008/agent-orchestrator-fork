@@ -87,13 +87,13 @@ FROM lado_execution_reviews
 WHERE execution_session_id = ?;
 
 -- name: ListLadoExecutionReviews :many
-SELECT review_run_id, execution_session_id, head_sha, round, created_at, cancelled_at, pr_url
+SELECT review_run_id, execution_session_id, head_sha, round, created_at, cancelled_at, pr_url, verdict_seen_at
 FROM lado_execution_reviews
 WHERE execution_session_id = ?
 ORDER BY round, created_at, review_run_id;
 
 -- name: GetLadoExecutionReview :one
-SELECT review_run_id, execution_session_id, head_sha, round, created_at, cancelled_at, pr_url
+SELECT review_run_id, execution_session_id, head_sha, round, created_at, cancelled_at, pr_url, verdict_seen_at
 FROM lado_execution_reviews
 WHERE review_run_id = ?;
 
@@ -102,6 +102,13 @@ UPDATE lado_execution_reviews
 SET cancelled_at = sqlc.arg(cancelled_at)
 WHERE lado_execution_reviews.review_run_id = sqlc.arg(review_run_id)
   AND lado_execution_reviews.cancelled_at IS NULL;
+
+-- name: MarkLadoExecutionReviewVerdictSeen :execrows
+-- Records once when LADO first read the verdict of a review run.
+UPDATE lado_execution_reviews
+SET verdict_seen_at = sqlc.arg(verdict_seen_at)
+WHERE lado_execution_reviews.review_run_id = sqlc.arg(review_run_id)
+  AND lado_execution_reviews.verdict_seen_at IS NULL;
 
 -- name: DeleteLadoEvidenceLinksForHead :exec
 DELETE FROM lado_evidence_links

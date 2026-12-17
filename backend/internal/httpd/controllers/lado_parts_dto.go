@@ -34,6 +34,9 @@ type LadoTaskPartResponse struct {
 	UpdatedAt      time.Time `json:"updatedAt"`
 	// Repos is how the part went in each of the run's repositories (#64).
 	Repos []LadoTaskPartRepoResponse `json:"repos,omitempty" description:"How the part went in each of the run's repositories, in the run's order; one with an empty repo for a run in one repository."`
+	// Review is the part's last part review row (#106).
+	Review       *LadoPartReviewResponse `json:"review,omitempty" description:"The part's last review: its newest round's newest reviewer attempt; omitted while the part had no review, as in a run whose plan does not require one."`
+	ReviewRounds int                     `json:"reviewRounds" description:"How many review rounds the part's review took so far; 0 without a review."`
 }
 
 // LadoTaskPartRepoResponse is how one part went in one repository of its

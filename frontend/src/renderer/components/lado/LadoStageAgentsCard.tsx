@@ -2,17 +2,19 @@
 // the global defaults in Settings → Runs and a project's overrides in
 // Project settings → LADO. Three cards: the plan worker and its review run
 // before an approval, so a change there touches no approval and applies from
-// the next plan request; the execution, integration and resolve workers run
-// what an approval fixed, so a change there sends approved, waiting tasks
-// back for review (a global one in every project), while a run already
-// started keeps its approved models; the completion judge (issue #122) runs
-// the plan harness, inherits the review's value and is fixed by no approval,
-// so a change applies from the next judge. A stage without a value follows what it
-// inherits, and the project card names what its workers run with now and
-// where that comes from. A value is a model, with an effort only next to a
-// model; an empty effort leaves the choice to AO. A global value names its
-// harness; a project's runs the harness the project gives the stage. Each
-// change saves at once, the whole scope together.
+// the next plan request; the execution worker, its part reviewer, the
+// integration worker, the boundary review of its pull request (#106) and the
+// resolve worker run what an approval fixed, so a change there sends
+// approved, waiting tasks back for review (a global one in every project),
+// while a run already started keeps its approved models; the completion
+// judge (issue #122) runs the plan harness, inherits the review's value and
+// is fixed by no approval, so a change applies from the next judge. A stage
+// without a value follows what it inherits, and the project card names what
+// its workers run with now and where that comes from. A value is a model,
+// with an effort only next to a model; an empty effort leaves the choice to
+// AO. A global value names its harness; a project's runs the harness the
+// project gives the stage. Each change saves at once, the whole scope
+// together.
 import { agentLabel } from "@aoagents/product-ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useMemo, useState } from "react";
@@ -52,12 +54,14 @@ const inheritKeys = {
 	plan: "lado.stageAgents.inherit.plan",
 	critic: "lado.stageAgents.inherit.critic",
 	execution: "lado.stageAgents.inherit.execution",
+	part_review: "lado.stageAgents.inherit.partReview",
 	integration: "lado.stageAgents.inherit.integration",
+	boundary_review: "lado.stageAgents.inherit.boundaryReview",
 	resolve: "lado.stageAgents.inherit.resolve",
 	completion: "lado.stageAgents.inherit.completion",
 } as const satisfies Record<LadoStage, string>;
 
-/** The two cards. Without a project they edit the global values. */
+/** The three cards. Without a project they edit the global values. */
 export function LadoStageAgentsCard({ projectId }: { projectId?: string }) {
 	return projectId ? <ProjectStageAgents projectId={projectId} /> : <GlobalStageAgents />;
 }
@@ -236,11 +240,14 @@ function ProjectStageNotes({ row }: { row: LadoProjectStageAgent }) {
 				</span>
 			) : null}
 			{row.harness ? (
-				<span className="block" data-testid="lado-stage-effective">
-					{t("lado.stageAgents.effective", {
-						value: ladoModelEffortText(t, effective.model, effective.effort),
-						source: ladoStageSourceLabel(t, effective.source),
-					})}
+				<span className="block" data-testid="lado-stage-effective" data-source={effective.source}>
+					{/* The boundary review without a value passes AO's reviewer no model: it picks its own (#106). */}
+					{effective.source === "reviewer" && !effective.model
+						? t("lado.stageAgents.effectiveReviewer")
+						: t("lado.stageAgents.effective", {
+								value: ladoModelEffortText(t, effective.model, effective.effort),
+								source: ladoStageSourceLabel(t, effective.source),
+							})}
 				</span>
 			) : null}
 			{row.global && row.globalWarning === "harness_mismatch" ? (

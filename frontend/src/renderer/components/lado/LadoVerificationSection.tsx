@@ -3,7 +3,8 @@
 // evidence"): where the integration stands, one row per verification item,
 // the check commands with their output, the evidence per acceptance
 // criterion with what the worker reported of running the change (issue #123),
-// the run's production SQL (issue #97), and the developer's next
+// the run's production SQL (issue #97), each part's review in a run in parts
+// with the boundary review of its pull request (issue #106), and the developer's next
 // decision on the head: approve its integration, which the desktop app
 // confirms, then merge it.
 import { InspectorSection } from "@aoagents/product-ui";
@@ -33,12 +34,21 @@ import type {
 	LadoVerifyOutcome,
 } from "../../lib/lado";
 import { LADO_PROTECTION_ANY_SOURCE, ladoErrorText, ladoProtectionPartText, ladoReasonText } from "../../lib/lado-errors";
+import {
+	type LadoPartReviewSummary,
+	ladoPartReviewStateText,
+	ladoPartReviewUnapproved,
+	ladoReviewBoundary,
+	ladoReviewParts,
+	ladoUnapprovedParts,
+} from "../../lib/lado-part-reviews";
 import { ladoCommitUpstream, type LadoMergeMethod, ladoMergeMethodToSend, ladoUpstreamRefText, ladoUpstreamSyncPR } from "../../lib/lado-upstream-sync";
 import { cn } from "../../lib/utils";
 import { formatDuration } from "../SessionMemoryPanel";
 import { SettingsOptionMenu, type SettingsOption } from "../settings/SettingsOptionMenu";
 import { Button } from "../ui/button";
 import { LadoDBChangePanel } from "./LadoDBChangePanel";
+import { ladoModelEffortText } from "./lado-stage-agents";
 import {
 	ladoMergeable,
 	ladoMissingPRRepos,
@@ -380,6 +390,7 @@ function VerifyItemRow({
 	const quiet = item.code === "not_required";
 	const detail = itemDetail(t, item, verification);
 	const runs = item.kind === "commands" && !quiet ? (item.details.runs ?? []) : [];
+	const partReviews = item.kind === "review" && !quiet ? ladoReviewParts(item.details) : [];
 	return (
 		<li className="flex min-w-0 flex-col gap-0.5" data-testid="lado-verify-item" data-kind={item.kind} data-outcome={item.outcome}>
 			<div className="flex min-w-0 items-center gap-2">
@@ -403,6 +414,7 @@ function VerifyItemRow({
 			{item.kind === "commit_messages" && !quiet ? <CommitUpstream verification={verification} /> : null}
 			{item.kind === "base_branch" && item.code === "base_overlap" ? <OverlapFiles item={item} /> : null}
 			{item.kind === "commands" && item.code === "worktree_dirty" ? <DirtyFiles item={item} /> : null}
+			{partReviews.length > 0 ? <PartReviews parts={partReviews} /> : null}
 			{runs.length > 0 ? <CommandRuns projectId={projectId} sessionId={execution.sessionId} runs={runs} canRun={canRun} /> : null}
 			{item.kind === "evidence" && item.details.run ? <RunEvidenceLine run={item.details.run} /> : null}
 			{item.kind === "evidence" && verification.evidence.length > 0 ? (
@@ -410,6 +422,35 @@ function VerifyItemRow({
 			) : null}
 			{item.kind === "evidence" && item.details.run && runReported(item.details.run) ? <RunEvidenceList run={item.details.run} /> : null}
 		</li>
+	);
+}
+
+/**
+ * Each part's review in a run in parts (issue #106): the part, how its newest
+ * review ended or stands, its round and the reviewer's model. A part merged
+ * without its reviewer's approval stands out, as the developer confirms it.
+ */
+function PartReviews({ parts }: { parts: LadoPartReviewSummary[] }) {
+	const { t } = useTranslation();
+	return (
+		<ul className="flex flex-col pl-3.5 text-xs text-muted-foreground" aria-label={t("lado.verify.review.parts")} data-testid="lado-verify-part-reviews">
+			{parts.map((part) => (
+				<li key={part.part} className="flex min-w-0 items-center gap-2" data-testid="lado-verify-part-review" data-part={part.part} data-state={part.state}>
+					<span className="font-mono text-foreground">{part.part}</span>
+					<span
+						className={cn(
+							part.state === "handed_off" || part.state === "failed" ? "text-[var(--color-status-needs-you)]" : "text-muted-foreground",
+						)}
+					>
+						{ladoPartReviewStateText(t, part.state)}
+					</span>
+					<span className="min-w-0 truncate tabular-nums">
+						{t("lado.parts.review.round", { round: part.round })}
+						{part.model || part.effort ? ` · ${ladoModelEffortText(t, part.model, part.effort)}` : ""}
+					</span>
+				</li>
+			))}
+		</ul>
 	);
 }
 
@@ -626,7 +667,12 @@ function itemDetail(t: TFunction, item: LadoVerifyItem, verification: LadoVerifi
 		case "review": {
 			const parts: string[] = [];
 			const rounds = details.rounds ?? 0;
-			if (code === "review_pending" || code === "changes_requested") {
+			// The AO review of a run in parts reads the boundaries between its parts (#106).
+			if (ladoReviewBoundary(details)) parts.push(t("lado.verify.review.boundary"));
+			if (ladoPartReviewUnapproved(item)) {
+				const unapproved = ladoUnapprovedParts(details).map((part) => `${part.part} (${ladoPartReviewStateText(t, part.state)})`);
+				parts.push(t("lado.verify.review.partsUnapproved", { parts: nameList(t, unapproved) }));
+			} else if (code === "review_pending" || code === "changes_requested") {
 				parts.push(fallback);
 				if (rounds > 0) parts.push(t("lado.verify.review.round", { round: rounds, max: REVIEW_ROUNDS }));
 				// The review runs alongside the checks (#107).
