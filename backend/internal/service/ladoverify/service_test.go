@@ -995,6 +995,8 @@ type verifyStore struct {
 	itemFails      []domain.LadoVerifyItemFail
 	itemFailWrites int
 	itemFailErr    error
+	// ruleOutcomes holds the rule outcome rows (#124, rule_outcomes_test.go).
+	ruleOutcomes verifyRuleOutcomes
 }
 
 // OpenLadoVerifyItemFail stores f unless its execution, head and kind have

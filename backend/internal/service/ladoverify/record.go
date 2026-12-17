@@ -124,10 +124,13 @@ type headInputs struct {
 // validatorSet is what a rule snapshot's validators turn on: the Korean
 // commit message check with its config, and the protected paths with their
 // globs. A snapshot older than lado-policy/3 has no validators.
+// commitLocaleRule is the rule behind the commit message check and its
+// operation (#124).
 type validatorSet struct {
-	commitLocale *domain.LadoCommitLocaleConfig
-	protectedOn  bool
-	protected    []string
+	commitLocale     *domain.LadoCommitLocaleConfig
+	commitLocaleRule validatorRule
+	protectedOn      bool
+	protected        []string
 }
 
 // branchFacts are the head's merge-base with the target branch and the
@@ -232,6 +235,7 @@ func (s *Service) verifyHeadIn(ctx context.Context, exec domain.LadoExecution, o
 	}
 	if opts.startWork {
 		record.Notified = s.requestFixes(ctx, in, ev, record.Notified, opts.host)
+		record.Notified = s.requestBlockLimit(ctx, in, ev, record.Notified) // LADO #124
 		record.Notified = s.requestPull(ctx, in, record.Notified)
 		record.Notified = s.requestClean(ctx, in, ev, record.Notified) // LADO #22
 		record.Notified = s.requestResolve(ctx, in, record.Notified)   // LADO #85
@@ -418,6 +422,8 @@ func (s *Service) readValidators(ctx context.Context, exec domain.LadoExecution)
 	}
 	var content struct {
 		Validators []ladopolicy.SnapshotValidator `json:"validators"`
+		// Rules give each validator's rule version and protection (#124).
+		Rules []ladopolicy.SnapshotRule `json:"rules"`
 	}
 	if err := json.Unmarshal(snapshot.Content, &content); err != nil {
 		return set, errors.Errorf("read the rule snapshot: %w", err)
@@ -430,6 +436,7 @@ func (s *Service) readValidators(ctx context.Context, exec domain.LadoExecution)
 				return set, errors.Errorf("read the rule snapshot's commit message validator: %w", err)
 			}
 			set.commitLocale = &cfg
+			set.commitLocaleRule = snapshotValidatorRule(validator, content.Rules) // LADO #124
 		case ladopolicy.ValidatorProtectedPaths:
 			var cfg domain.LadoProtectedPathsConfig
 			if err := json.Unmarshal(validator.Config, &cfg); err != nil {
@@ -476,7 +483,11 @@ func (s *Service) evaluate(ctx context.Context, in headInputs, opts verifyOption
 			return s.commandsItem(ctx, in, runs, named, opts, &ev)
 		}},
 		{domain.LadoVerifyCommitMessages, func() (domain.LadoVerifyItem, error) {
-			return s.commitMessagesItem(ctx, in, branch) // LADO #136
+			item, err := s.commitMessagesItem(ctx, in, branch) // LADO #136
+			if err != nil {
+				return item, err
+			}
+			return s.applyRuleOperation(ctx, in, item), nil // LADO #124
 		}},
 		{domain.LadoVerifyPaths, func() (domain.LadoVerifyItem, error) {
 			if branch.err != nil {

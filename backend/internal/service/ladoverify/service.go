@@ -125,6 +125,11 @@ type Store interface {
 	OpenLadoVerifyItemFail(ctx context.Context, f domain.LadoVerifyItemFail) (bool, error)
 	ClearLadoVerifyItemFail(ctx context.Context, session domain.SessionID, head string, kind domain.LadoVerifyKind,
 		outcome domain.LadoVerifyOutcome, at time.Time) (bool, error)
+	// The rule outcomes of validators per head (rule_outcomes.go, #124).
+	UpsertLadoRuleOutcome(ctx context.Context, o domain.LadoRuleOutcome) (bool, error)
+	MarkLadoRuleOutcomeFixRequested(ctx context.Context, ruleID domain.LadoRuleID, executionSessionID, prURL, headSHA string, kind domain.LadoVerifyKind) error
+	DeleteLadoRuleOutcome(ctx context.Context, ruleID domain.LadoRuleID, executionSessionID, prURL, headSHA string, kind domain.LadoVerifyKind) (bool, error)
+	CountLadoRuleEnforceFailHeads(ctx context.Context, ruleID domain.LadoRuleID, executionSessionID, prURL, exceptHead string) (int, error)
 }
 
 // Tasks reads LADO's tasks (*store.Store).
@@ -276,6 +281,10 @@ type Service struct {
 	// rows of the head it verified last (verify_fails.go, #126); made on
 	// first use.
 	itemFails map[domain.SessionID]itemFailState
+	// ruleOutcomes holds, by execution and PR, what the loop knows of the
+	// rule outcome rows of the head it verified last (rule_outcomes.go,
+	// #124); made on first use.
+	ruleOutcomes map[ruleOutcomeScope]ruleOutcomeState
 	// runCtx is the context of the loop Start began, while it runs; the
 	// background reads RefreshProtection starts run under it.
 	runCtx context.Context
