@@ -442,6 +442,11 @@ func TestLadoAPI_ProjectSettingsMaxConcurrent(t *testing.T) {
 		want.OverlapWait, want.OverlapIgnore, want.OverlapIgnoreIsDefault = false, domain.LadoDefaultOverlapIgnore, true
 		// The review starts with the checks by default (#107).
 		want.ReviewStart = string(domain.LadoReviewStartWithChecks)
+		// The orchestrator auto clear is on by default (#186).
+		want.OrchestratorAutoClear = controllers.LadoOrchestratorAutoClearBody{
+			Enabled: true, IdleMinutes: domain.LadoOrchestratorAutoClearDefaultIdleMinutes,
+			ContextTokens: domain.LadoOrchestratorAutoClearDefaultContextTokens,
+		}
 		return reflect.DeepEqual(got, want)
 	}
 	if got := current(); !sameSettings(got, controllers.LadoProjectSettingsResponse{ProjectID: "mer", MaxConcurrent: 1}) {
