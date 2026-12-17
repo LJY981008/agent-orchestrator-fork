@@ -206,7 +206,7 @@ describe("LocalSetupSection", () => {
 		expect(within(managed).getByText("lado/harness/claude/CLAUDE.md")).toHaveClass("font-mono");
 		expect(within(entryRow(`${MANAGED}/claude/hooks/notify.sh`)).getByText("Managed · Off")).toBeInTheDocument();
 		const review = entryRow(`${CLAUDE_DIR}/skills/review`);
-		expect(within(review).getByText("Adoptable")).toBeInTheDocument();
+		expect(within(review).getByText("Adoptable · Unless adopted, it does not reach LADO workers.")).toBeInTheDocument();
 		expect(within(review).getByText(".claude/skills/review")).toBeInTheDocument();
 		expect(within(review).queryByRole("switch")).not.toBeInTheDocument();
 		expect(within(entryRow(`${CLAUDE_DIR}/settings.json#permissions`)).getByText(".claude/settings.json#permissions")).toBeInTheDocument();
