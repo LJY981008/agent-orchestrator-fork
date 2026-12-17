@@ -29,6 +29,9 @@ const (
 	dbChangeWorker
 	dbChangeDesigner
 	dbChangeCritic
+	// dbChangePartReviewer reviews one part's change (#106): it checks the
+	// part's SQL files and writes none.
+	dbChangePartReviewer
 )
 
 // dbChangeIntro opens the section for every role, before the list of paths.
@@ -57,6 +60,12 @@ func dbChangeBullets(role dbChangeRole) []string {
 			"Never plan to edit or delete a SQL file that is already on the base branch; plan a new file that corrects it.",
 			"Plan SQL that cannot be undone, such as dropping a column the old code still reads, as a separate file whose first line is `" +
 				domain.LadoDBChangeAfterDeployMarker + "`.",
+		}
+	case dbChangePartReviewer:
+		return []string{
+			"Ask for changes when the part changes the production database other than through a new SQL file under these paths, " +
+				"edits or deletes a SQL file that is already on the base branch, applies SQL to a production database or asks someone to, " +
+				"or adds SQL that cannot be undone without the `" + domain.LadoDBChangeAfterDeployMarker + "` first line.",
 		}
 	case dbChangeCritic:
 		return []string{
@@ -158,6 +167,10 @@ func (p PromptSource) DBChangeSection(ctx context.Context, kind domain.SessionKi
 		if found && domain.IsLadoGardenerClientRequestID(rec.ClientRequestID) {
 			// The knowledge gardener changes no code and plans no SQL.
 			return ""
+		}
+		if found && domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {
+			// A part reviewer checks the part's SQL files and writes none (#106).
+			return renderDBChangeSection(dbChangePartReviewer, enabled)
 		}
 		if _, planRole, _, ok := domain.ParseLadoPlanWorkerClientRequestID(rec.ClientRequestID); found && ok {
 			role = dbChangeDesigner

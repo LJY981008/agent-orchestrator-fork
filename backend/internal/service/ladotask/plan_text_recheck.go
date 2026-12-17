@@ -73,6 +73,8 @@ const (
 	recheckCriticSubmit   = "The only thing you send is `ao lado plan critique submit --request %s` in the exact form your instructions show."
 	recheckGardenerRole   = "You are LADO's knowledge gardener for project %s (run %s): you only tidy the project's knowledge notes."
 	recheckGardenerNoWork = "Do not implement anything, change the repository, open pull requests or report to an orchestrator."
+	recheckReviewerRole   = "You are LADO's read-only part reviewer for review %s: you review only the ranges your first message gives and fix nothing."
+	recheckReviewerSubmit = "The only thing you send is one `ao lado part-review submit --request %s --verdict <approved|changes_requested>` in the exact form your instructions show."
 )
 
 // RunPlanStore is what RunPlans reads: the run's revision as PlanDirResolver
@@ -380,6 +382,15 @@ func planWorkerRecheck(req domain.LadoPlanRequestID, role domain.LadoPlanRole) [
 	}
 }
 
+// partReviewerRecheck is the body of a part reviewer's block (#106).
+func partReviewerRecheck(id domain.LadoPartReviewID) []recheckItem {
+	return []recheckItem{
+		{line: fmt.Sprintf(recheckReviewerRole, id)},
+		{line: recheckPlanReadOnly},
+		{line: fmt.Sprintf(recheckReviewerSubmit, id)},
+	}
+}
+
 // gardenerRecheck is the body of a knowledge gardener's block.
 func gardenerRecheck(project domain.ProjectID, run string) []recheckItem {
 	return []recheckItem{
@@ -407,6 +418,9 @@ func (p PromptSource) recheckBody(ctx context.Context, kind domain.SessionKind, 
 	}
 	if project, run, _, ok := domain.ParseLadoGardenerClientRequestID(rec.ClientRequestID); ok {
 		return gardenerRecheck(project, run), nil
+	}
+	if id, ok := domain.ParseLadoPartReviewerClientRequestID(rec.ClientRequestID); ok {
+		return partReviewerRecheck(id), nil
 	}
 	rp, found, err := p.Plans.RunPlan(ctx, rec)
 	if err != nil || !found {
