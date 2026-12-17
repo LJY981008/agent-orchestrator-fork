@@ -164,6 +164,11 @@ type Service struct {
 	clearMemoInterruptWait time.Duration
 	// clearHandoffLimit bounds the /clear source close and fresh start.
 	clearHandoffLimit time.Duration
+
+	// LADO fork (#186): see auto_clear.go. autoClears tracks detached clears
+	// so tests can wait for them.
+	autoClearSettings OrchestratorAutoClearSettings
+	autoClears        sync.WaitGroup
 }
 
 // SetReportCoordinator installs the report piggyback hook after daemon wiring
@@ -1735,6 +1740,13 @@ func (s *Service) Send(
 			return domain.ConversationTurn{}, err
 		}
 	}
+	if !restarting {
+		// LADO fork (#186): a hibernated orchestrator due for an auto clear
+		// wakes here, so the live path below can clear before the message.
+		if record, _, err = s.wakeForAutoClear(ctx, record, msg); err != nil {
+			return domain.ConversationTurn{}, err
+		}
+	}
 	behindAccountMove := !record.ProvisionState.IsProvisioning() && record.HibernatedAt == nil &&
 		s.accountMoveAwaitingTarget(ctx, id)
 	if msg.ClientMessageID != "" && len(msg.Excerpts) > 0 {
@@ -1812,7 +1824,12 @@ func (s *Service) Send(
 			if hydrateErr := hydrateExcerptReferences(ctx, controller, &msg); hydrateErr != nil {
 				err = hydrateErr
 			} else {
-				turn, err = controller.Send(ctx, msg)
+				// LADO fork (#186): an idle, large orchestrator conversation
+				// is cleared before this message (auto_clear.go).
+				var handled bool
+				if turn, handled, err = s.tryAutoClearSend(ctx, record, controller, msg); !handled {
+					turn, err = controller.Send(ctx, msg)
+				}
 			}
 			release()
 		}
