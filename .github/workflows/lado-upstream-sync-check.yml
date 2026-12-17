@@ -1,0 +1,38 @@
+# LADO fork (#184): a PR that changes or adds a shared (not LADO-only) file
+# must record itself in docs/LJY-PRD/upstream-sync.md. See that document's
+# "PR 마다 CI 가 검사한다 (#184)" section. upstream sync PRs exempt themselves.
+name: LADO upstream sync doc
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lado-upstream-sync-doc-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  upstream-sync-doc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Test the check
+        run: node --test scripts/lado-upstream-sync-check.test.mjs
+
+      # The script reads the PR number, base, head and body from the event
+      # JSON itself, so no PR text reaches the shell.
+      - name: Check upstream-sync.md
+        run: node scripts/lado-upstream-sync-check.mjs --event "$GITHUB_EVENT_PATH"
