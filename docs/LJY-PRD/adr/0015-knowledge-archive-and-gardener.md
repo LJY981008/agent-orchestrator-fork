@@ -1,7 +1,7 @@
 # LADO 15. Archive, merge and a gardener keep the project knowledge current
 
 Date: 2026-12-02
-Status: Accepted. Decided in issue #113, plan revision 1, approved 2026-12-02. Extends the project knowledge store ([adr/0010](0010-project-knowledge-store.md)), plan workers' read-only sessions ([adr/0007](0007-plan-workers.md)) and the stage models of #103. Design in TDD §5.1.
+Status: Accepted. Decided in issue #113, plan revision 1, approved 2026-12-02. Extends the project knowledge store ([adr/0010](0010-project-knowledge-store.md)), plan workers' read-only sessions ([adr/0007](0007-plan-workers.md)) and the stage models of #103. Design in TDD §5.1. Amended by issue #188 (plan revision 1): holds after an unresolved run, a stepwise index, a share-based stale threshold and a gardener stage; see "Holds, the index and the gardener stage (#188)" below.
 
 ## Context
 
@@ -27,10 +27,12 @@ Knowledge notes only piled up. A session could write or update a note, but nothi
 | --- | --- | --- | --- |
 | enabled | on | | A project at the limit cannot write notes and a cut index silently hides notes from every session; the empty-work-list rule keeps a healthy project from paying for a session. |
 | noteRatio | 80% (400 notes) | 50–100 | Room to tidy before writes fail. |
-| staleCount | 30 | 1–500 | Enough marked notes to be worth a session. |
+| staleCount | 30 | 1–500 | Enough marked notes to be worth a session. From #188 the floor of the threshold below. |
+| staleRatio (#188) | 20% | 5–100 | The stale threshold is max(staleCount, ⌈notes × staleRatio / 100⌉): 30 at 87 notes, 60 at 300. |
 | indexOverflow | on | | The index is cut from about 90 notes on, which the work list filters. |
 | maxChanges | 50 | 10–200 | Bounds what one run can get wrong; archive is undoable. |
 | minIntervalHours | 24 | 1–168 | At most one run a day per project. A manual run ignores it and `enabled`. |
+| cooldownHours (#188) | 168 (7 days) | 24–720 | How long a trigger a run left unresolved is held. A day keeps the daily loop; a week leaves the owner time to act on the notice. |
 
 ## Workspace projects
 
@@ -40,7 +42,7 @@ Freshness is not compared in a workspace project (every note is unchecked), so t
 
 - **Delete notes.** Loses facts with no way back; archive with a reason and restore costs a file.
 - **Raise the 500 limit for now.** It lengthens the cut index and only delays the problem; the owner can move note files out of the folder meanwhile (LADO takes that as an outside delete).
-- **A gardener stage of its own in #103's table.** The stage column is a CHECK constraint, so it needs a table rebuild migration; the plan stage fits a read-only reading job and is a follow-up.
+- **A gardener stage of its own in #103's table.** The stage column is a CHECK constraint, so it needs a table rebuild migration; the plan stage fits a read-only reading job and is a follow-up. Done in #188 (LADO migration 0040), below.
 - **Database tables for the archive and runs.** Splits one folder's state across two stores and two locks, and needs a migration number.
 - **Let the plan designer archive and merge.** Its session stops at the final submit and judges one plan; tidying is the orchestrator's, the workers' and the gardener's.
 
@@ -50,3 +52,48 @@ Freshness is not compared in a workspace project (every note is unchecked), so t
 - The gardener's hook admits more command forms than the plan worker's, so `change_kinds` carried `auth`; the forms are exact regular expressions, tested both ways against the instructions.
 - Archived copies are deleted after 180 days or past 1000 (`data_deletion`, audited).
 - A gardener session costs tokens; the thresholds, the empty-work-list rule, the daily interval, one at a time and 60 minutes bound it, and the knowledge card turns it off.
+
+## Holds, the index and the gardener stage (#188)
+
+### Context
+
+The gardener ran every day and changed many notes, yet the same trigger was there the next morning. `GardenDue` only looked at `minIntervalHours` and the conditions, never at whether the last run had cleared its condition. The index trigger was the worst case: the index was cut mostly by long Korean titles (up to 200 characters, three bytes each), the work list had no section for it, so a run ended as `nothing_to_do` and the trigger came back after 24 hours. Notes whose sources change often were marked again the day after a confirm, so `staleCount` (an absolute 30) kept firing as the project grew. And the gardener ran on the plan stage's model, which a project usually sets strong for plans.
+
+### Decision
+
+- **A run is judged by whether its condition cleared.** A run records `before` and `after` measures (`GardenMeasure{notes, stale, compared, indexDropped}`) and the trigger's metric decides: notes for `note_count`, notes needing checking outside the grace for `stale_count`, notes left out of the index for `index_overflow`. Changed notes do not count: a run that changed 50 notes and left the condition is unresolved.
+- **Settled where the run ends.** `FinishGardenRun` and `FailGardenRun` measure `after` outside the lock and write `after`, `outcome` (`resolved`, `unresolved`) and `outcomeReason` in the same `garden.json` save that ends the run, so a result is never late because another project's gardener runs or LADO mode is off. A run that empties its work list at request (`nothing_to_do`) settles in the request's save. `GardenDue` writes only two things: a run whose settling failed (its survey failed or the folder was foreign at the end), and holds whose condition went away or whose time passed; it never writes on a foreign folder and re-reads the file under the lock before it writes.
+- **Holds by reason.** Every unresolved run holds its own trigger (`garden.json` `holds`, one per trigger: `trigger`, `runId`, `since`, `until` = end + `cooldownHours`, `measure`, `reason`). A manual run records its measures but never holds.
+
+  | Reason | When | Hold |
+  | --- | --- | --- |
+  | (resolved) | after the run the metric is below the threshold (`index_overflow`: no note left out) | none; an old hold of the trigger goes |
+  | `nothing_to_do` | the work list was empty at request, or `empty_worklist` at start | held |
+  | `no_session` | the run failed without a session (`spawn_failed` and the like): nothing changed to measure | held |
+  | `not_reduced` | a session ran and the metric did not go down | held |
+  | `still_over` | a session ran and the metric went down but is still at or over the threshold | held |
+
+  `still_over` holds too: the issue asks for another run only when the condition got worse or the hold ended, and a smaller overflow calling the same run the next day is the loop this fixes. A hold ends when `until` passes, when the condition goes away, or when the metric gets worse: `note_count` by 25 notes (5% of 500) or at the 500 limit, `stale_count` by max(10, held/4), `index_overflow` by max(5, held/4) more notes left out. Small growth does not end it, since notes grow every day. Until then `GardenDue` skips the held trigger and looks at the next one. Audit `knowledge.garden_held` and `knowledge.garden_released`.
+- **The owner is told once per hold.** The task loop reads `GardenHolds` (the file only, no survey) for each LADO mode project once a minute, whatever `GardenDue` says and whether another run is active, and puts a project orchestrator notice for each hold it has not seen (`garden_held:<project>:<trigger>:<runId>`; the notice key stops a repeat after a restart). Task alerts (`lado_alerts`) need a task id, which a gardener has not. The knowledge card shows the holds (condition, until when, reason), and "Tidy now" stays available.
+- **The index shortens before it drops.** When the notes do not fit in 16 KiB, every title is cut at one cap (the largest of 24–199 characters that fits, with `…`); if that does not fit, every line goes in without its title (`- [[slug]] (rev N)`); only if that does not fit either are notes left out, in the #113 rank. One cap for all keeps short titles whole, is deterministic and is easy to test. The last line says which happened, and the whole index stays in `index.md`. When every full line fits, the output is unchanged to the byte, so no session's instructions change. `Truncated`, the API's `truncated` and `index_overflow` mean only "notes were left out"; the shortening (`Shortened`, `TitleRunes`) is only in the last line, not in the API or the app, so the card and the gardener see the same thing. When notes are still left out, the work list gets a "notes left out of the index" section (up to 40 slugs and how many notes to merge or archive), as shortening titles cannot help.
+- **The stale threshold scales and a recent check counts.** The threshold is max(`staleCount`, ⌈notes × `staleRatio` / 100⌉). A note written or confirmed in the last 7 days (`LadoGardenRecheckGrace`, a constant) is neither counted nor in the work list, so a note whose sources change often is checked at most once a week. The "확인 필요" marks in sessions' indexes and the card's stale count are unchanged.
+- **A gardener stage.** `garden` joins the stage models after `completion` (LADO migration 0040 rebuilds `lado_stage_agents` from 0035's definition with `garden` added to the CHECK). It runs the plan workers' harness and, unset, inherits the plan stage's final value (source `plan_stage`). It is read at every gardener spawn and not in the approval snapshot, so a change applies from the next run and sends no task to Review required. Settings → Runs and a project's LADO page show it as a group of its own.
+- **Compatible.** The two new settings are optional in `PUT …/knowledge/garden` and keep the saved values when left out; every new `garden.json` field is `omitempty`, and an old file reads with the defaults.
+
+### Alternatives
+
+- **Judge by the number of changes.** A run can change many notes and leave the condition; that is the loop the issue saw.
+- **Hold only `nothing_to_do` and `not_reduced`.** A run that shrinks an overflow by one note would run again every day.
+- **A one-day cooldown, or the cooldown fixed.** A day is today's loop; a setting lets a busy project wait longer, and the range stops a hold from hiding a problem for more than a month.
+- **Notice through task alerts.** They need a task id and show on the board's task card; a gardener has neither.
+- **Drop notes first, or shorten the longest titles first.** Dropping hides notes that a title cut would keep; a per-note cut ranks notes against each other and moves with every new note.
+- **Report title shortening as `truncated`.** The card would warn and the gardener would run for an index that loses no note.
+- **A grace setting.** A third number nobody picks; it shares the cooldown's week.
+- **The critic's value for the gardener.** The critic is usually the strongest model; the issue asks to run the gardener on its own, usually cheaper, model.
+
+### Limits
+
+- `after` is measured just before the save that ends the run; a write between them can shift it a little, and the next settling or the worse check corrects it.
+- A hold can hide a real problem for up to `cooldownHours`; the notice, the card, the worse check and "Tidy now" are how the owner sees and overrides it.
+- The 7-day grace and the 168-hour cooldown are fixed defaults; they can be revisited from the holds the card records after the first weeks.
+- Workspace projects still do not compare freshness, so `stale_count` is not a trigger there and the grace does not apply.
