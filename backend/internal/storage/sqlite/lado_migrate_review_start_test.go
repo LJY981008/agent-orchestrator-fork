@@ -30,10 +30,15 @@ func TestLadoMigrate0029ReviewStart(t *testing.T) {
 	}) {
 		t.Fatalf("lado_execution_reviews columns = %v", got)
 	}
+	// A later migration adds columns after review_start in
+	// lado_project_settings (#186: the orchestrator auto clear).
 	for _, table := range []string{"lado_project_settings", "lado_execution_timings"} {
-		if got := tableColumns(t, db, table); len(got) == 0 || got[len(got)-1] != "review_start" {
-			t.Fatalf("%s columns = %v, want them to end with review_start", table, got)
+		if got := tableColumns(t, db, table); !slices.Contains(got, "review_start") {
+			t.Fatalf("%s columns = %v, want review_start", table, got)
 		}
+	}
+	if got := tableColumns(t, db, "lado_execution_timings"); got[len(got)-1] != "review_start" {
+		t.Fatalf("lado_execution_timings columns = %v, want them to end with review_start", got)
 	}
 
 	// Build the tables as 0008 to 0028 left them, with rows in them.
