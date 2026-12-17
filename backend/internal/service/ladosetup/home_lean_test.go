@@ -1,12 +1,14 @@
 package ladosetup
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
@@ -241,4 +243,47 @@ func TestLeanHomeReconcilesALinkedHome(t *testing.T) {
 	wantFile(t, filepath.Join(f.claude, "agents", "a.md"), "agent a\n", 0o644)
 	wantFile(t, filepath.Join(f.claude, "settings.local.json"), "{\"model\": \"sonnet\"}\n", 0o644)
 	wantJSON(t, "base mcpServers", jsonKeys(t, f.claudeJSON)["mcpServers"], `{"search":{"url":"https://search"}}`)
+}
+
+// Claude Code syncs the account's skills into skills/synced. A lean home
+// links the base's folder, so the sync writes where it always did and the
+// cleanup has no copy of it to move back beside the base's.
+func TestLeanHomeLinksSyncedSkills(t *testing.T) {
+	ctx := context.Background()
+	f := newAdoption(t)
+	now := scanAt
+	f.deps.Clock = func() time.Time { return now }
+	synced := filepath.Join(f.claude, "skills", claudeSyncedSkills)
+	f.write(filepath.Join(synced, "bucket", "pdf", "SKILL.md"), "pdf\n")
+	f.write(filepath.Join(f.claude, "skills", "other", "SKILL.md"), "other\n")
+	svc := f.service()
+
+	mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: "s-1", ProjectID: "p", ClientRequestID: workerID})
+	home := f.sessionHome("s-1")
+	wantLink(t, filepath.Join(home, "skills", claudeSyncedSkills), synced)
+	wantMissing(t, filepath.Join(home, "skills", "other"))
+
+	// The sync refreshes a skill through the link.
+	f.write(filepath.Join(home, "skills", claudeSyncedSkills, "bucket", "pdf", "SKILL.md"), "pdf, newer\n")
+	now = now.Add(time.Hour)
+	if err := svc.CleanupHomes(ctx); err != nil {
+		t.Fatalf("CleanupHomes: %v", err)
+	}
+	wantMissing(t, filepath.Join(f.state, "lado", "homes", "s-1"))
+	wantFile(t, filepath.Join(synced, "bucket", "pdf", "SKILL.md"), "pdf, newer\n", 0o644)
+	entries, err := os.ReadDir(filepath.Join(synced, "bucket", "pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("the base's synced skill holds %v, want SKILL.md only", entries)
+	}
+
+	// A base without the folder gets none, and the home keeps no skills/.
+	if err := os.RemoveAll(synced); err != nil {
+		t.Fatal(err)
+	}
+	mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: "s-2", ProjectID: "p", ClientRequestID: workerID})
+	wantMissing(t, filepath.Join(f.sessionHome("s-2"), "skills"))
+	wantMissing(t, synced)
 }

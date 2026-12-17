@@ -16,6 +16,10 @@ import (
 // home holds a stripped copy of instead of a link.
 const claudeHomeLocalSettings = "settings.local.json"
 
+// claudeSyncedSkills is the folder under skills/ where Claude Code keeps the
+// skills it syncs from the account. A lean home links the base's.
+const claudeSyncedSkills = "synced"
+
 // leanOwn are base entries a lean home does not link: those of homeOwn, the
 // base's top-level Markdown (CLAUDE.md and the like), its rules/, its
 // settings.local.json, which the home writes, and the item folders, which
@@ -91,6 +95,9 @@ func (s *Service) leanHomePlan(ctx context.Context, base homeBase, items []domai
 		}
 		put(folder, at, node)
 	}
+	if err := leanSyncedSkills(plan, base.dir); err != nil {
+		return nil, atStage(homeStageBase, err)
+	}
 	data, err := s.leanSettings(base, settings)
 	if err != nil {
 		return nil, atStage(homeStageSettings, err)
@@ -104,6 +111,31 @@ func (s *Service) leanHomePlan(ctx context.Context, base homeBase, items []domai
 		plan[claudeHomeLocalSettings] = &homeNode{file: &homeFile{data: local, mode: privateFile}, lado: true}
 	}
 	return plan, nil
+}
+
+// leanSyncedSkills links the base's skills/synced into a lean home's
+// skills folder, which it makes when no managed skill did. Without it Claude
+// Code downloads the account's synced skills again into the home, and the
+// cleanup's rescue would then move that copy back beside the base's, file by
+// file. The synced skills reach the worker either way: they are the account's,
+// not the base folder's (HARNESS §9.4, remaining shares). A base without the
+// folder gets none, and a managed skill of that name keeps its place.
+func leanSyncedSkills(plan map[string]*homeNode, baseDir string) error {
+	target := filepath.Join(baseDir, "skills", claudeSyncedSkills)
+	if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	folder := plan["skills"]
+	if folder == nil {
+		folder = &homeNode{dir: map[string]*homeNode{}}
+		plan["skills"] = folder
+	}
+	if _, ok := folder.dir[claudeSyncedSkills]; !ok {
+		folder.dir[claudeSyncedSkills] = &homeNode{link: target}
+	}
+	return nil
 }
 
 // leanSettings is a lean home's settings.json: the base's file without
