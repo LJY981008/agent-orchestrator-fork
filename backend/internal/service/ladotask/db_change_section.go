@@ -164,6 +164,11 @@ func (p PromptSource) DBChangeSection(ctx context.Context, kind domain.SessionKi
 			// judges the plan's conditions as written (#122).
 			return ""
 		}
+		if found && domain.IsLadoSelfAnalystClientRequestID(rec.ClientRequestID) {
+			// A self-watch analyst changes no code and applies no SQL; it
+			// finds the cause of an incident (#170).
+			return ""
+		}
 		if _, planRole, _, ok := domain.ParseLadoPlanWorkerClientRequestID(rec.ClientRequestID); found && ok {
 			role = dbChangeDesigner
 			if planRole == domain.LadoPlanRoleCritic {
