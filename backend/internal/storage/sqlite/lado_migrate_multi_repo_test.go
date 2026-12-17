@@ -73,7 +73,13 @@ func TestLadoMigrate0015CreatesMultiRepoTables(t *testing.T) {
 		}
 	}
 	for _, added := range ladoMultiRepoColumns {
-		if got := tableColumns(t, db, added.table); !hasColumnRun(got, added.columns) || !slices.Equal(got[len(got)-len(added.columns):], added.columns) {
+		got := tableColumns(t, db, added.table)
+		// The part reviews migration (#106) adds verdict_seen_at after
+		// lado_execution_reviews.pr_url.
+		if added.table == "lado_execution_reviews" && len(got) > 0 && got[len(got)-1] == "verdict_seen_at" {
+			got = got[:len(got)-1]
+		}
+		if !hasColumnRun(got, added.columns) || !slices.Equal(got[len(got)-len(added.columns):], added.columns) {
 			t.Fatalf("%s columns = %v, want them to end with %v", added.table, got, added.columns)
 		}
 	}

@@ -388,9 +388,10 @@ func IsLadoGardenerClientRequestID(s string) bool {
 }
 
 // IsLadoReadOnlyClientRequestID reports whether s names a read-only LADO
-// session: a plan worker or a gardener.
+// session: a plan worker, a gardener or a part reviewer (#106).
 func IsLadoReadOnlyClientRequestID(s string) bool {
-	return IsLadoPlanWorkerClientRequestID(s) || IsLadoGardenerClientRequestID(s)
+	return IsLadoPlanWorkerClientRequestID(s) || IsLadoGardenerClientRequestID(s) ||
+		IsLadoPartReviewerClientRequestID(s)
 }
 
 // LadoGardenerHash is the client request hash of a gardener spawn: the hex
