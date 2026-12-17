@@ -491,6 +491,8 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 
 위 두 요약의 행 수에는 들지 않는다.
 
+81행은 #170 이 더했다. 다음 동기화에서 `daemon/daemon.go` 를 upstream 쪽으로 고르면 `newDaemonLogger` 바로 뒤의 Tap·기본 로거 설치(`installLadoSelfWatchDefault`)와 `log` 감싸기가 빠져, 자가 개선이 켜져도 데몬 로그를 하나도 세지 못한다(오류도 나지 않는다). 기본 로거 설치는 `log` 를 감싸기 전에 와야 한 레코드가 Tap 을 한 번만 지난다. `wireLado` 는 게이트도 돌려주는 `wireLadoGate` 가 됐다. 이 행으로 본다. 위 두 요약의 행 수에는 들지 않는다.
+
 ### 결과 값과 나빠짐
 
 - 결과 값: `통과`, `실패(환경: <원인>)`, `실패`, `확인함(<캡처 파일>)`, `대체(<이전 동작 → 새 동작, 확인 값>)`, `병합 뒤 카나리 확인(C<n>)`, `해당 없음(<이유>)`.
@@ -588,6 +590,7 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 | 78 | 운영 | 규칙 초안 배경 호출의 사용량 건너뛰기(`session_manager/chat_spawn.go` `runRecordBackgroundTask` 의 `!isLadoBackgroundTaskID(rec.ID)` 조건, `RunLadoBackgroundTask` 의 합성 기록 `lado-rules-<uuid>`) | #172 (#125) | `cd backend && go test ./internal/session_manager/ -count=1 -run '^(TestRunLadoBackgroundTaskUsesHarnessModelAndSkipsUsage\|TestRunLadoBackgroundTaskHookKeepsSessionUsage\|TestIsLadoBackgroundTaskID)$'`<br>`cd backend && go test ./internal/service/ladoproposal/ -count=1`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoRuleProposalWiredEndToEnd$'` | 해당 없음(#125 에서 더함) | 통과 | 통합 |
 | 79 | 계획·실행 | 워커 규칙 상한·읽기 전용 닫힌 판정(`service/chat/service.go` `startLocked` 의 `ladoStartsReadOnly` — 게이트의 `ReadOnlySession` 또는 시작 env 의 `AO_LADO_PLAN_WORKER=1` 이면 읽기 전용, bypass 에서도 훅이 계획 워커 쓰기·LADO 워커 push 를 막음) | #176 (#171) | `cd backend && go test ./internal/service/chat/ -count=1 -run '^TestLadoReadOnlyMarkStartsReadOnlyWithoutTheGate$'`<br>`cd backend && go test ./internal/cli/ -count=1 -run '^(TestHooksKeepAPlanWorkerReadOnlyInBypassMode\|TestHooksGuardALadoWorkerInBypassMode)$'`<br>`cd backend && go test ./internal/session_manager/ -count=1 -run '^(TestCodexChatSpawnOfAReadOnlyLadoSessionCarriesTheMark\|TestApplyLadoSetupHomeMarksCodexReadOnlySessions)$'` | 해당 없음(#171 에서 더함) | 통과 | 통합 |
 | 80 | 채팅 | 루프백 사람 이름 입력 차단(`httpd/router.go` 의 `ladoDesktopMiddleware`, chat `service.go` `Resolve`·`ResolveInput`·`history.go` `EditMessage`·`queue.go` `EditQueuedTurn` 첫 줄 게이트, `frontend/src/main.ts` 의 `installLadoDesktopOrigin`) | #180 (#143) | `cd backend && go test ./internal/httpd/ -count=1 -run '^(TestLadoDesktopMiddleware.*\|TestRouterCarriesTheDesktopOriginToHandlers)$'`<br>`cd backend && go test ./internal/service/chat/ -count=1 -run '^(TestLadoGateRefusesAPersonsInputBeforeTheController\|TestLadoGateLetsAnAllowedAnswerThrough)$'`<br>`cd backend && go test ./internal/service/ladogate/ -count=1 -run '^TestHumanInput'`<br>`cd backend && go test ./internal/service/ladopresence/ -count=1`<br>`cd backend && go test ./internal/session_manager/ -count=1 -run '^TestUserAuthoredSendToALadoWorkerNeedsTheDesktopApp$'`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoHumanInput'`<br>`npm --prefix frontend test -- src/main/lado-desktop-origin.test.ts` | 해당 없음(#143 에서 더함) | 통과 | 통합 |
+| 81 | 운영 | LADO 자가 개선의 로그 탭·배선(`daemon/daemon.go` 의 `ladoselfwatch.NewTap()`·`installLadoSelfWatchDefault`(`slog.SetDefault`)·`log` 를 `tap.Handler` 로 감싸기, `wireLadoGate`·`wireLadoSelfWatch`·`SetSelfAnalyses`·`SetSelfAnalysts`·`Start`·`Wait`·`APIDeps` 줄, `httpd/api.go` `LadoSelfWatch`, `controllers/lado_projects.go` `registerSelfWatch`) | #170 | `cd backend && go test ./internal/daemon/ -count=1 -run '^TestWireLadoSelfWatch'`<br>`cd backend && go test ./internal/service/ladoselfwatch/ -count=1` | 해당 없음(#170 에서 더함) | 통과 | 통합 |
 
 ### 첫 부모 커밋과 행의 대조
 
@@ -943,6 +946,9 @@ cd backend && go test ./internal/service/ladopresence/ -count=1
 cd backend && go test ./internal/session_manager/ -count=1 -run '^TestUserAuthoredSendToALadoWorkerNeedsTheDesktopApp$'
 cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoHumanInput'
 npm --prefix frontend test -- src/main/lado-desktop-origin.test.ts
+# 81. LADO 자가 개선의 로그 탭·배선 (#170)
+cd backend && go test ./internal/daemon/ -count=1 -run '^TestWireLadoSelfWatch'
+cd backend && go test ./internal/service/ladoselfwatch/ -count=1
 ```
 
 </details>
