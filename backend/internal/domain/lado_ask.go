@@ -248,11 +248,12 @@ func LadoChatAskKey(requestID string) string {
 
 // IsLadoAskWorkerClientRequestID reports whether a session with client
 // request id id is a worker whose questions go to the Ask list: an execution
-// worker, a parts run's part, merge or integration worker. A gardener, a plan
-// worker (its questions become the plan's open questions) and a resolve
-// worker (ladoqueue ends its needs-input in a needs_human alarm) are not.
+// worker, a parts run's part, merge or integration worker. A gardener, a
+// self-watch analyst (any id under "lado:selfwatch/"), a plan worker (its
+// questions become the plan's open questions) and a resolve worker
+// (ladoqueue ends its needs-input in a needs_human alarm) are not.
 func IsLadoAskWorkerClientRequestID(id string) bool {
-	if IsLadoGardenerClientRequestID(id) || IsLadoPlanWorkerClientRequestID(id) {
+	if IsLadoGardenerClientRequestID(id) || IsLadoPlanWorkerClientRequestID(id) || strings.HasPrefix(id, ladoSelfClientRequestPrefix) {
 		return false
 	}
 	if _, _, ok := ParseLadoClientRequestID(id); ok {

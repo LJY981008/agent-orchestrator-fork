@@ -384,6 +384,9 @@ func (p PromptSource) WorkerSection(ctx context.Context, sessionID domain.Sessio
 	if project, run, _, ok := domain.ParseLadoGardenerClientRequestID(rec.ClientRequestID); ok {
 		return gardenerSection(project, run), nil
 	}
+	if project, incident, _, ok := domain.ParseLadoSelfAnalystClientRequestID(rec.ClientRequestID); ok { // LADO fork (#170)
+		return selfAnalystSection(project, incident), nil
+	}
 	if id, ok := domain.ParseLadoPartReviewerClientRequestID(rec.ClientRequestID); ok { // LADO fork (#106)
 		return partReviewerSection(id), nil
 	}

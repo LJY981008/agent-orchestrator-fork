@@ -302,6 +302,11 @@ func (p PromptSource) ReferencesSection(ctx context.Context, kind domain.Session
 				// project's experts, whose skills tell how to change it.
 				return ""
 			}
+			if found && domain.IsLadoSelfAnalystClientRequestID(rec.ClientRequestID) {
+				// A self-watch analyst reads the code for a cause and
+				// changes nothing the project's experts guide (#170).
+				return ""
+			}
 			role = referenceImplementer
 			if found && domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {
 				role = referencePartReviewer

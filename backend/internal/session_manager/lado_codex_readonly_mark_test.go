@@ -15,17 +15,19 @@ import (
 // the session. A real Codex Chat spawn carries the mark both in its base
 // environment (ChatStart.Env, which chatMCPServers marks and the Chat service
 // judges before PrepareControllerEnv) and in the launch environment
-// PrepareControllerEnv returns (applyLadoCodexSetup). Another Codex worker's
-// carries neither.
+// PrepareControllerEnv returns (applyLadoCodexSetup). A self-watch analyst
+// carries its own mark too, in both (#170). Another Codex worker's carries
+// neither.
 func TestCodexChatSpawnOfAReadOnlyLadoSessionCarriesTheMark(t *testing.T) {
 	for _, tc := range []struct {
-		name, clientRequestID, want string
+		name, clientRequestID, want, analyst string
 	}{
-		{"designer", domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleDesigner, 1), "1"},
-		{"critic", domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleCritic, 2), "1"},
-		{"gardener", domain.LadoGardenerClientRequestID(chatTestProject, "run-1", 1), "1"},
-		{"execution worker", "lado:lado-queue-1/1", ""},
-		{"another worker", "", ""},
+		{"designer", domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleDesigner, 1), "1", ""},
+		{"critic", domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleCritic, 2), "1", ""},
+		{"gardener", domain.LadoGardenerClientRequestID(chatTestProject, "run-1", 1), "1", ""},
+		{"self-watch analyst", domain.LadoSelfAnalystClientRequestID(chatTestProject, 7, 1), "1", "1"},
+		{"execution worker", "lado:lado-queue-1/1", "", ""},
+		{"another worker", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			launcher := &baseEnvLauncher{}
@@ -50,6 +52,12 @@ func TestCodexChatSpawnOfAReadOnlyLadoSessionCarriesTheMark(t *testing.T) {
 			}
 			if got := start.Env[domain.LadoPlanWorkerEnv]; got != tc.want {
 				t.Errorf("launch env %s = %q, want %q", domain.LadoPlanWorkerEnv, got, tc.want)
+			}
+			if got := launcher.baseEnvs[0][domain.LadoSelfAnalystEnv]; got != tc.analyst {
+				t.Errorf("base env %s = %q, want %q", domain.LadoSelfAnalystEnv, got, tc.analyst)
+			}
+			if got := start.Env[domain.LadoSelfAnalystEnv]; got != tc.analyst {
+				t.Errorf("launch env %s = %q, want %q", domain.LadoSelfAnalystEnv, got, tc.analyst)
 			}
 		})
 	}

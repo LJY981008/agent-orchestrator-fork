@@ -11791,6 +11791,165 @@ paths:
         of parts runs'
       tags:
       - lado
+  /api/v1/lado/projects/{projectId}/self-watch:
+    get:
+      operationId: getLadoSelfWatch
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSelfWatchResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Get a project's self-watch settings, what it did in the last 24 hours
+        and its incidents, newest first
+      tags:
+      - lado
+    put:
+      operationId: updateLadoSelfWatch
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLadoSelfWatchRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSelfWatchResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Replace a project's self-watch settings. 400 LADO_SELF_WATCH_INVALID
+        names the field (details.field); 409 LADO_SELF_WATCH_TAKEN when another project
+        has it on (details.projectId)
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/self-watch/incidents/{incidentId}/ignore:
+    post:
+      operationId: setLadoSelfIncidentIgnored
+      parameters:
+      - description: Project the incident belongs to.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project the incident belongs to.
+          type: string
+      - description: Self-watch incident id.
+        in: path
+        name: incidentId
+        required: true
+        schema:
+          description: Self-watch incident id.
+          format: int64
+          minimum: 1
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetLadoSelfIncidentIgnoredRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSelfIncidentResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Ignore a self-watch incident, or take it back: an ignored incident
+        counts occurrences but is never analysed or filed. 404 LADO_SELF_INCIDENT_NOT_FOUND'
+      tags:
+      - lado
   /api/v1/lado/projects/{projectId}/settings:
     get:
       operationId: getLadoProjectSettings
@@ -13138,6 +13297,67 @@ paths:
       summary: Edit, archive or unarchive a rule, or show what the change reaches
         with dryRun; the permission ceiling's mode and the protected paths' globs
         need a human-presence proof
+      tags:
+      - lado
+  /api/v1/lado/self-watch/incidents/{incidentId}/report:
+    post:
+      operationId: submitLadoSelfAnalysisReport
+      parameters:
+      - description: Self-watch incident id the analysis is for.
+        in: path
+        name: incidentId
+        required: true
+        schema:
+          description: Self-watch incident id the analysis is for.
+          format: int64
+          minimum: 1
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitLadoSelfAnalysisReportRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSelfIncidentResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Submit an analysis session's report on its incident. 400 LADO_SELF_REPORT_INVALID
+        names the field (details.field); 409 LADO_SELF_ANALYSIS_CLOSED when the session
+        is not the incident's running analysis
       tags:
       - lado
   /api/v1/lado/sessions/{sessionId}/claude-chrome:
@@ -44985,6 +45205,244 @@ components:
       required:
       - ok
       type: object
+    LadoSelfIncidentResponse:
+      properties:
+        affectedSessions:
+          description: Sessions the failure touched, at most 20.
+          items:
+            type: string
+          type: array
+        affectedTasks:
+          description: LADO tasks the failure touched, at most 20.
+          items:
+            type: string
+          type: array
+        analysisAttempts:
+          minimum: 0
+          type: integer
+        analysisFailure:
+          description: Why the latest analysis ended without a report, such as timed_out.
+          type: string
+        analysisSessionId:
+          description: The incident's latest analysis session.
+          type: string
+        autoPlanHeld:
+          description: Why no plan was requested for the filed task; omitted when
+            one was or none was due.
+          enum:
+          - cap
+          - min_count
+          - "off"
+          - failed
+          type: string
+        autoPlanRequestedAt:
+          format: date-time
+          type: string
+        count:
+          description: Occurrences in all.
+          minimum: 0
+          type: integer
+        cycleCount:
+          description: Occurrences in the current cycle, which the minimum counts
+            compare to.
+          minimum: 0
+          type: integer
+        duplicateOf:
+          description: The open issue the analysis found the incident to repeat.
+          type: string
+        firstSeenAt:
+          format: date-time
+          type: string
+        held:
+          description: Why the incident is held; omitted when it is not.
+          enum:
+          - issue_cap
+          - analysis_cap
+          - create_failed
+          - mode_off
+          type: string
+        id:
+          format: int64
+          minimum: 1
+          type: integer
+        ignored:
+          type: boolean
+        issueRef:
+          description: The issue filed for the incident.
+          type: string
+        kind:
+          description: 'What failed: a log message, an HTTP 5xx route, a failure code
+            or a check name.'
+          type: string
+        lastSeenAt:
+          format: date-time
+          type: string
+        level:
+          enum:
+          - error
+          - warn
+          type: string
+        linkedTaskId:
+          description: The open task a linked incident joined.
+          type: string
+        location:
+          description: The component or table the failure is in.
+          type: string
+        previousIssueRef:
+          description: The issue of an earlier cycle, closed before the failure came
+            back.
+          type: string
+        source:
+          enum:
+          - daemon_log
+          - lado_failure
+          - ci_flake
+          - worker_report
+          - automation
+          type: string
+        state:
+          enum:
+          - collecting
+          - queued
+          - analyzing
+          - analyzed
+          - filed
+          - linked
+          - held
+          type: string
+        taskId:
+          description: The LADO task of the filed issue.
+          type: string
+        upstreamCandidate:
+          description: The analysis judged the failure to come from upstream AO code.
+          type: boolean
+      required:
+      - id
+      - source
+      - level
+      - kind
+      - location
+      - count
+      - cycleCount
+      - firstSeenAt
+      - lastSeenAt
+      - state
+      - analysisAttempts
+      - upstreamCandidate
+      - ignored
+      - affectedSessions
+      - affectedTasks
+      type: object
+    LadoSelfWatchResponse:
+      properties:
+        incidents:
+          items:
+            $ref: '#/components/schemas/LadoSelfIncidentResponse'
+          type: array
+        ladoMode:
+          description: The project's LADO mode; self-watch files issues only while
+            it is on.
+          type: boolean
+        projectId:
+          type: string
+        settings:
+          $ref: '#/components/schemas/LadoSelfWatchSettingsResponse'
+        takenBy:
+          description: Another project that has self-watch on; omitted when none has.
+          type: string
+        today:
+          $ref: '#/components/schemas/LadoSelfWatchTodayResponse'
+      required:
+      - projectId
+      - ladoMode
+      - settings
+      - today
+      - incidents
+      type: object
+    LadoSelfWatchSettingsResponse:
+      properties:
+        analysisDailyCap:
+          maximum: 20
+          minimum: 1
+          type: integer
+        analysisTimeoutMinutes:
+          maximum: 120
+          minimum: 5
+          type: integer
+        autoPlan:
+          type: boolean
+        autoPlanDailyCap:
+          maximum: 20
+          minimum: 1
+          type: integer
+        dailyIssueCap:
+          maximum: 20
+          minimum: 1
+          type: integer
+        enabled:
+          type: boolean
+        errorMinCount:
+          maximum: 1000
+          minimum: 1
+          type: integer
+        redactTerms:
+          items:
+            type: string
+          type: array
+        repository:
+          description: Canonical id of the repository the issues go to; empty when
+            the project has one repository.
+          type: string
+        sources:
+          items:
+            enum:
+            - daemon_log
+            - lado_failure
+            - ci_flake
+            - worker_report
+            - automation
+            type: string
+          type: array
+        updatedAt:
+          description: When the settings were last saved; omitted before they were.
+          format: date-time
+          type: string
+        warnMinCount:
+          maximum: 10000
+          minimum: 1
+          type: integer
+      required:
+      - enabled
+      - sources
+      - repository
+      - errorMinCount
+      - warnMinCount
+      - dailyIssueCap
+      - autoPlan
+      - autoPlanDailyCap
+      - analysisDailyCap
+      - analysisTimeoutMinutes
+      - redactTerms
+      type: object
+    LadoSelfWatchTodayResponse:
+      properties:
+        analyses:
+          description: Analysis sessions started.
+          minimum: 0
+          type: integer
+        issues:
+          description: Issues filed.
+          minimum: 0
+          type: integer
+        plans:
+          description: Automatic plan requests.
+          minimum: 0
+          type: integer
+      required:
+      - issues
+      - plans
+      - analyses
+      type: object
     LadoSessionClaudeChromeResponse:
       properties:
         basis:
@@ -53578,6 +54036,15 @@ components:
       required:
       - ignored
       type: object
+    SetLadoSelfIncidentIgnoredRequest:
+      properties:
+        ignored:
+          description: An ignored incident counts occurrences but is never analysed
+            or filed.
+          type: boolean
+      required:
+      - ignored
+      type: object
     SetLadoSetupBindingRequest:
       properties:
         dryRun:
@@ -54925,6 +55392,20 @@ components:
       - sessionId
       - content
       type: object
+    SubmitLadoSelfAnalysisReportRequest:
+      properties:
+        content:
+          description: 'The report: front matter (incident, duplicate_of, upstream_candidate)
+            and a body of at most 32 KiB with a non-empty ''## 원인 후보'' section.'
+          type: string
+        sessionId:
+          description: The analysis session sending the report; it must be the incident's
+            running analysis.
+          type: string
+      required:
+      - sessionId
+      - content
+      type: object
     SubmitReviewComment:
       properties:
         body:
@@ -55997,6 +56478,79 @@ components:
           type: string
       required:
       - baseVersion
+      type: object
+    UpdateLadoSelfWatchRequest:
+      properties:
+        analysisDailyCap:
+          description: Analysis sessions started in the last 24 hours at most.
+          maximum: 20
+          minimum: 1
+          type: integer
+        analysisTimeoutMinutes:
+          description: Minutes an analysis session may run before LADO stops it.
+          maximum: 120
+          minimum: 5
+          type: integer
+        autoPlan:
+          description: Request a plan for a filed incident's task.
+          type: boolean
+        autoPlanDailyCap:
+          description: Automatic plan requests in the last 24 hours at most.
+          maximum: 20
+          minimum: 1
+          type: integer
+        dailyIssueCap:
+          description: Issues filed in the last 24 hours at most.
+          maximum: 20
+          minimum: 1
+          type: integer
+        enabled:
+          description: Watch LADO's own failures for this project. Only one project
+            can have it on.
+          type: boolean
+        errorMinCount:
+          description: Occurrences of an error in a cycle before it is analysed.
+          maximum: 1000
+          minimum: 1
+          type: integer
+        redactTerms:
+          description: 'Terms LADO replaces in issues, besides secrets: at most 50,
+            each 2 to 100 characters without control characters.'
+          items:
+            type: string
+          type: array
+        repository:
+          description: Canonical id of the repository the issues go to; empty when
+            the project has one repository.
+          type: string
+        sources:
+          description: Where LADO looks for failures; each at most once.
+          items:
+            enum:
+            - daemon_log
+            - lado_failure
+            - ci_flake
+            - worker_report
+            - automation
+            type: string
+          type: array
+        warnMinCount:
+          description: Occurrences of a warning in a cycle before it is analysed.
+          maximum: 10000
+          minimum: 1
+          type: integer
+      required:
+      - enabled
+      - sources
+      - repository
+      - errorMinCount
+      - warnMinCount
+      - dailyIssueCap
+      - autoPlan
+      - autoPlanDailyCap
+      - analysisDailyCap
+      - analysisTimeoutMinutes
+      - redactTerms
       type: object
     UpdateLadoSetupItemRequest:
       properties:
