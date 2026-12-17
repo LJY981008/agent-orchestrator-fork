@@ -15613,10 +15613,10 @@ export interface components {
             /** @description The text workers get while the rule is on. */
             instruction: string;
             name: string;
-            /** @description Heads the rule observed a fail or confirm on while in observe; 0 for a rule without an operating mode. */
-            observedHeads: number;
-            /** @description Executions and pull requests the rule observed a fail or confirm on while in observe; 0 for a rule without an operating mode. */
-            observedRuns: number;
+            /** @description Heads the rule observed a fail or confirm on while in observe; omitted when 0, as for a rule without an operating mode. */
+            observedHeads?: number;
+            /** @description Executions and pull requests the rule observed a fail or confirm on while in observe; omitted when 0, as for a rule without an operating mode. */
+            observedRuns?: number;
             /**
              * @description How the rule's mechanical check acts: enforce blocks as it always did; observe records what it would have blocked and lets the work through. Omitted for a rule without one: a protected rule, or one with only prompt or plan_role.
              * @enum {string}

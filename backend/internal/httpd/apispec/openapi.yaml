@@ -44678,11 +44678,12 @@ components:
           type: string
         observedHeads:
           description: Heads the rule observed a fail or confirm on while in observe;
-            0 for a rule without an operating mode.
+            omitted when 0, as for a rule without an operating mode.
           type: integer
         observedRuns:
           description: Executions and pull requests the rule observed a fail or confirm
-            on while in observe; 0 for a rule without an operating mode.
+            on while in observe; omitted when 0, as for a rule without an operating
+            mode.
           type: integer
         operation:
           description: 'How the rule''s mechanical check acts: enforce blocks as it
@@ -44736,8 +44737,6 @@ components:
       - sha256
       - enforcement
       - strength
-      - observedRuns
-      - observedHeads
       - conflictsWith
       - global
       - overrides
