@@ -273,6 +273,15 @@ const KEYS = [
 	"lado.presence.completionAccept.moreMissing",
 	"lado.presence.completionAccept.warning",
 	"lado.presence.completionAccept.confirm",
+	// LADO fork: changing a rule's operation mode, observe or enforce, and a
+	// rule that blocked a pull request past its limit in an integration's
+	// confirmation (#124).
+	"lado.presence.operationChangeDetail",
+	"lado.presence.operationObserved",
+	"lado.presence.operationReapprove",
+	"lado.presence.operation.observe",
+	"lado.presence.operation.enforce",
+	"lado.presence.integration.ruleBlockLimit",
 ];
 
 const catalogs = {};

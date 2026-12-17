@@ -995,6 +995,8 @@ type verifyStore struct {
 	itemFails      []domain.LadoVerifyItemFail
 	itemFailWrites int
 	itemFailErr    error
+	// ruleOutcomes holds the rule outcome rows (#124, rule_outcomes_test.go).
+	ruleOutcomes verifyRuleOutcomes
 	// partReviews are the part review rows of parts runs, by queue entry
 	// (#106, boundary_test.go), in part, round and attempt order.
 	partReviews map[domain.LadoQueueEntryID][]domain.LadoPartReview

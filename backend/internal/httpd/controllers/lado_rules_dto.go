@@ -55,6 +55,9 @@ type LadoRuleResponse struct {
 	Strength      string                     `json:"strength" enum:"prevents,detects,advisory"`
 	Ceiling       *LadoRuleCeiling           `json:"ceiling,omitempty" description:"The permission ceiling's setting; only that rule has one."`
 	Paths         *LadoRulePaths             `json:"paths,omitempty" description:"The protected paths' globs; only paths.protected has them."`
+	Operation     string                     `json:"operation,omitempty" enum:"observe,enforce" description:"How the rule's mechanical check acts: enforce blocks as it always did; observe records what it would have blocked and lets the work through. Omitted for a rule without one: a protected rule, or one with only prompt or plan_role."`
+	ObservedRuns  int                        `json:"observedRuns,omitempty" description:"Executions and pull requests the rule observed a fail or confirm on while in observe; omitted when 0, as for a rule without an operating mode."`
+	ObservedHeads int                        `json:"observedHeads,omitempty" description:"Heads the rule observed a fail or confirm on while in observe; omitted when 0, as for a rule without an operating mode."`
 	ConflictsWith []string                   `json:"conflictsWith" description:"Rules that cannot be on together with this one."`
 	Global        string                     `json:"global" enum:"on,off" description:"The Global binding, which applies to every LADO project."`
 	Overrides     []LadoRuleOverrideResponse `json:"overrides" description:"Project and task bindings; a scope without one inherits."`
@@ -78,6 +81,7 @@ type LadoRuleVersionResponse struct {
 	Enforcement   []string         `json:"enforcement"`
 	Ceiling       *LadoRuleCeiling `json:"ceiling,omitempty"`
 	Paths         *LadoRulePaths   `json:"paths,omitempty"`
+	Operation     string           `json:"operation,omitempty" enum:"observe,enforce" description:"The version's operating mode; omitted for a rule without one."`
 	ConflictsWith []string         `json:"conflictsWith"`
 	SHA256        string           `json:"sha256"`
 	Actor         string           `json:"actor" description:"Who made the version: lado for a built-in's seed, api for an unverified caller, human or human:dev-presence for a confirmed change."`
@@ -131,9 +135,9 @@ type CreateLadoRuleRequest struct {
 }
 
 // UpdateLadoRuleRequest changes a rule. An omitted field keeps its value.
-// Changing the permission ceiling or the protected paths needs a
-// human-presence proof in X-LADO-Presence, which the desktop app adds after
-// the developer confirms.
+// Changing the permission ceiling, the protected paths or a rule's operating
+// mode needs a human-presence proof in X-LADO-Presence, which the desktop
+// app adds after the developer confirms.
 type UpdateLadoRuleRequest struct {
 	BaseVersion   int              `json:"baseVersion" description:"The version the change started from; a newer one refuses the change."`
 	Name          *string          `json:"name,omitempty"`
@@ -145,6 +149,41 @@ type UpdateLadoRuleRequest struct {
 	Archived      *bool            `json:"archived,omitempty" description:"Archive or unarchive the rule."`
 	Reason        string           `json:"reason,omitempty" description:"Goes into the audit log."`
 	DryRun        bool             `json:"dryRun,omitempty" description:"Show the change and what it reaches without making it; needs no presence proof."`
+
+	// Operation is the rule's operating mode (#124).
+	Operation *LadoRuleOperationRequest `json:"operation,omitempty" description:"The rule's new operating mode; only an unprotected rule with a validator, a tool policy or a workflow gate takes one, and on its own. Otherwise it refuses with LADO_RULE_OPERATION_INVALID. Either way needs a presence proof."`
+}
+
+// LadoRuleOperationRequest is a rule's new operating mode.
+type LadoRuleOperationRequest struct {
+	Mode string `json:"mode" enum:"observe,enforce" description:"observe records what the rule's check would have blocked and lets the work through; enforce blocks."`
+}
+
+// LadoRuleObservationsQuery bounds a rule's observations.
+type LadoRuleObservationsQuery struct {
+	Limit int `query:"limit,omitempty" minimum:"1" maximum:"100" description:"At most this many, newest first; 20 when omitted."`
+}
+
+// LadoRuleObservationResponse is one verdict a rule in observe let through:
+// the fail or confirm it would have given on one head.
+type LadoRuleObservationResponse struct {
+	TaskID      string    `json:"taskId"`
+	SessionID   string    `json:"sessionId" description:"The execution's session."`
+	PRURL       string    `json:"prUrl"`
+	HeadSHA     string    `json:"headSha"`
+	Kind        string    `json:"kind" description:"The verification item, such as commit_messages."`
+	Outcome     string    `json:"outcome" enum:"fail,confirm" description:"The verdict the rule would have given."`
+	Code        string    `json:"code" description:"That verdict's code, such as commit_messages_failed."`
+	Summary     string    `json:"summary"`
+	RuleVersion int       `json:"ruleVersion" description:"The rule version the execution's snapshot pinned."`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+// LadoRuleObservationsResponse is what a rule observed in observe.
+type LadoRuleObservationsResponse struct {
+	Runs         int                           `json:"runs" description:"Executions and pull requests with an observation; 0 for a rule without an operating mode."`
+	Heads        int                           `json:"heads" description:"Heads with an observation."`
+	Observations []LadoRuleObservationResponse `json:"observations" description:"The newest observations first; empty for a rule without an operating mode."`
 }
 
 // SetLadoBindingRequest turns a rule on or off at Global, or forces it on or

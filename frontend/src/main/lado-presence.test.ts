@@ -1246,9 +1246,9 @@ describe("the permission ceiling change", () => {
 			window,
 			expect.objectContaining({
 				type: "question",
-				message: "Change the permission ceiling?",
+				message: "Change a LADO rule?",
 				detail:
-					"Auto → Bypass permissions\n\nNo LADO run goes above this mode. " +
+					"Permission ceiling: Auto → Bypass permissions\n\nNo LADO run goes above this mode. " +
 					"Tasks approved under the current rules need a new approval.",
 				buttons: ["Cancel", "Change"],
 				defaultId: 0,
@@ -1319,7 +1319,7 @@ describe("the permission ceiling change", () => {
 		const broken = ceilingRule({ ceiling: undefined });
 		const { changeRule, calls, dialog } = setup({}, { rule: () => json(200, { rule: broken, versions: [] }) });
 		await expect(changeRule(request)).resolves.toEqual({ status: "changed", rule: changedCeiling });
-		expect(dialogOptions(dialog).detail?.split("\n")[0]).toBe("— → Bypass permissions");
+		expect(dialogOptions(dialog).detail?.split("\n")[0]).toBe("Permission ceiling: — → Bypass permissions");
 		expectSigned(calls[1]!, "PATCH", `{"baseVersion":2,"ceiling":{"mode":"bypass-permissions"}}`);
 	});
 
@@ -1357,6 +1357,176 @@ describe("the permission ceiling change", () => {
 
 // LADO fork: turning LADO mode off lets the project's workers start without
 // an approved plan, so only the human may do it.
+describe("changing a rule's operation mode (#124)", () => {
+	const RULE = "git.commit.message.korean";
+	const rulePath = `/api/v1/lado/rules/${RULE}`;
+	// A rule with an operation mode, as LadoRuleResponse has it: unprotected,
+	// a validator, and what it observed while observing.
+	const operationRule = (overrides: Partial<LadoPresenceRule> & Record<string, unknown> = {}) =>
+		({
+			...ceilingRule({
+				id: RULE,
+				name: "Korean commit messages",
+				category: "git",
+				ceiling: undefined,
+				enforcement: ["validator"],
+				protected: false,
+				strength: "detects",
+				version: 4,
+				versionId: "lado-rule-version-4",
+			}),
+			operation: "observe",
+			observedRuns: 3,
+			observedHeads: 7,
+			...overrides,
+		}) as LadoPresenceRule;
+	const enforced = operationRule({ operation: "enforce", observedRuns: 0, observedHeads: 0, version: 5, versionId: "lado-rule-version-5" });
+	const routes = (rule = operationRule()) => ({
+		rule: () => json(200, { rule, versions: [] }),
+		patch: () => json(200, { applied: true, impact: { projects: [], tasks: [] }, rule: enforced }),
+	});
+
+	it("changes the mode after a confirmation naming the rule, what it observed and the new approval", async () => {
+		const { changeRule, calls, dialog, window } = setup({}, routes());
+		// The renderer cannot pick the base version, add headers or other edits.
+		const result = await changeRule({
+			ruleId: RULE,
+			operation: { mode: "enforce" },
+			baseVersion: 9,
+			ceiling: { mode: "auto" },
+			headers: { [LADO_PRESENCE_HEADER]: "v1.forged" },
+		});
+
+		expect(result).toEqual({ status: "changed", rule: enforced });
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({
+				type: "question",
+				message: "Change a LADO rule?",
+				detail:
+					"Rule: Korean commit messages\nOperation mode: Observe → Enforce\n\n" +
+					"Observe only records what the rule would have blocked. Enforce blocks it.\n\n" +
+					"Would have blocked while observing. Runs: 3 · heads: 7\n\n" +
+					"Approved tasks this rule applies to, approval bundles included, need a new approval.",
+				buttons: ["Cancel", "Change"],
+				defaultId: 0,
+				cancelId: 0,
+			}),
+		);
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["GET", `${BASE}${rulePath}`],
+			["PATCH", `${BASE}${rulePath}`],
+		]);
+		// The daemon checks the proof against exactly these bytes.
+		expectSigned(calls[1]!, "PATCH", `{"baseVersion":4,"operation":{"mode":"enforce"}}`);
+	});
+
+	it("turns an enforcing rule back to observe the same way", async () => {
+		const observing = operationRule({ operation: "observe", version: 6 });
+		const { changeRule, calls, dialog } = setup({}, {
+			rule: () => json(200, { rule: operationRule({ operation: "enforce", observedRuns: 0, observedHeads: 0, version: 5 }), versions: [] }),
+			patch: () => json(200, { applied: true, impact: { projects: [], tasks: [] }, rule: observing }),
+		});
+		await expect(changeRule({ ruleId: RULE, operation: { mode: "observe" } })).resolves.toEqual({ status: "changed", rule: observing });
+		expect(dialogOptions(dialog).detail).toContain("Operation mode: Enforce → Observe");
+		expect(dialogOptions(dialog).detail).toContain("Runs: 0 · heads: 0");
+		expectSigned(calls[1]!, "PATCH", `{"baseVersion":5,"operation":{"mode":"observe"}}`);
+	});
+
+	it("sends nothing when the human cancels or nothing would change", async () => {
+		const cancelled = setup({}, routes());
+		cancelled.dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(cancelled.changeRule({ ruleId: RULE, operation: { mode: "enforce" } })).resolves.toEqual({ status: "cancelled" });
+		expect(cancelled.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+
+		const same = setup({}, routes());
+		await expect(same.changeRule({ ruleId: RULE, operation: { mode: "observe" } })).resolves.toEqual({
+			status: "changed",
+			rule: operationRule(),
+		});
+		expect(same.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(same.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+	});
+
+	it("refuses a mode or a rule id it does not know before asking the daemon", async () => {
+		for (const input of [
+			{ ruleId: RULE, operation: { mode: "off" } },
+			{ ruleId: RULE, operation: {} },
+			{ ruleId: RULE, operation: "enforce" },
+			{ ruleId: "", operation: { mode: "enforce" } },
+			{ ruleId: "../x", operation: { mode: "enforce" } },
+			{ operation: { mode: "enforce" } },
+		]) {
+			const { changeRule, dialog, fetch } = setup({}, routes());
+			await expect(changeRule(input), JSON.stringify(input)).resolves.toMatchObject({
+				status: "error",
+				code: "LADO_RULE_OPERATION_INVALID",
+			});
+			expect(fetch).not.toHaveBeenCalled();
+			expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+	});
+
+	it("refuses a rule the daemon gives no operation mode, such as a protected one", async () => {
+		const withoutMode = operationRule();
+		delete (withoutMode as Record<string, unknown>).operation;
+		for (const answer of [withoutMode, operationRule({ protected: true }), { ...ceilingRule(), id: RULE }]) {
+			const { changeRule, calls, dialog } = setup({}, { rule: () => json(200, { rule: answer, versions: [] }) });
+			await expect(changeRule({ ruleId: RULE, operation: { mode: "enforce" } })).resolves.toMatchObject({
+				status: "error",
+				code: "LADO_RULE_OPERATION_INVALID",
+			});
+			expect(dialog.showMessageBox).not.toHaveBeenCalled();
+			expect(calls.map(({ init }) => init.method)).toEqual(["GET"]);
+		}
+		// An answer about another rule, or one it cannot read, is not this rule's.
+		for (const answer of [operationRule({ id: "team.rule" }), operationRule({ operation: "sometimes" as never })]) {
+			const { changeRule, dialog } = setup({}, { rule: () => json(200, { rule: answer, versions: [] }) });
+			await expect(changeRule({ ruleId: RULE, operation: { mode: "enforce" } })).resolves.toMatchObject({
+				status: "error",
+				code: UNREADABLE,
+			});
+			expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+	});
+
+	it("returns the daemon's refusal of the change", async () => {
+		const { changeRule } = setup({}, {
+			...routes(),
+			patch: () =>
+				json(400, {
+					error: "bad_request",
+					code: "LADO_RULE_OPERATION_INVALID",
+					message: "This rule has no operation mode.",
+				}),
+		});
+		await expect(changeRule({ ruleId: RULE, operation: { mode: "enforce" } })).resolves.toMatchObject({
+			status: "error",
+			code: "LADO_RULE_OPERATION_INVALID",
+		});
+	});
+
+	it("words the change from main's catalog in the current language", async () => {
+		const { changeRule, dialog } = setup({ locale: () => "ko" }, routes());
+		await changeRule({ ruleId: RULE, operation: { mode: "enforce" } });
+		const ko = trayCatalogs.ko;
+		const detail = dialogOptions(dialog).detail ?? "";
+		expect(dialogOptions(dialog)).toMatchObject({
+			message: ko["lado.presence.ruleChangeTitle"],
+			buttons: [ko["lado.presence.cancel"], ko["lado.presence.change"]],
+		});
+		expect(detail).toContain(
+			ko["lado.presence.operationChangeDetail"]
+				.replace("{{rule}}", "Korean commit messages")
+				.replace("{{from}}", ko["lado.presence.operation.observe"])
+				.replace("{{to}}", ko["lado.presence.operation.enforce"]),
+		);
+		expect(detail).toContain(ko["lado.presence.operationObserved"].replace("{{runs}}", "3").replace("{{heads}}", "7"));
+		expect(detail).toContain(ko["lado.presence.operationReapprove"]);
+		expect(detail).not.toMatch(/\{\{|\}\}|lado\.presence/);
+	});
+});
+
 describe("turning LADO mode off", () => {
 	const settingsPath = "/api/v1/lado/projects/demo/settings";
 
@@ -2443,6 +2613,36 @@ describe("approving an integration", () => {
 			"The PR targets develop and the run started from master, but the default branch of the PR's repository is main.",
 		);
 		expect(notDefault).not.toContain("Also to confirm");
+	});
+
+	// A rule that blocked the pull request again after its fix requests is
+	// the developer's to confirm (#124), in its own words.
+	it("names a rule handed to the developer after its block limit (#124)", async () => {
+		const items = confirmItems.map((item) =>
+			item.kind === "commit_messages"
+				? ({
+						kind: "commit_messages",
+						outcome: "confirm",
+						code: "rule_block_limit",
+						details: {
+							commits: [{ sha: "abcdef1234567890abcdef1234567890abcdef12", subject: "update", result: "not_korean" }],
+							prTitle: { text: "fix: 로그인 테스트", result: "ok" },
+							blockLimit: 2,
+						},
+					} as VerifyItem)
+				: item,
+		);
+		const { approveIntegration, dialog } = setup(
+			{},
+			{ integrationPreview: () => json(200, integrationPreview({ items, confirm: ["rule_block_limit", "outside_plan", "unprotected"] })) },
+		);
+		await approveIntegration({ sessionId: "demo-7" });
+		const detail = dialogOptions(dialog).detail ?? "";
+		expect(detail).toContain(
+			"A rule blocked this pull request again after 2 fix requests, so LADO handed it to you instead of asking the worker again.",
+		);
+		expect(detail).not.toContain("Also to confirm");
+		expect(detail).not.toMatch(/\{\{|\}\}/);
 	});
 
 	it("names a GitLab branch's missing parts and says LADO posts its status there too (#21)", async () => {

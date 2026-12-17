@@ -8,8 +8,89 @@ package gen
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 )
+
+const countLadoRuleEnforceFailHeads = `-- name: CountLadoRuleEnforceFailHeads :one
+SELECT COUNT(DISTINCT head_sha)
+FROM lado_rule_outcomes
+WHERE rule_id = ?1
+    AND execution_session_id = ?2
+    AND pr_url = ?3
+    AND head_sha <> ?4
+    AND operation = 'enforce'
+    AND outcome = 'fail'
+    AND fix_requested = 1
+`
+
+type CountLadoRuleEnforceFailHeadsParams struct {
+	RuleID             string
+	ExecutionSessionID string
+	PRURL              string
+	ExceptHead         string
+}
+
+func (q *Queries) CountLadoRuleEnforceFailHeads(ctx context.Context, arg CountLadoRuleEnforceFailHeadsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countLadoRuleEnforceFailHeads,
+		arg.RuleID,
+		arg.ExecutionSessionID,
+		arg.PRURL,
+		arg.ExceptHead,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countLadoRuleObservations = `-- name: CountLadoRuleObservations :many
+SELECT rule_id,
+    COUNT(DISTINCT execution_session_id || ' ' || pr_url) AS runs,
+    COUNT(DISTINCT head_sha) AS heads
+FROM lado_rule_outcomes
+WHERE operation = 'observe' AND rule_id IN (/*SLICE:rule_ids*/?)
+GROUP BY rule_id
+ORDER BY rule_id
+`
+
+type CountLadoRuleObservationsRow struct {
+	RuleID string
+	Runs   int64
+	Heads  int64
+}
+
+func (q *Queries) CountLadoRuleObservations(ctx context.Context, ruleIds []string) ([]CountLadoRuleObservationsRow, error) {
+	query := countLadoRuleObservations
+	var queryParams []interface{}
+	if len(ruleIds) > 0 {
+		for _, v := range ruleIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:rule_ids*/?", strings.Repeat(",?", len(ruleIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:rule_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountLadoRuleObservationsRow{}
+	for rows.Next() {
+		var i CountLadoRuleObservationsRow
+		if err := rows.Scan(&i.RuleID, &i.Runs, &i.Heads); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const countLadoRuleVersion = `-- name: CountLadoRuleVersion :one
 SELECT COUNT(*)
@@ -69,6 +150,33 @@ WHERE rule_id = ?
 func (q *Queries) DeleteLadoRuleBindingsForRule(ctx context.Context, ruleID string) error {
 	_, err := q.db.ExecContext(ctx, deleteLadoRuleBindingsForRule, ruleID)
 	return err
+}
+
+const deleteLadoRuleOutcome = `-- name: DeleteLadoRuleOutcome :execrows
+DELETE FROM lado_rule_outcomes
+WHERE rule_id = ? AND execution_session_id = ? AND pr_url = ? AND head_sha = ? AND item_kind = ?
+`
+
+type DeleteLadoRuleOutcomeParams struct {
+	RuleID             string
+	ExecutionSessionID string
+	PRURL              string
+	HeadSha            string
+	ItemKind           string
+}
+
+func (q *Queries) DeleteLadoRuleOutcome(ctx context.Context, arg DeleteLadoRuleOutcomeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteLadoRuleOutcome,
+		arg.RuleID,
+		arg.ExecutionSessionID,
+		arg.PRURL,
+		arg.HeadSha,
+		arg.ItemKind,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteLadoRuleRow = `-- name: DeleteLadoRuleRow :execrows
@@ -135,7 +243,7 @@ func (q *Queries) GetLadoRuleRow(ctx context.Context, id string) (LadoRule, erro
 
 const getLatestLadoRuleVersion = `-- name: GetLatestLadoRuleVersion :one
 SELECT id, rule_id, number, name, category, instruction,
-    enforcement_json, config_json, conflicts_json, sha256, actor, created_at
+    enforcement_json, config_json, conflicts_json, sha256, actor, created_at, operation
 FROM lado_rule_versions
 WHERE rule_id = ?
 ORDER BY number DESC
@@ -158,6 +266,7 @@ func (q *Queries) GetLatestLadoRuleVersion(ctx context.Context, ruleID string) (
 		&i.Sha256,
 		&i.Actor,
 		&i.CreatedAt,
+		&i.Operation,
 	)
 	return i, err
 }
@@ -239,10 +348,10 @@ func (q *Queries) InsertLadoRule(ctx context.Context, arg InsertLadoRuleParams) 
 const insertLadoRuleVersion = `-- name: InsertLadoRuleVersion :one
 INSERT INTO lado_rule_versions (
     id, rule_id, number, name, category, instruction,
-    enforcement_json, config_json, conflicts_json, sha256, actor, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    enforcement_json, config_json, conflicts_json, sha256, actor, created_at, operation
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id, rule_id, number, name, category, instruction,
-    enforcement_json, config_json, conflicts_json, sha256, actor, created_at
+    enforcement_json, config_json, conflicts_json, sha256, actor, created_at, operation
 `
 
 type InsertLadoRuleVersionParams struct {
@@ -258,6 +367,7 @@ type InsertLadoRuleVersionParams struct {
 	Sha256          string
 	Actor           string
 	CreatedAt       time.Time
+	Operation       string
 }
 
 func (q *Queries) InsertLadoRuleVersion(ctx context.Context, arg InsertLadoRuleVersionParams) (LadoRuleVersion, error) {
@@ -274,6 +384,7 @@ func (q *Queries) InsertLadoRuleVersion(ctx context.Context, arg InsertLadoRuleV
 		arg.Sha256,
 		arg.Actor,
 		arg.CreatedAt,
+		arg.Operation,
 	)
 	var i LadoRuleVersion
 	err := row.Scan(
@@ -289,6 +400,7 @@ func (q *Queries) InsertLadoRuleVersion(ctx context.Context, arg InsertLadoRuleV
 		&i.Sha256,
 		&i.Actor,
 		&i.CreatedAt,
+		&i.Operation,
 	)
 	return i, err
 }
@@ -463,6 +575,81 @@ func (q *Queries) ListLadoRuleBindingsForRule(ctx context.Context, ruleID string
 	return items, nil
 }
 
+const listLadoRuleObservations = `-- name: ListLadoRuleObservations :many
+SELECT o.id, o.rule_id, o.rule_version_id, o.operation, o.task_id, o.execution_session_id,
+    o.pr_url, o.head_sha, o.item_kind, o.outcome, o.code, o.summary, o.fix_requested,
+    o.created_at, o.updated_at, v.number AS rule_version
+FROM lado_rule_outcomes o
+JOIN lado_rule_versions v ON v.id = o.rule_version_id
+WHERE o.rule_id = ?1 AND o.operation = 'observe'
+ORDER BY o.created_at DESC, o.id DESC
+LIMIT ?2
+`
+
+type ListLadoRuleObservationsParams struct {
+	RuleID   string
+	RowLimit int64
+}
+
+type ListLadoRuleObservationsRow struct {
+	ID                 string
+	RuleID             string
+	RuleVersionID      string
+	Operation          string
+	TaskID             string
+	ExecutionSessionID string
+	PRURL              string
+	HeadSha            string
+	ItemKind           string
+	Outcome            string
+	Code               string
+	Summary            string
+	FixRequested       int64
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	RuleVersion        int64
+}
+
+func (q *Queries) ListLadoRuleObservations(ctx context.Context, arg ListLadoRuleObservationsParams) ([]ListLadoRuleObservationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLadoRuleObservations, arg.RuleID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLadoRuleObservationsRow{}
+	for rows.Next() {
+		var i ListLadoRuleObservationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RuleID,
+			&i.RuleVersionID,
+			&i.Operation,
+			&i.TaskID,
+			&i.ExecutionSessionID,
+			&i.PRURL,
+			&i.HeadSha,
+			&i.ItemKind,
+			&i.Outcome,
+			&i.Code,
+			&i.Summary,
+			&i.FixRequested,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RuleVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLadoRuleRows = `-- name: ListLadoRuleRows :many
 SELECT id, builtin, protected, created_at, archived_at
 FROM lado_rules
@@ -501,7 +688,7 @@ func (q *Queries) ListLadoRuleRows(ctx context.Context, includeArchived bool) ([
 
 const listLadoRuleVersions = `-- name: ListLadoRuleVersions :many
 SELECT id, rule_id, number, name, category, instruction,
-    enforcement_json, config_json, conflicts_json, sha256, actor, created_at
+    enforcement_json, config_json, conflicts_json, sha256, actor, created_at, operation
 FROM lado_rule_versions
 WHERE rule_id = ?
 ORDER BY number
@@ -529,6 +716,7 @@ func (q *Queries) ListLadoRuleVersions(ctx context.Context, ruleID string) ([]La
 			&i.Sha256,
 			&i.Actor,
 			&i.CreatedAt,
+			&i.Operation,
 		); err != nil {
 			return nil, err
 		}
@@ -545,7 +733,7 @@ func (q *Queries) ListLadoRuleVersions(ctx context.Context, ruleID string) ([]La
 
 const listLatestLadoRuleVersions = `-- name: ListLatestLadoRuleVersions :many
 SELECT v.id, v.rule_id, v.number, v.name, v.category, v.instruction,
-    v.enforcement_json, v.config_json, v.conflicts_json, v.sha256, v.actor, v.created_at
+    v.enforcement_json, v.config_json, v.conflicts_json, v.sha256, v.actor, v.created_at, v.operation
 FROM lado_rule_versions v
 WHERE v.number = (SELECT MAX(v2.number) FROM lado_rule_versions v2 WHERE v2.rule_id = v.rule_id)
 ORDER BY v.rule_id
@@ -573,6 +761,7 @@ func (q *Queries) ListLatestLadoRuleVersions(ctx context.Context) ([]LadoRuleVer
 			&i.Sha256,
 			&i.Actor,
 			&i.CreatedAt,
+			&i.Operation,
 		); err != nil {
 			return nil, err
 		}
@@ -585,6 +774,32 @@ func (q *Queries) ListLatestLadoRuleVersions(ctx context.Context) ([]LadoRuleVer
 		return nil, err
 	}
 	return items, nil
+}
+
+const markLadoRuleOutcomeFixRequested = `-- name: MarkLadoRuleOutcomeFixRequested :exec
+UPDATE lado_rule_outcomes
+SET fix_requested = 1
+WHERE rule_id = ? AND execution_session_id = ? AND pr_url = ? AND head_sha = ? AND item_kind = ?
+    AND fix_requested = 0
+`
+
+type MarkLadoRuleOutcomeFixRequestedParams struct {
+	RuleID             string
+	ExecutionSessionID string
+	PRURL              string
+	HeadSha            string
+	ItemKind           string
+}
+
+func (q *Queries) MarkLadoRuleOutcomeFixRequested(ctx context.Context, arg MarkLadoRuleOutcomeFixRequestedParams) error {
+	_, err := q.db.ExecContext(ctx, markLadoRuleOutcomeFixRequested,
+		arg.RuleID,
+		arg.ExecutionSessionID,
+		arg.PRURL,
+		arg.HeadSha,
+		arg.ItemKind,
+	)
+	return err
 }
 
 const setLadoRuleArchivedAt = `-- name: SetLadoRuleArchivedAt :execrows
@@ -629,4 +844,59 @@ func (q *Queries) UpsertLadoRuleBinding(ctx context.Context, arg UpsertLadoRuleB
 		arg.UpdatedAt,
 	)
 	return err
+}
+
+const upsertLadoRuleOutcome = `-- name: UpsertLadoRuleOutcome :execrows
+INSERT INTO lado_rule_outcomes (
+    id, rule_id, rule_version_id, operation, task_id, execution_session_id,
+    pr_url, head_sha, item_kind, outcome, code, summary, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (rule_id, execution_session_id, pr_url, head_sha, item_kind) DO UPDATE SET
+    outcome = excluded.outcome,
+    code = excluded.code,
+    summary = excluded.summary,
+    updated_at = excluded.updated_at
+WHERE lado_rule_outcomes.outcome IS NOT excluded.outcome
+    OR lado_rule_outcomes.code IS NOT excluded.code
+    OR lado_rule_outcomes.summary IS NOT excluded.summary
+`
+
+type UpsertLadoRuleOutcomeParams struct {
+	ID                 string
+	RuleID             string
+	RuleVersionID      string
+	Operation          string
+	TaskID             string
+	ExecutionSessionID string
+	PRURL              string
+	HeadSha            string
+	ItemKind           string
+	Outcome            string
+	Code               string
+	Summary            string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+func (q *Queries) UpsertLadoRuleOutcome(ctx context.Context, arg UpsertLadoRuleOutcomeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, upsertLadoRuleOutcome,
+		arg.ID,
+		arg.RuleID,
+		arg.RuleVersionID,
+		arg.Operation,
+		arg.TaskID,
+		arg.ExecutionSessionID,
+		arg.PRURL,
+		arg.HeadSha,
+		arg.ItemKind,
+		arg.Outcome,
+		arg.Code,
+		arg.Summary,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

@@ -5,11 +5,11 @@
 // daemon only; remote hosts never serve them.
 import type { QueryClient } from "@tanstack/react-query";
 import type { components } from "../../api/schema";
-import type { LadoCeilingMode } from "../../shared/lado-presence";
+import type { LadoCeilingMode, LadoRuleOperation } from "../../shared/lado-presence";
 import { apiClient, apiErrorCode, apiErrorDetails, apiErrorMessage } from "./api-client";
 import { aoBridge } from "./bridge";
 
-export type { LadoCeilingMode } from "../../shared/lado-presence";
+export type { LadoCeilingMode, LadoRuleOperation } from "../../shared/lado-presence";
 
 export type LadoProjectSettings = components["schemas"]["LadoProjectSettingsResponse"];
 export type LadoTask = components["schemas"]["LadoTaskResponse"];
@@ -39,6 +39,8 @@ export type LadoPlanFinding = components["schemas"]["LadoPlanFindingResponse"];
 export type LadoPlanMetrics = components["schemas"]["LadoPlanMetricsResponse"];
 export type LadoPlanReviewSettings = components["schemas"]["LadoPlanReviewSettings"];
 export type LadoRule = components["schemas"]["LadoRuleResponse"];
+/** What an observing rule would have blocked: run and head counts and the latest cases (#124). */
+export type LadoRuleObservations = components["schemas"]["LadoRuleObservationsResponse"];
 export type LadoRuleVersion = components["schemas"]["LadoRuleVersionResponse"];
 export type LadoRuleDetail = components["schemas"]["LadoRuleDetailResponse"];
 export type LadoRuleOverride = components["schemas"]["LadoRuleOverrideResponse"];
@@ -199,6 +201,11 @@ export const ladoTasksQueryRoot = ["lado", "tasks"] as const;
 export const ladoTaskViewQueryRoot = ["lado", "task"] as const;
 export const ladoRulesQueryRoot = ["lado", "rules"] as const;
 export const ladoRulesQueryKey = (includeArchived: boolean) => ["lado", "rules", includeArchived] as const;
+/**
+ * A rule's observations sit under the rules list, so the lado_rule_outcomes
+ * event that refreshes the list's counts refreshes them too (#124).
+ */
+export const ladoRuleObservationsQueryKey = (ruleId: string) => [...ladoRulesQueryRoot, ruleId, "observations"] as const;
 export const ladoRuleQueryRoot = ["lado", "rule"] as const;
 export const ladoRuleQueryKey = (ruleId: string) => ["lado", "rule", ruleId] as const;
 export const ladoEffectiveQueryRoot = ["lado", "effective"] as const;
@@ -665,6 +672,34 @@ export async function changeLadoProtectedPaths(globs: string[]): Promise<LadoRul
 	const { rule } = await fetchLadoRule(LADO_PROTECTED_PATHS_RULE_ID);
 	const changed = await updateLadoRule(LADO_PROTECTED_PATHS_RULE_ID, { baseVersion: rule.version, paths: { globs } });
 	return changed.rule ?? rule;
+}
+
+/**
+ * Switches a rule between observe and enforce (#124). Like the ceiling, the
+ * desktop app's main process reads the rule, asks the developer to confirm
+ * and signs the change; null means the developer cancelled. In a browser the
+ * call reads the active version and patches it directly, which the daemon
+ * accepts only in development.
+ */
+export async function changeLadoRuleOperation(ruleId: string, mode: LadoRuleOperation): Promise<LadoRule | null> {
+	const result = (await aoBridge.lado?.presence?.changeRule(ruleId, { operation: mode })) ?? null;
+	if (result) {
+		if (result.status === "cancelled") return null;
+		if (result.status === "error") throw new LadoApiError(result.message, result.code, result.details);
+		return result.rule;
+	}
+	const { rule } = await fetchLadoRule(ruleId);
+	const changed = await updateLadoRule(ruleId, { baseVersion: rule.version, operation: { mode } });
+	return changed.rule ?? rule;
+}
+
+/** What a rule would have blocked while observing, latest first; the daemon caps the list at 100. */
+export async function fetchLadoRuleObservations(ruleId: string, limit?: number): Promise<LadoRuleObservations> {
+	const { data, error } = await apiClient.GET("/api/v1/lado/rules/{ruleId}/observations", {
+		params: { path: { ruleId }, query: limit === undefined ? {} : { limit } },
+	});
+	if (error) throw ladoError(error, "Could not load what the rule observed");
+	return data;
 }
 
 /**

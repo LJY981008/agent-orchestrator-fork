@@ -74,6 +74,7 @@ func (s *Service) requestFixes(ctx context.Context, in headInputs, ev evaluation
 			continue
 		}
 		notified = append(notified, string(item.Kind))
+		s.markRuleFixRequested(ctx, in, item) // LADO #124
 	}
 	return notified
 }

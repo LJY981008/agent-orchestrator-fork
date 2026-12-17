@@ -15,6 +15,9 @@ vi.mock("../../lib/lado", async (original) => ({
 	updateLadoRule: vi.fn(),
 	setLadoBinding: vi.fn(),
 	deleteLadoRule: vi.fn(),
+	// The operation mode's switch and observations (#124).
+	changeLadoRuleOperation: vi.fn(),
+	fetchLadoRuleObservations: vi.fn(),
 }));
 
 // The rule proposal cards at the top of the page (issue #125); their own
@@ -564,5 +567,180 @@ describe("RulesSection", () => {
 
 		expect(await within(row(review.id)!).findByRole("alert")).toHaveTextContent("This rule is archived. Unarchive it first.");
 		expect(lado.setLadoBinding).toHaveBeenCalledTimes(1);
+	});
+
+	// Rule operation modes (#124).
+	describe("operation mode", () => {
+		const observing = {
+			...korean,
+			global: "on" as const,
+			enforcement: ["validator", "prompt"],
+			strength: "detects" as const,
+			operation: "observe" as const,
+			observedRuns: 3,
+			observedHeads: 7,
+		} as lado.LadoRule;
+		const enforcing = { ...observing, version: 2, operation: "enforce" as const, observedRuns: 0, observedHeads: 0 } as lado.LadoRule;
+
+		it("shows an observing rule's badge and counts, runs first", async () => {
+			vi.mocked(lado.fetchLadoRules).mockResolvedValue([planApproval, ceiling, observing, review]);
+			renderSection();
+
+			const koreanRow = await findRow(korean.id);
+			expect(within(koreanRow).getByTestId("lado-rule-operation")).toHaveTextContent("Observing");
+			expect(koreanRow).toHaveTextContent("Runs: 3 · heads: 7");
+			// A rule with only an instruction blocks nothing, so it has no mode.
+			expect(within(row(review.id)!).queryByTestId("lado-rule-operation")).not.toBeInTheDocument();
+			// Protected rules always enforce and never show the mode either.
+			expect(within(row(planApproval.id)!).queryByTestId("lado-rule-operation")).not.toBeInTheDocument();
+		});
+
+		it("shows an enforcing rule without counts it never had", async () => {
+			vi.mocked(lado.fetchLadoRules).mockResolvedValue([planApproval, ceiling, enforcing, review]);
+			renderSection();
+
+			const koreanRow = await findRow(korean.id);
+			expect(within(koreanRow).getByTestId("lado-rule-operation")).toHaveTextContent("Enforcing");
+			expect(koreanRow).not.toHaveTextContent("Runs:");
+		});
+
+		it("switches an observing rule to enforce through the desktop confirmation", async () => {
+			const user = userEvent.setup();
+			vi.mocked(lado.fetchLadoRules)
+				.mockResolvedValueOnce([planApproval, ceiling, observing, review])
+				.mockResolvedValue([planApproval, ceiling, enforcing, review]);
+			vi.mocked(lado.changeLadoRuleOperation).mockResolvedValue(enforcing);
+			renderSection();
+
+			await user.click(within(await findRow(korean.id)).getByRole("button", { name: "Actions for Commit messages in Korean" }));
+			const menu = await screen.findByRole("menu");
+			expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+				"Edit",
+				"History",
+				"Switch to enforce…",
+				"View observations…",
+				"Archive",
+			]);
+			await user.click(within(menu).getByRole("menuitem", { name: "Switch to enforce…" }));
+
+			await waitFor(() => expect(lado.changeLadoRuleOperation).toHaveBeenCalledWith(korean.id, "enforce"));
+			// The desktop app made the change; the renderer sent no PATCH of its own.
+			expect(lado.updateLadoRule).not.toHaveBeenCalled();
+			await waitFor(() => expect(within(row(korean.id)!).getByTestId("lado-rule-operation")).toHaveTextContent("Enforcing"));
+		});
+
+		it("keeps the mode when the desktop confirmation is cancelled", async () => {
+			const user = userEvent.setup();
+			vi.mocked(lado.fetchLadoRules).mockResolvedValue([planApproval, ceiling, enforcing, review]);
+			vi.mocked(lado.changeLadoRuleOperation).mockResolvedValue(null);
+			renderSection();
+
+			await user.click(within(await findRow(korean.id)).getByRole("button", { name: "Actions for Commit messages in Korean" }));
+			await user.click(await screen.findByRole("menuitem", { name: "Switch to observe…" }));
+
+			await waitFor(() => expect(lado.changeLadoRuleOperation).toHaveBeenCalledWith(korean.id, "observe"));
+			await waitFor(() => expect(within(row(korean.id)!).getByRole("button", { name: "Actions for Commit messages in Korean" })).toBeEnabled());
+			expect(lado.fetchLadoRules).toHaveBeenCalledTimes(1);
+		});
+
+		it("shows a refused switch under its row", async () => {
+			const user = userEvent.setup();
+			vi.mocked(lado.fetchLadoRules).mockResolvedValue([planApproval, ceiling, observing, review]);
+			vi.mocked(lado.changeLadoRuleOperation).mockRejectedValue(new lado.LadoApiError("invalid", "LADO_RULE_OPERATION_INVALID", {}));
+			renderSection();
+
+			await user.click(within(await findRow(korean.id)).getByRole("button", { name: "Actions for Commit messages in Korean" }));
+			await user.click(await screen.findByRole("menuitem", { name: "Switch to enforce…" }));
+
+			expect(await within(row(korean.id)!).findByRole("alert")).toHaveTextContent(
+				"Only an unprotected rule with a validator, a tool policy or a workflow gate has an operation mode",
+			);
+		});
+
+		it("opens what a rule observed and reads it again at each opening", async () => {
+			const user = userEvent.setup();
+			vi.mocked(lado.fetchLadoRules).mockResolvedValue([planApproval, ceiling, observing, review]);
+			vi.mocked(lado.fetchLadoRuleObservations).mockResolvedValue({
+				runs: 3,
+				heads: 7,
+				observations: [
+					{
+						taskId: "lado-task-9",
+						sessionId: "demo-7",
+						prUrl: "https://github.com/acme/demo/pull/45",
+						headSha: "abcdef1234567890abcdef1234567890abcdef12",
+						kind: "commit_messages",
+						outcome: "fail",
+						code: "commit_messages_failed",
+						summary: "feat: add login",
+						ruleVersion: 1,
+						createdAt: "2026-12-16T09:00:00Z",
+					},
+				],
+			} as lado.LadoRuleObservations);
+			renderSection();
+
+			const open = async () => {
+				await user.click(within(await findRow(korean.id)).getByRole("button", { name: "Actions for Commit messages in Korean" }));
+				await user.click(await screen.findByRole("menuitem", { name: "View observations…" }));
+				return screen.findByRole("dialog", { name: "Observations of Commit messages in Korean" });
+			};
+			const dialog = await open();
+			expect(await within(dialog).findByTestId("lado-rule-observations-summary")).toHaveTextContent(
+				"Would have blocked. Runs: 3 · heads: 7",
+			);
+			const item = within(dialog).getByTestId("lado-rule-observation");
+			expect(item).toHaveTextContent("Commit messages are not in Korean");
+			expect(item).toHaveTextContent("feat: add login");
+			expect(item).toHaveTextContent("lado-task-9");
+			expect(item).toHaveTextContent("acme/demo#45");
+			expect(item).toHaveTextContent("Head abcdef1");
+			expect(lado.fetchLadoRuleObservations).toHaveBeenCalledWith(korean.id);
+
+			await user.click(within(dialog).getByRole("button", { name: "Close" }));
+			await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+			await open();
+			await waitFor(() => expect(lado.fetchLadoRuleObservations).toHaveBeenCalledTimes(2));
+		});
+
+		it("says when a rule observed nothing", async () => {
+			const user = userEvent.setup();
+			vi.mocked(lado.fetchLadoRules).mockResolvedValue([planApproval, ceiling, { ...observing, observedRuns: 0, observedHeads: 0 } as lado.LadoRule, review]);
+			vi.mocked(lado.fetchLadoRuleObservations).mockResolvedValue({ runs: 0, heads: 0, observations: [] } as lado.LadoRuleObservations);
+			renderSection();
+
+			await user.click(within(await findRow(korean.id)).getByRole("button", { name: "Actions for Commit messages in Korean" }));
+			await user.click(await screen.findByRole("menuitem", { name: "View observations…" }));
+			const dialog = await screen.findByRole("dialog", { name: "Observations of Commit messages in Korean" });
+			expect(await within(dialog).findByText("This rule has not recorded anything it would have blocked.")).toBeInTheDocument();
+		});
+
+		it("names each version's mode in the history", async () => {
+			const user = userEvent.setup();
+			const version = (number: number, operation: lado.LadoRuleOperation): lado.LadoRuleVersion =>
+				({
+					id: `${korean.id}-v${number}`,
+					number,
+					name: korean.name,
+					category: "git",
+					instruction: korean.instruction,
+					enforcement: ["validator", "prompt"],
+					conflictsWith: [],
+					sha256: String(number).repeat(64),
+					actor: number === 1 ? "lado" : "human",
+					createdAt: `2026-12-1${number}T09:00:00Z`,
+					operation,
+				}) as lado.LadoRuleVersion;
+			vi.mocked(lado.fetchLadoRules).mockResolvedValue([planApproval, ceiling, enforcing, review]);
+			vi.mocked(lado.fetchLadoRule).mockResolvedValue({ rule: enforcing, versions: [version(1, "observe"), version(2, "enforce")] });
+			renderSection();
+
+			await user.click(within(await findRow(korean.id)).getByRole("button", { name: "Actions for Commit messages in Korean" }));
+			await user.click(await screen.findByRole("menuitem", { name: "History" }));
+			const dialog = await screen.findByRole("dialog", { name: "History of Commit messages in Korean" });
+			expect(await within(dialog).findByTestId("lado-rule-version-operation")).toHaveTextContent("Operation mode: Enforcing");
+			await user.click(within(dialog).getByRole("button", { name: /Version 1/ }));
+			expect(within(dialog).getByTestId("lado-rule-version-operation")).toHaveTextContent("Operation mode: Observing");
+		});
 	});
 });

@@ -6,6 +6,7 @@ import {
 	ladoEffectiveProjectQueryKey,
 	ladoEffectiveQueryKey,
 	ladoProjectUsageQueryKey,
+	ladoRuleObservationsQueryKey,
 	ladoRuleQueryKey,
 	ladoRulesQueryKey,
 	ladoTaskRelaysQueryKey,
@@ -120,6 +121,57 @@ describe("createLadoEventBatch and local setup", () => {
 		expect(
 			invalidatedBy([{ payload: { isTerminated: true }, event: { type: "session_updated", projectId: "demo", sessionId: "demo-7" }, lado: false }]),
 		).toEqual([]);
+	});
+});
+
+// LADO fork: a verification records what a rule blocked or would have
+// blocked (#124) as its own kind, one event for the run's project. It changes
+// no rule and no approval, so it must not reach the task lists, what applies
+// or the open task view the way a lado_rules event does.
+describe("createLadoEventBatch and recorded rule outcomes", () => {
+	const outcome = { kind: "lado_rule_outcomes", ruleId: "git.commit.message.korean", projectId: "demo" };
+
+	it("refreshes only the rules list, not the task lists, what applies or the task view", () => {
+		expect(invalidatedBy([{ payload: outcome, lado: true }])).toEqual(["rules"]);
+		expect(
+			invalidatedBy([
+				{ payload: outcome, lado: true },
+				{ payload: { ...outcome, projectId: "other" }, lado: true },
+			]),
+		).toEqual(["rules"]);
+	});
+
+	it("refreshes a rule's observations, which sit under the rules list", () => {
+		const queryClient = new QueryClient();
+		const observations = ladoRuleObservationsQueryKey("git.commit.message.korean");
+		queryClient.setQueryData(observations, { runs: 0, heads: 0, observations: [] });
+		queryClient.setQueryData(ladoRuleQueryKey("git.commit.message.korean"), {});
+		const batch = createLadoEventBatch(queryClient);
+		batch.note(outcome);
+		const flushed: QueryKey[] = [];
+		batch.flush((queryKey) => {
+			flushed.push(queryKey);
+			void queryClient.invalidateQueries({ queryKey });
+		});
+		expect(flushed).toEqual([["lado", "rules"]]);
+		expect(queryClient.getQueryState(observations)?.isInvalidated).toBe(true);
+		expect(queryClient.getQueryState(ladoRuleQueryKey("git.commit.message.korean"))?.isInvalidated).toBe(false);
+		// Flushed once.
+		const again: QueryKey[] = [];
+		batch.flush((queryKey) => again.push(queryKey));
+		expect(again).toEqual([]);
+	});
+
+	it("leaves the rule change in the same batch as it was", () => {
+		const queryClient = new QueryClient();
+		const batch = createLadoEventBatch(queryClient);
+		batch.note(outcome);
+		batch.note({ kind: "lado_rules", projectId: "demo" });
+		const flushed: QueryKey[] = [];
+		batch.flush((queryKey) => flushed.push(queryKey));
+		expect(flushed.filter((key) => JSON.stringify(key) === JSON.stringify(["lado", "rules"]))).toHaveLength(1);
+		expect(flushed).toContainEqual(["lado", "rule"]);
+		expect(flushed).toContainEqual(ladoTasksQueryKey("demo"));
 	});
 });
 

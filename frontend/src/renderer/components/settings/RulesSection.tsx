@@ -4,14 +4,25 @@
 // ceiling's mode and the protected paths change, through the desktop app's
 // confirmation. Every other rule is turned
 // on or off for all LADO projects here, edited, archived or deleted, and a
-// change that reaches approved tasks names them before it is made.
+// change that reaches approved tasks names them before it is made. A rule with
+// an operation mode (#124) switches between observe and enforce through the
+// desktop app's confirmation, which names the tasks to approve again, and
+// opens what it observed.
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { ChevronDown, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDeleteLadoRule, useLadoRules } from "../../hooks/useLado";
-import { LadoApiError, ladoRulesQueryRoot, type LadoRule, type LadoRuleVersion } from "../../lib/lado";
+import {
+	changeLadoRuleOperation,
+	invalidateLadoRuleQueries,
+	LadoApiError,
+	ladoRulesQueryRoot,
+	type LadoRule,
+	type LadoRuleOperation,
+	type LadoRuleVersion,
+} from "../../lib/lado";
 import { ladoErrorText } from "../../lib/lado-errors";
 import { ladoRuleName, useLadoRuleChange, type LadoRuleChangeRequest } from "../../lib/lado-rules";
 import { cn } from "../../lib/utils";
@@ -20,6 +31,7 @@ import { LadoRuleEditorDialog } from "../lado/LadoRuleEditorDialog";
 import { LadoRuleHistoryDialog } from "../lado/LadoRuleHistoryDialog";
 import { LadoProtectedPathsDialog } from "../lado/LadoProtectedPathsDialog";
 import { LadoRuleImpactDialog } from "../lado/LadoRuleImpactDialog";
+import { LadoRuleObservationsDialog } from "../lado/LadoRuleObservationsDialog";
 import { LadoRuleProposalSettings } from "../lado/LadoRuleProposalSettings";
 import { LadoRuleProposals } from "../lado/LadoRuleProposals";
 import { ladoCategoryKey, ladoCategoryLabel, LadoProtectedRuleRow, LadoRuleRow, type LadoRuleRowActions } from "../lado/LadoRuleRows";
@@ -65,6 +77,7 @@ export function RulesSection({ titleHidden }: { titleHidden?: boolean }) {
 	// Each opening mounts its dialog again, so it starts from the rule as it is then.
 	const [editor, setEditor] = useState<EditorOpening>({ key: 0, open: false, rule: null });
 	const [history, setHistory] = useState<Opening>({ key: 0, open: false, rule: null });
+	const [observations, setObservations] = useState<Opening>({ key: 0, open: false, rule: null });
 	const [deleting, setDeleting] = useState<{ open: boolean; rule: LadoRule | null }>({ open: false, rule: null });
 	// The protected paths as they were when the editor opened.
 	const [pathsEditor, setPathsEditor] = useState<{ key: number; open: boolean; globs: string[]; version: number }>({
@@ -99,6 +112,26 @@ export function RulesSection({ titleHidden }: { titleHidden?: boolean }) {
 			.finally(() => setChanging(null));
 	};
 
+	// Observe and enforce switch only through the desktop app's confirmation,
+	// which says what the rule observed and that its approved tasks need
+	// approval again; a cancelled confirmation changes nothing.
+	const changeOperation = (rule: LadoRule, mode: LadoRuleOperation) => {
+		if (change.isPending || changing !== null) return;
+		setChanging(rule.id);
+		setFailure(null);
+		changeLadoRuleOperation(rule.id, mode)
+			.then((changed) => {
+				if (changed) invalidateLadoRuleQueries(queryClient);
+			})
+			.catch((error: unknown) => {
+				setFailure({ ruleId: rule.id, error });
+				if (error instanceof LadoApiError && error.code === "LADO_RULE_CHANGED") {
+					void queryClient.invalidateQueries({ queryKey: ladoRulesQueryRoot });
+				}
+			})
+			.finally(() => setChanging(null));
+	};
+
 	const actionsFor = (rule: LadoRule): LadoRuleRowActions => ({
 		onGlobalChange: (on) =>
 			run(rule, { kind: "binding", input: { ruleId: rule.id, scope: "global", scopeId: "", state: on ? "on" : "off" } }),
@@ -110,6 +143,8 @@ export function RulesSection({ titleHidden }: { titleHidden?: boolean }) {
 			deleteRule.reset();
 			setDeleting({ open: true, rule });
 		},
+		onOperationChange: (mode) => changeOperation(rule, mode),
+		onObservations: () => setObservations((current) => ({ key: current.key + 1, open: true, rule })),
 	});
 	const failureOf = (rule: LadoRule) => (failure?.ruleId === rule.id ? failure.error : undefined);
 	const deleteTarget = deleting.rule;
@@ -267,6 +302,12 @@ export function RulesSection({ titleHidden }: { titleHidden?: boolean }) {
 					setHistory((current) => ({ ...current, open: false }));
 					setEditor((current) => ({ key: current.key + 1, open: true, rule, from: version }));
 				}}
+			/>
+			<LadoRuleObservationsDialog
+				key={`observations-${observations.key}`}
+				open={observations.open}
+				rule={observations.rule}
+				onOpenChange={(open) => setObservations((current) => ({ ...current, open }))}
 			/>
 			<ConfirmDialog
 				open={deleting.open}

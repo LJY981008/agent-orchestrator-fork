@@ -125,17 +125,80 @@ type LadoRuleContent struct {
 	Config json.RawMessage `json:"config"`
 	// Conflicts names the rules that cannot be on together with this one.
 	Conflicts []LadoRuleID `json:"conflictsWith"`
+	// Operation is the rule's operating mode (#124): LadoRuleObserve, or
+	// empty for LadoRuleEnforce. It comes last and stays out of the JSON
+	// while empty, so every version written before it keeps its hash.
+	Operation LadoRuleOperation `json:"operation,omitempty"`
+}
+
+// LadoRuleOperation is how a rule's mechanical enforcement acts (#124,
+// docs/LJY-PRD/HARNESS.md §6): an observe rule blocks nothing and only
+// records what it would have blocked, an enforce rule blocks.
+type LadoRuleOperation string
+
+// Operating modes.
+const (
+	LadoRuleObserve LadoRuleOperation = "observe"
+	LadoRuleEnforce LadoRuleOperation = "enforce"
+)
+
+// LadoRuleOperationInvalidCode is the API code of ErrLadoRuleOperationInvalid.
+const LadoRuleOperationInvalidCode = "LADO_RULE_OPERATION_INVALID"
+
+// ErrLadoRuleOperationInvalid means an operating mode change names an
+// unknown mode, a rule the mode does not apply to (OperationApplies), or
+// comes with another edit. The services report it as
+// LADO_RULE_OPERATION_INVALID (400).
+var ErrLadoRuleOperationInvalid = errors.New("invalid rule operation")
+
+// LadoRuleBlockLimit is how many heads of one execution's PR an unprotected
+// enforce rule may block after a fix request before LADO stops asking the
+// worker and hands the item to the developer (#124).
+const LadoRuleBlockLimit = 2
+
+// ValidLadoRuleOperation reports whether the mode is observe or enforce.
+func ValidLadoRuleOperation(o LadoRuleOperation) bool {
+	return o == LadoRuleObserve || o == LadoRuleEnforce
+}
+
+// mechanical reports whether the rule has an enforcement that can block:
+// a validator, a tool policy or a workflow gate.
+func (c LadoRuleContent) mechanical() bool {
+	return c.Has(LadoEnforcementValidator) || c.Has(LadoEnforcementToolPolicy) || c.Has(LadoEnforcementWorkflowGate)
+}
+
+// EffectiveOperation returns the rule's operating mode, enforce for an empty
+// one.
+func (c LadoRuleContent) EffectiveOperation() LadoRuleOperation {
+	if c.Operation == LadoRuleObserve {
+		return LadoRuleObserve
+	}
+	return LadoRuleEnforce
+}
+
+// OperationApplies reports whether the rule has an operating mode: it is not
+// protected (a protected rule always enforces), not a plan role's rule, and
+// has a validator, a tool policy or a workflow gate (a prompt rule blocks
+// nothing).
+func (c LadoRuleContent) OperationApplies(protected bool) bool {
+	return !protected && !c.Has(LadoEnforcementPlanRole) && c.mechanical()
 }
 
 // Normalize returns the content as it is hashed and stored: text trimmed,
 // conflicts sorted without duplicates, the config compacted and no nil
-// slices. A config that is empty, null or not JSON becomes "{}".
+// slices. A config that is empty, null or not JSON becomes "{}". The
+// operation stays only as observe on a rule with a mechanical enforcement
+// and no plan role; anything else becomes empty, which is enforce. Whether
+// a protected rule may observe is the services' check.
 func (c LadoRuleContent) Normalize() LadoRuleContent {
 	c.Name = strings.TrimSpace(c.Name)
 	c.Category = strings.TrimSpace(c.Category)
 	c.Instruction = strings.TrimSpace(c.Instruction)
 	if c.Enforcement == nil {
 		c.Enforcement = []LadoEnforcement{}
+	}
+	if c.Operation != LadoRuleObserve || !c.OperationApplies(false) {
+		c.Operation = ""
 	}
 	// Sort a copy: the caller's slice stays as it was.
 	conflicts := append([]LadoRuleID{}, c.Conflicts...)
@@ -338,3 +401,43 @@ var ErrLadoRuleChanged = errors.New("the rule has a newer version")
 // ErrLadoRuleReferenced means a rule snapshot uses one of the rule's
 // versions, so the rule cannot be deleted. It can be archived instead.
 var ErrLadoRuleReferenced = errors.New("a rule snapshot uses the rule")
+
+// LadoRuleOutcome is one verification verdict a rule's mechanical
+// enforcement gave on one item of one PR head of an execution (#124): what an
+// observe rule would have blocked, or what an enforce rule blocked. A row is
+// kept while the head's verdict fails or needs confirming, and removed when
+// it passes.
+type LadoRuleOutcome struct {
+	RuleID        LadoRuleID
+	RuleVersionID LadoRuleVersionID
+	// RuleVersion is the number of RuleVersionID, filled in on reading.
+	RuleVersion int
+	// Operation is the mode the execution's snapshot pinned: observe or
+	// enforce, never empty.
+	Operation          LadoRuleOperation
+	TaskID             LadoTaskID
+	ExecutionSessionID string
+	PRURL              string
+	HeadSHA            string
+	ItemKind           LadoVerifyKind
+	// Outcome is the verdict the rule gave before observe changed it:
+	// fail or confirm. Code is that verdict's code, as
+	// LadoCodeCommitMessagesFailed.
+	Outcome LadoVerifyOutcome
+	Code    string
+	Summary string
+	// FixRequested is set once LADO asked the worker to fix the item on the
+	// head. Only enforce rows that got a fix request count toward
+	// LadoRuleBlockLimit.
+	FixRequested bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// LadoRuleObservationCounts counts a rule's observe outcomes: Runs is the
+// distinct (execution, PR) pairs, the main figure, and Heads the distinct
+// heads, which also grow with every new push to the same PR.
+type LadoRuleObservationCounts struct {
+	Runs  int
+	Heads int
+}

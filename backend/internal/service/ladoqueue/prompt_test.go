@@ -30,8 +30,10 @@ func TestWorkerPromptAsksForEvidence(t *testing.T) {
 		name       string
 		checks     []domain.LadoCheckCommand
 		validators []ladopolicy.ValidatorKind
-		want       []string
-		absent     []string
+		// observed are validators the snapshot pins as observe (#124).
+		observed []ladopolicy.ValidatorKind
+		want     []string
+		absent   []string
 	}{
 		{
 			name:   "the project's commands and the rules' validators",
@@ -52,6 +54,13 @@ func TestWorkerPromptAsksForEvidence(t *testing.T) {
 			want:   []string{"The project's check command `check` must pass; LADO runs it in this worktree"},
 		},
 		{
+			name:       "an observe commit message validator (#124)",
+			validators: []ladopolicy.ValidatorKind{ladopolicy.ValidatorProtectedPaths},
+			observed:   []ladopolicy.ValidatorKind{ladopolicy.ValidatorCommitMessageLocale},
+			want:       []string{"a changed protected path fails unless the plan names it."},
+			absent:     []string{"commit message rule"},
+		},
+		{
 			name:   "no commands and a snapshot without validators",
 			absent: []string{"check command `", "check commands `", "commit message rule", "protected path"},
 		},
@@ -60,6 +69,9 @@ func TestWorkerPromptAsksForEvidence(t *testing.T) {
 			f := newFixture(t)
 			f.store.checks = c.checks
 			f.tasks.input.Snapshot = snapshotWithValidators(t, c.validators...)
+			if len(c.observed) > 0 {
+				f.tasks.input.Snapshot = snapshotWithObserved(t, f.tasks.input.Snapshot, c.observed...)
+			}
 			f.store.add(testEntry("entry-1", t0.Add(-10*time.Minute)))
 
 			f.tick(t, t0)
@@ -85,6 +97,25 @@ func TestWorkerPromptAsksForEvidence(t *testing.T) {
 			}
 		})
 	}
+}
+
+// snapshotWithObserved is snapshot with observe validators of the given
+// kinds added (#124).
+func snapshotWithObserved(t *testing.T, snapshot domain.LadoPolicySnapshot, kinds ...ladopolicy.ValidatorKind) domain.LadoPolicySnapshot {
+	t.Helper()
+	var content ladopolicy.SnapshotContent
+	if err := json.Unmarshal(snapshot.Content, &content); err != nil {
+		t.Fatalf("decode the snapshot: %v", err)
+	}
+	for _, kind := range kinds {
+		content.Validators = append(content.Validators, ladopolicy.SnapshotValidator{Kind: kind, Config: json.RawMessage("{}"), Operation: domain.LadoRuleObserve})
+	}
+	data, err := json.Marshal(content)
+	if err != nil {
+		t.Fatalf("encode the snapshot: %v", err)
+	}
+	snapshot.Content = data
+	return snapshot
 }
 
 // snapshotWithValidators is the fixture's snapshot with the validators of
