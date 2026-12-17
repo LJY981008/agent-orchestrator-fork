@@ -1,4 +1,5 @@
 import { uiUsage } from "../../lib/ui-usage-telemetry";
+import { ladoApprovalHeadlineOf, ladoApprovalHeadlineText } from "../../lib/lado-approval-headline";
 import { AppLink } from "../AppLink";
 import { TurnForkButton } from "../SessionForkControls";
 import { useAgentAccountLabel } from "../../hooks/useAgentAccounts";
@@ -4916,6 +4917,9 @@ export function ApprovalCard({
 			: approvalDecisionLabel(decision, subjectKind);
 	const requestId = activity.requestId ?? "";
 	const cardRef = useRef<HTMLDivElement>(null);
+	// LADO fork (#192): the purpose the agent wrote leads; without one, a line on the tool and its target sits below.
+	const { t } = useTranslation();
+	const headline = useMemo(() => ladoApprovalHeadlineOf(activity.summary, detail as Record<string, unknown> | undefined), [activity.summary, detail]);
 
 	useEffect(() => {
 		if (!embedded || resolved || busy || !requestId) return;
@@ -4924,7 +4928,7 @@ export function ApprovalCard({
 	}, [busy, embedded, requestId, resolved]);
 
 	if (resolved) {
-		return <ResolvedApprovalRow activity={activity} command={command} />;
+		return <ResolvedApprovalRow activity={activity} command={command} purpose={headline.purpose} />;
 	}
 
 	return (
@@ -4956,8 +4960,13 @@ export function ApprovalCard({
 		>
 			<div className="flex flex-col">
 				<p className="whitespace-pre-wrap text-sm leading-[1.4] text-foreground/90">
-					{detail?.reason ?? approvalPrompt(subjectKind)}
+					{detail?.reason ?? (headline.source === "purpose" ? headline.purpose : undefined) ?? approvalPrompt(subjectKind)}
 				</p>
+				{headline.source === "derived" ? (
+					<p className="mt-0.5 truncate text-xs text-muted-foreground" data-lado-approval-headline="">
+						{ladoApprovalHeadlineText(t, headline)}
+					</p>
+				) : null}
 
 				<div className={cn(CHAT_BOX_CLASS, "mt-2 mb-0")}>
 					<ChatBoxHeader label="Command" copyText={detail?.rawCommand ?? command} copyLabel="Copy command" />
@@ -5134,9 +5143,12 @@ function orderedApprovalDecisions(decisions: DecisionOption[]): DecisionOption[]
 function ResolvedApprovalRow({
 	activity,
 	command,
+	purpose,
 }: {
 	activity: ConversationActivity;
 	command: string;
+	/** LADO fork (#192): the purpose the agent wrote, one line under the row. */
+	purpose?: string;
 }) {
 	const detail = activity.detail;
 	const decision = typeof detail?.decision === "string" ? detail.decision : undefined;
@@ -5147,7 +5159,7 @@ function ResolvedApprovalRow({
 	// The row cuts a long command; its title has the whole of it, and where it ran.
 	const title = detail?.cwd ? `${command}\n${detail.cwd}` : command;
 	// A step row like a command's: its mark, what was decided, and the command.
-	return (
+	const row = (
 		<div className="group/cmdrow flex min-w-0 items-center">
 			<div className={cn(ACTIVITY_SUMMARY_BUTTON_CLASS, "w-auto min-w-0 flex-initial cursor-default")}>
 				<Mark aria-hidden="true" className="activity-row-icon size-3.5 shrink-0 text-muted-foreground/70" />
@@ -5156,6 +5168,13 @@ function ResolvedApprovalRow({
 					<span className="activity-row-target min-w-0 truncate font-mono text-xs text-muted-foreground" title={title}>{command}</span>
 				</span>
 			</div>
+		</div>
+	);
+	if (!purpose) return row;
+	return (
+		<div className="flex min-w-0 flex-col">
+			{row}
+			<p className="truncate pl-5.5 text-xs text-muted-foreground" data-lado-approval-purpose="">{purpose}</p>
 		</div>
 	);
 }
