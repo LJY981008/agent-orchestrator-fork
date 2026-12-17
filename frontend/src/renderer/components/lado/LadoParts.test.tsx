@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as lado from "../../lib/lado";
+import type { LadoPartReviewView, LadoTaskPartWithReview } from "../../lib/lado-part-reviews";
 import { LadoPartsProgress, LadoPlanParts } from "./LadoParts";
 
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
@@ -301,6 +302,78 @@ describe("LadoPartsProgress", () => {
 		await screen.findAllByTestId("lado-part");
 		await waitFor(() => expect(lado.fetchLadoTaskUsage).toHaveBeenCalledTimes(2));
 		expect(screen.getAllByTestId("lado-part-measure")[0]).toHaveTextContent(/^Steps 1$/);
+	});
+
+	// #106: each part's newest review, as the contract's parts JSON sends it.
+	it("shows each part's review state, round, model, wait, review time and tokens", async () => {
+		const user = userEvent.setup();
+		const review = (change: Partial<LadoPartReviewView>): LadoPartReviewView => ({
+			state: "approved",
+			round: 1,
+			attempt: 1,
+			harness: "claude-code",
+			model: "claude-sonnet-5-5",
+			effort: "medium",
+			inputTokens: 0,
+			outputTokens: 0,
+			...change,
+		});
+		const base = partsRun.parts[0]!;
+		const part = (id: string, change: Partial<LadoTaskPartWithReview>): LadoTaskPartWithReview => ({ ...base, id, title: id, ...change });
+		const reviewed: LadoTaskPartWithReview[] = [
+			part("api", {
+				state: "merged",
+				reviewRounds: 1,
+				review: review({ waitMs: 125_000, reviewMs: 95_000, inputTokens: 12_000, outputTokens: 900, reviewerSessionId: "demo-20", submittedAt: "2026-10-29T09:12:00Z" }),
+			}),
+			part("web", {
+				state: "running",
+				reviewRounds: 2,
+				review: review({ state: "changes_requested", round: 2, effort: "", findings: "- [P1] web/page.tsx:12 — the title is not escaped\n- [P2] more" }),
+			}),
+			part("docs", { state: "done", review: review({ state: "running", attempt: 2, model: "", effort: "" }) }),
+			part("cli", { state: "merged", review: review({ state: "handed_off", round: 3, findings: "- [P1] cli/run.go:3 — exit code" }) }),
+			part("gate", { state: "merged", review: review({ state: "failed", attempt: 2 }) }),
+			part("store", { state: "done", review: review({ state: "starting" }) }),
+			// A part merged empty, or a run whose plan needs no review, has none.
+			part("none", { state: "merged" }),
+		];
+		vi.mocked(lado.fetchLadoTaskParts).mockResolvedValue({ ...partsRun, parts: reviewed as lado.LadoTaskPart[] });
+		const onClose = vi.fn();
+		renderWithClient(<LadoPartsProgress task={runningTask} onClose={onClose} />);
+		await screen.findAllByTestId("lado-part");
+
+		const api = screen.getByTestId("lado-part-review-api");
+		expect(api).toHaveAttribute("data-state", "approved");
+		expect(api).toHaveTextContent("Review");
+		expect(api).toHaveTextContent("Approved");
+		expect(api).toHaveTextContent("Round 1 · claude-sonnet-5-5 · Medium · Waited 2m 5s · Read for 1m 35s · Tokens 12K in, 900 out");
+		expect(within(api).queryByTestId("lado-part-review-findings")).not.toBeInTheDocument();
+
+		const web = screen.getByTestId("lado-part-review-web");
+		expect(web).toHaveTextContent("Changes requested");
+		expect(web).toHaveTextContent("Round 2 · claude-sonnet-5-5 · AO default");
+		expect(web).not.toHaveTextContent("Waited");
+		expect(web).not.toHaveTextContent("Tokens");
+		// The first line of the findings, the whole in its title.
+		const findings = within(web).getByTestId("lado-part-review-findings");
+		expect(findings).toHaveTextContent("- [P1] web/page.tsx:12 — the title is not escaped");
+		expect(findings).not.toHaveTextContent("more");
+		expect(findings.getAttribute("title")).toContain("- [P2] more");
+
+		expect(screen.getByTestId("lado-part-review-docs")).toHaveTextContent("Reviewing");
+		expect(screen.getByTestId("lado-part-review-docs")).toHaveTextContent("Round 1 · Attempt 2 · Agent default");
+		expect(screen.getByTestId("lado-part-review-cli")).toHaveTextContent("Handed to integration");
+		expect(screen.getByTestId("lado-part-review-cli")).toHaveTextContent("Round 3");
+		expect(within(screen.getByTestId("lado-part-review-cli")).getByTestId("lado-part-review-findings")).toHaveTextContent("cli/run.go:3");
+		expect(screen.getByTestId("lado-part-review-gate")).toHaveTextContent("Review failed");
+		expect(screen.getByTestId("lado-part-review-store")).toHaveTextContent("Starting");
+		expect(screen.queryByTestId("lado-part-review-none")).not.toBeInTheDocument();
+
+		await user.click(within(api).getByRole("button", { name: "Open reviewer" }));
+		expect(onClose).toHaveBeenCalled();
+		expect(navigate).toHaveBeenCalledWith({ to: "/projects/$projectId/sessions/$sessionId", params: { projectId: "demo", sessionId: "demo-20" } });
+		expect(within(web).queryByRole("button", { name: "Open reviewer" })).not.toBeInTheDocument();
 	});
 
 	it("reads nothing for a task without parts", () => {

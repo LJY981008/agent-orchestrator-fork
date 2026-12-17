@@ -2,8 +2,9 @@
 // the global defaults in Settings → Runs and a project's overrides in
 // Project settings → LADO. Two cards: the plan worker and its review run
 // before an approval, so a change there touches no approval and applies from
-// the next plan request; the execution, integration and resolve workers run
-// what an approval fixed, so a change there sends approved, waiting tasks
+// the next plan request; the execution worker, its part reviewer, the
+// integration worker, the boundary review of its pull request (#106) and the
+// resolve worker run what an approval fixed, so a change there sends approved, waiting tasks
 // back for review (a global one in every project), while a run already
 // started keeps its approved models. A stage without a value follows what it
 // inherits, and the project card names what its workers run with now and
@@ -49,7 +50,9 @@ const inheritKeys = {
 	plan: "lado.stageAgents.inherit.plan",
 	critic: "lado.stageAgents.inherit.critic",
 	execution: "lado.stageAgents.inherit.execution",
+	part_review: "lado.stageAgents.inherit.partReview",
 	integration: "lado.stageAgents.inherit.integration",
+	boundary_review: "lado.stageAgents.inherit.boundaryReview",
 	resolve: "lado.stageAgents.inherit.resolve",
 } as const satisfies Record<LadoStage, string>;
 
@@ -220,11 +223,14 @@ function ProjectStageNotes({ row }: { row: LadoProjectStageAgent }) {
 				</span>
 			) : null}
 			{row.harness ? (
-				<span className="block" data-testid="lado-stage-effective">
-					{t("lado.stageAgents.effective", {
-						value: ladoModelEffortText(t, effective.model, effective.effort),
-						source: ladoStageSourceLabel(t, effective.source),
-					})}
+				<span className="block" data-testid="lado-stage-effective" data-source={effective.source}>
+					{/* The boundary review without a value passes AO's reviewer no model: it picks its own (#106). */}
+					{effective.source === "reviewer" && !effective.model
+						? t("lado.stageAgents.effectiveReviewer")
+						: t("lado.stageAgents.effective", {
+								value: ladoModelEffortText(t, effective.model, effective.effort),
+								source: ladoStageSourceLabel(t, effective.source),
+							})}
 				</span>
 			) : null}
 			{row.global && row.globalWarning === "harness_mismatch" ? (
