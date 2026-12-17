@@ -359,6 +359,10 @@ var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, n
 	"ControllersLadoSetupRepoSplitRevertEntryResponse": "LadoSetupRepoSplitRevertEntryResponse",
 	"ControllersLadoSetupRepoSplitRevertResponse":      "LadoSetupRepoSplitRevertResponse",
 	"ControllersLadoSetupRepoSplitDiscardResponse":     "LadoSetupRepoSplitDiscardResponse",
+
+	// The Claude in Chrome native host diagnosis (issue #185).
+	"ControllersLadoClaudeChromeNativeHostsResponse": "LadoClaudeChromeNativeHostsResponse",
+	"ControllersLadoClaudeChromeNativeHostResponse":  "LadoClaudeChromeNativeHostResponse",
 }
 
 func ladoOperations() []operation {
@@ -731,6 +735,11 @@ func ladoOperations() []operation {
 			pathParams: []any{controllers.LadoPresenceHeaderParam{}},
 			reqBody:    controllers.UpdateLadoClaudeChromeRequest{},
 			resps:      ladoResps(http.StatusOK, controllers.LadoClaudeChromeSettingsResponse{}, http.StatusBadRequest, http.StatusForbidden),
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/lado/claude-chrome/native-hosts", id: "getLadoClaudeChromeNativeHosts", tag: "lado",
+			summary: "Read the browsers' Claude native host manifests: whether each leads to a file the browser can start, the LADO session home it points into, and whether a Claude Desktop host exists; the daemon never writes them",
+			resps:   ladoResps(http.StatusOK, controllers.LadoClaudeChromeNativeHostsResponse{}),
 		},
 		{
 			method: http.MethodGet, path: "/api/v1/lado/sessions/{sessionId}/claude-chrome", id: "getLadoSessionClaudeChrome", tag: "lado",

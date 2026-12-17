@@ -9,6 +9,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladochrome"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladosetup"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
 )
@@ -23,7 +24,11 @@ type ladoChromeSessions interface {
 // is the session manager, installs it as the launch value source before
 // anything spawns or restores.
 func wireLadoClaudeChrome(cfg config.Config, store *sqlite.Store, sessions any, log *slog.Logger) *ladochrome.Service {
-	chrome := ladochrome.New(ladochrome.Options{DataDir: cfg.DataDir, Store: store, Log: log})
+	chrome := ladochrome.New(ladochrome.Options{
+		DataDir: cfg.DataDir, Store: store, Log: log,
+		// The native host diagnosis (#185) names the session homes it finds.
+		HomesRoot: ladosetup.HomesRoot(cfg.StateDir),
+	})
 	if hook, ok := sessions.(ladoChromeSessions); ok {
 		hook.SetLadoClaudeChrome(chrome)
 	}

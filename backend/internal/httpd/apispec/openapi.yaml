@@ -8816,6 +8816,33 @@ paths:
         proof, and it applies from each session's next controller start
       tags:
       - lado
+  /api/v1/lado/claude-chrome/native-hosts:
+    get:
+      operationId: getLadoClaudeChromeNativeHosts
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoClaudeChromeNativeHostsResponse'
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Read the browsers'' Claude native host manifests: whether each leads
+        to a file the browser can start, the LADO session home it points into, and
+        whether a Claude Desktop host exists; the daemon never writes them'
+      tags:
+      - lado
   /api/v1/lado/completion-checks/{checkId}/accept:
     post:
       operationId: acceptLadoCompletionCheck
@@ -39995,6 +40022,49 @@ components:
       required:
       - name
       - command
+      type: object
+    LadoClaudeChromeNativeHostResponse:
+      properties:
+        browser:
+          type: string
+        homeSessionId:
+          type: string
+        host:
+          enum:
+          - claude_code
+          - claude_desktop
+          type: string
+        manifestPath:
+          type: string
+        state:
+          enum:
+          - ok
+          - target_missing
+          - manifest_missing
+          - unreadable
+          type: string
+        targetPath:
+          type: string
+      required:
+      - browser
+      - host
+      - manifestPath
+      - state
+      type: object
+    LadoClaudeChromeNativeHostsResponse:
+      properties:
+        broken:
+          type: boolean
+        desktopHostFound:
+          type: boolean
+        hosts:
+          items:
+            $ref: '#/components/schemas/LadoClaudeChromeNativeHostResponse'
+          type: array
+      required:
+      - hosts
+      - broken
+      - desktopHostFound
       type: object
     LadoClaudeChromeSettingsResponse:
       properties:

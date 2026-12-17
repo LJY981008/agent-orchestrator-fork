@@ -16,6 +16,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agentaccount"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladochrome"
 )
 
 // homeAdoption adopts the fixture's Claude Code setup but agents/a.md and
@@ -591,6 +592,158 @@ func TestHomesOfEndedSessionsAreRemoved(t *testing.T) {
 	}
 	wantMissing(t, filepath.Join(f.state, "lado", "homes", "restoring"))
 	wantLink(t, filepath.Join(f.sessionHome("live"), "projects"), filepath.Join(f.claude, "projects"))
+}
+
+// writeNativeHost writes the script Claude Code leaves in a config home
+// when it starts with Claude in Chrome.
+func writeNativeHost(t *testing.T, p string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("#!/bin/sh\nexec claude --chrome-native-host\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCleanupHomesKeepsHomesTheNativeHostPointsInto is #185: an ended
+// session's home that holds a path KeepHomePaths names stays, script and
+// all, while other ended homes go. Once no path points into it, the next
+// cleanup rescues and removes it, and paths outside every home or no
+// KeepHomePaths keep nothing.
+func TestCleanupHomesKeepsHomesTheNativeHostPointsInto(t *testing.T) {
+	f := newAdoption(t)
+	homeAdoption(f, f.service())
+	now := scanAt
+	f.deps.Clock = func() time.Time { return now }
+	f.deps.Sessions = fakeSessions{
+		{ID: "a", ProjectID: "p", Harness: domain.HarnessClaudeCode, IsTerminated: true},
+		{ID: "b", ProjectID: "p", Harness: domain.HarnessClaudeCode, IsTerminated: true},
+		{ID: "c", ProjectID: "p", Harness: domain.HarnessClaudeCode, IsTerminated: true},
+	}
+	var keep []string
+	calls := 0
+	f.deps.KeepHomePaths = func(context.Context) []string { calls++; return keep }
+	svc := f.service()
+	hostOf := func(id domain.SessionID) string {
+		return filepath.Join(f.sessionHome(id), "chrome", "chrome-native-host")
+	}
+	for _, id := range []domain.SessionID{"a", "b", "c"} {
+		mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: id, ProjectID: "p"})
+		writeNativeHost(t, hostOf(id))
+	}
+	homeOf := func(id domain.SessionID) string { return filepath.Join(HomesRoot(f.state), string(id)) }
+	now = now.Add(time.Hour)
+
+	// Kept: the manifest points into a's home.
+	keep = []string{hostOf("a")}
+	if err := svc.CleanupHomes(context.Background()); err != nil {
+		t.Fatalf("CleanupHomes: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("KeepHomePaths was called %d times, want once", calls)
+	}
+	wantFile(t, hostOf("a"), "#!/bin/sh\nexec claude --chrome-native-host\n", 0o700)
+	wantMissing(t, homeOf("b"))
+	wantMissing(t, homeOf("c"))
+
+	// Unrelated paths: the homes folder itself, a path beside the homes, a
+	// home's name as a prefix of another folder, and an empty path.
+	keep = []string{HomesRoot(f.state), filepath.Join(f.state, "lado", "harness"), homeOf("a") + "-other", ""}
+	if err := svc.CleanupHomes(context.Background()); err != nil {
+		t.Fatalf("CleanupHomes: %v", err)
+	}
+	wantMissing(t, homeOf("a"))
+
+	// Released: a's home stays while pointed at, then goes once a new
+	// session's start moved the manifest elsewhere.
+	mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: "a", ProjectID: "p"})
+	writeNativeHost(t, hostOf("a"))
+	now = now.Add(time.Hour)
+	keep = []string{hostOf("a")}
+	if err := svc.CleanupHomes(context.Background()); err != nil {
+		t.Fatalf("CleanupHomes: %v", err)
+	}
+	wantFile(t, hostOf("a"), "#!/bin/sh\nexec claude --chrome-native-host\n", 0o700)
+	keep = []string{filepath.Join(f.state, "elsewhere", "chrome-native-host")}
+	if err := svc.CleanupHomes(context.Background()); err != nil {
+		t.Fatalf("CleanupHomes: %v", err)
+	}
+	wantMissing(t, homeOf("a"))
+
+	// Without KeepHomePaths, cleanup is what it was before #185.
+	f.deps.KeepHomePaths = nil
+	plain := f.service()
+	mustPrepare(t, plain, ports.LadoSetupHomeInput{SessionID: "c", ProjectID: "p"})
+	writeNativeHost(t, hostOf("c"))
+	now = now.Add(time.Hour)
+	if err := plain.CleanupHomes(context.Background()); err != nil {
+		t.Fatalf("CleanupHomes: %v", err)
+	}
+	wantMissing(t, homeOf("c"))
+}
+
+// TestCleanupHomesKeepsTheNativeHostManifestsTarget reproduces #185 with the
+// daemon's reader: a browser's Claude Code manifest points at an ended
+// session's chrome-native-host, and after cleanup the script is still there
+// for the other running sessions' @browser. A Windows registry value that
+// names a manifest inside a home keeps that home too.
+func TestCleanupHomesKeepsTheNativeHostManifestsTarget(t *testing.T) {
+	f := newAdoption(t)
+	homeAdoption(f, f.service())
+	now := scanAt
+	f.deps.Clock = func() time.Time { return now }
+	f.deps.Sessions = fakeSessions{
+		{ID: "writer", ProjectID: "p", Harness: domain.HarnessClaudeCode, IsTerminated: true},
+		{ID: "win", ProjectID: "p", Harness: domain.HarnessClaudeCode, IsTerminated: true},
+		{ID: "other", ProjectID: "p", Harness: domain.HarnessClaudeCode, IsTerminated: true},
+		{ID: "running", ProjectID: "p", Harness: domain.HarnessClaudeCode},
+	}
+	nmh := filepath.Join(t.TempDir(), "google-chrome", "NativeMessagingHosts")
+	manifest := filepath.Join(nmh, "com.anthropic.claude_code_browser_extension.json")
+	winManifest := filepath.Join(f.sessionHome("win"), "chrome", "com.anthropic.claude_code_browser_extension.json")
+	locs := []ladochrome.NativeHostLocation{
+		{Browser: "Google Chrome", Host: domain.LadoChromeHostClaudeCode, ManifestPath: manifest},
+		{Browser: "Microsoft Edge", Host: domain.LadoChromeHostClaudeCode, ManifestPath: winManifest, FromRegistry: true},
+	}
+	f.deps.KeepHomePaths = func(context.Context) []string {
+		return ladochrome.ReferencedPaths(ladochrome.ReadNativeHosts(locs, HomesRoot(f.state)))
+	}
+	svc := f.service()
+	for _, id := range []domain.SessionID{"writer", "win", "other", "running"} {
+		mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: id, ProjectID: "p"})
+	}
+	target := filepath.Join(f.sessionHome("writer"), "chrome", "chrome-native-host")
+	writeNativeHost(t, target)
+	writeNativeHost(t, filepath.Join(f.sessionHome("other"), "chrome", "chrome-native-host"))
+	if err := os.MkdirAll(nmh, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"name":"com.anthropic.claude_code_browser_extension","type":"stdio","path":%q}`, target)
+	if err := os.WriteFile(manifest, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The registry-style manifest lives in win's home and points outside.
+	writeNativeHost(t, winManifest)
+	if err := os.WriteFile(winManifest, []byte(fmt.Sprintf(`{"path":%q}`, filepath.Join(f.state, "bin", "host"))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.Add(time.Hour)
+	if err := svc.CleanupHomes(context.Background()); err != nil {
+		t.Fatalf("CleanupHomes: %v", err)
+	}
+	wantFile(t, target, "#!/bin/sh\nexec claude --chrome-native-host\n", 0o700)
+	if _, err := os.Stat(winManifest); err != nil {
+		t.Fatalf("the registry manifest in a session home went: %v", err)
+	}
+	wantMissing(t, filepath.Join(HomesRoot(f.state), "other"))
+	if _, err := os.Stat(f.sessionHome("running")); err != nil {
+		t.Fatalf("a running session's home went: %v", err)
+	}
+	if data, err := os.ReadFile(manifest); err != nil || string(data) != body {
+		t.Fatalf("cleanup changed the manifest: %q, %v", data, err)
+	}
 }
 
 // addProjectItem stores a live Claude Code item of project made in LADO

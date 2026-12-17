@@ -8,6 +8,8 @@ import { aoBridge } from "./bridge";
 import { LadoApiError, ladoError } from "./lado";
 
 export type LadoClaudeChromeSettings = components["schemas"]["LadoClaudeChromeSettingsResponse"];
+/** The Claude in Chrome native host manifests the browsers would launch (issue #185). */
+export type LadoClaudeChromeNativeHosts = components["schemas"]["LadoClaudeChromeNativeHostsResponse"];
 
 /**
  * The setting and every session's Claude in Chrome state share this prefix;
@@ -19,11 +21,39 @@ export const ladoClaudeChromeSettingsQueryKey = [...ladoClaudeChromeQueryRoot, "
 /** One session's Claude in Chrome state. `/clear` invalidates it, since the new controller starts with the current setting. */
 export const ladoClaudeChromeSessionQueryKey = (sessionId: string) =>
 	[...ladoClaudeChromeQueryRoot, "session", sessionId] as const;
+/** The native host diagnosis the settings card shows (issue #185). */
+export const ladoClaudeChromeNativeHostsQueryKey = [...ladoClaudeChromeQueryRoot, "native-hosts"] as const;
 
 export async function fetchLadoClaudeChrome(): Promise<LadoClaudeChromeSettings> {
 	const { data, error } = await apiClient.GET("/api/v1/lado/claude-chrome");
 	if (error) throw ladoError(error, "Could not read the Claude in Chrome setting");
 	return data;
+}
+
+/**
+ * Reads the Claude in Chrome native host manifests the daemon finds in the
+ * browsers' NativeMessagingHosts folders (the registry on Windows). The daemon
+ * only reads them; a manifest it cannot read comes back with its state.
+ */
+export async function fetchLadoClaudeChromeNativeHosts(): Promise<LadoClaudeChromeNativeHosts> {
+	const { data, error } = await apiClient.GET("/api/v1/lado/claude-chrome/native-hosts");
+	if (error) throw ladoError(error, "Could not read the Claude in Chrome native hosts");
+	return data;
+}
+
+/**
+ * The browsers the settings card names, each once and in the daemon's order:
+ * those whose Claude Code manifest is not ok (so @browser does not connect),
+ * and those that have a Claude Desktop manifest (the extension prefers it).
+ */
+export function ladoClaudeChromeHostBrowsers(diagnosis: LadoClaudeChromeNativeHosts): { broken: string[]; desktop: string[] } {
+	const broken: string[] = [];
+	const desktop: string[] = [];
+	for (const host of diagnosis.hosts) {
+		const list = host.host === "claude_desktop" ? desktop : host.state !== "ok" ? broken : null;
+		if (list && !list.includes(host.browser)) list.push(host.browser);
+	}
+	return { broken, desktop };
 }
 
 /** Whether next turns on anything current has off. */

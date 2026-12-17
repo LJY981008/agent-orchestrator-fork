@@ -3078,6 +3078,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/claude-chrome/native-hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the browsers' Claude native host manifests: whether each leads to a file the browser can start, the LADO session home it points into, and whether a Claude Desktop host exists; the daemon never writes them */
+        get: operations["getLadoClaudeChromeNativeHosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/completion-checks/{checkId}/accept": {
         parameters: {
             query?: never;
@@ -13601,6 +13618,21 @@ export interface components {
             command: string;
             /** @description Unique within the project; evidence names a command by it. */
             name: string;
+        };
+        LadoClaudeChromeNativeHostResponse: {
+            browser: string;
+            homeSessionId?: string;
+            /** @enum {string} */
+            host: "claude_code" | "claude_desktop";
+            manifestPath: string;
+            /** @enum {string} */
+            state: "ok" | "target_missing" | "manifest_missing" | "unreadable";
+            targetPath?: string;
+        };
+        LadoClaudeChromeNativeHostsResponse: {
+            broken: boolean;
+            desktopHostFound: boolean;
+            hosts: components["schemas"]["LadoClaudeChromeNativeHostResponse"][];
         };
         LadoClaudeChromeSettingsResponse: {
             chatSessions: boolean;
@@ -32324,6 +32356,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoClaudeChromeNativeHosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoClaudeChromeNativeHostsResponse"];
                 };
             };
             /** @description Internal Server Error */

@@ -61,3 +61,56 @@ type LadoSessionChrome struct {
 func IsLadoWorkerClientRequestID(id string) bool {
 	return strings.HasPrefix(id, ladoClientRequestPrefix)
 }
+
+// LadoChromeHost names one of the two Anthropic native messaging hosts the
+// Claude browser extension looks for (#185).
+type LadoChromeHost string
+
+const (
+	// LadoChromeHostClaudeCode is com.anthropic.claude_code_browser_extension,
+	// the host Claude Code writes when it starts with Claude in Chrome.
+	LadoChromeHostClaudeCode LadoChromeHost = "claude_code"
+	// LadoChromeHostClaudeDesktop is com.anthropic.claude_browser_extension,
+	// Claude Desktop's host, which the extension picks first when it exists.
+	LadoChromeHostClaudeDesktop LadoChromeHost = "claude_desktop"
+)
+
+// LadoChromeHostState says whether a native host manifest leads to a file
+// the browser can start.
+type LadoChromeHostState string
+
+const (
+	// LadoChromeHostOK means the manifest's path is a regular file.
+	LadoChromeHostOK LadoChromeHostState = "ok"
+	// LadoChromeHostTargetMissing means the manifest's path does not exist.
+	LadoChromeHostTargetMissing LadoChromeHostState = "target_missing"
+	// LadoChromeHostManifestMissing means a registry value names a manifest file
+	// that does not exist (Windows).
+	LadoChromeHostManifestMissing LadoChromeHostState = "manifest_missing"
+	// LadoChromeHostUnreadable means the manifest could not be read, is not JSON
+	// or has no path.
+	LadoChromeHostUnreadable LadoChromeHostState = "unreadable"
+)
+
+// LadoChromeNativeHost is one browser's native host manifest as LADO read
+// it. LADO only reads these files; Claude Code and Claude Desktop write them.
+type LadoChromeNativeHost struct {
+	Browser      string
+	Host         LadoChromeHost
+	ManifestPath string
+	// TargetPath is the manifest's path value, empty when it has none.
+	TargetPath string
+	State      LadoChromeHostState
+	// HomeSessionID is the LADO session whose config home holds the target
+	// or the manifest, empty when neither is in one.
+	HomeSessionID SessionID
+}
+
+// LadoChromeNativeHosts is every native host manifest found. Broken is true
+// when a Claude Code host is not ok; DesktopHostFound when a Claude Desktop
+// host exists, which the extension would pick first.
+type LadoChromeNativeHosts struct {
+	Hosts            []LadoChromeNativeHost
+	Broken           bool
+	DesktopHostFound bool
+}

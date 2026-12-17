@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -473,5 +474,31 @@ func TestLadoSetupWiringRecheckBlock(t *testing.T) {
 	inText := strings.TrimSuffix(last, "\n\n"+language)
 	if strings.Contains(inText, "Response language:") || strings.Contains(inText, "\n\n## ") || !strings.Contains(inText, "`src/a/**`") || !strings.Contains(inText, "`.github/**`") {
 		t.Errorf("Codex part worker's block = %q; want the part's paths and protected paths without the language line", inText)
+	}
+}
+
+// TestLadoNativeHostKeepPathsNamesTheManifestsTarget is the daemon side of
+// #185: the cleanup hook reads the Claude in Chrome manifest under the
+// user's config folder and names the session home script it points at.
+func TestLadoNativeHostKeepPathsNamesTheManifestsTarget(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the manifest folders under HOME are Linux's")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	cfg := config.Config{StateDir: t.TempDir()}
+	target := filepath.Join(ladosetup.HomesRoot(cfg.StateDir), "egm-1", "claude", "chrome", "chrome-native-host")
+	manifest := filepath.Join(home, ".config", "google-chrome", "NativeMessagingHosts", "com.anthropic.claude_code_browser_extension.json")
+	if err := os.MkdirAll(filepath.Dir(manifest), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]string{"name": "com.anthropic.claude_code_browser_extension", "path": target})
+	if err := os.WriteFile(manifest, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keep := ladoNativeHostKeepPaths(cfg)(context.Background())
+	if !slices.Contains(keep, target) || !slices.Contains(keep, manifest) {
+		t.Fatalf("keep paths = %v, want %s and %s", keep, target, manifest)
 	}
 }
