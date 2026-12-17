@@ -130,12 +130,13 @@ type ladoReviews struct {
 }
 
 // Trigger asks AO for a review of the PR at the head AO last saw, as a
-// person's request that refuses a head reviewed already. AO's refusals
-// (a review running, the head reviewed) come back as errors; the next pass
-// reads the runs.
-func (r ladoReviews) Trigger(ctx context.Context, worker domain.SessionID, prURL string, harness domain.ReviewerHarness) ([]string, error) {
+// person's request that refuses a head reviewed already, with config's model
+// and effort when given (#106: the boundary review's stage model). AO's
+// refusals (a review running, the head reviewed) come back as errors; the
+// next pass reads the runs.
+func (r ladoReviews) Trigger(ctx context.Context, worker domain.SessionID, prURL string, harness domain.ReviewerHarness, config domain.AgentConfig) ([]string, error) {
 	outcome, err := r.manager.TriggerRequested(ctx, worker, reviewsvc.TriggerRequest{
-		Harness: harness, Source: domain.ReviewTriggerManual, PRURL: prURL, RejectReviewedHead: true,
+		Harness: harness, Config: config, Source: domain.ReviewTriggerManual, PRURL: prURL, RejectReviewedHead: true,
 	})
 	if err != nil {
 		return nil, err
