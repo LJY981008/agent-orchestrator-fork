@@ -1,7 +1,7 @@
 # LADO 25. Self-watch: LADO collects its own failures, a read-only session analyses them and they become issues of the fork, off by default and on for one project only
 
 Date: 2026-12-17
-Status: Accepted. Decided in issue #170, plan revision 2. Design in TDD §5.15 (with §1.2, §4.2 and §13); the upgrade check in upstream-sync.md row 81.
+Status: Accepted. Decided in issue #170, plan revision 2. Design in TDD §5.15 (with §1.2, §4.2 and §13); the upgrade check in upstream-sync.md row 83.
 
 ## Context
 
