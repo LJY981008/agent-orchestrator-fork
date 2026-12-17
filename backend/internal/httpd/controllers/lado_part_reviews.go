@@ -17,17 +17,13 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apispec"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/envelope"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoqueue"
 )
 
 // LadoPartReviewSubmitInput is a part reviewer's verdict, as the queue
-// service's SubmitPartReview takes it: the same fields as
-// ladoqueue.SubmitPartReviewInput.
-type LadoPartReviewSubmitInput struct {
-	ReviewID  domain.LadoPartReviewID
-	SessionID domain.SessionID
-	Verdict   domain.LadoPartReviewVerdict
-	Findings  string
-}
+// service's SubmitPartReview takes it, so *ladoqueue.Service is the
+// submitter as it is.
+type LadoPartReviewSubmitInput = ladoqueue.SubmitPartReviewInput
 
 // LadoPartReviewSubmitter takes a part reviewer's verdict. The queue service
 // implements it: it takes the verdict once, from the row's running reviewer

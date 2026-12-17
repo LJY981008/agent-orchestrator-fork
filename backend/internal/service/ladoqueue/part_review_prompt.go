@@ -15,22 +15,9 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 )
 
-// partReviewDelimiter ends the findings of the submit command's quoted
-// here-document.
-const partReviewDelimiter = "LADO_REVIEW_EOF"
-
 // partReviewHandoffHeading heads the integration worker's paragraph about the
 // part reviews it settles.
 const partReviewHandoffHeading = "## Part review findings to fix (고칠 것)"
-
-// partReviewSubmitCommand is the command a part reviewer submits its verdict
-// with, for review id: the hook takes exactly this head line, the findings on
-// standard input and the delimiter line.
-func partReviewSubmitCommand(id domain.LadoPartReviewID) string {
-	return fmt.Sprintf("ao lado part-review submit --request %s --verdict <approved|changes_requested> <<'%s'\n"+
-		"<findings: one line per thing to fix, \"- [P1|P2] path:line — what is wrong and what to do\"; empty or a short note when you approve>\n%s",
-		id, partReviewDelimiter, partReviewDelimiter)
-}
 
 // rangeFolder is the repository folder of a range as the prompts name it,
 // "back", or "" for the project's own repository.
@@ -130,7 +117,7 @@ func partReviewerPrompt(task domain.LadoTask, in ladotask.RunInput, part domain.
 
 	b.WriteString("## Your verdict\n\n")
 	b.WriteString("When you are done, submit one verdict with this command, exactly in this form, and then stop:\n\n```\n")
-	b.WriteString(partReviewSubmitCommand(row.ID))
+	b.WriteString(ladotask.PartReviewSubmitCommand(row.ID))
 	b.WriteString("\n```\n\n")
 	b.WriteString("Use `approved` when nothing must change, and `changes_requested` with at least one finding otherwise. LADO takes one verdict: ")
 	b.WriteString("on changes_requested it sends your findings to the part's worker and reviews its fixes in a new round. Do not write knowledge notes, and do not report with `ao report`.\n\n")
@@ -171,7 +158,7 @@ func partReviewFixMessage(part domain.LadoTaskPart, row domain.LadoPartReview) s
 // verdict to submit one.
 func partReviewReminder(row domain.LadoPartReview) string {
 	return "LADO still waits for your verdict on this part. Submit it now with this command, exactly in this form:\n\n```\n" +
-		partReviewSubmitCommand(row.ID) + "\n```\n"
+		ladotask.PartReviewSubmitCommand(row.ID) + "\n```\n"
 }
 
 // partReviewHandoff is a part whose review did not end approved: the

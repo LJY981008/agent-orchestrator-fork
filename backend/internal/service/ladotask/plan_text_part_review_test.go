@@ -144,7 +144,7 @@ func TestPartReviewerSectionText(t *testing.T) {
 		}
 	}
 	blocks := shellBlocks(text)
-	if len(blocks) != 1 || blocks[0] != partReviewSubmitCommand(demoPartReview) {
+	if len(blocks) != 1 || blocks[0] != PartReviewSubmitCommand(demoPartReview) {
 		t.Fatalf("command blocks = %q", blocks)
 	}
 	lines := strings.Split(blocks[0], "\n")

@@ -23,9 +23,10 @@ const partReviewHeading = "## LADO part reviewer"
 // partReviewHeredoc ends the here-document a part reviewer submits with.
 const partReviewHeredoc = "LADO_REVIEW_EOF"
 
-// partReviewSubmitCommand is how a part reviewer submits its verdict on
-// review id. AO's hook decision admits only this form.
-func partReviewSubmitCommand(id domain.LadoPartReviewID) string {
+// PartReviewSubmitCommand is how a part reviewer submits its verdict on
+// review id. AO's hook decision admits only this form; the reviewer's first
+// message (ladoqueue) and this section show the same text.
+func PartReviewSubmitCommand(id domain.LadoPartReviewID) string {
 	return fmt.Sprintf("ao lado part-review submit --request %s --verdict <approved|changes_requested> <<'%s'\n"+
 		"<the findings: one line or more per thing to fix, \"- [P1|P2] path:line — what is wrong\"; when approved, leave it empty or write a short note>\n%s",
 		id, partReviewHeredoc, partReviewHeredoc)
@@ -72,7 +73,7 @@ func partReviewerSection(id domain.LadoPartReviewID) string {
 
 	b.WriteString("\n### Your verdict\n\n")
 	b.WriteString("Submit once, when you have read the ranges, with the verdict approved or changes_requested and the findings in the here-document:\n\n")
-	b.WriteString(commandBlock(partReviewSubmitCommand(id)) + "\n\n")
+	b.WriteString(commandBlock(PartReviewSubmitCommand(id)) + "\n\n")
 	fmt.Fprintf(&b, "changes_requested needs at least one finding. The findings may be at most %d KiB. "+
 		"LADO takes one verdict per review; once it takes yours, your work is done and LADO stops this session.",
 		domain.LadoPartReviewFindingsMaxBytes>>10)
