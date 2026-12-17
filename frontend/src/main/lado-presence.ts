@@ -48,6 +48,7 @@ import {
 	LADO_PRESENCE_SET_LADO_MODE_CHANNEL,
 	LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL,
 	LADO_REPO_SPLIT_INSTRUCTION_TARGETS,
+	LADO_RULE_OPERATIONS,
 	ladoBundleWaits,
 	type LadoCeilingMode,
 	type LadoCompletionMode,
@@ -95,6 +96,7 @@ import {
 	type LadoPresenceSetupRestore,
 	type LadoPresenceSplitRepoSetupResult,
 	type LadoRepoSplitInstructionTarget,
+	type LadoRuleOperation,
 } from "../shared/lado-presence";
 import type { AppLocale } from "../shared/ui-locale";
 // Main's own catalog: the dialog's words never come from the renderer.
@@ -131,6 +133,8 @@ const MAX_BUNDLE_WAITS = 40;
 // The rules whose change needs the human (docs/LJY-PRD/HARNESS.md §14).
 const CEILING_RULE_ID = "agent.permission.ceiling";
 const PROTECTED_PATHS_RULE_ID = "paths.protected";
+// A rule id as the daemon writes them: built-in dotted names and generated ids.
+const RULE_ID = PROJECT_ID;
 // The daemon's limits (backend/internal/domain): globs of the protected
 // paths, and the check commands with their names and commands in characters.
 const MAX_PROTECTED_PATHS = 50;
@@ -349,6 +353,8 @@ type ChangeSubject = {
 
 // The protected paths as the daemon has them, from LadoRuleResponse.
 type PathsSubject = { rule: LadoPresenceRule; version: number; globs: string[] };
+// A rule's operation mode and what it observed while observing (#124).
+type OperationSubject = { rule: LadoPresenceRule; version: number; mode: LadoRuleOperation; name: string; runs: number; heads: number };
 // One open pull request an integration approval names, from
 // LadoExecutionResponse: repo is its repository's folder under the
 // workspace's, empty for a single-repository project, and approved says its
@@ -402,6 +408,11 @@ const MODE_KEYS: Record<LadoCeilingMode, PresenceMessageKey> = {
 	"accept-edits": "lado.presence.mode.acceptEdits",
 	auto: "lado.presence.mode.auto",
 	"bypass-permissions": "lado.presence.mode.bypassPermissions",
+};
+
+const OPERATION_KEYS: Record<LadoRuleOperation, PresenceMessageKey> = {
+	observe: "lado.presence.operation.observe",
+	enforce: "lado.presence.operation.enforce",
 };
 
 // Product names stay as they are in every language.
@@ -631,6 +642,9 @@ async function changeRule(
 	// anything else it sends is ignored.
 	const request = record(input);
 	const ruleId = request?.ruleId;
+	// A rule's operation mode (#124) before the ceiling and the paths: an
+	// operation never changes either of them.
+	if (request?.operation !== undefined) return changeOperation(deps, ruleId, record(request.operation)?.mode);
 	if (ruleId === PROTECTED_PATHS_RULE_ID) return changeProtectedPaths(deps, record(request?.paths)?.globs);
 	const mode = record(request?.ceiling)?.mode;
 	if (ruleId !== CEILING_RULE_ID) {
@@ -662,6 +676,54 @@ async function changeRule(
 
 	// The daemon checks the proof against exactly these bytes.
 	const body = JSON.stringify({ baseVersion: ceiling.version, ceiling: { mode } });
+	const sent = await callDaemon(deps, rulePath, signed(deps, "PATCH", rulePath, body));
+	if (!sent.ok) return sent.failure;
+	const changed = record(record(sent.body)?.rule);
+	if (!changed) return failure(ANSWER_UNREADABLE, "The change was sent, but the AO daemon's answer could not be read.");
+	return { status: "changed", rule: changed as LadoPresenceRule };
+}
+
+// A rule's operation mode (#124): observe records what the rule would have
+// blocked without blocking, enforce blocks. Either way changes what the rule
+// lets through, so only the human may change it. Main reads the rule, checks
+// that it has an operation mode (only unprotected validator, tool policy and
+// workflow gate rules do), names the change with what the rule observed and
+// that the tasks it applies to need a new approval, then signs exactly the
+// base version and the mode.
+async function changeOperation(deps: LadoPresenceDeps, ruleId: unknown, mode: unknown): Promise<LadoPresenceRuleChangeResult> {
+	if (typeof ruleId !== "string" || !RULE_ID.test(ruleId)) {
+		return failure("LADO_RULE_OPERATION_INVALID", "Name the rule whose operation mode to change.");
+	}
+	if (!isRuleOperation(mode)) return failure("LADO_RULE_OPERATION_INVALID", "Choose observe or enforce as the rule's operation mode.");
+	const rulePath = `/api/v1/lado/rules/${encodeURIComponent(ruleId)}`;
+	const read = await callDaemon(deps, rulePath, { method: "GET", headers: { accept: "application/json" } });
+	if (!read.ok) return read.failure;
+	const rule = record(record(read.body)?.rule);
+	if (!rule || rule.id !== ruleId) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this rule could not be read.");
+	// A rule without an operation mode, or a protected one, always enforces.
+	if (rule.protected === true || rule.operation === undefined) {
+		return failure("LADO_RULE_OPERATION_INVALID", "This rule has no operation mode to change.");
+	}
+	const current = operationSubject(rule);
+	if (!current) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this rule could not be read.");
+	// Nothing would change, so there is nothing to confirm.
+	if (current.mode === mode) return { status: "changed", rule: current.rule };
+	const t = await translator(deps);
+	const detail = [
+		t("lado.presence.operationChangeDetail", {
+			rule: excerpt(current.name, MAX_EXAMPLE_CHARS) || ruleId,
+			from: t(OPERATION_KEYS[current.mode]),
+			to: t(OPERATION_KEYS[mode]),
+		}),
+		t("lado.presence.operationObserved", { runs: current.runs, heads: current.heads }),
+		t("lado.presence.operationReapprove"),
+	].join("\n\n");
+	if (!(await confirm(deps, t, t("lado.presence.ruleChangeTitle"), detail, t("lado.presence.change")))) {
+		return { status: "cancelled" };
+	}
+
+	// The daemon checks the proof against exactly these bytes.
+	const body = JSON.stringify({ baseVersion: current.version, operation: { mode } });
 	const sent = await callDaemon(deps, rulePath, signed(deps, "PATCH", rulePath, body));
 	if (!sent.ok) return sent.failure;
 	const changed = record(record(sent.body)?.rule);
@@ -2672,6 +2734,29 @@ function changeSubject(body: unknown, change: SetupChange): ChangeSubject | null
 	};
 }
 
+// A rule's operation mode, name, base version and what it observed, from
+// LadoRuleResponse (#124); a count the daemon left out reads as 0.
+function operationSubject(rule: Record<string, unknown>): OperationSubject | null {
+	const { version, operation, name } = rule;
+	if (!isVersion(version) || !isRuleOperation(operation)) return null;
+	return {
+		rule: rule as LadoPresenceRule,
+		version,
+		mode: operation,
+		name: typeof name === "string" ? name : "",
+		runs: observedCount(rule.observedRuns),
+		heads: observedCount(rule.observedHeads),
+	};
+}
+
+function observedCount(value: unknown): number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+
+function isRuleOperation(value: unknown): value is LadoRuleOperation {
+	return typeof value === "string" && (LADO_RULE_OPERATIONS as readonly string[]).includes(value);
+}
+
 // The protected paths' globs and the change's base version, from the rule's
 // LadoRuleResponse; a rule without paths has none yet.
 function pathsSubject(rule: Record<string, unknown>): PathsSubject | null {
@@ -3103,6 +3188,12 @@ function confirmLine(t: Translate, item: VerifyItem): string {
 		}
 		case "db_change_unplanned":
 			return t("lado.presence.integration.dbUnplanned");
+		case "rule_block_limit":
+			// A rule blocked the run's pull request again after the worker was
+			// asked to fix it, so the developer decides (#124).
+			return t("lado.presence.integration.ruleBlockLimit", {
+				limit: typeof details.blockLimit === "number" && Number.isSafeInteger(details.blockLimit) ? details.blockLimit : 0,
+			});
 		default:
 			// A code from a newer daemon still names what is acknowledged.
 			return t("lado.presence.integration.otherCode", { code: excerpt(item.code, MAX_EXAMPLE_CHARS) });

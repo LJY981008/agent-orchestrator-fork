@@ -620,3 +620,22 @@ describe("preload cloud binary requests", () => {
 		expect(electronMocks.send).not.toHaveBeenCalled();
 	});
 });
+
+describe("preload LADO rule change bridge", () => {
+	// Main reads every change from one request shape; the renderer passes
+	// only the rule and what to change (#124 adds the operation mode).
+	it("shapes a ceiling, a path list and an operation mode into the main request", async () => {
+		for (let i = 0; i < 3; i++) electronMocks.invoke.mockResolvedValueOnce({ status: "cancelled" });
+		const presence = exposedBridge().lado.presence;
+
+		await presence.changeRule("lado.permission.ceiling", "auto");
+		await presence.changeRule("lado.protected.paths", { globs: ["docs/**"] });
+		await expect(presence.changeRule("git.commit.message.korean", { operation: "enforce" })).resolves.toEqual({ status: "cancelled" });
+
+		expect(electronMocks.invoke.mock.calls).toEqual([
+			["lado:presence:changeRule", { ruleId: "lado.permission.ceiling", ceiling: { mode: "auto" } }],
+			["lado:presence:changeRule", { ruleId: "lado.protected.paths", paths: { globs: ["docs/**"] } }],
+			["lado:presence:changeRule", { ruleId: "git.commit.message.korean", operation: { mode: "enforce" } }],
+		]);
+	});
+});

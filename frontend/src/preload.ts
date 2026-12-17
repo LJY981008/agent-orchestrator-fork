@@ -58,6 +58,7 @@ import {
 	type LadoPresenceSetupEntry,
 	type LadoPresenceSplitRepoSetupRequest,
 	type LadoPresenceSplitRepoSetupResult,
+	type LadoRuleOperation,
 } from "./shared/lado-presence";
 import { installRendererErrorHandlers } from "./shared/renderer-error-handlers";
 import { APP_MENU_ACTION_CHANNEL, SET_APP_MENU_AVAILABILITY_CHANNEL, type AppMenuActionId, type AppMenuAvailability, APP_SHORTCUT_CHANNEL, APP_SHORTCUT_PRESSED_CHANNEL, type AppShortcutId, CLOSE_SHELL_TERMINAL_SHORTCUT_CHANNEL, KEYBOARD_SHORTCUTS_HELP_CHANNEL, NEXT_SESSION_SHORTCUT_CHANNEL, NEXT_TAB_SHORTCUT_CHANNEL, NEW_SESSION_SHORTCUT_CHANNEL, NEW_SHELL_TERMINAL_SHORTCUT_CHANNEL, OPEN_SETTINGS_SHORTCUT_CHANNEL, PREVIOUS_SESSION_SHORTCUT_CHANNEL, PREVIOUS_TAB_SHORTCUT_CHANNEL, QUIT_CONFIRM_REQUEST_CHANNEL, QUIT_CONFIRM_RESULT_CHANNEL, SET_CLOSE_SHELL_TERMINAL_SHORTCUT_ENABLED_CHANNEL, SET_TERMINAL_FOCUSED_CHANNEL, TERMINAL_FONT_SIZE_SHORTCUT_CHANNEL, SET_ARTIFACT_ZOOM_ENGAGED_CHANNEL, ARTIFACT_ZOOM_SHORTCUT_CHANNEL, SET_ARTIFACT_ESCAPE_ARMED_CHANNEL, ARTIFACT_ESCAPE_CHANNEL, type ArtifactZoomAction, type AppShortcutEvent, type KeybindingOverrides, type QuitConfirmRequest } from "./shared/shortcuts";
@@ -1343,11 +1344,17 @@ const api = {
 						? { acceptIssueChanges: true, expectedIssueSnapshotSha256: options.expectedIssueSnapshotSha256 }
 						: {}),
 				} satisfies LadoPresenceApproveRequest) as Promise<LadoPresenceApproveResult | null>,
-			changeRule: (ruleId: string, change: LadoCeilingMode | { globs: string[] }) =>
-				ipcRenderer.invoke(LADO_PRESENCE_CHANGE_RULE_CHANNEL, {
-					ruleId,
-					...(typeof change === "string" ? { ceiling: { mode: change } } : { paths: change }),
-				} satisfies LadoPresenceRuleChangeRequest) as Promise<LadoPresenceRuleChangeResult | null>,
+			// A mode is the ceiling's, globs are the protected paths, and an
+			// operation is a rule's operation mode (#124).
+			changeRule: (ruleId: string, change: LadoCeilingMode | { globs: string[] } | { operation: LadoRuleOperation }) =>
+				ipcRenderer.invoke(
+					LADO_PRESENCE_CHANGE_RULE_CHANNEL,
+					(typeof change === "string"
+						? { ruleId, ceiling: { mode: change } }
+						: "operation" in change
+							? { ruleId, operation: { mode: change.operation } }
+							: { ruleId, paths: change }) satisfies LadoPresenceRuleChangeRequest,
+				) as Promise<LadoPresenceRuleChangeResult | null>,
 			setLadoMode: (projectId: string, on: boolean) =>
 				ipcRenderer.invoke(LADO_PRESENCE_SET_LADO_MODE_CHANNEL, {
 					projectId,
