@@ -13,6 +13,25 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
 
+const countLadoAskAnswersOfKey = `-- name: CountLadoAskAnswersOfKey :one
+SELECT COUNT(*) FROM lado_ask_answers
+WHERE session_id = ? AND ask_key = ?
+`
+
+type CountLadoAskAnswersOfKeyParams struct {
+	SessionID string
+	AskKey    string
+}
+
+// How many records a session's question has (#191): a report question takes
+// one record at most.
+func (q *Queries) CountLadoAskAnswersOfKey(ctx context.Context, arg CountLadoAskAnswersOfKeyParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countLadoAskAnswersOfKey, arg.SessionID, arg.AskKey)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertLadoAskAnswer = `-- name: InsertLadoAskAnswer :exec
 
 INSERT INTO lado_ask_answers (id, project_id, session_id, ask_key, kind, outcome, task_id, issue, question, answer, created_at)

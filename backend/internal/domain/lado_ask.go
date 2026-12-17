@@ -30,12 +30,16 @@ const (
 	LadoAskChatApproval LadoAskKind = "chat_approval"
 	// LadoAskChatInput is a pending input request of a worker's chat.
 	LadoAskChatInput LadoAskKind = "chat_input"
+	// LadoAskReportQuestion is a question that does not block the work, added
+	// to a done report with --question (#191). Its answer goes to the
+	// project's orchestrator, not to the ended worker.
+	LadoAskReportQuestion LadoAskKind = "report_question"
 )
 
 // Valid reports whether k is a known kind.
 func (k LadoAskKind) Valid() bool {
 	switch k {
-	case LadoAskNeedsInput, LadoAskChatApproval, LadoAskChatInput:
+	case LadoAskNeedsInput, LadoAskChatApproval, LadoAskChatInput, LadoAskReportQuestion:
 		return true
 	}
 	return false
@@ -122,7 +126,8 @@ var ErrLadoAskInvalid = errors.New("invalid LADO ask answer")
 // LadoAsk is one open question of a LADO worker.
 type LadoAsk struct {
 	// Key names the question within its session: LadoNeedsInputAskKey of the
-	// note or LadoChatAskKey of the request.
+	// note, LadoChatAskKey of the request or LadoReportQuestionAskKey of a
+	// report question.
 	Key       string
 	Kind      LadoAskKind
 	ProjectID ProjectID
@@ -230,6 +235,8 @@ type LadoAskRelayDelivery struct {
 const (
 	ladoNeedsInputKeyPrefix = "ni:"
 	ladoChatKeyPrefix       = "chat:"
+	// ladoReportQuestionKeyPrefix starts the key of a report question (#191).
+	ladoReportQuestionKeyPrefix = "rq:"
 )
 
 // LadoNeedsInputAskKey is the key of a needs-input note: "ni:" and the first
@@ -244,6 +251,17 @@ func LadoNeedsInputAskKey(note string) string {
 // LadoChatAskKey is the key of a chat request: "chat:<request id>".
 func LadoChatAskKey(requestID string) string {
 	return ladoChatKeyPrefix + requestID
+}
+
+// LadoReportQuestionAskKey is the key of a report question: "rq:<question
+// id>" (#191).
+func LadoReportQuestionAskKey(questionID string) string {
+	return ladoReportQuestionKeyPrefix + questionID
+}
+
+// IsLadoReportQuestionAskKey reports whether key names a report question.
+func IsLadoReportQuestionAskKey(key string) bool {
+	return strings.HasPrefix(key, ladoReportQuestionKeyPrefix) && len(key) > len(ladoReportQuestionKeyPrefix)
 }
 
 // IsLadoAskWorkerClientRequestID reports whether a session with client

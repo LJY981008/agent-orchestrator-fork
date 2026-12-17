@@ -87,3 +87,9 @@ WHERE c.scope = 'session'
   AND m.text NOT LIKE sqlc.arg(ask_answer_pattern_en)
 ORDER BY m.created_at DESC, m.sequence DESC
 LIMIT 1;
+
+-- name: CountLadoAskAnswersOfKey :one
+-- How many records a session's question has (#191): a report question takes
+-- one record at most.
+SELECT COUNT(*) FROM lado_ask_answers
+WHERE session_id = ? AND ask_key = ?;

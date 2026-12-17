@@ -1255,6 +1255,18 @@ type LadoRelay struct {
 	DeliveredAt            sql.NullTime
 }
 
+type LadoReportQuestion struct {
+	ID        string
+	ReportID  string
+	ProjectID string
+	SessionID string
+	TaskID    string
+	Issue     int64
+	Position  int64
+	Question  string
+	CreatedAt time.Time
+}
+
 type LadoReportedPRRefusal struct {
 	ExecutionSessionID string
 	PRURL              string
