@@ -10,7 +10,7 @@ ao report <free-form-text>
 ao report --checkpoint --note <text> [output flags]
 ao report --needs-input --note <text> [output flags]
 ao report --stuck --note <text> [output flags]
-ao report --done --note <text> [output flags]
+ao report --done --note <text> [output flags] [--question <text>]...
 ```
 
 `--note` and free-form text are each limited to 1000 characters.
@@ -52,6 +52,15 @@ external publishing authorization. Publish externally only within the
 user-authorized scope.
 
 `--pr-created` and `--pr-reviewed` accept complete GitHub PR or GitLab MR URLs.
+
+`--question <text>` (LADO workers only) attaches a question that does not block
+the work to a `--done` report: a choice the developer may want to change, or a
+follow-up worth considering. Repeat it once per question, at most 5, each up to
+1000 characters; it is kept as written. The work still completes. The developer
+answers in the LADO Ask list, and the answer goes to the project orchestrator,
+not to the worker. A question you cannot go on without is a `--needs-input`
+report. Other report states, and sessions that are not LADO workers, refuse
+`--question`.
 
 `--needs-input` requests immediate non-interrupting delivery. `--stuck`
 requests immediate delivery plus a rate-limited interrupt. Informational work
