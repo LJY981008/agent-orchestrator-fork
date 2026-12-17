@@ -43,6 +43,8 @@ type Service struct {
 	onCreated func(domain.ReportRecord)
 	artifacts ArtifactRecorder
 	questions Questions // LADO fork (#191)
+	// LADO fork (#192): Deps.CheckNote.
+	checkNote func(context.Context, domain.SessionRecord, domain.ReportState, string) error
 }
 
 // Deps configures a Service. Artifacts is optional.
@@ -53,6 +55,10 @@ type Deps struct {
 	OnCreated func(domain.ReportRecord)
 	Artifacts ArtifactRecorder
 	Questions Questions // LADO fork (#191)
+	// CheckNote (LADO fork, #192) may refuse a worker session's report, by its
+	// state and note, before it is stored; its error goes back to the caller
+	// as it is. Nil checks nothing.
+	CheckNote func(ctx context.Context, session domain.SessionRecord, state domain.ReportState, note string) error
 }
 
 // New constructs a report Service.
@@ -64,7 +70,7 @@ func New(d Deps) *Service {
 		d.NewID = func() string { return "rpt_" + uuid.NewString() }
 	}
 	return &Service{store: d.Store, now: d.Now, newID: d.NewID, onCreated: d.OnCreated, artifacts: d.Artifacts,
-		questions: d.Questions} // LADO fork (#191)
+		questions: d.Questions, checkNote: d.CheckNote} // LADO fork (#191, #192)
 }
 
 // ListProject returns persisted report facts ordered by created_at then id,
@@ -123,6 +129,11 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.ReportR
 	// one would receive.
 	if session.ProjectID == "" && session.BotID != "" {
 		return domain.ReportRecord{}, apierr.Invalid("REPORT_BOT_WORKER_UNSUPPORTED", "Bot workers can't send reports yet", nil)
+	}
+	if s.checkNote != nil { // LADO fork (#192)
+		if err := s.checkNote(ctx, session, input.State, input.Note); err != nil {
+			return domain.ReportRecord{}, err
+		}
 	}
 
 	now := s.now().UTC()
