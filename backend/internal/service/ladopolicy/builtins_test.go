@@ -150,3 +150,36 @@ func TestBuiltinsIncludeTheVerificationGates(t *testing.T) {
 		t.Errorf("a changed result leaked into the next call: configs %s and %s", again[1].Version.Content.Config, again[7].Version.Content.Config)
 	}
 }
+
+// TestUnprotectedMechanicalBuiltinsStartObserving keeps a built-in that can
+// block without being protected from blocking the day it ships (#124): it
+// starts in observe, and the developer moves it to enforce once its
+// observations look right. The Korean commit rule is the one exception: it
+// shipped enforcing before operating modes, and observing would quietly lift
+// the block of every developer who turned it on.
+func TestUnprotectedMechanicalBuiltinsStartObserving(t *testing.T) {
+	enforcing := map[domain.LadoRuleID]bool{domain.LadoRuleKoreanCommits: true}
+	seen := map[domain.LadoRuleID]bool{}
+	for _, rule := range ladopolicy.Builtins() {
+		content := rule.Version.Content
+		if !content.OperationApplies(rule.Protected) {
+			if content.Operation != "" {
+				t.Errorf("%s has no operating mode but stores operation %q", rule.ID, content.Operation)
+			}
+			continue
+		}
+		seen[rule.ID] = true
+		want := domain.LadoRuleObserve
+		if enforcing[rule.ID] {
+			want = domain.LadoRuleEnforce
+		}
+		if got := content.EffectiveOperation(); got != want {
+			t.Errorf("%s starts in %s, want %s: an unprotected built-in that can block starts observing unless it is listed as an exception", rule.ID, got, want)
+		}
+	}
+	for id := range enforcing {
+		if !seen[id] {
+			t.Errorf("exception %s is not an unprotected built-in with an operating mode; drop it from the list", id)
+		}
+	}
+}

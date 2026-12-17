@@ -28,6 +28,7 @@ type fakeLadoRuleService struct {
 	versions  []domain.LadoRuleVersion
 	result    ladopolicy.ChangeResult
 	effective ladopolicy.EffectiveView
+	observed  ladopolicy.Observations
 	err       error
 	calls     int
 
@@ -38,6 +39,7 @@ type fakeLadoRuleService struct {
 	gotBinding   ladopolicy.BindingInput
 	gotEffective ladopolicy.EffectiveInput
 	gotProof     domain.LadoPresenceProof
+	gotLimit     int
 }
 
 func (f *fakeLadoRuleService) List(_ context.Context, includeArchived bool) ([]ladopolicy.RuleView, error) {
@@ -58,12 +60,12 @@ func (f *fakeLadoRuleService) Create(_ context.Context, in ladopolicy.CreateInpu
 	return f.result, f.err
 }
 
-// Update asks for presence the way the real service does for a ceiling
-// change.
+// Update asks for presence the way the real service does for a ceiling or
+// an operating mode change.
 func (f *fakeLadoRuleService) Update(_ context.Context, id domain.LadoRuleID, in ladopolicy.UpdateInput) (ladopolicy.ChangeResult, error) {
 	f.calls++
 	f.gotID, f.gotUpdate = id, in
-	if in.CeilingMode != nil && !in.DryRun {
+	if (in.CeilingMode != nil || in.Operation != nil) && !in.DryRun {
 		proof, err := in.Presence(domain.LadoPresenceRuleChange, string(id))
 		if err != nil {
 			return ladopolicy.ChangeResult{}, err
@@ -83,6 +85,12 @@ func (f *fakeLadoRuleService) SetBinding(_ context.Context, in ladopolicy.Bindin
 	f.calls++
 	f.gotBinding = in
 	return f.result, f.err
+}
+
+func (f *fakeLadoRuleService) Observations(_ context.Context, id domain.LadoRuleID, limit int) (ladopolicy.Observations, error) {
+	f.calls++
+	f.gotID, f.gotLimit = id, limit
+	return f.observed, f.err
 }
 
 func (f *fakeLadoRuleService) Effective(_ context.Context, in ladopolicy.EffectiveInput) (ladopolicy.EffectiveView, error) {
@@ -193,6 +201,7 @@ func TestLadoAPI_RuleRoutesAnswerNotImplementedWithoutAService(t *testing.T) {
 		{"GET", "/api/v1/lado/rules/lado-rule-1", ""},
 		{"PATCH", "/api/v1/lado/rules/lado-rule-1", `{"baseVersion":1,"name":"x"}`},
 		{"DELETE", "/api/v1/lado/rules/lado-rule-1", ""},
+		{"GET", "/api/v1/lado/rules/lado-rule-1/observations", ""},
 		{"PUT", "/api/v1/lado/bindings", `{"ruleId":"lado-rule-1","scope":"global","state":"on"}`},
 		{"GET", "/api/v1/lado/effective?projectId=mer", ""},
 	} {

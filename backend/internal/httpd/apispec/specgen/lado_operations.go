@@ -525,7 +525,7 @@ func ladoOperations() []operation {
 		},
 		{
 			method: http.MethodPatch, path: "/api/v1/lado/rules/{ruleId}", id: "updateLadoRule", tag: "lado",
-			summary:    "Edit, archive or unarchive a rule, or show what the change reaches with dryRun; the permission ceiling's mode and the protected paths' globs need a human-presence proof",
+			summary:    "Edit, archive or unarchive a rule, or show what the change reaches with dryRun; the permission ceiling's mode, the protected paths' globs and a rule's operating mode need a human-presence proof",
 			pathParams: []any{controllers.LadoRuleIDParam{}, controllers.LadoPresenceHeaderParam{}},
 			reqBody:    controllers.UpdateLadoRuleRequest{},
 			resps:      ladoResps(http.StatusOK, controllers.LadoRuleChangeResponse{}, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict),
@@ -535,6 +535,12 @@ func ladoOperations() []operation {
 			summary:    "Delete a user rule no approval used",
 			pathParams: ruleID,
 			resps:      ladoResps(http.StatusNoContent, nil, http.StatusForbidden, http.StatusNotFound, http.StatusConflict),
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/lado/rules/{ruleId}/observations", id: "listLadoRuleObservations", tag: "lado",
+			summary:    "List the verdicts a rule in observe let through, newest first, with its run and head counts",
+			pathParams: []any{controllers.LadoRuleIDParam{}, controllers.LadoRuleObservationsQuery{}},
+			resps:      ladoResps(http.StatusOK, controllers.LadoRuleObservationsResponse{}, http.StatusBadRequest, http.StatusNotFound),
 		},
 		{
 			method: http.MethodPut, path: "/api/v1/lado/bindings", id: "setLadoBinding", tag: "lado",
