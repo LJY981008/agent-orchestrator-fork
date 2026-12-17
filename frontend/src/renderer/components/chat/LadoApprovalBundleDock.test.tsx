@@ -88,6 +88,17 @@ describe("LadoApprovalBundleDock", () => {
 		expect(screen.getByRole("button", { name: "Approve (2)" })).toBeEnabled();
 	});
 
+	it("shows each plan's sha in short with the whole sha on hover", async () => {
+		const sha = "0123456789abcdef".repeat(4);
+		const shown = bundle();
+		shown.items[0] = { ...shown.items[0], sha256: sha };
+		renderDock([shown]);
+		await screen.findByText("#A Task A");
+		const short = within(row("rev-A")).getByText("sha256 0123456789ab");
+		expect(short).toHaveAttribute("title", sha);
+		expect(short).toHaveClass("font-mono");
+	});
+
 	it("disables a plan that is no longer the latest or cannot be approved", async () => {
 		const stale = bundle();
 		stale.items[0] = { ...stale.items[0], current: false };
