@@ -92,6 +92,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/githubpat"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/hookprocess"
 	importsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/importer"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoselfwatch"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladowatch"
 	linkpreviewsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/linkpreview"
 	notificationsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/notification"
@@ -250,6 +251,14 @@ func Run(buildVersion string) (retErr error) {
 	}()
 
 	log, openLogFile := newDaemonLogger()
+	// LADO fork: self-watch (issue #170) reads the daemon's and the default
+	// logger's records through a Tap, which queues nothing while it is off.
+	// The default logger is installed over the daemon's handler before the
+	// daemon's logger is wrapped, so each record passes the Tap once.
+	ladoSelfWatchTap := ladoselfwatch.NewTap()
+	restoreDefaultLog := installLadoSelfWatchDefault(ladoSelfWatchTap, log)
+	defer restoreDefaultLog()
+	log = slog.New(ladoSelfWatchTap.Handler(log.Handler()))
 	var browserRuntimeToken string
 	if os.Getenv(browserruntime.RuntimeTokenStdinEnv) == "1" {
 		browserRuntimeToken, err = browserruntime.ReadRuntimeToken(os.Stdin)
@@ -808,7 +817,7 @@ func Run(buildVersion string) (retErr error) {
 	// standing instructions and serves the API's knowledge routes.
 	ladoFolders := ladoDeviceFolders(codexHome)
 	ladoKnowledge := newLadoKnowledge(cfg, store, ladoFolders.claudeDir, log)
-	ladoProjects := wireLado(store, wiredSessMgr, chatSvc, ladoKnowledge, log)
+	ladoProjects, ladoGate := wireLadoGate(store, wiredSessMgr, chatSvc, ladoKnowledge, log)
 	if switcher, ok := wiredSessMgr.(chatsvc.TerminalProviderSwitcher); ok {
 		chatSvc.SetTerminalProviderSwitcher(switcher)
 	}
@@ -985,6 +994,12 @@ func Run(buildVersion string) (retErr error) {
 	// LADO fork: approval bundles an orchestrator proposes and the developer
 	// approves from the chat card with one proof (issue #141).
 	ladoBundles := wireLadoBundles(store, ladoTasks, log)
+	// LADO fork: self-watch (issue #170) collects AO's and LADO's own
+	// problems; its analysis sessions run from the task service's loop and
+	// start only while the gate finds their attempt.
+	ladoSelfWatch := wireLadoSelfWatch(cfg, store, ladoTasks, ladoSelfWatchTap, log)
+	ladoTasks.SetSelfAnalyses(ladoSelfWatch.service)
+	ladoGate.SetSelfAnalysts(ladoSelfWatch.service)
 	ladoTasksDone := ladoTasks.Start(ctx)
 	ladoSetupDone := startLadoSetup(ctx, ladoSetup, log)
 	reportSessions, ok := sessMgr.(reportSemanticSession)
@@ -1414,6 +1429,7 @@ func Run(buildVersion string) (retErr error) {
 	ladoUpstreamSync.Start(ctx)
 	ladoChatRetention.Start(ctx) // LADO fork: cleans old chat events and output while on (issue #110)
 	ladoRuleProposals.Start(ctx) // LADO fork: drafts rule change proposals while on (issue #125)
+	ladoSelfWatch.Start(ctx)     // LADO fork: self-watch may create issues and request plans (issue #170)
 	autoReview := autoreview.New(store, reviewSvc, autoreview.Config{Logger: log})
 	lcStack.autoReviewDone = autoReview.Start(ctx)
 	lcStack.reviewDoneDone = lcStack.LCM.StartReviewDoneSweep(ctx, 0)
@@ -1615,6 +1631,7 @@ func Run(buildVersion string) (retErr error) {
 		LadoUpstreamSync:   ladoUpstreamSync,
 		LadoAsk:            ladoAsk, // LADO fork: the Ask list (issue #129)
 		LadoBundles:        ladoBundles,
+		LadoSelfWatch:      ladoSelfWatch.service,
 		LadoReviewMetrics:  ladoReviewMetrics,
 		LadoPresence:       newLadoPresence(browserRuntimeToken, os.Getenv(browserruntime.RuntimeTokenStdinEnv) == "1", log),
 		AgentAuth:          agentAuthSvc,
@@ -2035,6 +2052,8 @@ func Run(buildVersion string) (retErr error) {
 	ladoChatRetention.Wait()
 	// LADO fork: the rule proposal loop and its run; they write to the store.
 	ladoRuleProposals.Wait()
+	// LADO fork: the self-watch loops; they write to the store.
+	ladoSelfWatch.Wait()
 	// LADO fork: the upstream sync loop; it writes to the store.
 	ladoUpstreamSync.Wait()
 	// Daemon replacement detaches providers. Desktop exit stops processes
