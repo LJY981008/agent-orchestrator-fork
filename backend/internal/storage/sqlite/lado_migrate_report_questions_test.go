@@ -59,6 +59,9 @@ func TestLadoMigrateReportQuestions(t *testing.T) {
 			}
 			out = append(out, s)
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		return out
 	}
 	before := snapshot()

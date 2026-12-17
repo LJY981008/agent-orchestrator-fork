@@ -10,7 +10,7 @@ import (
 	reportsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/report"
 )
 
-var _ reportsvc.ReportQuestions = (*Service)(nil)
+var _ reportsvc.Questions = (*Service)(nil)
 
 const (
 	question1 = "  Keep the old flag as an alias?\nIt costs one line. "

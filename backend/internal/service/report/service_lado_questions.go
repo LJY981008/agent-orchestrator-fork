@@ -13,10 +13,10 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 )
 
-// ReportQuestions stores a done report together with its non-blocking
+// Questions stores a done report together with its non-blocking
 // questions in one transaction. LADO implements it; without it reports
 // carrying questions are refused.
-type ReportQuestions interface {
+type Questions interface {
 	CreateReportWithQuestions(ctx context.Context, session domain.SessionRecord, rec domain.ReportRecord, questions []string) (domain.ReportRecord, error)
 }
 

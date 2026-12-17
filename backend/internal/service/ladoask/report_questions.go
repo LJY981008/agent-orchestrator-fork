@@ -10,7 +10,6 @@ package ladoask
 
 import (
 	"context"
-	stderrors "errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -21,7 +20,7 @@ import (
 )
 
 // CreateReportWithQuestions is the report service's question hook
-// (reportsvc.ReportQuestions): it stores a done report of a LADO worker with
+// (reportsvc.Questions): it stores a done report of a LADO worker with
 // its questions in one transaction. A session that is not a LADO worker
 // whose questions go to the Ask list (domain.IsLadoReportQuestionClientRequestID),
 // or one of a project without LADO mode, is refused with
@@ -105,7 +104,7 @@ func (s *Service) answerReportQuestion(ctx context.Context, ask domain.LadoAsk, 
 		CreatedAt:  rec.CreatedAt,
 	}
 	if err := s.deps.Store.AddLadoAskAnswerWithNotice(ctx, rec, event, notice); err != nil {
-		if stderrors.Is(err, domain.ErrLadoReportQuestionClosed) {
+		if errors.Is(err, domain.ErrLadoReportQuestionClosed) {
 			return notOpen(ask.SessionID, ask.Key)
 		}
 		return errors.Errorf("record the LADO ask %s of session %s: %w", ask.Key, ask.SessionID, err)

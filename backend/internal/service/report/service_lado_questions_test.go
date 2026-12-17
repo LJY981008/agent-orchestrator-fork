@@ -54,7 +54,7 @@ func TestCreateWithoutQuestionsKeepsTheStorePath(t *testing.T) {
 func TestCreateRefusesQuestionsOutsideADoneReport(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		hook  ReportQuestions
+		hook  Questions
 		input CreateInput
 	}{
 		{"checkpoint", &fakeQuestions{}, CreateInput{State: domain.ReportCheckpoint, Note: "half", Questions: []string{"q"}}},

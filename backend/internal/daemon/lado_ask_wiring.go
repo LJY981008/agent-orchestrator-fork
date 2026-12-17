@@ -30,7 +30,7 @@ var (
 	_ controllers.LadoAskService = (*ladoask.Service)(nil)
 	// The report service stores a done report's non-blocking questions
 	// through the Ask list (#191).
-	_ reportsvc.ReportQuestions = (*ladoask.Service)(nil)
+	_ reportsvc.Questions = (*ladoask.Service)(nil)
 )
 
 // wireLadoAsk builds the Ask list. sender is the session manager: a

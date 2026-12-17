@@ -42,7 +42,7 @@ type Service struct {
 	newID     func() string
 	onCreated func(domain.ReportRecord)
 	artifacts ArtifactRecorder
-	questions ReportQuestions // LADO fork (#191)
+	questions Questions // LADO fork (#191)
 }
 
 // Deps configures a Service. Artifacts is optional.
@@ -52,7 +52,7 @@ type Deps struct {
 	NewID     func() string
 	OnCreated func(domain.ReportRecord)
 	Artifacts ArtifactRecorder
-	Questions ReportQuestions // LADO fork (#191)
+	Questions Questions // LADO fork (#191)
 }
 
 // New constructs a report Service.
