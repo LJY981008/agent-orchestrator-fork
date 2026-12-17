@@ -78,8 +78,11 @@ func TestLadoAPI_RulesCarryTheirOperation(t *testing.T) {
 		if _, ok := rule["operation"]; ok {
 			t.Fatalf("rule %s carries an operation: %s", rule["id"], body)
 		}
-		if string(rule["observedRuns"]) != "0" || string(rule["observedHeads"]) != "0" {
-			t.Fatalf("rule %s counts = %s/%s, want 0 and 0 present", rule["id"], rule["observedRuns"], rule["observedHeads"])
+		// A count of 0 is omitted; a client reads a missing count as 0.
+		for _, key := range []string{"observedRuns", "observedHeads"} {
+			if got, ok := rule[key]; ok && string(got) != "0" {
+				t.Fatalf("rule %s %s = %s, want absent or 0", rule["id"], key, got)
+			}
 		}
 	}
 

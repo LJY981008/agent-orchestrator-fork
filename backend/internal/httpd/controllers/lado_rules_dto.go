@@ -56,8 +56,8 @@ type LadoRuleResponse struct {
 	Ceiling       *LadoRuleCeiling           `json:"ceiling,omitempty" description:"The permission ceiling's setting; only that rule has one."`
 	Paths         *LadoRulePaths             `json:"paths,omitempty" description:"The protected paths' globs; only paths.protected has them."`
 	Operation     string                     `json:"operation,omitempty" enum:"observe,enforce" description:"How the rule's mechanical check acts: enforce blocks as it always did; observe records what it would have blocked and lets the work through. Omitted for a rule without one: a protected rule, or one with only prompt or plan_role."`
-	ObservedRuns  int                        `json:"observedRuns" description:"Executions and pull requests the rule observed a fail or confirm on while in observe; 0 for a rule without an operating mode."`
-	ObservedHeads int                        `json:"observedHeads" description:"Heads the rule observed a fail or confirm on while in observe; 0 for a rule without an operating mode."`
+	ObservedRuns  int                        `json:"observedRuns,omitempty" description:"Executions and pull requests the rule observed a fail or confirm on while in observe; omitted when 0, as for a rule without an operating mode."`
+	ObservedHeads int                        `json:"observedHeads,omitempty" description:"Heads the rule observed a fail or confirm on while in observe; omitted when 0, as for a rule without an operating mode."`
 	ConflictsWith []string                   `json:"conflictsWith" description:"Rules that cannot be on together with this one."`
 	Global        string                     `json:"global" enum:"on,off" description:"The Global binding, which applies to every LADO project."`
 	Overrides     []LadoRuleOverrideResponse `json:"overrides" description:"Project and task bindings; a scope without one inherits."`
