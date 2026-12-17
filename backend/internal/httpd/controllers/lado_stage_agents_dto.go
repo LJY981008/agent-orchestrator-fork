@@ -1,7 +1,7 @@
 package controllers
 
 // LADO fork: the model and effort each LADO stage's workers run with (issue
-// #103).
+// #103), with the part and boundary reviews of #106.
 
 import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -20,11 +20,13 @@ type LadoStageAgentResponse struct {
 // LadoStageAgentsByStage are one scope's settings by stage. A missing stage
 // follows the default.
 type LadoStageAgentsByStage struct {
-	Plan        *LadoStageAgentResponse `json:"plan,omitempty" description:"The plan worker (the designer)."`
-	Critic      *LadoStageAgentResponse `json:"critic,omitempty" description:"The plan review worker."`
-	Execution   *LadoStageAgentResponse `json:"execution,omitempty" description:"The execution worker: a single execution, a part or a part merge."`
-	Integration *LadoStageAgentResponse `json:"integration,omitempty" description:"The integration worker of a run in parts."`
-	Resolve     *LadoStageAgentResponse `json:"resolve,omitempty" description:"The worker that resolves a base overlap or conflict."`
+	Plan           *LadoStageAgentResponse `json:"plan,omitempty" description:"The plan worker (the designer)."`
+	Critic         *LadoStageAgentResponse `json:"critic,omitempty" description:"The plan review worker."`
+	Execution      *LadoStageAgentResponse `json:"execution,omitempty" description:"The execution worker: a single execution, a part or a part merge."`
+	PartReview     *LadoStageAgentResponse `json:"part_review,omitempty" description:"The read-only reviewer of one part's change in a run in parts; it runs the execution's harness."`
+	Integration    *LadoStageAgentResponse `json:"integration,omitempty" description:"The integration worker of a run in parts."`
+	BoundaryReview *LadoStageAgentResponse `json:"boundary_review,omitempty" description:"AO's review of the integration pull request of a run in parts; it runs the project's reviewer harness. Without a value AO's reviewer picks its own model."`
+	Resolve        *LadoStageAgentResponse `json:"resolve,omitempty" description:"The worker that resolves a base overlap or conflict."`
 }
 
 // LadoStageAgentsResponse is the global stage defaults.
@@ -44,13 +46,13 @@ type LadoStageResolvedResponse struct {
 	Harness string `json:"harness" description:"The harness the stage's workers run; empty when the project names none."`
 	Model   string `json:"model" description:"The model LADO passes; empty passes none, so AO picks."`
 	Effort  string `json:"effort" description:"The effort LADO passes; empty passes none, so AO picks one for the model."`
-	Source  string `json:"source" enum:"project,global,plan_stage,execution_stage,task,orchestrator,worker" description:"project or global: that scope's setting; plan_stage or execution_stage: inherited from that stage's final value; task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model."`
+	Source  string `json:"source" enum:"project,global,plan_stage,execution_stage,task,orchestrator,worker,reviewer" description:"project or global: that scope's setting; plan_stage or execution_stage: inherited from that stage's final value; task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model; reviewer: AO's reviewer default, no model or effort (boundary review)."`
 }
 
 // LadoProjectStageAgentResponse is one stage as a project sees it.
 type LadoProjectStageAgentResponse struct {
-	Stage          string                    `json:"stage" enum:"plan,critic,execution,integration,resolve"`
-	Harness        string                    `json:"harness" description:"The harness the project's stage runs: the orchestrator's, else the worker's, for plan and critic; the worker's for execution, integration and resolve. Empty when the project names none."`
+	Stage          string                    `json:"stage" enum:"plan,critic,execution,part_review,integration,boundary_review,resolve"`
+	Harness        string                    `json:"harness" description:"The harness the project's stage runs: the orchestrator's, else the worker's, for plan and critic; the worker's for execution, part_review, integration and resolve; the project's reviewer for boundary_review. Empty when the project names none."`
 	Project        *LadoStageAgentResponse   `json:"project,omitempty" description:"The project's value; omitted without one."`
 	Global         *LadoStageAgentResponse   `json:"global,omitempty" description:"The global value; omitted without one."`
 	ProjectApplies bool                      `json:"projectApplies" description:"The project's value is set and names the stage's harness."`
@@ -63,14 +65,16 @@ type LadoProjectStageAgentResponse struct {
 // LadoProjectStageAgentsResponse is every stage of a project.
 type LadoProjectStageAgentsResponse struct {
 	ProjectID string                          `json:"projectId"`
-	Stages    []LadoProjectStageAgentResponse `json:"stages" description:"Every stage in order: plan, critic, execution, integration, resolve."`
+	Stages    []LadoProjectStageAgentResponse `json:"stages" description:"Every stage in order: plan, critic, execution, part_review, integration, boundary_review, resolve."`
 }
 
 // LadoEffectiveStagesResponse are the final values of the workers that
 // follow an execution.
 type LadoEffectiveStagesResponse struct {
-	Integration LadoStageResolvedResponse `json:"integration"`
-	Resolve     LadoStageResolvedResponse `json:"resolve"`
+	PartReview     LadoStageResolvedResponse `json:"partReview" description:"The part reviewer: its own setting, else the execution's value."`
+	Integration    LadoStageResolvedResponse `json:"integration"`
+	BoundaryReview LadoStageResolvedResponse `json:"boundaryReview" description:"The boundary review: its own setting for the project's reviewer harness, else no model or effort (source reviewer), so AO's reviewer picks."`
+	Resolve        LadoStageResolvedResponse `json:"resolve"`
 }
 
 // LadoSnapshotStageAgentResponse is the model and effort one stage's workers
@@ -80,11 +84,22 @@ type LadoSnapshotStageAgentResponse struct {
 	Effort string `json:"effort"`
 }
 
+// LadoSnapshotReviewStageAgentResponse is the boundary review's value under a
+// snapshot: the harness it names, its model and effort. All empty is AO's
+// reviewer default.
+type LadoSnapshotReviewStageAgentResponse struct {
+	Harness string `json:"harness" description:"The reviewer harness the value names; empty for AO's reviewer default."`
+	Model   string `json:"model" description:"Empty for AO's reviewer default, which picks its own model."`
+	Effort  string `json:"effort"`
+}
+
 // LadoExecutionSnapshotStagesResponse are the models an approval fixed for
 // the workers that follow an execution.
 type LadoExecutionSnapshotStagesResponse struct {
-	Integration LadoSnapshotStageAgentResponse `json:"integration" description:"What an integration worker of the run spawns with."`
-	Resolve     LadoSnapshotStageAgentResponse `json:"resolve" description:"What a resolve worker of the run spawns with."`
+	PartReview     LadoSnapshotStageAgentResponse       `json:"partReview" description:"What a part reviewer of the run spawns with; a snapshot before lado-policy/5 gives the execution's model."`
+	Integration    LadoSnapshotStageAgentResponse       `json:"integration" description:"What an integration worker of the run spawns with."`
+	BoundaryReview LadoSnapshotReviewStageAgentResponse `json:"boundaryReview" description:"What the boundary review of the run's integration pull request runs with; empty, as in every snapshot before lado-policy/5, is AO's reviewer default."`
+	Resolve        LadoSnapshotStageAgentResponse       `json:"resolve" description:"What a resolve worker of the run spawns with."`
 }
 
 func ladoStageAgentResponse(agent domain.LadoStageAgent) *LadoStageAgentResponse {
@@ -110,8 +125,12 @@ func (b *LadoStageAgentsByStage) slot(stage domain.LadoStage) **LadoStageAgentRe
 		return &b.Critic
 	case domain.LadoStageExecution:
 		return &b.Execution
+	case domain.LadoStagePartReview:
+		return &b.PartReview
 	case domain.LadoStageIntegration:
 		return &b.Integration
+	case domain.LadoStageBoundaryReview:
+		return &b.BoundaryReview
 	case domain.LadoStageResolve:
 		return &b.Resolve
 	}
@@ -169,19 +188,29 @@ func ladoEffectiveAgentResponse(agent ladopolicy.AgentChoice) LadoEffectiveAgent
 		Effort:  agent.Effort,
 		Source:  agent.Source,
 		Stages: LadoEffectiveStagesResponse{
-			Integration: ladoStageResolvedResponse(agent.Stages.Integration),
-			Resolve:     ladoStageResolvedResponse(agent.Stages.Resolve),
+			PartReview:     ladoStageResolvedResponse(agent.Stages.PartReview),
+			Integration:    ladoStageResolvedResponse(agent.Stages.Integration),
+			BoundaryReview: ladoStageResolvedResponse(agent.Stages.BoundaryReview),
+			Resolve:        ladoStageResolvedResponse(agent.Stages.Resolve),
 		},
 	}
 }
 
-// ladoExecutionSnapshotStages are what the snapshot's integration and resolve
-// workers spawn with; a lado-policy/3 snapshot gives the agent's model.
+// ladoExecutionSnapshotStages are what the snapshot's part reviewer,
+// integration, boundary review and resolve workers spawn with; a
+// lado-policy/3 snapshot gives the agent's model, and one before
+// lado-policy/5 the agent's pair to the part reviewer and AO's reviewer
+// default to the boundary review.
 func ladoExecutionSnapshotStages(snapshot ladopolicy.SnapshotContent) LadoExecutionSnapshotStagesResponse {
+	part := snapshot.StageAgent(domain.LadoStagePartReview)
 	integration := snapshot.StageAgent(domain.LadoStageIntegration)
+	boundary := snapshot.BoundaryReviewAgent()
 	resolve := snapshot.StageAgent(domain.LadoStageResolve)
 	return LadoExecutionSnapshotStagesResponse{
+		PartReview:  LadoSnapshotStageAgentResponse{Model: part.Model, Effort: part.Effort},
 		Integration: LadoSnapshotStageAgentResponse{Model: integration.Model, Effort: integration.Effort},
-		Resolve:     LadoSnapshotStageAgentResponse{Model: resolve.Model, Effort: resolve.Effort},
+		BoundaryReview: LadoSnapshotReviewStageAgentResponse{Harness: string(boundary.Harness), Model: boundary.Model,
+			Effort: boundary.Effort},
+		Resolve: LadoSnapshotStageAgentResponse{Model: resolve.Model, Effort: resolve.Effort},
 	}
 }
