@@ -12,8 +12,8 @@ func TestEveryDoneWorkerPromptNamesTheQuestionFlag(t *testing.T) {
 	needsInput := map[string]string{
 		"single":      "run `ao report --needs-input --note \"gh is unavailable here and <branch> is pushed: can you open the pull request from it?\"`",
 		"part":        needsInputLine,
-		"merge":       "- If resolving needs a decision the plan does not make, run `ao report --needs-input --note \"<one-sentence question ending in ?>\"` with the choices on the lines below, and wait.\n",
-		"integration": "run `ao report --needs-input --note \"<one-sentence question ending in ?>\"` that names the contradiction, with the choices on the lines below, and wait for the developer.",
+		"merge":       "- If resolving needs a decision the plan does not make, run `ao report --needs-input --note \"<one-sentence question>?\"` with the choices on the lines below, and wait.\n",
+		"integration": "run `ao report --needs-input --note \"<one-sentence question>?\"` that names the contradiction, with the choices on the lines below, and wait for the developer.",
 		"resolve":     "- If resolving needs a decision the plan does not make, run `ao report --needs-input --note \"<the decision>\"` and wait.\n",
 	}
 	for role, prompt := range sharedFilesPrompts(sharedFilesInput()) {

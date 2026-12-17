@@ -229,13 +229,15 @@ func commandTarget(raw string) string {
 	return target
 }
 
-// urlHost is the host name of an http(s) URL, "" when s is not one.
+// urlHost is the host name of an http(s) URL in lower case, without a port
+// or IPv6 brackets, "" when s is not one. Lower case matches the renderer,
+// whose URL parser folds the host's case.
 func urlHost(s string) string {
 	u, err := url.Parse(strings.TrimSpace(s))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return ""
 	}
-	return u.Hostname()
+	return strings.ToLower(u.Hostname())
 }
 
 // mcpTarget is "<server>/<tool>" of an mcp__<server>__<tool> name, with the

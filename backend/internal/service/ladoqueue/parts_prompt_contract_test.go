@@ -142,7 +142,7 @@ func section(prompt string) string {
 	return prompt[at : at+end]
 }
 
-const needsInputLine = "- If you cannot go on without a decision, run `ao report --needs-input --note \"<one-sentence question ending in ?>\"` with the choices on the lines below, and wait.\n"
+const needsInputLine = "- If you cannot go on without a decision, run `ao report --needs-input --note \"<one-sentence question>?\"` with the choices on the lines below, and wait.\n"
 
 func TestPartPromptShowsTheContractAndSamePhaseParts(t *testing.T) {
 	steps := []string{
@@ -183,7 +183,7 @@ func TestPartPromptShowsTheContractAndSamePhaseParts(t *testing.T) {
 		"find which side of the contract your steps build",
 		"build that side exactly as written",
 		"Do not change the contract",
-		"`ao report --needs-input --note \"<one-sentence question ending in ?>\"` that asks for the change, with why on the lines below, and wait.",
+		"`ao report --needs-input --note \"<one-sentence question>?\"` that asks for the change, with why on the lines below, and wait.",
 		"Do not wait for the parts beside you and do not build their side",
 		"In your done report, say which side of the contract you built and which fake or stub you tested against",
 	} {

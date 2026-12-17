@@ -16,10 +16,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 )
 
-// ladoAskStuckSentence ends every refusal: a system problem is not a
-// question for the developer.
-const ladoAskStuckSentence = "A tool, permission or precondition error is not a question for the developer: report it with `ao report --stuck`."
-
 // CheckReport is the report service's CheckNote hook (reportsvc.Deps). A
 // needs-input report of an Ask worker (domain.IsLadoAskWorkerClientRequestID)
 // in a LADO mode project must pass domain.CheckLadoAskQuestion, or it is
@@ -64,8 +60,8 @@ func ladoAskQuestionRefusal(err error) string {
 	}
 	return fmt.Sprintf("The needs-input note was not stored: %s. "+
 		"Write the first line as one question for the developer, at most %d characters, ending in \"?\"; "+
-		"start it with [risk] when the action is risky, such as a production write, sending something out, or something that cannot be undone. "+
+		"start it with %s when the action is risky, such as a production write, sending something out, or something that cannot be undone. "+
 		"On the lines below write Options: (what each choice leads to), Recommendation:, If no answer: and Background:, "+
 		"with the whole note at most %d characters. %s",
-		problem, domain.LadoAskQuestionMaxFirstLine, domain.MaxReportTextCharacters, ladoAskStuckSentence)
+		problem, domain.LadoAskQuestionMaxFirstLine, domain.LadoAskRiskMark, domain.MaxReportTextCharacters, domain.LadoAskStuckSentence)
 }

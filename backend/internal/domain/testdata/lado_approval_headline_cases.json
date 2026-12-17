@@ -274,5 +274,92 @@
       "purpose": "실패한 작업 로그 확인"
     },
     "original": "curl -s https://ci.example.com/jobs/7/log"
+  },
+  {
+    "name": "blank toolName falls back to providerToolName",
+    "summary": "make test",
+    "detail": {
+      "toolName": "",
+      "providerToolName": "Bash",
+      "toolKind": "",
+      "input": {
+        "command": "make test"
+      }
+    },
+    "want": {
+      "source": "derived",
+      "kind": "command",
+      "target": "make",
+      "purpose": ""
+    },
+    "original": "make test"
+  },
+  {
+    "name": "web fetch of a url that is not http keeps no host",
+    "summary": "Fetch",
+    "detail": {
+      "toolName": "WebFetch",
+      "input": {
+        "url": "ftp://files.example.com/a.txt"
+      }
+    },
+    "want": {
+      "source": "",
+      "kind": "fetch",
+      "target": "",
+      "purpose": ""
+    },
+    "original": "Fetch"
+  },
+  {
+    "name": "command url host in upper case is folded",
+    "summary": "curl -s https://GitLab.Example.COM:8443/api",
+    "detail": {
+      "toolName": "Bash",
+      "input": {
+        "command": "curl -s https://GitLab.Example.COM:8443/api"
+      }
+    },
+    "want": {
+      "source": "derived",
+      "kind": "command",
+      "target": "curl · gitlab.example.com",
+      "purpose": ""
+    },
+    "original": "curl -s https://GitLab.Example.COM:8443/api"
+  },
+  {
+    "name": "web fetch of an ipv6 url keeps the bare address",
+    "summary": "Fetch",
+    "detail": {
+      "toolName": "WebFetch",
+      "input": {
+        "url": "http://[::1]:8080/health"
+      }
+    },
+    "want": {
+      "source": "derived",
+      "kind": "fetch",
+      "target": "::1",
+      "purpose": ""
+    },
+    "original": "Fetch"
+  },
+  {
+    "name": "program path with a trailing slash names its last element",
+    "summary": "tools/run/ --fast; ./ x; / y",
+    "detail": {
+      "toolName": "Bash",
+      "input": {
+        "command": "tools/run/ --fast; ./ x; / y"
+      }
+    },
+    "want": {
+      "source": "derived",
+      "kind": "command",
+      "target": "run",
+      "purpose": ""
+    },
+    "original": "tools/run/ --fast; ./ x; / y"
   }
 ]

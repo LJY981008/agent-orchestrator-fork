@@ -39,11 +39,16 @@ const (
 )
 
 // The risk marks a question's first line may start with. The ASCII mark is
-// matched without regard to case.
+// matched without regard to case; the workers' instructions teach it.
 const (
-	ladoAskRiskMark   = "[risk]"
+	LadoAskRiskMark   = "[risk]"
 	ladoAskRiskMarkKo = "[위험]"
 )
+
+// LadoAskStuckSentence sends a system problem away from the developer. The
+// workers' question form section and the report service's refusal of a
+// needs-input note both say it word for word.
+const LadoAskStuckSentence = "A tool, permission or precondition error is not a question for the developer: report it with `ao report --stuck`."
 
 // ErrLadoAskQuestionFormat is what every LadoAskQuestionError matches.
 var ErrLadoAskQuestionFormat = errors.New("needs-input question is not in the LADO question shape")
@@ -82,8 +87,8 @@ func LadoAskQuestionRisky(note string) bool {
 // cutLadoAskRiskMark takes a leading risk mark off line, and reports whether
 // there was one.
 func cutLadoAskRiskMark(line string) (string, bool) {
-	if len(line) >= len(ladoAskRiskMark) && strings.EqualFold(line[:len(ladoAskRiskMark)], ladoAskRiskMark) {
-		return line[len(ladoAskRiskMark):], true
+	if len(line) >= len(LadoAskRiskMark) && strings.EqualFold(line[:len(LadoAskRiskMark)], LadoAskRiskMark) {
+		return line[len(LadoAskRiskMark):], true
 	}
 	if rest, ok := strings.CutPrefix(line, ladoAskRiskMarkKo); ok {
 		return rest, true

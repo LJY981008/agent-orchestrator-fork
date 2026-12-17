@@ -54,13 +54,23 @@ function firstLine(text: string, max: number): string {
 	return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : line;
 }
 
+/** The host name of an http(s) URL in lower case, without a port or IPv6 brackets; undefined for anything else. */
 function hostOf(url: string): string | undefined {
 	try {
-		const host = new URL(url).hostname;
+		const parsed = new URL(url.trim());
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+		const host = parsed.hostname.replace(/^\[(.*)\]$/, "$1");
 		return host || undefined;
 	} catch {
 		return undefined;
 	}
+}
+
+/** The last element of a path the way Go's path.Base reads it: trailing slashes dropped, "/" for slashes only. */
+function baseName(word: string): string {
+	const trimmed = word.replace(/\/+$/, "");
+	if (trimmed === "") return "/";
+	return trimmed.slice(trimmed.lastIndexOf("/") + 1);
 }
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -72,8 +82,8 @@ function commandTarget(command: string): string {
 		const words = segment.trim().split(/\s+/).filter(Boolean);
 		const word = words.find((candidate) => !ASSIGNMENT.test(candidate) && candidate !== "sudo" && candidate !== "env");
 		if (!word) continue;
-		const name = word.slice(word.lastIndexOf("/") + 1);
-		if (name && !names.includes(name)) names.push(name);
+		const name = baseName(word);
+		if (name && name !== "." && name !== "/" && !names.includes(name)) names.push(name);
 	}
 	let programs = names.slice(0, LADO_APPROVAL_PROGRAMS_MAX).join(", ");
 	if (names.length > LADO_APPROVAL_PROGRAMS_MAX) programs += ` +${names.length - LADO_APPROVAL_PROGRAMS_MAX}`;
@@ -117,8 +127,9 @@ function mcpTarget(toolName: string, input: JsonObject): string {
 export function ladoApprovalHeadlineOf(summary: string, detail: Record<string, unknown> | undefined): LadoApprovalHeadline {
 	const fields = objectOf(detail);
 	const input = objectOf(fields.input);
-	const toolName = typeof fields.toolName === "string" ? fields.toolName : typeof fields.providerToolName === "string" ? fields.providerToolName : undefined;
-	const toolKind = typeof fields.toolKind === "string" ? fields.toolKind : undefined;
+	// A blank value counts as missing, so a blank toolName falls back to providerToolName.
+	const toolName = firstText(fields.toolName, fields.providerToolName);
+	const toolKind = textOf(fields.toolKind);
 	const { kind, byTool } = kindOf(fields, toolName, toolKind);
 
 	let target = "";
