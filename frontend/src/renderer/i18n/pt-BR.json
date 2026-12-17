@@ -8179,6 +8179,7 @@
 	"lado.task.state.validating": "Validando",
 	"lado.task.state.integrationPending": "Integração pendente",
 	"lado.task.state.integrating": "Integrando",
+	"lado.task.slotReleased": "Não ocupa um espaço de execução",
 	"lado.reason.verifying": "O LADO está verificando o head do pull request",
 	"lado.reason.checks_pending": "Aguardando as verificações obrigatórias",
 	"lado.reason.checks_failed": "Uma verificação obrigatória falhou",

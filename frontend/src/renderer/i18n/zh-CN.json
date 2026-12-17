@@ -7921,6 +7921,7 @@
 	"lado.task.state.validating": "验证中",
 	"lado.task.state.integrationPending": "待集成",
 	"lado.task.state.integrating": "集成中",
+	"lado.task.slotReleased": "不占用运行名额",
 	"lado.reason.verifying": "LADO 正在验证拉取请求的头提交",
 	"lado.reason.checks_pending": "正在等待必需检查",
 	"lado.reason.checks_failed": "必需检查失败",

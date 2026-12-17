@@ -319,6 +319,8 @@ func TestLadoTaskReadsCarryQueueAndExecution(t *testing.T) {
 	mustQueueLadoPlan(t, s, "lado-approval-6", rev, at)
 	ended := dispatchLadoQueueEntry(t, raw, domain.LadoExecution{SessionID: mustLadoSession(t, s, "mer", true).ID, QueueEntryID: "lado-queue-6", Attempt: 3, StartedAt: at.Add(time.Minute)})
 	ended.SessionTerminated = true
+	// Task reads carry the activity AO keeps for each session.
+	merged.SessionActivity, closed.SessionActivity, ended.SessionActivity = domain.ActivityActive, domain.ActivityActive, domain.ActivityActive
 
 	type facts struct {
 		queue     domain.LadoQueueEntryID
@@ -951,6 +953,7 @@ func TestLinkLadoExecutionAtomically(t *testing.T) {
 		PlanApprovalID: "lado-approval-1", PolicySnapshotID: "lado-snapshot-1", Attempt: 1,
 		PlanBaseSHA: strings.Repeat("c", 40), DispatchBaseSHA: exec.DispatchBaseSHA, BaseCommitsAhead: &ahead,
 		StartedAt: exec.StartedAt, DeadlineAt: exec.DeadlineAt, IntegrationGated: true,
+		SessionActivity: domain.ActivityActive,
 	}
 	dispatched := unleased(entry)
 	dispatched.DispatchedSessionID = session

@@ -105,6 +105,7 @@ type LadoTaskExecutionResponse struct {
 	DeadlineAt         *time.Time                `json:"deadlineAt,omitempty" description:"When LADO stops the run; omitted without a limit."`
 	TimedOut           bool                      `json:"timedOut" description:"LADO stopped the run at its deadline."`
 	SessionEnded       bool                      `json:"sessionEnded" description:"The worker session ended. While it lives, the task cannot be approved again."`
+	SlotReleased       bool                      `json:"slotReleased,omitempty" description:"Omitted when false. The run waits only for a person: its worker reported done and rests while its PR waits for the integration approval or its approved head waits to merge, so it does not take a task slot and the next queued task may start (#190). Its session still runs and takes a worker slot, and its paths still hold back overlapping tasks; it counts again once it works again."`
 	PR                 *LadoExecutionPRResponse  `json:"pr,omitempty" description:"The first PR LADO tracks for the run in merge order, else the newest PR of the worker session; omitted while it has none."`
 	UntrackedPRs       []LadoExecutionPRResponse `json:"untrackedPrs,omitempty" description:"The worker session's other open PRs, newest first, which LADO does not track or verify, such as a second open PR in a repository whose tracked PR is still open; omitted while it has none."`
 	// TrackedPRs and PRRepos are the run's PRs across repositories (#64).
@@ -183,6 +184,7 @@ type LadoExecutionResponse struct {
 	DeadlineAt   *time.Time                    `json:"deadlineAt,omitempty" description:"When LADO stops the run; omitted without a limit."`
 	TimedOutAt   *time.Time                    `json:"timedOutAt,omitempty" description:"When LADO stopped the run at its deadline."`
 	SessionEnded bool                          `json:"sessionEnded"`
+	SlotReleased bool                          `json:"slotReleased,omitempty" description:"Omitted when false. The run waits only for a person: its worker reported done and rests while its PR waits for the integration approval or its approved head waits to merge, so it does not take a task slot and the next queued task may start (#190). Its session still runs and takes a worker slot, and its paths still hold back overlapping tasks; it counts again once it works again."`
 	Role         string                        `json:"role,omitempty" enum:"part,merge,integration" description:"What the worker does in a task split into parts: one part, the merge of one part, or the integration that opens the pull request; omitted for a task's one worker."`
 	PartID       string                        `json:"partId,omitempty" description:"The part a part or merge worker works on."`
 	Branch       string                        `json:"branch,omitempty" description:"The branch LADO started the worker on; omitted when AO named it."`

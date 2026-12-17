@@ -7939,6 +7939,7 @@
 	"lado.task.state.validating": "検証中",
 	"lado.task.state.integrationPending": "統合待ち",
 	"lado.task.state.integrating": "統合中",
+	"lado.task.slotReleased": "実行枠を使っていません",
 	"lado.reason.verifying": "LADO がプルリクエストのヘッドを検証中",
 	"lado.reason.checks_pending": "必須チェックを待機中",
 	"lado.reason.checks_failed": "必須チェックが失敗",

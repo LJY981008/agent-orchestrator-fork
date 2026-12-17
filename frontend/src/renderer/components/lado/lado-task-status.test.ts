@@ -64,6 +64,28 @@ describe("ladoTaskStatus", () => {
 		expect(ladoTaskReason(task("completed"), en, "en")).toBeNull();
 	});
 
+	// A run waiting only for the human's approval or merge leaves its task
+	// slot (#190).
+	it("says a run that waits only for a person does not use a run slot", () => {
+		const released = (base: LadoTask): LadoTask => ({ ...base, execution: { ...base.execution!, slotReleased: true } });
+		expect(ladoTaskReason(released(task("integration_pending")), en, "en")).toBe("Not using a run slot");
+		expect(ladoTaskReason(released(task("integration_pending")), ko, "ko")).toBe("실행 칸을 쓰지 않음");
+		expect(ladoTaskReason(released(task("integrating")), en, "en")).toBe("Not using a run slot");
+		expect(ladoTaskReason(released(task("integrating", "status_not_posted")), en, "en")).toBe(
+			"LADO could not post the integration status yet · Not using a run slot",
+		);
+		// Without it the reason stays as it was.
+		expect(ladoTaskReason(task("integrating", "status_not_posted"), en, "en")).toBe("LADO could not post the integration status yet");
+		expect(ladoTaskReason({ ...task("integration_pending"), execution: { ...task("integration_pending").execution!, slotReleased: false } }, en, "en")).toBeNull();
+		// Only the person's turn shows it.
+		expect(ladoTaskReason(released(task("validating", "checks_pending")), en, "en")).toBe(ladoTaskReason(task("validating", "checks_pending"), en, "en"));
+		for (const locale of APP_LOCALES) {
+			const text = ladoTaskReason(released(task("integration_pending")), createFullAppI18n(locale).t, locale);
+			expect(text, locale).not.toMatch(/^lado\./);
+			expect(text?.length ?? 0, locale).toBeGreaterThan(0);
+		}
+	});
+
 	it("says a moved base, a conflict and its resolve, and calls only an unresolved conflict to attention", () => {
 		const reasons = ["base_overlap", "merge_conflict", "resolving", "conflict_unresolved"] as const;
 		expect(reasons.map((reason) => ladoTaskReason(task("validating", reason), en, "en"))).toEqual([

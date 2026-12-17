@@ -8411,6 +8411,7 @@
 	"lado.task.state.validating": "Проверка",
 	"lado.task.state.integrationPending": "Ожидает интеграции",
 	"lado.task.state.integrating": "Интеграция",
+	"lado.task.slotReleased": "Не занимает слот выполнения",
 	"lado.reason.verifying": "LADO проверяет head pull request",
 	"lado.reason.checks_pending": "Ожидание обязательных проверок",
 	"lado.reason.checks_failed": "Обязательная проверка не пройдена",

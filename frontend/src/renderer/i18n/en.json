@@ -7919,6 +7919,7 @@
 	"lado.task.state.validating": "Validating",
 	"lado.task.state.integrationPending": "Integration pending",
 	"lado.task.state.integrating": "Integrating",
+	"lado.task.slotReleased": "Not using a run slot",
 	"lado.reason.verifying": "LADO is verifying the pull request's head",
 	"lado.reason.checks_pending": "Waiting for required checks",
 	"lado.reason.checks_failed": "A required check failed",

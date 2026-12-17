@@ -321,6 +321,29 @@ func (e LadoExecution) State() (LadoTaskState, string) {
 	return e.taskState()
 }
 
+// ReleasesSlot reports whether the execution waits only for a person, so
+// that its task leaves the task slots (#190, docs/LJY-PRD/TDD.md §5.3): a
+// single or integration worker whose session lives, whose newest report is
+// done and which rests (idle or waiting for input), while its PR waits for
+// the integration approval or its approved head waits to merge. A PR that
+// conflicts, overlaps the base, is resolved, still verifies or misses a
+// repository keeps the task Validating, and so its slot. Once the worker
+// works again, or a new head verifies, the slot counts again: nothing of it
+// is stored.
+func (e LadoExecution) ReleasesSlot() bool {
+	if e.Role != LadoRoleSingle && e.Role != LadoRoleIntegration {
+		return false
+	}
+	if e.SessionTerminated || !e.WorkerDone {
+		return false
+	}
+	if e.SessionActivity != ActivityIdle && e.SessionActivity != ActivityWaitingInput {
+		return false
+	}
+	state, _ := e.State()
+	return state == LadoTaskIntegrationPending || state == LadoTaskIntegrating
+}
+
 // taskState is the state an execution gives its task. An execution with at
 // most one tracked PR and at most one expected repository gets its PR's state
 // (prState). One with more gathers its tracked PRs' states (#64), in merge

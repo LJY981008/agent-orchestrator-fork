@@ -267,6 +267,10 @@ type fakeStore struct {
 	liveTasks    []domain.LadoLiveRunTask
 	extraWorkers int
 	overlapOff   bool
+	// runs are other tasks' live runs with their execution: each takes a
+	// worker slot, and its task a task slot unless the execution releases
+	// it (#190).
+	runs []fakeRun
 	// alerts are the alerts raised, once each.
 	alerts []domain.LadoAlert
 	// ensures are the requests of every EnsureLadoMigrations call;
@@ -281,6 +285,12 @@ type fakeStore struct {
 	// queuedOverlaps are the earlier queued entries whose paths may hold an
 	// entry back.
 	queuedOverlaps []domain.LadoLiveRunTask
+}
+
+// fakeRun is a task that runs and the execution its session runs.
+type fakeRun struct {
+	task domain.LadoLiveRunTask
+	exec domain.LadoExecution
 }
 
 func (f *fakeStore) LadoPlanApprovalWaits(_ context.Context, id domain.LadoPlanApprovalID) ([]domain.LadoTaskID, error) {
@@ -479,7 +489,8 @@ func (f *fakeStore) LadoProjectMaxConcurrent(_ context.Context, project domain.P
 }
 
 // LadoRunLoad counts what the store does: each running execution of the
-// fake is its own task and worker, and so is each live lease.
+// fake is its own task and worker, and so is each live lease. A run whose
+// execution waits only for a person leaves its task slot (#190).
 func (f *fakeStore) LadoRunLoad(_ context.Context, now time.Time) (domain.LadoRunLoad, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -500,14 +511,22 @@ func (f *fakeStore) LadoRunLoad(_ context.Context, now time.Time) (domain.LadoRu
 	}
 	load.Tasks = append(load.Tasks, f.liveTasks...)
 	load.Workers += f.extraWorkers
+	for _, run := range f.runs {
+		load.Workers++
+		if run.exec.ReleasesSlot() {
+			load.Released = append(load.Released, run.task)
+		} else {
+			load.Tasks = append(load.Tasks, run.task)
+		}
+	}
 	return load, nil
 }
 
 // LadoOverlapHolders holds the paths of what runs, as the real store does
-// for runs that are not settled.
+// for runs that are not settled, whether or not they left their task slot.
 func (f *fakeStore) LadoOverlapHolders(ctx context.Context, now time.Time) ([]domain.LadoLiveRunTask, error) {
 	load, err := f.LadoRunLoad(ctx, now)
-	return load.Tasks, err
+	return append(load.Tasks, load.Released...), err
 }
 
 func (f *fakeStore) ListLadoQueuedOverlapCandidates(context.Context, domain.LadoQueueEntryID) ([]domain.LadoLiveRunTask, error) {

@@ -14156,6 +14156,8 @@ export interface components {
             sessionId: string;
             /** @description The model the worker session resolved to when it started, as AO records it; omitted when AO picked the agent's default or no longer has the session. */
             sessionModel?: string;
+            /** @description Omitted when false. The run waits only for a person: its worker reported done and rests while its PR waits for the integration approval or its approved head waits to merge, so it does not take a task slot and the next queued task may start (#190). Its session still runs and takes a worker slot, and its paths still hold back overlapping tasks; it counts again once it works again. */
+            slotReleased?: boolean;
             snapshot: components["schemas"]["LadoExecutionSnapshotResponse"];
             /** Format: date-time */
             startedAt: string;
@@ -16811,6 +16813,8 @@ export interface components {
             sessionId: string;
             /** @description The model the worker session resolved to when it started, as AO records it; omitted when AO picked the agent's default or no longer has the session. */
             sessionModel?: string;
+            /** @description Omitted when false. The run waits only for a person: its worker reported done and rests while its PR waits for the integration approval or its approved head waits to merge, so it does not take a task slot and the next queued task may start (#190). Its session still runs and takes a worker slot, and its paths still hold back overlapping tasks; it counts again once it works again. */
+            slotReleased?: boolean;
             /** Format: date-time */
             startedAt: string;
             /** @description LADO stopped the run at its deadline. */

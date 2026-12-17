@@ -119,8 +119,11 @@ func TestLadoApprovalRevokedAfterTheMergeCountsForTheMergedHead(t *testing.T) {
 		if got == nil {
 			t.Fatalf("%s: ListLadoExecutionsToVerify left out %s", c.name, c.exec.SessionID)
 		}
-		if !reflect.DeepEqual(*got, c.exec) {
-			t.Fatalf("%s: listed execution = %+v, want %+v", c.name, *got, c.exec)
+		// The verify list does not read session activity, which it does not use.
+		listedWant := c.exec
+		listedWant.SessionActivity = ""
+		if !reflect.DeepEqual(*got, listedWant) {
+			t.Fatalf("%s: listed execution = %+v, want %+v", c.name, *got, listedWant)
 		}
 		task, ok, err := s.LadoTask(ctx, c.task)
 		if err != nil || !ok {

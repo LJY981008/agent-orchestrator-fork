@@ -299,6 +299,9 @@ type LadoExecution struct {
 	PRReposFirm bool
 	// WorkerDone says the newest report of the execution's session is done.
 	WorkerDone bool
+	// SessionActivity is the activity AO last recorded for the execution's
+	// session: whether its worker works or rests (ReleasesSlot, #190).
+	SessionActivity ActivityState
 	// ReportedPRs are the PRs the execution's worker reported it created
 	// (`ao report --pr-created`) that its session does not have (#71): not
 	// one of the session's PRs, and in a repository where the session has no

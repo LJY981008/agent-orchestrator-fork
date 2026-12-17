@@ -394,7 +394,9 @@ func (s *Store) LinkLadoPartExecution(ctx context.Context, request string, exec 
 
 // LadoRunLoad reads what runs at now: the tasks with a live execution, an
 // active lease or a running parts run, and how many LADO workers run or are
-// starting.
+// starting. A task whose every live execution waits only for a person goes
+// to Released instead of Tasks (#190); it is decided again on every read, so
+// it counts again once its worker works.
 func (s *Store) LadoRunLoad(ctx context.Context, now time.Time) (domain.LadoRunLoad, error) {
 	// Workers first: a link between the two reads moves a start into a
 	// session, which then counts twice rather than not at all.
@@ -406,16 +408,62 @@ func (s *Store) LadoRunLoad(ctx context.Context, now time.Time) (domain.LadoRunL
 	if err != nil {
 		return domain.LadoRunLoad{}, fmt.Errorf("list running LADO tasks: %w", err)
 	}
+	released, err := s.ladoSlotReleasedTasks(ctx, now)
+	if err != nil {
+		return domain.LadoRunLoad{}, err
+	}
 	load := domain.LadoRunLoad{Workers: int(workers), Tasks: make([]domain.LadoLiveRunTask, 0, len(rows))}
 	for _, row := range rows {
-		load.Tasks = append(load.Tasks, domain.LadoLiveRunTask{
+		task := domain.LadoLiveRunTask{
 			TaskID:         domain.LadoTaskID(row.TaskID),
 			ProjectID:      domain.ProjectID(row.ProjectID),
 			IssueRef:       domain.IssueID(row.IssueRef),
 			PlanRevisionID: domain.LadoPlanRevisionID(row.PlanRevisionID),
-		})
+		}
+		if released[task.TaskID] {
+			load.Released = append(load.Released, task)
+			continue
+		}
+		load.Tasks = append(load.Tasks, task)
 	}
 	return load, nil
+}
+
+// ladoSlotReleasedTasks returns the tasks that leave their task slot at now
+// (#190): those whose every live execution waits only for a person
+// (LadoExecution.ReleasesSlot). The query keeps to resting single and
+// integration workers of tasks without an active lease or a parts run before
+// dispatch, so the facts are read for those few executions only.
+func (s *Store) ladoSlotReleasedTasks(ctx context.Context, now time.Time) (map[domain.LadoTaskID]bool, error) {
+	rows, err := s.qr.ListLadoSlotReleaseCandidates(ctx, ladoNullTime(now))
+	if err != nil {
+		return nil, fmt.Errorf("list LADO slot release candidates: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	executions := make([]domain.LadoExecution, 0, len(rows))
+	for _, row := range rows {
+		exec := ladoExecutionFromGen(row.LadoExecution)
+		exec.SessionTerminated = row.SessionTerminated
+		executions = append(executions, exec)
+	}
+	if err := s.fillLadoExecutionFacts(ctx, executions); err != nil {
+		return nil, err
+	}
+	released := map[domain.LadoTaskID]bool{}
+	held := map[domain.LadoTaskID]bool{}
+	for _, exec := range executions {
+		if exec.ReleasesSlot() {
+			released[exec.TaskID] = true
+		} else {
+			held[exec.TaskID] = true
+		}
+	}
+	for task := range held {
+		delete(released, task)
+	}
+	return released, nil
 }
 
 // LadoExecutionsForEntry returns an entry's executions of every role, oldest

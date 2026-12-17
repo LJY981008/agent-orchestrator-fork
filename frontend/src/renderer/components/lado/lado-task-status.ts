@@ -204,7 +204,9 @@ export function ladoTaskStatus(task: LadoTask, t: TFunction): { label: string; t
  * starts it, why a task needs the human again or failed, what LADO's
  * verification of its pull request waits for or found, why an approved head
  * has no status yet, that a running worker reported a pull request its
- * session does not track, or that its work merged without approval. While a new
+ * session does not track, that a run waiting only for the human's integration
+ * approval or merge left its task slot (#190), or that its work merged
+ * without approval. While a new
  * plan is on its way, why its plan worker waits or what it does instead, and
  * for a task without a plan, why its plan worker failed. Null when the status
  * line says it all.
@@ -252,8 +254,16 @@ export function ladoTaskReason(task: LadoTask, t: TFunction, locale: string): st
 			return parts.length > 0 ? parts.join(" · ") : null;
 		}
 		case "validating":
-		case "integrating":
 			return reason ? ladoReasonText(t, reason) : null;
+		case "integration_pending":
+		case "integrating": {
+			// A run waiting only for the human does not take a task slot (#190),
+			// so a queued task may start while it waits.
+			const parts: string[] = [];
+			if (task.state === "integrating" && reason) parts.push(ladoReasonText(t, reason));
+			if (task.execution?.slotReleased) parts.push(t("lado.task.slotReleased"));
+			return parts.length > 0 ? parts.join(" · ") : null;
+		}
 		case "completed":
 			return reason === "merged_without_approval" ? ladoReasonText(t, reason) : null;
 		default:

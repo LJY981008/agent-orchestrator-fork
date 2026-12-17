@@ -526,3 +526,26 @@ func TestParseLadoPlanKeepsSizeOutOfProblems(t *testing.T) {
 		t.Fatalf("backend warnings = %+v", w)
 	}
 }
+
+// TestLadoRunLoadCountsTasksOnly pins that a task that left its slot (#190)
+// counts in no task slot while its workers still count.
+func TestLadoRunLoadCountsTasksOnly(t *testing.T) {
+	load := domain.LadoRunLoad{
+		Tasks: []domain.LadoLiveRunTask{
+			{TaskID: "a", ProjectID: "p"},
+			{TaskID: "a", ProjectID: "p"},
+			{TaskID: "b", ProjectID: "q"},
+		},
+		Released: []domain.LadoLiveRunTask{{TaskID: "c", ProjectID: "p"}},
+		Workers:  4,
+	}
+	if got := load.TaskCount(); got != 2 {
+		t.Fatalf("TaskCount() = %d, want 2", got)
+	}
+	if got := load.TasksByProject(); got["p"] != 1 || got["q"] != 1 {
+		t.Fatalf("TasksByProject() = %v, want p:1 q:1", got)
+	}
+	if !load.Runs("a") || load.Runs("c") {
+		t.Fatalf("Runs(a) = %v, Runs(c) = %v, want true, false", load.Runs("a"), load.Runs("c"))
+	}
+}

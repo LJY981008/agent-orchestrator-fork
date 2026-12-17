@@ -648,3 +648,74 @@ func TestLadoAPI_QueueRoutesWithoutAServiceAnswerNotImplemented(t *testing.T) {
 		}
 	}
 }
+
+// #190: a run whose worker reported done and rests while its verified PR
+// waits for the integration approval says it left its task slot, in the task
+// list and in the execution view; otherwise both leave slotReleased out.
+func TestLadoAPI_SlotReleasedWhileTheRunWaitsForAPerson(t *testing.T) {
+	ctx := context.Background()
+	store := sqlitetest.MustOpen(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	seed := seedLadoQueued(t, store, "mer", 1, now.Add(-time.Hour))
+	worker := runLado(t, store, "mer", seed, now.Add(-30*time.Minute), domain.LadoExecution{})
+	prURL := writeLadoHeadPR(t, store, worker, 7, ladoVerifyHead, now.Add(-time.Minute))
+	if _, err := store.UpsertLadoVerification(ctx, ladoVerifyRecord(t, worker, prURL, ladoVerifyHead, now.Add(-5*time.Minute))); err != nil {
+		t.Fatalf("store the head's record: %v", err)
+	}
+	setActivity := func(state domain.ActivityState) {
+		t.Helper()
+		rec, ok, err := store.GetSession(ctx, worker)
+		if err != nil || !ok {
+			t.Fatalf("GetSession = (%v, %v)", ok, err)
+		}
+		rec.Activity = domain.Activity{State: state, LastActivityAt: now}
+		if err := store.UpdateSession(ctx, rec); err != nil {
+			t.Fatalf("UpdateSession: %v", err)
+		}
+	}
+	srv := newLadoTestServer(t, httpd.APIDeps{
+		LadoQueue: ladoqueue.New(ladoqueue.Deps{Store: store}),
+		LadoTasks: ladotask.New(ladotask.Deps{Store: store, Projects: store}),
+	})
+	check := func(step string, want bool) {
+		t.Helper()
+		body, status, _ := doRequest(t, srv, "GET", "/api/v1/lado/tasks?projectId=mer", "")
+		if status != http.StatusOK {
+			t.Fatalf("%s: tasks status = %d, body %s", step, status, body)
+		}
+		if strings.Contains(string(body), `"slotReleased":false`) {
+			t.Fatalf("%s: tasks body %s sends slotReleased false", step, body)
+		}
+		tasks := decodeLadoJSON[controllers.LadoTaskListResponse](t, body).Tasks
+		if len(tasks) != 1 || tasks[0].Execution == nil || tasks[0].State != "integration_pending" || tasks[0].Execution.SlotReleased != want {
+			t.Fatalf("%s: tasks = %+v, want lado-task-1 integration_pending with slotReleased %v", step, tasks, want)
+		}
+		body, status, _ = doRequest(t, srv, "GET", "/api/v1/lado/executions/"+string(worker), "")
+		if status != http.StatusOK {
+			t.Fatalf("%s: execution status = %d, body %s", step, status, body)
+		}
+		if strings.Contains(string(body), `"slotReleased":false`) {
+			t.Fatalf("%s: execution body %s sends slotReleased false", step, body)
+		}
+		if got := decodeLadoJSON[controllers.LadoExecutionResponse](t, body); got.State != "integration_pending" || got.SlotReleased != want {
+			t.Fatalf("%s: execution state %q slotReleased %v, want integration_pending and %v", step, got.State, got.SlotReleased, want)
+		}
+	}
+
+	// The worker has not reported done.
+	setActivity(domain.ActivityIdle)
+	check("not done", false)
+
+	if _, err := store.CreateReport(ctx, domain.ReportRecord{
+		ID: "report-1", SessionID: worker, ProjectID: "mer", State: domain.ReportDone, Note: "done",
+		CreatedAt: now, AvailableAt: now, SettlementDeadline: now.Add(time.Hour), DeliveryState: domain.ReportPending, RepeatCount: 1,
+	}); err != nil {
+		t.Fatalf("CreateReport: %v", err)
+	}
+	check("done and idle", true)
+	setActivity(domain.ActivityWaitingInput)
+	check("done and waiting for input", true)
+	// A review comment wakes the worker: the run takes its slot again.
+	setActivity(domain.ActivityActive)
+	check("working again", false)
+}
