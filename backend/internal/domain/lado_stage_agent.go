@@ -6,8 +6,12 @@ package domain
 // them, with the values LADO used before the setting existed, into what each
 // stage spawns with. Part reviews (#106) add two stages: the part reviewer,
 // which LADO spawns on the execution's harness, and the boundary review, AO's
-// review of the integration PR, which runs the project's reviewer harness. The plan worker, the policy snapshot and the settings
-// service all read that one function, so they agree on the order.
+// review of the integration PR, which runs the project's reviewer harness.
+// The knowledge gardener (#188) is a stage of its own: it runs the plan
+// workers' harness, inherits the plan stage, and belongs to no task, so no
+// policy snapshot holds it. The plan worker, the policy snapshot, the
+// gardener and the settings service all read that one function, so they
+// agree on the order.
 
 import (
 	"slices"
@@ -37,26 +41,31 @@ const (
 	// execution's done against its plan's conditions (#122). It runs the
 	// plan workers' harness and inherits the critic.
 	LadoStageCompletion LadoStage = "completion"
+	// LadoStageGarden is the project's knowledge gardener (#188). It belongs
+	// to no task: it runs the plan workers' harness and inherits the plan
+	// stage.
+	LadoStageGarden LadoStage = "garden"
 )
 
 // LadoStages lists every stage in order. LadoStagePartReview and
 // LadoStageBoundaryReview are declared with the part reviews
 // (lado_part_review.go).
 var LadoStages = []LadoStage{LadoStagePlan, LadoStageCritic, LadoStageExecution, LadoStagePartReview,
-	LadoStageIntegration, LadoStageBoundaryReview, LadoStageResolve, LadoStageCompletion}
+	LadoStageIntegration, LadoStageBoundaryReview, LadoStageResolve, LadoStageCompletion, LadoStageGarden}
 
 // Valid reports whether s is one of LadoStages.
 func (s LadoStage) Valid() bool { return slices.Contains(LadoStages, s) }
 
 // Parent is the stage whose final value s inherits when no setting names s:
-// the plan stage for the critic, the critic for the completion judge, the
+// the plan stage for the critic and the gardener, the critic for the
+// completion judge, the
 // execution stage for the part review, integration and resolve. The plan and
 // execution stages have none and return "", and so has the boundary review:
 // without a setting AO's reviewer picks its own model, as before the stage
 // existed.
 func (s LadoStage) Parent() LadoStage {
 	switch s {
-	case LadoStageCritic:
+	case LadoStageCritic, LadoStageGarden:
 		return LadoStagePlan
 	case LadoStageCompletion:
 		return LadoStageCritic
@@ -203,7 +212,8 @@ const (
 	LadoStageFromProject LadoStageSource = "project"
 	// LadoStageFromGlobal is the global setting for the stage.
 	LadoStageFromGlobal LadoStageSource = "global"
-	// LadoStageFromPlanStage is the plan stage's final value (the critic).
+	// LadoStageFromPlanStage is the plan stage's final value (the critic and
+	// the gardener).
 	LadoStageFromPlanStage LadoStageSource = "plan_stage"
 	// LadoStageFromExecutionStage is the execution stage's final value
 	// (part review, integration and resolve).
@@ -256,7 +266,7 @@ type LadoStageResolved struct {
 
 // LadoStageResolution is every stage's final value. It is comparable.
 type LadoStageResolution struct {
-	Plan, Critic, Execution, PartReview, Integration, BoundaryReview, Resolve, Completion LadoStageResolved
+	Plan, Critic, Execution, PartReview, Integration, BoundaryReview, Resolve, Completion, Garden LadoStageResolved
 }
 
 // Stage returns the stage's final value, the zero value for an unknown stage.
@@ -278,6 +288,8 @@ func (r LadoStageResolution) Stage(stage LadoStage) LadoStageResolved {
 		return r.Resolve
 	case LadoStageCompletion:
 		return r.Completion
+	case LadoStageGarden:
+		return r.Garden
 	default:
 		return LadoStageResolved{}
 	}
@@ -287,9 +299,8 @@ func (r LadoStageResolution) Stage(stage LadoStage) LadoStageResolved {
 type LadoStageInput struct {
 	// Project and Global are the two scopes' settings; either may be nil.
 	Project, Global LadoStageAgents
-	// PlanHarness is the harness plan, critic and completion judge workers
-	// run (the
-	// orchestrator's, else the worker's). PlanModel and PlanEffort are the
+	// PlanHarness is the harness plan, critic, completion judge and gardener
+	// workers run (the orchestrator's, else the worker's). PlanModel and PlanEffort are the
 	// value they ran with before the setting existed: the orchestrator's
 	// merged model and effort.
 	PlanHarness           AgentHarness
@@ -315,7 +326,8 @@ type LadoStageInput struct {
 // project's setting, else the global one (LadoStageSetting), else its
 // parent stage's final value; the plan stage ends at the orchestrator's
 // value, the execution stage at the worker's. The completion judge runs the
-// plan harness and inherits the critic. The execution stage takes the
+// plan harness and inherits the critic; the gardener runs the plan harness
+// and inherits the plan stage. The execution stage takes the
 // task's own model before any setting. The boundary review has no parent:
 // without a setting for ReviewerHarness it gets no model or effort, with
 // LadoStageFromReviewer, so AO's reviewer runs as it did before. With both
@@ -332,6 +344,7 @@ func ResolveLadoStageAgents(in LadoStageInput) LadoStageResolution {
 		Harness: in.PlanHarness, Model: in.PlanModel, Effort: in.PlanEffort, Source: LadoStageFromOrchestrator})
 	r.Critic = ladoStageValue(LadoStageCritic, in.PlanHarness, in, inheritLadoStage(r.Plan, LadoStageFromPlanStage))
 	r.Completion = ladoStageValue(LadoStageCompletion, in.PlanHarness, in, inheritLadoStage(r.Critic, LadoStageFromCriticStage))
+	r.Garden = ladoStageValue(LadoStageGarden, in.PlanHarness, in, inheritLadoStage(r.Plan, LadoStageFromPlanStage))
 	execution := LadoStageResolved{Harness: in.ExecutionHarness, Model: in.ExecutionModel, Effort: in.ExecutionEffort,
 		Source: LadoStageFromWorker}
 	if in.TaskModel {

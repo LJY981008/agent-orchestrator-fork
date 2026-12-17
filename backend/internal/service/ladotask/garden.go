@@ -8,12 +8,15 @@ package ladotask
 // and starts the run's read-only gardener session: one in the whole daemon
 // at a time, held like a plan worker by memory, an account at its limit or
 // an agent that cannot start, but without a task's alert. The session runs
-// the plan stage's agent, model and effort (#103). LADO then watches it: a
+// the plan workers' agent with the garden stage's model and effort (#103,
+// #188), which inherit the plan stage's. LADO then watches it: a
 // run that ran past gardenRunTimeout, whose session ended or whose turn
 // ended twice around a reminder without a report fails, and the session of
 // a run that ended stops. What a session changed before its run failed
 // stays. Every step works from the runs the knowledge folder records, so
-// after a restart LADO goes on with the runs it finds there.
+// after a restart LADO goes on with the runs it finds there. A trigger a run
+// left unresolved is held (#188); once a minute LADO reads each project's
+// holds and tells the project's orchestrator of each new one.
 
 import (
 	"cmp"
@@ -38,6 +41,8 @@ const (
 	gardenAttempts = 2
 	// gardenRunTimeout is how long a gardener session may run.
 	gardenRunTimeout = 60 * time.Minute
+	// gardenHoldInterval is how often LADO reads one project's holds.
+	gardenHoldInterval = time.Minute
 )
 
 // Why a run waits for its session, beside the plan workers' reasons
@@ -57,8 +62,8 @@ const (
 	GardenFailedEndedNoReport    = "ended_without_report"
 	GardenFailedNoReport         = "no_report"
 	// GardenFailedEmptyWorklist: the work list emptied between the request
-	// and the start, so no session started.
-	GardenFailedEmptyWorklist = "empty_worklist"
+	// and the start, so no session started. The run ends as nothing_to_do.
+	GardenFailedEmptyWorklist = ladoknowledge.GardenFailureEmptyWorklist
 	// GardenFailedModeOff: the project left LADO mode before the run's
 	// session started.
 	GardenFailedModeOff = "lado_mode_off"
@@ -76,6 +81,13 @@ type Gardens interface {
 	FailGardenRun(ctx context.Context, projectID domain.ProjectID, runID, code, detail string) error
 	ActiveGardenRuns(ctx context.Context) ([]ladoknowledge.ActiveGardenRun, error)
 	Garden(ctx context.Context, projectID domain.ProjectID) (ladoknowledge.GardenView, error)
+	GardenHolds(ctx context.Context, projectID domain.ProjectID) ([]ladoknowledge.GardenHold, error)
+}
+
+// gardenNotices is the daemon's store as the loop tells an orchestrator of
+// a hold. With a Store that does not implement it, LADO tells no one.
+type gardenNotices interface {
+	AddLadoOrchestratorNotice(ctx context.Context, n domain.LadoOrchestratorNotice) (bool, error)
 }
 
 // GardenProjects lists the active projects the loop asks. The daemon's store,
@@ -104,18 +116,26 @@ type gardenLoop struct {
 	sessions map[string]gardenSession
 	// reminded is when LADO reminded each run's session to report.
 	reminded map[string]time.Time
+	// holdsRead is when LADO last read each project's holds.
+	holdsRead map[domain.ProjectID]time.Time
+	// noticed are the notice keys of the holds LADO told each project's
+	// orchestrator of. After a restart the notice's key keeps a second
+	// notice out.
+	noticed map[domain.ProjectID]map[string]bool
 }
 
 // DriveKnowledgeGardens takes one step of the knowledge gardener: it stops
 // the sessions of runs that ended, watches the running session, starts a
 // requested run's session while none runs, and asks the projects not asked
 // within gardenDueInterval whether they need a run while no run is active.
+// Whatever the pass does, it ends telling the orchestrators of new holds.
 func (s *Service) DriveKnowledgeGardens(ctx context.Context) {
 	if s.deps.Gardens == nil || s.deps.PlanSessions == nil {
 		return
 	}
 	s.gardenMu.Lock()
 	defer s.gardenMu.Unlock()
+	defer s.noticeGardenHolds(ctx)
 	s.seedGardens(ctx)
 	runs, err := s.deps.Gardens.ActiveGardenRuns(ctx)
 	if err != nil {
@@ -253,6 +273,85 @@ func (s *Service) requestDueGarden(ctx context.Context) bool {
 	return false
 }
 
+// noticeGardenHolds reads the holds of each project not read within
+// gardenHoldInterval, whether or not it is due or has a run, and tells the
+// orchestrator of a project in LADO mode of each hold it was not told of:
+// one notice per hold, keyed by the project, trigger and run. A notice LADO
+// could not add is tried again on the next read.
+func (s *Service) noticeGardenHolds(ctx context.Context) {
+	notices, ok := s.deps.Store.(gardenNotices)
+	if !ok || ctx.Err() != nil {
+		return
+	}
+	projects, ok := s.gardenProjects(ctx)
+	if !ok {
+		return
+	}
+	now := s.deps.Clock().UTC()
+	if s.garden.holdsRead == nil {
+		s.garden.holdsRead = map[domain.ProjectID]time.Time{}
+		s.garden.noticed = map[domain.ProjectID]map[string]bool{}
+	}
+	var lang domain.LadoResponseLanguage
+	langRead := false
+	for _, p := range projects {
+		if ctx.Err() != nil {
+			return
+		}
+		id := domain.ProjectID(p.ID)
+		if last, ok := s.garden.holdsRead[id]; ok && now.Sub(last) < gardenHoldInterval {
+			continue
+		}
+		s.garden.holdsRead[id] = now
+		holds, err := s.deps.Gardens.GardenHolds(ctx, id)
+		if err != nil {
+			s.deps.Log.Debug("LADO could not read a project's knowledge gardener holds", "project", id, "err", err)
+			continue
+		}
+		// Keep only the keys of the holds there are, so the memory stays as
+		// small as the holds.
+		told := map[string]bool{}
+		var fresh []ladoknowledge.GardenHold
+		for _, h := range holds {
+			key := gardenHoldNoticeKey(id, h)
+			if s.garden.noticed[id][key] {
+				told[key] = true
+				continue
+			}
+			fresh = append(fresh, h)
+		}
+		if len(fresh) > 0 && s.ladoMode(ctx, id) {
+			if !langRead {
+				if s.deps.Language != nil {
+					lang = s.deps.Language.ResponseLanguage(ctx)
+				}
+				langRead = true
+			}
+			for _, h := range fresh {
+				key := gardenHoldNoticeKey(id, h)
+				if _, err := notices.AddLadoOrchestratorNotice(context.WithoutCancel(ctx), domain.LadoOrchestratorNotice{
+					ProjectID: id, Key: key, Text: domain.LadoNoticeGardenHeldIn(lang, h.Trigger, h.Reason, h.Until),
+					OccurredAt: h.Since, CreatedAt: now,
+				}); err != nil {
+					s.deps.Log.Warn("LADO could not tell the orchestrator of a knowledge gardener hold", "project", id, "key", key, "err", err)
+					continue
+				}
+				told[key] = true
+			}
+		}
+		if len(told) == 0 {
+			delete(s.garden.noticed, id)
+		} else {
+			s.garden.noticed[id] = told
+		}
+	}
+}
+
+// gardenHoldNoticeKey is a hold's notice key.
+func gardenHoldNoticeKey(project domain.ProjectID, h ladoknowledge.GardenHold) string {
+	return fmt.Sprintf("garden_held:%s:%s:%s", project, h.Trigger, h.RunID)
+}
+
 // setGardenWaiting records why a run waits, when it changed.
 func (s *Service) setGardenWaiting(ctx context.Context, r ladoknowledge.ActiveGardenRun, reason string) {
 	if r.Run.WaitingReason == reason {
@@ -274,7 +373,7 @@ func (s *Service) startGardener(ctx context.Context, r ladoknowledge.ActiveGarde
 		id := domain.LadoGardenerClientRequestID(project, run.ID, run.Attempts)
 		rec, found, err := s.deps.PlanSessions.SessionByClientRequest(ctx, id)
 		if err == nil && found && rec.ClientRequestCommitted && rec.ClientRequestHash == domain.LadoGardenerHash(id) {
-			worker, _ := s.projectAgent(ctx, project, domain.LadoStagePlan)
+			worker, _ := s.projectAgent(ctx, project, domain.LadoStageGarden)
 			return s.recordGardener(ctx, r, rec.ID, worker)
 		}
 	}
@@ -299,7 +398,7 @@ func (s *Service) startGardener(ctx context.Context, r ladoknowledge.ActiveGarde
 		s.setGardenWaiting(ctx, r, waiting)
 		return false
 	}
-	worker, err := s.projectAgent(ctx, project, domain.LadoStagePlan)
+	worker, err := s.projectAgent(ctx, project, domain.LadoStageGarden)
 	var stageErr planStageReadError
 	switch {
 	case errors.As(err, &stageErr):

@@ -402,7 +402,7 @@ func (s *Service) project(ctx context.Context, projectID domain.ProjectID) (doma
 // the execution's harness; the boundary review is AO's review, which runs
 // the project's reviewer (domain.LadoBoundaryReviewHarness). The completion
 // judge (#122) is a read-only session like a critic and runs the plan
-// harness.
+// harness, and so does the knowledge gardener (#188).
 func stageHarnesses(cfg domain.ProjectConfig) map[domain.LadoStage]domain.AgentHarness {
 	plan := cmp.Or(cfg.Orchestrator.Harness, cfg.Worker.Harness)
 	execution := cfg.Worker.Harness
@@ -415,6 +415,7 @@ func stageHarnesses(cfg domain.ProjectConfig) map[domain.LadoStage]domain.AgentH
 		domain.LadoStageBoundaryReview: domain.LadoBoundaryReviewHarness(cfg),
 		domain.LadoStageResolve:        execution,
 		domain.LadoStageCompletion:     plan,
+		domain.LadoStageGarden:         plan,
 	}
 }
 

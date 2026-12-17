@@ -26,7 +26,9 @@ var ladoPartReviewColumns = []string{
 // checks and spawn request index, and adds verdict_seen_at to
 // lado_execution_reviews. Its down migration drops the new stages' rows,
 // rebuilds the six-stage table of 0034 with the old rows, drops
-// lado_part_reviews and verdict_seen_at; going up again works.
+// lado_part_reviews and verdict_seen_at; going up again works. The same
+// test then takes the gardener stage migration (#188) up and down over rows
+// of every stage before it.
 func TestLadoMigratePartReviews(t *testing.T) {
 	ctx := context.Background()
 	version := ladoMigrationVersion(t, "lado_part_reviews")
@@ -209,4 +211,66 @@ func TestLadoMigratePartReviews(t *testing.T) {
 		t.Errorf("execution reviews without a seen verdict after going up again = %d, want 1", got)
 	}
 	mustExec(t, db, review("r-1", "a", 1, 1, "starting", "lado:part-review/r-1", ""))
+
+	// The gardener stage migration (#188) rebuilds the table of 0035 with
+	// the stage garden. It keeps the rows of the stages before it, the new
+	// stages of 0035 among them; its down migration drops only the garden
+	// rows and brings back the eight-stage check.
+	garden := ladoMigrationVersion(t, "lado_garden_stage")
+	if garden <= version {
+		t.Fatalf("garden stage migration %d comes before %d", garden, version)
+	}
+	if _, err := provider.DownTo(ctx, garden-1); err != nil {
+		t.Fatalf("down to %d: %v", garden-1, err)
+	}
+	for _, stage := range []string{"part_review", "boundary_review"} {
+		mustExec(t, db, `INSERT INTO lado_stage_agents (project_id, stage, harness, model, effort, updated_at)
+			VALUES ('p', ?, 'claude-code', 'opus-'||?, 'high', '2026-12-15 09:00:00+00:00')`, stage, stage)
+	}
+	if _, err := db.Exec(`INSERT INTO lado_stage_agents (project_id, stage, harness, model, updated_at)
+		VALUES ('p', 'garden', 'claude-code', 'sonnet', CURRENT_TIMESTAMP)`); err == nil {
+		t.Fatal("the eight-stage table accepted garden")
+	}
+	eight := stageRows()
+	if len(eight) != len(oldStages)+2 {
+		t.Fatalf("stage rows before the garden migration = %+v", eight)
+	}
+	if _, err := provider.UpTo(ctx, garden); err != nil {
+		t.Fatalf("up to %d: %v", garden, err)
+	}
+	if after := stageRows(); !slices.Equal(after, eight) {
+		t.Fatalf("stage rows after the garden migration = %+v\nwant %+v", after, eight)
+	}
+	if got := tableColumns(t, db, "lado_stage_agents"); !slices.Equal(got, ladoStageAgentColumns) {
+		t.Fatalf("lado_stage_agents columns after the garden migration = %v", got)
+	}
+	mustExec(t, db, `INSERT INTO lado_stage_agents (project_id, stage, harness, model, updated_at)
+		VALUES ('p', 'garden', 'claude-code', 'sonnet', CURRENT_TIMESTAMP)`)
+	mustExec(t, db, `INSERT INTO lado_stage_agents (project_id, stage, harness, model, updated_at)
+		VALUES ('', 'garden', 'codex', 'gpt-5', CURRENT_TIMESTAMP)`)
+	for name, query := range map[string]string{
+		"a second garden":  `INSERT INTO lado_stage_agents (project_id, stage, harness, model, updated_at) VALUES ('p', 'garden', 'codex', 'gpt-5', CURRENT_TIMESTAMP)`,
+		"an unknown stage": `INSERT INTO lado_stage_agents (project_id, stage, harness, model, updated_at) VALUES ('p', 'gardener', 'codex', 'gpt-5', CURRENT_TIMESTAMP)`,
+		"an empty model":   `INSERT INTO lado_stage_agents (project_id, stage, harness, model, updated_at) VALUES ('q', 'garden', 'codex', '', CURRENT_TIMESTAMP)`,
+	} {
+		if _, err := db.Exec(query); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if _, err := provider.DownTo(ctx, garden-1); err != nil {
+		t.Fatalf("down to %d with garden rows: %v", garden-1, err)
+	}
+	if after := stageRows(); !slices.Equal(after, eight) {
+		t.Fatalf("stage rows after the garden down migration = %+v\nwant %+v", after, eight)
+	}
+	if _, err := db.Exec(`INSERT INTO lado_stage_agents (project_id, stage, harness, model, updated_at)
+		VALUES ('q', 'garden', 'claude-code', 'sonnet', CURRENT_TIMESTAMP)`); err == nil {
+		t.Fatal("the table after the garden down migration accepted garden")
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up to the latest after the garden down migration: %v", err)
+	}
+	if after := stageRows(); !slices.Equal(after, eight) {
+		t.Fatalf("stage rows after going up again = %+v\nwant %+v", after, eight)
+	}
 }

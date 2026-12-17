@@ -188,12 +188,12 @@ func TestLadoAPI_StageAgentsProject(t *testing.T) {
 	}
 
 	body, status, _ = doRequest(t, server, "PUT", path, `{"stages":{"critic":{"harness":"claude-code","model":"claude-opus-5-5","effort":"low"},`+
-		`"boundary_review":{"harness":"codex","model":"my-codex-model"}}}`)
+		`"boundary_review":{"harness":"codex","model":"my-codex-model"},"garden":{"harness":"claude-code","model":"claude-opus-5-5","effort":"medium"}}}`)
 	if status != http.StatusOK {
 		t.Fatalf("PUT = %d %s", status, body)
 	}
 	got := decodeLadoJSON[controllers.LadoProjectStageAgentsResponse](t, body)
-	if got.ProjectID != "mer" || len(got.Stages) != 8 {
+	if got.ProjectID != "mer" || len(got.Stages) != 9 {
 		t.Fatalf("view = %+v", got)
 	}
 	order := make([]string, 0, len(got.Stages))
@@ -202,7 +202,7 @@ func TestLadoAPI_StageAgentsProject(t *testing.T) {
 		order = append(order, s.Stage)
 		byStage[s.Stage] = s
 	}
-	if strings.Join(order, ",") != "plan,critic,execution,part_review,integration,boundary_review,resolve,completion" {
+	if strings.Join(order, ",") != "plan,critic,execution,part_review,integration,boundary_review,resolve,completion,garden" {
 		t.Fatalf("stage order = %v", order)
 	}
 	plan := byStage["plan"]
@@ -235,6 +235,15 @@ func TestLadoAPI_StageAgentsProject(t *testing.T) {
 	if completion := byStage["completion"]; completion.Harness != "claude-code" ||
 		completion.Effective != (controllers.LadoStageResolvedResponse{Harness: "claude-code", Model: "claude-opus-5-5", Effort: "low", Source: "critic_stage"}) {
 		t.Errorf("completion = %+v, want the critic's value", completion)
+	}
+	// The knowledge gardener (#188) runs the plan harness and takes its own
+	// project value under the garden key.
+	if garden := byStage["garden"]; garden.Harness != "claude-code" || !garden.ProjectApplies || garden.Project == nil ||
+		garden.Effective != (controllers.LadoStageResolvedResponse{Harness: "claude-code", Model: "claude-opus-5-5", Effort: "medium", Source: "project"}) {
+		t.Errorf("garden = %+v, want the project's value", garden)
+	}
+	if kept := store.scopes["mer"][domain.LadoStageGarden]; kept != (domain.LadoStageAgent{Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "medium"}) {
+		t.Errorf("stored garden = %+v", kept)
 	}
 	if strings.Contains(string(body), `"projectReason"`) {
 		t.Errorf("body = %s, want no projectReason while every project value applies", body)

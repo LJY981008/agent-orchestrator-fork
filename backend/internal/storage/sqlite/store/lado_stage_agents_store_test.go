@@ -51,7 +51,11 @@ func TestLadoStageAgentsReplaceAScope(t *testing.T) {
 	if err := s.SetLadoStageAgents(ctx, domain.LadoStageGlobalScope, global, event("global", at)); err != nil {
 		t.Fatalf("set global: %v", err)
 	}
-	project := domain.LadoStageAgents{domain.LadoStageCritic: {Harness: domain.HarnessClaudeCode, Model: "haiku"}}
+	// The gardener stage (#188) is stored like any other.
+	project := domain.LadoStageAgents{
+		domain.LadoStageCritic: {Harness: domain.HarnessClaudeCode, Model: "haiku"},
+		domain.LadoStageGarden: {Harness: domain.HarnessClaudeCode, Model: "sonnet", Effort: "low"},
+	}
 	if err := s.SetLadoStageAgents(ctx, "mer", project, event("mer", at)); err != nil {
 		t.Fatalf("set project: %v", err)
 	}
