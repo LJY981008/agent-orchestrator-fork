@@ -928,6 +928,7 @@ func ladoExecutionReviewFromGen(row gen.LadoExecutionReview) domain.LadoExecutio
 		Round:              int(row.Round),
 		CreatedAt:          row.CreatedAt.UTC(),
 		CancelledAt:        ladoTimeFromNull(row.CancelledAt),
+		VerdictSeenAt:      ladoTimeFromNull(row.VerdictSeenAt),
 	}
 }
 

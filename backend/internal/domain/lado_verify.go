@@ -147,6 +147,10 @@ const (
 	LadoCodeReviewPending      = "review_pending"      // wait
 	LadoCodeChangesRequested   = "changes_requested"   // fail
 	LadoCodeReviewInconclusive = "review_inconclusive" // confirm
+	// LadoCodePartReviewUnapproved (#106): a parts run merged a part whose
+	// review did not approve it (handed off to the integration worker, or
+	// failed), so the developer confirms it at integration approval.
+	LadoCodePartReviewUnapproved = "part_review_unapproved" // confirm
 
 	// db_changes (#97). no_db_changes: the head adds or changes no SQL file
 	// the settings name. db_change_secrets_missing: a secret the settings
@@ -487,14 +491,18 @@ const (
 // reviewer the plan named that AO does not know. Running (#107) says a
 // review of the head is in progress while the record waits; it is left out
 // otherwise, so a record that passes, fails or asks for confirmation keeps
-// the hash it had before.
+// the hash it had before. Parts and Boundary (#106) are a parts run's part
+// reviews and say the AO review was the boundary review; they are left out
+// for a run without part reviews, so its record keeps its hash too.
 type LadoReviewDetails struct {
-	Rounds  int    `json:"rounds"`
-	RunID   string `json:"runId"`
-	Verdict string `json:"verdict"`
-	Harness string `json:"harness"`
-	Note    string `json:"note"`
-	Running bool   `json:"running,omitempty"`
+	Rounds   int                     `json:"rounds"`
+	RunID    string                  `json:"runId"`
+	Verdict  string                  `json:"verdict"`
+	Harness  string                  `json:"harness"`
+	Note     string                  `json:"note"`
+	Running  bool                    `json:"running,omitempty"`
+	Parts    []LadoPartReviewSummary `json:"parts,omitempty"`
+	Boundary bool                    `json:"boundary,omitempty"`
 }
 
 // LadoEvidenceDetails are the details of evidence: the pinned evidence file's
@@ -1098,7 +1106,8 @@ type LadoEvidenceLink struct {
 
 // LadoExecutionReview is one review round LADO started for an execution's
 // head through AO's review service (docs/LJY-PRD/TDD.md §8.5). CancelledAt
-// is when LADO cancelled a run that stalled.
+// is when LADO cancelled a run that stalled. VerdictSeenAt (#106) is when
+// LADO first read the run's verdict; zero until then.
 type LadoExecutionReview struct {
 	ReviewRunID        string
 	ExecutionSessionID SessionID
@@ -1106,6 +1115,7 @@ type LadoExecutionReview struct {
 	Round              int
 	CreatedAt          time.Time
 	CancelledAt        time.Time
+	VerdictSeenAt      time.Time
 }
 
 // LadoReviewRoundCap is how many review rounds LADO starts for one execution.
