@@ -59,6 +59,7 @@ const list = (overrides: Partial<LadoAskList> = {}): LadoAskList => ({
 	workers: [worker("w-ask", "lado-frontend"), worker("w-busy", "lado-store", { activity: "active" })],
 	open: [ask()],
 	gone: [],
+	nonBlocking: [],
 	resolved: [],
 	...overrides,
 });
@@ -218,5 +219,41 @@ describe("LadoAskPanel", () => {
 		expect(within(resolved).getByText(/lado-frontend · #129 · Answered here/)).toBeInTheDocument();
 		expect(within(resolved).getByText("main")).toBeInTheDocument();
 		expect(within(resolved).getByText(/lado-store · Answered through the orchestrator/)).toBeInTheDocument();
+	});
+
+	it("says a done report's question was answered to the orchestrator", async () => {
+		const user = userEvent.setup();
+		renderPanel(
+			list({
+				open: [],
+				resolved: [
+					{ sessionId: "w-ask", key: "rq:lado-report-question-1", kind: "report_question", taskId: "t", issue: 191, question: "Keep the old route?", outcome: "answered", answer: "Keep it.", at: recent },
+					{ sessionId: "w-busy", key: "rq:lado-report-question-2", kind: "report_question", taskId: "t", issue: 191, question: "Rename it?", outcome: "resolved", at: recent },
+				],
+			}),
+		);
+		await user.click(await screen.findByRole("button", { name: /Resolved/ }));
+		const resolved = screen.getByTestId("lado-ask-resolved");
+		expect(within(resolved).getByText(/lado-frontend · #191 · Answered to the orchestrator/)).toBeInTheDocument();
+		expect(within(resolved).getByText("Keep it.")).toBeInTheDocument();
+		expect(within(resolved).getByText(/lado-store · #191 · Moved to resolved/)).toBeInTheDocument();
+	});
+
+	it("puts the done reports' questions after the ended workers' and before the Workers list", async () => {
+		renderPanel(
+			list({
+				workers: [worker("w-ask", "lado-frontend"), worker("w-gone", "lado-api", { isTerminated: true, live: false })],
+				gone: [ask({ sessionId: "w-gone", gone: true, question: "Should the route be public?" })],
+				nonBlocking: [ask({ key: "rq:lado-report-question-1", kind: "report_question", sessionId: "w-gone", issue: 191, question: "Keep the old route?" })],
+			}),
+		);
+		const gone = await screen.findByTestId("lado-ask-gone");
+		const nonBlocking = screen.getByTestId("lado-ask-non-blocking");
+		const needsYou = screen.getByTestId("worker-group-needs_you");
+		expect(gone.compareDocumentPosition(nonBlocking) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(nonBlocking.compareDocumentPosition(needsYou) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		// Only the blocking question puts its worker under Needs you.
+		expect(within(needsYou).getByText("lado-frontend")).toBeInTheDocument();
+		expect(within(needsYou).queryByText("Keep the old route?")).not.toBeInTheDocument();
 	});
 });

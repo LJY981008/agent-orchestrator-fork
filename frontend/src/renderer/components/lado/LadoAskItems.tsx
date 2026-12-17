@@ -52,14 +52,14 @@ export function LadoAskItems({ asks, projectId, workerName, harness }: { asks: r
 			{asks.map((ask) => (
 				<li className="flex min-w-0 flex-col gap-1.5 rounded-(--radius-control) bg-settings-row px-2.5 py-2" data-lado-ask={ask.kind} key={`${ask.sessionId}/${ask.key}`}>
 					<LadoAskMeta ask={ask} />
-					{ask.kind === "needs_input" ? <LadoAskQuestion text={ask.question} /> : null}
+					{ask.kind === "needs_input" || ask.kind === "report_question" ? <LadoAskQuestion text={ask.question} /> : null}
 					{ask.kind === "needs_input" ? (
 						<NeedsInputAnswer ask={ask} projectId={projectId} workerName={workerName} />
 					) : ask.kind === "chat_approval" ? (
 						<ChatApprovalAnswer ask={ask} projectId={projectId} />
-					) : (
+					) : ask.kind === "chat_input" ? (
 						<ChatInputAnswer ask={ask} harness={harness} projectId={projectId} />
-					)}
+					) : null /* A done report's question (#191) is answered in its own section, never here. */}
 				</li>
 			))}
 		</ul>

@@ -18,7 +18,17 @@ function renderBadge(ui: ReactElement) {
 
 beforeEach(() => {
 	get.mockReset();
-	get.mockResolvedValue({ data: { projects: [{ projectId: "lado-1", open: 3 }, { projectId: "lado-2", open: 0 }] }, error: undefined });
+	get.mockResolvedValue({
+		data: {
+			projects: [
+				{ projectId: "lado-1", open: 3, nonBlocking: 0 },
+				{ projectId: "lado-2", open: 0, nonBlocking: 0 },
+				{ projectId: "lado-3", open: 1, nonBlocking: 2 },
+				{ projectId: "lado-4", open: 0, nonBlocking: 4 },
+			],
+		},
+		error: undefined,
+	});
 });
 
 describe("LadoAskCountBadge", () => {
@@ -31,6 +41,23 @@ describe("LadoAskCountBadge", () => {
 		expect(get).toHaveBeenCalledWith("/api/v1/lado/asks/counts", expect.anything());
 	});
 
+	it("shows the questions of done reports apart, in a muted badge, and leaves the open count alone", async () => {
+		renderBadge(
+			<>
+				<LadoAskCountBadge projectId="lado-3" />
+				<LadoAskCountBadge projectId="lado-4" />
+			</>,
+		);
+		expect(await screen.findByRole("img", { name: "Open questions: 1" })).toHaveTextContent("1");
+		const both = screen.getByRole("img", { name: "Questions waiting for an answer, work done: 2" });
+		expect(both).toHaveTextContent("2");
+		expect(both).toHaveClass("text-muted-foreground", "group-data-[collapsible=icon]:hidden");
+		// Only questions of done reports: no open-question badge.
+		expect(screen.getByRole("img", { name: "Questions waiting for an answer, work done: 4" })).toHaveTextContent("4");
+		expect(screen.queryByRole("img", { name: "Open questions: 0" })).not.toBeInTheDocument();
+		expect(screen.getAllByRole("img")).toHaveLength(3);
+	});
+
 	it("shows nothing for no open questions or a project outside LADO mode", async () => {
 		const { container } = renderBadge(
 			<>
@@ -41,6 +68,7 @@ describe("LadoAskCountBadge", () => {
 		await vi.waitFor(() => expect(get).toHaveBeenCalled());
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		expect(container.querySelector("[data-lado-ask-count]")).toBeNull();
+		expect(container.querySelector("[data-lado-ask-non-blocking-count]")).toBeNull();
 	});
 
 	it("reads nothing for a remote host's or a cloud project", async () => {

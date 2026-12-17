@@ -2,7 +2,8 @@
 // docs/LJY-PRD/adr/0019-ask-list.md): a local LADO project's open worker
 // questions, answered in place. From the top: the questions of workers that
 // ended (always open, since upstream's list folds ended workers under Done),
-// upstream's Workers list fed with the project's LADO workers, each asking
+// the questions of done reports waiting for an answer that goes to the
+// orchestrator (#191), upstream's Workers list fed with the project's LADO workers, each asking
 // worker under Needs you with its questions under its row, and the closed
 // questions, folded.
 import { InspectorSection } from "@aoagents/product-ui";
@@ -15,6 +16,7 @@ import {
 	type LadoAsk,
 	type LadoAskClosed,
 	type LadoAskList,
+	ladoAskNonBlocking,
 	toLadoWorkerChildren,
 	useLadoAsks,
 	useResolveLadoAsk,
@@ -24,6 +26,7 @@ import type { WorkspaceSession } from "../../types/workspace";
 import { OrchestratorChildrenSection, type OrchestratorChildrenSource } from "../OrchestratorChildrenSection";
 import { Button } from "../ui/button";
 import { LadoAskItems, LadoAskMeta, LadoAskQuestion } from "./LadoAskItems";
+import { LadoAskNonBlocking } from "./LadoAskNonBlocking";
 
 /** The Ask tab's body for a session of a local LADO project. `active` while the tab is on screen; the list is read again only then. */
 export function LadoAskPanel({ session, active = true }: { session: WorkspaceSession; active?: boolean }) {
@@ -49,9 +52,11 @@ export function LadoAskPanel({ session, active = true }: { session: WorkspaceSes
 		},
 	};
 	const workerName = (sessionId: string) => children.find((child) => child.id === sessionId)?.title ?? sessionId;
+	const nonBlocking = ladoAskNonBlocking(list);
 	return (
 		<div className="flex flex-col gap-3" data-testid="lado-ask-panel">
 			{list && list.gone.length > 0 ? <LadoAskGone asks={list.gone} projectId={projectId} workerName={workerName} /> : null}
+			{nonBlocking.length > 0 ? <LadoAskNonBlocking asks={nonBlocking} projectId={projectId} workerName={workerName} /> : null}
 			<OrchestratorChildrenSection session={session} source={source} />
 			{list && list.resolved.length > 0 ? <LadoAskResolved closed={list.resolved} workerName={workerName} /> : null}
 		</div>
@@ -103,7 +108,9 @@ function LadoAskGoneItem({ ask, name, projectId }: { ask: LadoAsk; name: string;
 function closedHowText(t: TFunction, closed: LadoAskClosed): string {
 	if (closed.by === "relay") return t("lado.ask.closedRelay");
 	if (closed.by === "chat_message") return t("lado.ask.closedChatMessage");
-	return closed.outcome === "resolved" ? t("lado.ask.closedResolved") : t("lado.ask.closedAnswered");
+	if (closed.outcome === "resolved") return t("lado.ask.closedResolved");
+	// A question of a done report takes its answer to the orchestrator (#191).
+	return closed.kind === "report_question" ? t("lado.ask.closedAnsweredOrchestrator") : t("lado.ask.closedAnswered");
 }
 
 /** The questions closed recently, newest first; folded. */
