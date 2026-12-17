@@ -11585,42 +11585,6 @@ export interface components {
             /** @enum {string} */
             reviewStart: "with_checks" | "after_checks";
         };
-        ControllersLadoRuleObservationResponse: {
-            /** @description That verdict's code, such as commit_messages_failed. */
-            code: string;
-            /** Format: date-time */
-            createdAt: string;
-            headSha: string;
-            /** @description The verification item, such as commit_messages. */
-            kind: string;
-            /**
-             * @description The verdict the rule would have given.
-             * @enum {string}
-             */
-            outcome: "fail" | "confirm";
-            prUrl: string;
-            /** @description The rule version the execution's snapshot pinned. */
-            ruleVersion: number;
-            /** @description The execution's session. */
-            sessionId: string;
-            summary: string;
-            taskId: string;
-        };
-        ControllersLadoRuleObservationsResponse: {
-            /** @description Heads with an observation. */
-            heads: number;
-            /** @description The newest observations first; empty for a rule without an operating mode. */
-            observations: components["schemas"]["ControllersLadoRuleObservationResponse"][];
-            /** @description Executions and pull requests with an observation; 0 for a rule without an operating mode. */
-            runs: number;
-        };
-        ControllersLadoRuleOperationRequest: {
-            /**
-             * @description observe records what the rule's check would have blocked and lets the work through; enforce blocks.
-             * @enum {string}
-             */
-            mode: "observe" | "enforce";
-        };
         ControllersListKeptArtifactsResponse: {
             sets: components["schemas"]["ControllersKeptArtifactsView"][];
         };
@@ -15430,6 +15394,42 @@ export interface components {
         };
         LadoRuleListResponse: {
             rules: components["schemas"]["LadoRuleResponse"][];
+        };
+        LadoRuleObservationResponse: {
+            /** @description That verdict's code, such as commit_messages_failed. */
+            code: string;
+            /** Format: date-time */
+            createdAt: string;
+            headSha: string;
+            /** @description The verification item, such as commit_messages. */
+            kind: string;
+            /**
+             * @description The verdict the rule would have given.
+             * @enum {string}
+             */
+            outcome: "fail" | "confirm";
+            prUrl: string;
+            /** @description The rule version the execution's snapshot pinned. */
+            ruleVersion: number;
+            /** @description The execution's session. */
+            sessionId: string;
+            summary: string;
+            taskId: string;
+        };
+        LadoRuleObservationsResponse: {
+            /** @description Heads with an observation. */
+            heads: number;
+            /** @description The newest observations first; empty for a rule without an operating mode. */
+            observations: components["schemas"]["LadoRuleObservationResponse"][];
+            /** @description Executions and pull requests with an observation; 0 for a rule without an operating mode. */
+            runs: number;
+        };
+        LadoRuleOperationRequest: {
+            /**
+             * @description observe records what the rule's check would have blocked and lets the work through; enforce blocks.
+             * @enum {string}
+             */
+            mode: "observe" | "enforce";
         };
         LadoRuleOverrideResponse: {
             /** @description The project's name or the task's issue title; empty when LADO no longer finds the scope. */
@@ -19965,7 +19965,7 @@ export interface components {
             instruction?: null | string;
             name?: null | string;
             /** @description The rule's new operating mode; only an unprotected rule with a validator, a tool policy or a workflow gate takes one, and on its own. Otherwise it refuses with LADO_RULE_OPERATION_INVALID. Either way needs a presence proof. */
-            operation?: components["schemas"]["ControllersLadoRuleOperationRequest"];
+            operation?: components["schemas"]["LadoRuleOperationRequest"];
             /** @description The protected paths' new globs; only paths.protected takes them. Invalid globs refuse with LADO_PROTECTED_PATHS_INVALID and the first one's index and reason. */
             paths?: components["schemas"]["LadoRulePaths"];
             /** @description Goes into the audit log. */
@@ -37278,7 +37278,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ControllersLadoRuleObservationsResponse"];
+                    "application/json": components["schemas"]["LadoRuleObservationsResponse"];
                 };
             };
             /** @description Bad Request */

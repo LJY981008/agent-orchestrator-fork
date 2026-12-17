@@ -13104,7 +13104,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ControllersLadoRuleObservationsResponse'
+                $ref: '#/components/schemas/LadoRuleObservationsResponse'
           description: OK
         "400":
           content:
@@ -34919,81 +34919,6 @@ components:
       - medianMs
       - maxMs
       type: object
-    ControllersLadoRuleObservationResponse:
-      properties:
-        code:
-          description: That verdict's code, such as commit_messages_failed.
-          type: string
-        createdAt:
-          format: date-time
-          type: string
-        headSha:
-          type: string
-        kind:
-          description: The verification item, such as commit_messages.
-          type: string
-        outcome:
-          description: The verdict the rule would have given.
-          enum:
-          - fail
-          - confirm
-          type: string
-        prUrl:
-          type: string
-        ruleVersion:
-          description: The rule version the execution's snapshot pinned.
-          type: integer
-        sessionId:
-          description: The execution's session.
-          type: string
-        summary:
-          type: string
-        taskId:
-          type: string
-      required:
-      - taskId
-      - sessionId
-      - prUrl
-      - headSha
-      - kind
-      - outcome
-      - code
-      - summary
-      - ruleVersion
-      - createdAt
-      type: object
-    ControllersLadoRuleObservationsResponse:
-      properties:
-        heads:
-          description: Heads with an observation.
-          type: integer
-        observations:
-          description: The newest observations first; empty for a rule without an
-            operating mode.
-          items:
-            $ref: '#/components/schemas/ControllersLadoRuleObservationResponse'
-          type: array
-        runs:
-          description: Executions and pull requests with an observation; 0 for a rule
-            without an operating mode.
-          type: integer
-      required:
-      - runs
-      - heads
-      - observations
-      type: object
-    ControllersLadoRuleOperationRequest:
-      properties:
-        mode:
-          description: observe records what the rule's check would have blocked and
-            lets the work through; enforce blocks.
-          enum:
-          - observe
-          - enforce
-          type: string
-      required:
-      - mode
-      type: object
     ControllersListKeptArtifactsResponse:
       properties:
         sets:
@@ -44279,6 +44204,81 @@ components:
           type: array
       required:
       - rules
+      type: object
+    LadoRuleObservationResponse:
+      properties:
+        code:
+          description: That verdict's code, such as commit_messages_failed.
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        headSha:
+          type: string
+        kind:
+          description: The verification item, such as commit_messages.
+          type: string
+        outcome:
+          description: The verdict the rule would have given.
+          enum:
+          - fail
+          - confirm
+          type: string
+        prUrl:
+          type: string
+        ruleVersion:
+          description: The rule version the execution's snapshot pinned.
+          type: integer
+        sessionId:
+          description: The execution's session.
+          type: string
+        summary:
+          type: string
+        taskId:
+          type: string
+      required:
+      - taskId
+      - sessionId
+      - prUrl
+      - headSha
+      - kind
+      - outcome
+      - code
+      - summary
+      - ruleVersion
+      - createdAt
+      type: object
+    LadoRuleObservationsResponse:
+      properties:
+        heads:
+          description: Heads with an observation.
+          type: integer
+        observations:
+          description: The newest observations first; empty for a rule without an
+            operating mode.
+          items:
+            $ref: '#/components/schemas/LadoRuleObservationResponse'
+          type: array
+        runs:
+          description: Executions and pull requests with an observation; 0 for a rule
+            without an operating mode.
+          type: integer
+      required:
+      - runs
+      - heads
+      - observations
+      type: object
+    LadoRuleOperationRequest:
+      properties:
+        mode:
+          description: observe records what the rule's check would have blocked and
+            lets the work through; enforce blocks.
+          enum:
+          - observe
+          - enforce
+          type: string
+      required:
+      - mode
       type: object
     LadoRuleOverrideResponse:
       properties:
@@ -55865,7 +55865,7 @@ components:
           - "null"
           - string
         operation:
-          $ref: '#/components/schemas/ControllersLadoRuleOperationRequest'
+          $ref: '#/components/schemas/LadoRuleOperationRequest'
           description: The rule's new operating mode; only an unprotected rule with
             a validator, a tool policy or a workflow gate takes one, and on its own.
             Otherwise it refuses with LADO_RULE_OPERATION_INVALID. Either way needs
