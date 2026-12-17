@@ -1,8 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Info, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	fetchLadoClaudeChrome,
+	fetchLadoClaudeChromeNativeHosts,
+	ladoClaudeChromeHostBrowsers,
+	ladoClaudeChromeNativeHostsQueryKey,
 	ladoClaudeChromeQueryRoot,
 	ladoClaudeChromeSettingsQueryKey,
 	updateLadoClaudeChrome,
@@ -24,6 +28,13 @@ type ChromeSetting = keyof LadoClaudeChromeSettings;
  * flips it. A change applies to the next controller start. Nothing shows
  * while the setting loads or when it cannot be read (the daemon is down or
  * predates the setting); the app reports a daemon that is down elsewhere.
+ *
+ * Under the note, only when there is a problem, the card says what the
+ * daemon read from the browsers' Claude in Chrome native host manifests
+ * (issue #185): a Claude Code manifest that points at a file that is gone, so
+ * @browser does not connect until Claude Code writes it again, and a Claude
+ * Desktop manifest, which the extension picks first. A diagnosis that cannot
+ * be read shows nothing.
  */
 export function LadoClaudeChromeSection() {
 	const { t } = useTranslation();
@@ -47,6 +58,14 @@ export function LadoClaudeChromeSection() {
 		},
 	});
 	const saved = settings.data;
+	const nativeHosts = useQuery({
+		queryKey: ladoClaudeChromeNativeHostsQueryKey,
+		queryFn: fetchLadoClaudeChromeNativeHosts,
+		retry: false,
+		refetchOnWindowFocus: true,
+	});
+	const diagnosis = nativeHosts.data;
+	const hostBrowsers = diagnosis ? ladoClaudeChromeHostBrowsers(diagnosis) : null;
 
 	const save = (setting: ChromeSetting, on: boolean) => {
 		if (!saved || update.isPending || saved[setting] === on) return;
@@ -70,9 +89,27 @@ export function LadoClaudeChromeSection() {
 			sectionId="claude-chrome"
 			grouped
 			toolbar={
-				<p className="px-(--settings-row-inset) pb-(--size-settings-section-inner-gap) text-control leading-4 text-settings-muted">
-					{t("lado.settings.claudeChrome.note")}
-				</p>
+				<div className="px-(--settings-row-inset) pb-(--size-settings-section-inner-gap) text-control leading-4">
+					<p className="text-settings-muted">{t("lado.settings.claudeChrome.note")}</p>
+					{diagnosis?.broken && hostBrowsers?.broken.length ? (
+						<p role="status" className="mt-2 flex items-start gap-1.5 text-warning" data-claude-chrome-host="broken">
+							<TriangleAlert aria-hidden="true" className="mt-px size-icon-sm shrink-0" />
+							<span className="min-w-0">
+								{t("lado.settings.claudeChrome.hostBroken", { browsers: hostBrowsers.broken.join(", ") })}{" "}
+								<span className="text-settings-muted">{t("lado.settings.claudeChrome.hostBrokenHint")}</span>
+							</span>
+						</p>
+					) : null}
+					{diagnosis?.desktopHostFound && hostBrowsers?.desktop.length ? (
+						<p role="status" className="mt-2 flex items-start gap-1.5 text-settings-muted" data-claude-chrome-host="desktop">
+							<Info aria-hidden="true" className="mt-px size-icon-sm shrink-0" />
+							<span className="min-w-0">
+								{t("lado.settings.claudeChrome.desktopHost", { browsers: hostBrowsers.desktop.join(", ") })}{" "}
+								{t("lado.settings.claudeChrome.desktopHostHint")}
+							</span>
+						</p>
+					) : null}
+				</div>
 			}
 		>
 			<SettingsRow
