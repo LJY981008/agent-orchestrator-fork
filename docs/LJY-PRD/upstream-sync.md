@@ -388,7 +388,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `frontend/src/renderer/components/chat/useContextClearAction.ts` | #206 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
 | `frontend/src/renderer/components/settings/DaemonRestartRow.test.tsx` | #80 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
 | `frontend/src/renderer/components/settings/DaemonRestartRow.tsx` | #80 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
-| `frontend/src/renderer/components/settings/LocalSetupSection.test.tsx` | #14, #82 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/LocalSetupSection.test.tsx` | #14, #82, #209 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
 | `frontend/src/renderer/components/settings/LocalSetupSection.tsx` | #14, #82 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
 | `frontend/src/renderer/components/settings/ProjectMemoSection.test.tsx` | #55 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
 | `frontend/src/renderer/components/settings/ProjectMemoSection.tsx` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
