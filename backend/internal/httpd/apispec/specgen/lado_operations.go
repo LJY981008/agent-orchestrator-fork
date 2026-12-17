@@ -743,7 +743,7 @@ func ladoOperations() []operation {
 			reqBody:    controllers.WriteLadoKnowledgeNoteRequest{},
 			resps:      ladoResps(http.StatusOK, controllers.LadoKnowledgeNoteResponse{}, http.StatusBadRequest, http.StatusNotFound, http.StatusConflict),
 		},
-	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoUpstreamSyncOperations(), ladoWorkspaceAssetOperations(), ladoAutomationOperations(), ladoAskOperations(), ladoRuleProposalOperations(), ladoBundleOperations(), ladoReviewMetricsOperations(), ladoCompletionOperations())...)
+	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoUpstreamSyncOperations(), ladoWorkspaceAssetOperations(), ladoAutomationOperations(), ladoAskOperations(), ladoRuleProposalOperations(), ladoBundleOperations(), ladoReviewMetricsOperations(), ladoCompletionOperations(), ladoSelfWatchOperations())...)
 }
 
 // ladoSetupOperations are the local setup routes (step 7 plan §13). Routes
