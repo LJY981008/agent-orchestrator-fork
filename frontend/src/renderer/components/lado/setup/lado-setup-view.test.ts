@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { APP_LOCALES } from "../../../../shared/ui-locale";
 import { createFullAppI18n } from "../../../i18n/all-messages";
-import { CLAUDE_DIR, setupEntry } from "../../../test/lado-setup-fixtures";
+import { CLAUDE_DIR, CLAUDE_JSON, CODEX_HOME, setupEntry } from "../../../test/lado-setup-fixtures";
 import { ladoSetupEntryKey, ladoSetupStatusText } from "./lado-setup-view";
 
 const none = { managed: new Set<string>(), globalOff: new Set<string>() };
@@ -24,6 +24,37 @@ describe("ladoSetupStatusText", () => {
 			"Adoptable · Unless adopted, it does not reach LADO workers.",
 		);
 		expect(ladoSetupStatusText(createFullAppI18n("ko").t, skill, none)).toBe("채택 가능 · 채택하지 않으면 LADO 워커에게 가지 않습니다.");
+	});
+
+	it("says the same for a connector in ~/.claude.json", () => {
+		const connector = setupEntry({
+			tool: "claude-code",
+			kind: "mcp_server",
+			name: "docs",
+			status: "adoptable",
+			location: "claude_json",
+			path: `${CLAUDE_JSON}#mcpServers.docs`,
+		});
+		expect(ladoSetupStatusText(createFullAppI18n("en").t, connector, none)).toBe(
+			"Adoptable · Unless adopted, it does not reach LADO workers.",
+		);
+	});
+
+	// Codex has no lean home and a project's files reach workers through the
+	// workspace, so their adoptable entries keep the bare state.
+	it("leaves Codex and project entries without the lean-home note", () => {
+		const en = createFullAppI18n("en").t;
+		const codex = setupEntry({ tool: "codex", kind: "skill", name: "notes", status: "adoptable", path: `${CODEX_HOME}/skills/notes` });
+		const project = setupEntry({
+			tool: "claude-code",
+			kind: "skill",
+			name: "notes",
+			status: "adoptable",
+			location: "project",
+			path: "/work/app/.claude/skills/notes",
+		});
+		expect(ladoSetupStatusText(en, codex, none)).toBe("Adoptable");
+		expect(ladoSetupStatusText(en, project, none)).toBe("Adoptable");
 	});
 
 	it("keeps the already-managed reason for an adoptable entry LADO holds", () => {

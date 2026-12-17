@@ -150,6 +150,15 @@ export function compareEntries(a: LadoSetupEntry, b: LadoSetupEntry): number {
 }
 
 /**
+ * Whether the entry sits in Claude's own folder or ~/.claude.json, which a
+ * LADO worker's lean home (#187) leaves out until it is adopted. Codex has no
+ * lean home, and a project's files reach workers through the workspace.
+ */
+export function ladoSetupLeanHomeEntry(entry: Pick<LadoSetupEntry, "tool" | "location">): boolean {
+	return entry.tool === "claude-code" && (entry.location === "claude_dir" || entry.location === "claude_json");
+}
+
+/**
  * An entry's state in one line, with the reason LADO leaves it where it is.
  * A managed item says whether it is on at Global; an entry another managed
  * item already holds the name of cannot be adopted as it is.
@@ -169,7 +178,9 @@ export function ladoSetupStatusText(
 		case "adoptable":
 			return entry.location !== "managed" && context.managed.has(ladoSetupEntryKey(entry))
 				? why("lado.setup.status.notAdoptable", "already_managed")
-				: `${t("lado.setup.status.adoptable")} · ${t("lado.setup.reason.notAdoptedStaysOut")}`;
+				: ladoSetupLeanHomeEntry(entry)
+					? `${t("lado.setup.status.adoptable")} · ${t("lado.setup.reason.notAdoptedStaysOut")}`
+					: t("lado.setup.status.adoptable");
 		case "not_adoptable":
 			return why("lado.setup.status.notAdoptable", entry.reason);
 		case "never":
