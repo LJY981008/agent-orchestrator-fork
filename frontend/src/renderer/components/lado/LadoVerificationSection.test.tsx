@@ -1346,10 +1346,10 @@ test("names the completion item last and words each of its outcomes", () => {
 test("words an observed rule and a rule handed over after its block limit", () => {
 	const englishCommits = {
 		commits: [
-			{ sha: "b".repeat(40), subject: "feat: add login", result: "not_korean" },
-			{ sha: "c".repeat(40), subject: "fix: 로그인 고침", result: "ok" },
+			{ sha: "b".repeat(40), subject: "feat: add login", result: "not_korean" as const },
+			{ sha: "c".repeat(40), subject: "fix: 로그인 고침", result: "ok" as const },
 		],
-		prTitle: { text: "Add login", result: "not_korean" },
+		prTitle: { text: "Add login", result: "not_korean" as const },
 	};
 	const { unmount } = renderSection(
 		execution({
