@@ -277,6 +277,19 @@ describe("LadoAskPanel", () => {
 		expect(fold).toHaveAttribute("open");
 	});
 
+	// #192: the worker instructions put each part of the note on a line of its own; Markdown must not join them.
+	it("keeps each line of a needs-input note on its own line", async () => {
+		const note = "Should the cache key include the locale?\nOptions: yes (one entry per locale) / no (one shared entry)\nRecommendation: yes, the pages differ by locale.\nIf no answer: the work waits.\nBackground: the home page renders `fr` and `ko` copies.\nHits fell after #130.";
+		renderPanel(list({ open: [ask({ question: note })] }));
+		const needsYou = await screen.findByTestId("worker-group-needs_you");
+		const question = needsYou.querySelector("[data-lado-ask-question]") as HTMLElement;
+		const body = within(question).getByText(/Recommendation: yes/).closest("p") as HTMLElement;
+		expect(body.querySelectorAll("br")).toHaveLength(2);
+		expect(body.textContent?.replaceAll("\n", "")).toBe("Options: yes (one entry per locale) / no (one shared entry)Recommendation: yes, the pages differ by locale.If no answer: the work waits.");
+		const fold = question.querySelector("[data-lado-ask-background]") as HTMLDetailsElement;
+		expect(within(fold).getByText(/Hits fell after #130/).closest("p")?.querySelectorAll("br")).toHaveLength(1);
+	});
+
 	it("shows no risk badge for an ordinary question", async () => {
 		renderPanel(list());
 		const needsYou = await screen.findByTestId("worker-group-needs_you");

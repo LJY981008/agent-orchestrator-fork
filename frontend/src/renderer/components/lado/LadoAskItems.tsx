@@ -5,8 +5,9 @@
 // question shows as the worker wrote it, through the chat's Markdown renderer
 // (no raw HTML, images inert). Since #192 a needs-input question leads with its
 // first line as a title (a risk badge for "[risk]") and folds its background,
-// and a chat request's question leads with its headline over the original
-// command, folded letter for letter and never through Markdown.
+// keeping each line of the note on its own line, and a chat request's
+// question leads with its headline over the original command, folded letter
+// for letter and never through Markdown.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
@@ -14,7 +15,7 @@ import { formatTimeCompact } from "../../lib/format-time";
 import { LadoApiError } from "../../lib/lado";
 import { type LadoAsk, ladoAskActivity, useAnswerLadoAsk, useResolveLadoAsk } from "../../lib/lado-asks";
 import { ladoErrorText } from "../../lib/lado-errors";
-import { splitLadoAskText, splitLadoQuestion } from "../../lib/lado-question";
+import { LADO_QUESTION_REMARK_PLUGINS, splitLadoAskText, splitLadoQuestion } from "../../lib/lado-question";
 import { ChatMarkdown } from "../chat/ChatMarkdown";
 import { ApprovalCard } from "../chat/ChatTimelineItems";
 import { CopyButton } from "../chat/CopyButton";
@@ -71,12 +72,12 @@ function LadoAskNeedsInputQuestion({ text }: { text: string }) {
 					{parts.title}
 				</span>
 			</p>
-			{parts.body.trim() ? <ChatMarkdown inertImages text={parts.body} /> : null}
+			{parts.body.trim() ? <ChatMarkdown inertImages remarkPlugins={LADO_QUESTION_REMARK_PLUGINS} text={parts.body} /> : null}
 			{parts.background.trim() ? (
 				<details className="min-w-0 text-xs text-settings-muted" data-lado-ask-background="">
 					<summary className="cursor-pointer select-none">{t("lado.ask.background")}</summary>
 					<div className="mt-1">
-						<ChatMarkdown inertImages text={parts.background} />
+						<ChatMarkdown inertImages remarkPlugins={LADO_QUESTION_REMARK_PLUGINS} text={parts.background} />
 					</div>
 				</details>
 			) : null}

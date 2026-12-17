@@ -6,6 +6,8 @@
 // request's question is a headline over the original command, which the tab
 // keeps letter for letter. Both only cut the text; no character changes.
 
+import type { Nodes, Root } from "mdast";
+
 export interface LadoQuestionParts {
 	/** The first line without the risk mark, trimmed. */
 	title: string;
@@ -61,3 +63,36 @@ export function splitLadoAskText(text: string): LadoAskTextParts {
 	}
 	return { title, original: text };
 }
+
+/**
+ * A remark plugin that shows each line of a needs-input note on its own line.
+ * The worker instructions put `Options:`, `Recommendation:` and `If no answer:`
+ * each on a line of its own, which Markdown would join into one paragraph; this
+ * turns every line break inside a paragraph into a hard break, as GitHub shows
+ * issue comments. Only the rendering changes; the text stays as written.
+ */
+export function remarkLadoLineBreaks() {
+	return (tree: Root) => {
+		breakLines(tree);
+	};
+}
+
+function breakLines(node: Nodes): void {
+	if (!("children" in node)) return;
+	const children: Nodes[] = [];
+	for (const child of node.children as Nodes[]) {
+		if (child.type !== "text" || !child.value.includes("\n")) {
+			breakLines(child);
+			children.push(child);
+			continue;
+		}
+		child.value.split(/\r?\n/).forEach((line, index) => {
+			if (index > 0) children.push({ type: "break" });
+			if (line) children.push({ type: "text", value: line });
+		});
+	}
+	(node as { children: Nodes[] }).children = children;
+}
+
+/** The plugin list the Ask tab gives a needs-input note's body and background. */
+export const LADO_QUESTION_REMARK_PLUGINS = [remarkLadoLineBreaks];
