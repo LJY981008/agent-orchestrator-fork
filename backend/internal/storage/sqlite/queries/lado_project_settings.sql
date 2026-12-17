@@ -1,6 +1,7 @@
 -- name: GetLadoProjectSettings :one
 SELECT project_id, lado_mode, updated_at, max_concurrent, check_commands, check_timeout_minutes,
-    overlap_wait, overlap_ignore_json, review_start
+    overlap_wait, overlap_ignore_json, review_start, orchestrator_auto_clear,
+    orchestrator_auto_clear_idle_minutes, orchestrator_auto_clear_context_tokens
 FROM lado_project_settings
 WHERE project_id = ?;
 
@@ -13,7 +14,8 @@ ON CONFLICT (project_id) DO UPDATE SET
     lado_mode = excluded.lado_mode,
     updated_at = excluded.updated_at
 RETURNING project_id, lado_mode, updated_at, max_concurrent, check_commands, check_timeout_minutes,
-    overlap_wait, overlap_ignore_json, review_start;
+    overlap_wait, overlap_ignore_json, review_start, orchestrator_auto_clear,
+    orchestrator_auto_clear_idle_minutes, orchestrator_auto_clear_context_tokens;
 
 -- name: GetLadoProjectChecks :one
 SELECT check_commands, check_timeout_minutes
@@ -49,3 +51,16 @@ ON CONFLICT (project_id) DO UPDATE SET
 INSERT INTO lado_project_settings (project_id, lado_mode, overlap_wait, review_start, updated_at)
 VALUES (?, 0, 0, ?, ?)
 ON CONFLICT (project_id) DO UPDATE SET review_start = excluded.review_start, updated_at = excluded.updated_at;
+
+-- name: UpsertLadoProjectOrchestratorAutoClear :exec
+-- When the orchestrator chat clears itself before a human message (#186). A
+-- project without a settings row gets one with LADO mode off and
+-- overlap_wait 0 (#101).
+INSERT INTO lado_project_settings (project_id, lado_mode, overlap_wait, orchestrator_auto_clear,
+    orchestrator_auto_clear_idle_minutes, orchestrator_auto_clear_context_tokens, updated_at)
+VALUES (?, 0, 0, ?, ?, ?, ?)
+ON CONFLICT (project_id) DO UPDATE SET
+    orchestrator_auto_clear = excluded.orchestrator_auto_clear,
+    orchestrator_auto_clear_idle_minutes = excluded.orchestrator_auto_clear_idle_minutes,
+    orchestrator_auto_clear_context_tokens = excluded.orchestrator_auto_clear_context_tokens,
+    updated_at = excluded.updated_at;

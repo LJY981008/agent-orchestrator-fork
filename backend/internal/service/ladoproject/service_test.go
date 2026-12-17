@@ -53,7 +53,7 @@ func (f *fakeStore) stored(projectID domain.ProjectID) domain.LadoProjectSetting
 		return settings
 	}
 	return domain.LadoProjectSettings{ProjectID: projectID, MaxConcurrent: 1, CheckCommands: []domain.LadoCheckCommand{}, CheckTimeoutMinutes: domain.LadoCheckTimeoutDefault, OverlapWait: false,
-		ReviewStart: domain.LadoReviewStartWithChecks}
+		ReviewStart: domain.LadoReviewStartWithChecks, OrchestratorAutoClear: domain.DefaultLadoOrchestratorAutoClear()}
 }
 
 func (f *fakeStore) save(settings domain.LadoProjectSettings) {
@@ -160,6 +160,18 @@ func (f *fakeStore) SetLadoProjectReviewStart(_ context.Context, projectID domai
 	}
 	settings := f.stored(projectID)
 	settings.ReviewStart, settings.UpdatedAt = start, event.At
+	f.save(settings)
+	f.events = append(f.events, event)
+	return nil
+}
+
+func (f *fakeStore) SetLadoProjectOrchestratorAutoClear(_ context.Context, projectID domain.ProjectID, value domain.LadoOrchestratorAutoClear, event domain.LadoAuditEvent) error {
+	f.writes++
+	if f.writeErr != nil {
+		return f.writeErr
+	}
+	settings := f.stored(projectID)
+	settings.OrchestratorAutoClear, settings.UpdatedAt = value, event.At
 	f.save(settings)
 	f.events = append(f.events, event)
 	return nil
@@ -755,6 +767,58 @@ func TestUpdateSettingsChangesTheReviewStart(t *testing.T) {
 		requireAPIError(t, err, apierr.KindInvalid, "LADO_REVIEW_START_INVALID")
 	}
 	if store.writes != 2 {
+		t.Fatalf("a refused value wrote: %d writes", store.writes)
+	}
+}
+
+// #186: the orchestrator auto clear defaults on, changes without presence in
+// a request that sends only it, with its audit event, and the same value
+// writes nothing.
+func TestUpdateSettingsChangesTheOrchestratorAutoClear(t *testing.T) {
+	store := &fakeStore{}
+	svc := newService(store)
+	ctx := context.Background()
+	got, err := svc.Settings(ctx, "mer")
+	if err != nil || got.OrchestratorAutoClear != domain.DefaultLadoOrchestratorAutoClear() {
+		t.Fatalf("defaults = %+v, %v; want on, 60 minutes, 80000 tokens", got, err)
+	}
+	value := domain.LadoOrchestratorAutoClear{Enabled: false, IdleMinutes: 30, ContextTokens: 150000}
+	got, err = svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{OrchestratorAutoClear: &value, Presence: noPresence(t)})
+	if err != nil || got.OrchestratorAutoClear != value {
+		t.Fatalf("UpdateSettings = %+v, %v", got, err)
+	}
+	if len(store.events) != 1 || store.events[0].Action != "project.orchestrator_auto_clear_changed" || store.events[0].Actor != "api" ||
+		string(store.events[0].Payload) != `{"from":{"contextTokens":80000,"enabled":true,"idleMinutes":60},"to":{"contextTokens":150000,"enabled":false,"idleMinutes":30}}` {
+		t.Fatalf("events = %+v", store.events)
+	}
+	if _, err := svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{OrchestratorAutoClear: &value}); err != nil || store.writes != 1 {
+		t.Fatalf("the same value wrote again: %v, %d writes", err, store.writes)
+	}
+	on := domain.DefaultLadoOrchestratorAutoClear()
+	if got, err = svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{OrchestratorAutoClear: &on}); err != nil || got.OrchestratorAutoClear != on || store.writes != 2 {
+		t.Fatalf("back on = %+v, %v; %d writes", got, err, store.writes)
+	}
+}
+
+// #186: limits out of range are refused with their ranges before anything is
+// written.
+func TestUpdateSettingsRejectsAnOutOfRangeOrchestratorAutoClear(t *testing.T) {
+	store := &fakeStore{}
+	svc := newService(store)
+	ctx := context.Background()
+	for _, bad := range []domain.LadoOrchestratorAutoClear{
+		{Enabled: true, IdleMinutes: 4, ContextTokens: 80000},
+		{Enabled: true, IdleMinutes: 1441, ContextTokens: 80000},
+		{Enabled: false, IdleMinutes: 60, ContextTokens: 9999},
+		{Enabled: true, IdleMinutes: 60, ContextTokens: 2000001},
+	} {
+		_, err := svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{OrchestratorAutoClear: &bad})
+		requireAPIError(t, err, apierr.KindInvalid, "LADO_ORCHESTRATOR_AUTO_CLEAR_INVALID")
+		if !strings.Contains(err.Error(), "5 to 1440") || !strings.Contains(err.Error(), "10000 to 2000000") {
+			t.Fatalf("error %q does not name the ranges", err)
+		}
+	}
+	if store.writes != 0 {
 		t.Fatalf("a refused value wrote: %d writes", store.writes)
 	}
 }

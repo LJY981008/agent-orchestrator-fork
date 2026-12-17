@@ -14763,6 +14763,17 @@ export interface components {
              */
             updatedAt?: null | string;
         };
+        LadoOrchestratorAutoClearBody: {
+            /**
+             * Format: int64
+             * @description How many context tokens the chat must hold; 80000 by default.
+             */
+            contextTokens: number;
+            /** @description Whether the orchestrator chat clears itself; on by default. */
+            enabled: boolean;
+            /** @description How long the chat must have been idle since its last turn, in minutes; 60 by default. */
+            idleMinutes: number;
+        };
         LadoPartReviewResponse: {
             /** @description The reviewer attempt within the round, from 1. */
             attempt: number;
@@ -15165,6 +15176,8 @@ export interface components {
             ladoMode: boolean;
             /** @description How many tasks run at once in the project, 1 to 8; a task split into parts counts once. */
             maxConcurrent: number;
+            /** @description When the project's orchestrator chat writes the project memo and clears itself before a human message (#186). */
+            orchestratorAutoClear: components["schemas"]["LadoOrchestratorAutoClearBody"];
             /** @description The globs whose overlap does not hold work back, between tasks and between a task's parts. */
             overlapIgnore: string[];
             /** @description overlapIgnore is LADO's default list. */
@@ -20238,6 +20251,8 @@ export interface components {
             ladoMode?: null | boolean;
             /** @description How many executions run at once in the project. It changes without a presence proof. */
             maxConcurrent?: null | number;
+            /** @description When the project's orchestrator chat writes the project memo and clears itself before a human message; all three fields are required. Limits out of range refuse with LADO_ORCHESTRATOR_AUTO_CLEAR_INVALID. It changes without a presence proof. */
+            orchestratorAutoClear?: components["schemas"]["LadoOrchestratorAutoClearBody"];
             /** @description Replace the globs whose overlap does not hold work back; an invalid glob refuses with LADO_OVERLAP_IGNORE_INVALID. It changes without a presence proof. */
             overlapIgnore?: null | string[];
             /** @description Go back to LADO's default list of globs whose overlap does not count. */

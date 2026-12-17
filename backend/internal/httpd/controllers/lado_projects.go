@@ -4,11 +4,13 @@ package controllers
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apispec"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/envelope"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoproject"
@@ -209,6 +211,18 @@ func (c *LadoController) putProjectSettings(w http.ResponseWriter, r *http.Reque
 		start := domain.LadoReviewStart(*req.ReviewStart)
 		in.ReviewStart = &start
 	}
+	if req.OrchestratorAutoClear != nil {
+		if !ladoAutoClearComplete(body) {
+			envelope.WriteError(w, r, apierr.Invalid("LADO_ORCHESTRATOR_AUTO_CLEAR_INVALID",
+				"orchestratorAutoClear needs enabled, idleMinutes and contextTokens", nil))
+			return
+		}
+		in.OrchestratorAutoClear = &domain.LadoOrchestratorAutoClear{
+			Enabled:       req.OrchestratorAutoClear.Enabled,
+			IdleMinutes:   req.OrchestratorAutoClear.IdleMinutes,
+			ContextTokens: req.OrchestratorAutoClear.ContextTokens,
+		}
+	}
 	if req.CheckCommands != nil {
 		commands := make([]domain.LadoCheckCommand, 0, len(*req.CheckCommands))
 		for _, command := range *req.CheckCommands {
@@ -222,6 +236,24 @@ func (c *LadoController) putProjectSettings(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	envelope.WriteJSON(w, http.StatusOK, ladoProjectSettingsResponse(settings))
+}
+
+// ladoAutoClearComplete says the request's orchestratorAutoClear names all
+// three of its fields, so a partial object does not reset the ones it left
+// out (#186).
+func ladoAutoClearComplete(body []byte) bool {
+	var raw struct {
+		OrchestratorAutoClear map[string]json.RawMessage `json:"orchestratorAutoClear"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return false
+	}
+	for _, field := range []string{"enabled", "idleMinutes", "contextTokens"} {
+		if value, ok := raw.OrchestratorAutoClear[field]; !ok || string(value) == "null" {
+			return false
+		}
+	}
+	return true
 }
 
 func ladoProjectID(r *http.Request) domain.ProjectID {
@@ -244,5 +276,10 @@ func ladoProjectSettingsResponse(settings domain.LadoProjectSettings) LadoProjec
 		OverlapIgnore:          settings.OverlapIgnoreOrDefault(),
 		OverlapIgnoreIsDefault: settings.OverlapIgnore == nil,
 		ReviewStart:            string(settings.ReviewStart.OrDefault()),
+		OrchestratorAutoClear: LadoOrchestratorAutoClearBody{
+			Enabled:       settings.OrchestratorAutoClear.Enabled,
+			IdleMinutes:   settings.OrchestratorAutoClear.IdleMinutes,
+			ContextTokens: settings.OrchestratorAutoClear.ContextTokens,
+		},
 	}
 }

@@ -21,6 +21,7 @@ const settings: lado.LadoProjectSettings = {
 	overlapIgnore: ["docs/**", "DESIGN.md"],
 	overlapIgnoreIsDefault: true,
 	reviewStart: "with_checks",
+	orchestratorAutoClear: { enabled: true, idleMinutes: 60, contextTokens: 80000 },
 };
 
 function renderCard(current = settings) {

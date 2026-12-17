@@ -694,14 +694,15 @@ export interface ClearFoldControl {
 
 /**
  * Where `/clear` started a fresh agent context. The history above it stays readable;
- * with folding on, the last marker also hides or shows it.
+ * with folding on, the last marker also hides or shows it. LADO fork (#186): auto
+ * says the daemon cleared it before a message, after the orchestrator left a memo.
  */
-export function ContextClearedMarker({ fold }: { fold?: ClearFoldControl }) {
+export function ContextClearedMarker({ fold, auto = false }: { fold?: ClearFoldControl; auto?: boolean }) {
 	const { t } = useTranslation();
 	return (
-		<div data-chat-clear-boundary={fold ? "" : undefined}>
+		<div data-chat-clear-boundary={fold ? "" : undefined} data-chat-clear-auto={auto ? "" : undefined}>
 			<TwoRowTimelineMarker
-				message={t("chat.clear.marker")}
+				message={t(auto ? "chat.clear.autoMarker" : "chat.clear.marker")}
 				detail={t(fold?.folded ? "chat.clear.foldedDetail" : "chat.clear.detail")}
 				wrapDetail
 				action={fold ? (

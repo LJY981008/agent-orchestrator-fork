@@ -33,6 +33,9 @@ type Store interface {
 	// SetLadoProjectReviewStart stores when LADO starts its AO review round
 	// on the project's PR heads (#107).
 	SetLadoProjectReviewStart(ctx context.Context, projectID domain.ProjectID, start domain.LadoReviewStart, event domain.LadoAuditEvent) error
+	// SetLadoProjectOrchestratorAutoClear stores when the project's
+	// orchestrator chat clears itself before a human message (#186).
+	SetLadoProjectOrchestratorAutoClear(ctx context.Context, projectID domain.ProjectID, value domain.LadoOrchestratorAutoClear, event domain.LadoAuditEvent) error
 }
 
 // Projects reads AO's project registry.
@@ -105,6 +108,9 @@ type UpdateInput struct {
 	// PR heads: with the checks or after them (#107, docs/LJY-PRD/TDD.md
 	// §8.5).
 	ReviewStart *domain.LadoReviewStart
+	// OrchestratorAutoClear is when the project's orchestrator chat writes
+	// the project memo and clears itself before a human message (#186).
+	OrchestratorAutoClear *domain.LadoOrchestratorAutoClear
 	// Presence checks the request's human-presence proof for an action. The
 	// service calls it only when the change turns LADO mode off or changes
 	// the check commands, which the daemon runs outside any agent sandbox
@@ -121,8 +127,8 @@ func (s *Service) Settings(ctx context.Context, projectID domain.ProjectID) (dom
 }
 
 // UpdateSettings changes the project's LADO mode, its cap on running
-// executions, its check time limit, its overlap wait, its review start and
-// its check commands, in that order: a
+// executions, its check time limit, its overlap wait, its review start, its
+// orchestrator auto clear and its check commands, in that order: a
 // refused change leaves the ones after it as they were, and one that fails
 // to save after others leaves those. Every value is checked before anything
 // is written, and so is the presence a change of the check commands needs.
@@ -130,8 +136,9 @@ func (s *Service) Settings(ctx context.Context, projectID domain.ProjectID) (dom
 // without presence, audited as the API's.
 func (s *Service) UpdateSettings(ctx context.Context, projectID domain.ProjectID, in UpdateInput) (domain.LadoProjectSettings, error) {
 	if in.LadoMode == nil && in.MaxConcurrent == nil && in.CheckCommands == nil && in.CheckTimeoutMinutes == nil &&
-		in.OverlapWait == nil && in.OverlapIgnore == nil && !in.OverlapIgnoreDefaults && in.ReviewStart == nil {
-		return domain.LadoProjectSettings{}, apierr.Invalid("LADO_SETTINGS_EMPTY", "Send ladoMode, maxConcurrent, checkTimeoutMinutes, checkCommands, overlapWait, overlapIgnore or reviewStart.", nil)
+		in.OverlapWait == nil && in.OverlapIgnore == nil && !in.OverlapIgnoreDefaults && in.ReviewStart == nil &&
+		in.OrchestratorAutoClear == nil {
+		return domain.LadoProjectSettings{}, apierr.Invalid("LADO_SETTINGS_EMPTY", "Send ladoMode, maxConcurrent, checkTimeoutMinutes, checkCommands, overlapWait, overlapIgnore, reviewStart or orchestratorAutoClear.", nil)
 	}
 	if err := validate(in); err != nil {
 		return domain.LadoProjectSettings{}, err
@@ -204,6 +211,17 @@ func (s *Service) UpdateSettings(ctx context.Context, projectID domain.ProjectID
 		}
 		wrote = true
 	}
+	if in.OrchestratorAutoClear != nil && *in.OrchestratorAutoClear != current.OrchestratorAutoClear {
+		// It changes without presence: it manages the orchestrator's own
+		// conversation and widens no permission (#186).
+		payload, _ := json.Marshal(map[string]any{"from": autoClearPayload(current.OrchestratorAutoClear), "to": autoClearPayload(*in.OrchestratorAutoClear)})
+		event := s.apiEvent(projectID, "project.orchestrator_auto_clear_changed", 0, 0)
+		event.Payload = payload
+		if err := s.deps.Store.SetLadoProjectOrchestratorAutoClear(ctx, projectID, *in.OrchestratorAutoClear, event); err != nil {
+			return domain.LadoProjectSettings{}, apierr.Internal("LADO_SETTINGS_UPDATE_FAILED", "Failed to update LADO project settings")
+		}
+		wrote = true
+	}
 	if commandsProof != nil {
 		if err := s.setCheckCommands(ctx, projectID, current.CheckCommands, *in.CheckCommands, in.CheckCommandsBase, *commandsProof); err != nil {
 			return domain.LadoProjectSettings{}, err
@@ -214,6 +232,12 @@ func (s *Service) UpdateSettings(ctx context.Context, projectID domain.ProjectID
 		return s.current(ctx, projectID)
 	}
 	return current, nil
+}
+
+// autoClearPayload is the orchestrator auto clear as its audit event shows
+// it.
+func autoClearPayload(v domain.LadoOrchestratorAutoClear) map[string]any {
+	return map[string]any{"enabled": v.Enabled, "idleMinutes": v.IdleMinutes, "contextTokens": v.ContextTokens}
 }
 
 // cleanGlobs trims the globs and leaves out blank ones and repeats.
@@ -241,6 +265,17 @@ func validate(in UpdateInput) error {
 		return apierr.Invalid("LADO_REVIEW_START_INVALID",
 			fmt.Sprintf("reviewStart must be %s or %s, got %q", domain.LadoReviewStartWithChecks, domain.LadoReviewStartAfterChecks, string(*in.ReviewStart)),
 			map[string]any{"allowed": []string{string(domain.LadoReviewStartWithChecks), string(domain.LadoReviewStartAfterChecks)}})
+	}
+	if v := in.OrchestratorAutoClear; v != nil && !v.Valid() {
+		return apierr.Invalid("LADO_ORCHESTRATOR_AUTO_CLEAR_INVALID",
+			fmt.Sprintf("orchestratorAutoClear needs idleMinutes %d to %d and contextTokens %d to %d, got %d and %d",
+				domain.LadoOrchestratorAutoClearMinIdleMinutes, domain.LadoOrchestratorAutoClearMaxIdleMinutes,
+				domain.LadoOrchestratorAutoClearMinContextTokens, domain.LadoOrchestratorAutoClearMaxContextTokens,
+				v.IdleMinutes, v.ContextTokens),
+			map[string]any{
+				"idleMinutes":   map[string]any{"min": domain.LadoOrchestratorAutoClearMinIdleMinutes, "max": domain.LadoOrchestratorAutoClearMaxIdleMinutes},
+				"contextTokens": map[string]any{"min": domain.LadoOrchestratorAutoClearMinContextTokens, "max": domain.LadoOrchestratorAutoClearMaxContextTokens},
+			})
 	}
 	if in.OverlapIgnore != nil {
 		if len(*in.OverlapIgnore) > maxOverlapIgnore {

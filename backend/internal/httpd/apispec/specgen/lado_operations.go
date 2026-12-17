@@ -226,6 +226,7 @@ var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, n
 	"ControllersLadoSnapshotSetupItemResponse":     "LadoSnapshotSetupItemResponse",
 	"ControllersLadoExecutionSetupItemResponse":    "LadoExecutionSetupItemResponse",
 	"ControllersLadoCheckCommandBody":              "LadoCheckCommandBody",
+	"ControllersLadoOrchestratorAutoClearBody":     "LadoOrchestratorAutoClearBody",
 	"ControllersLadoRulePaths":                     "LadoRulePaths",
 	"ControllersLadoRuleOperationRequest":          "LadoRuleOperationRequest",
 	"ControllersLadoRuleObservationResponse":       "LadoRuleObservationResponse",

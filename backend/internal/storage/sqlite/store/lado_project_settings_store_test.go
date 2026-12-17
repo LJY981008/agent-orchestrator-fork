@@ -26,6 +26,67 @@ func TestLadoProjectSettingsDefaultToModeOff(t *testing.T) {
 	}
 }
 
+// #186: a project without a row, and a row another setting created, have the
+// orchestrator auto clear on with 60 minutes and 80,000 tokens.
+func TestLadoProjectOrchestratorAutoClearDefaultsOn(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	want := domain.LadoOrchestratorAutoClear{Enabled: true, IdleMinutes: 60, ContextTokens: 80000}
+	got, err := s.LadoProjectSettings(ctx, "mer")
+	if err != nil || got.OrchestratorAutoClear != want {
+		t.Fatalf("auto clear without a row = %+v (%v), want %+v", got.OrchestratorAutoClear, err, want)
+	}
+	stored, err := s.SetLadoMode(ctx, "mer", true, time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC))
+	if err != nil || stored.OrchestratorAutoClear != want {
+		t.Fatalf("auto clear of a new row = %+v (%v), want %+v", stored.OrchestratorAutoClear, err, want)
+	}
+}
+
+// #186: the orchestrator auto clear round-trips with its audit event,
+// another setting keeps it, and the table refuses limits out of range.
+func TestSetLadoProjectOrchestratorAutoClear(t *testing.T) {
+	s, raw := openLadoQueueStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+	event := domain.LadoAuditEvent{At: at, Actor: "human", Action: "project.orchestrator_auto_clear_changed", SubjectKind: "project", SubjectID: "mer"}
+	value := domain.LadoOrchestratorAutoClear{Enabled: false, IdleMinutes: 30, ContextTokens: 150000}
+	if err := s.SetLadoProjectOrchestratorAutoClear(ctx, "mer", value, event); err != nil {
+		t.Fatalf("SetLadoProjectOrchestratorAutoClear: %v", err)
+	}
+	got, err := s.LadoProjectSettings(ctx, "mer")
+	if err != nil || got.OrchestratorAutoClear != value || got.LadoMode || got.OverlapWait || !got.UpdatedAt.Equal(at) {
+		t.Fatalf("settings = %+v (%v), want %+v with LADO mode and overlap wait off at %v", got, err, value, at)
+	}
+	var events int
+	if err := raw.QueryRowContext(ctx, `SELECT COUNT(*) FROM lado_audit_events WHERE action = 'project.orchestrator_auto_clear_changed' AND subject_id = 'mer'`).Scan(&events); err != nil || events != 1 {
+		t.Fatalf("audit events = %d (%v), want 1", events, err)
+	}
+	if err := s.SetLadoProjectReviewStart(ctx, "mer", domain.LadoReviewStartAfterChecks, domain.LadoAuditEvent{At: at, Actor: "human", Action: "project.review_start_changed", SubjectKind: "project", SubjectID: "mer"}); err != nil {
+		t.Fatalf("SetLadoProjectReviewStart: %v", err)
+	}
+	if got, err := s.LadoProjectSettings(ctx, "mer"); err != nil || got.OrchestratorAutoClear != value {
+		t.Fatalf("auto clear after another setting = %+v (%v)", got.OrchestratorAutoClear, err)
+	}
+	on := domain.DefaultLadoOrchestratorAutoClear()
+	if err := s.SetLadoProjectOrchestratorAutoClear(ctx, "mer", on, event); err != nil {
+		t.Fatalf("SetLadoProjectOrchestratorAutoClear back: %v", err)
+	}
+	if got, err := s.LadoProjectSettings(ctx, "mer"); err != nil || got.OrchestratorAutoClear != on {
+		t.Fatalf("auto clear = %+v (%v), want %+v", got.OrchestratorAutoClear, err, on)
+	}
+	for _, bad := range []domain.LadoOrchestratorAutoClear{
+		{Enabled: true, IdleMinutes: 4, ContextTokens: 80000},
+		{Enabled: true, IdleMinutes: 60, ContextTokens: 2000001},
+	} {
+		if err := s.SetLadoProjectOrchestratorAutoClear(ctx, "mer", bad, event); err == nil {
+			t.Fatalf("an out-of-range auto clear %+v was stored", bad)
+		}
+	}
+	if got, err := s.LadoProjectSettings(ctx, "mer"); err != nil || got.OrchestratorAutoClear != on {
+		t.Fatalf("auto clear after refused writes = %+v (%v), want %+v", got.OrchestratorAutoClear, err, on)
+	}
+}
+
 // #107: the review start round-trips with its audit event, a row another
 // setting created reads with_checks, and the table refuses an unknown value.
 func TestSetLadoProjectReviewStart(t *testing.T) {
@@ -113,7 +174,7 @@ func TestLadoOverlapWaitDefaultsOffForNewProjects(t *testing.T) {
 		return domain.LadoAuditEvent{At: at, Actor: "human", Action: action, SubjectKind: "project", SubjectID: project}
 	}
 	nonce := 0
-	// paths are the six writes that create a settings row for a project
+	// paths are the seven writes that create a settings row for a project
 	// without one.
 	paths := []struct {
 		name  string
@@ -152,6 +213,11 @@ func TestLadoOverlapWaitDefaultsOffForNewProjects(t *testing.T) {
 		{"SetLadoProjectReviewStart", func(t *testing.T, s *sqlite.Store, project string) {
 			if err := s.SetLadoProjectReviewStart(ctx, domain.ProjectID(project), domain.LadoReviewStartAfterChecks, event(project, "project.review_start_changed")); err != nil {
 				t.Fatalf("SetLadoProjectReviewStart: %v", err)
+			}
+		}},
+		{"SetLadoProjectOrchestratorAutoClear", func(t *testing.T, s *sqlite.Store, project string) {
+			if err := s.SetLadoProjectOrchestratorAutoClear(ctx, domain.ProjectID(project), domain.LadoOrchestratorAutoClear{IdleMinutes: 30, ContextTokens: 50000}, event(project, "project.orchestrator_auto_clear_changed")); err != nil {
+				t.Fatalf("SetLadoProjectOrchestratorAutoClear: %v", err)
 			}
 		}},
 	}

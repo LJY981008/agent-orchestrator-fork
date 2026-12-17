@@ -19,17 +19,19 @@ import (
 // stored row has LADO mode off, the default cap, no check commands, the
 // default check time limit, overlap wait off (#101; the queries that create
 // a row store overlap_wait 0 to match) and the review starting with the
-// checks (#107; the column default matches).
+// checks (#107; the column default matches) and the orchestrator auto clear
+// on with its default limits (#186; the column defaults match).
 func (s *Store) LadoProjectSettings(ctx context.Context, projectID domain.ProjectID) (domain.LadoProjectSettings, error) {
 	row, err := s.qr.GetLadoProjectSettings(ctx, string(projectID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.LadoProjectSettings{
-			ProjectID:           projectID,
-			MaxConcurrent:       domain.LadoDefaultProjectMaxConcurrent,
-			CheckCommands:       []domain.LadoCheckCommand{},
-			CheckTimeoutMinutes: domain.LadoCheckTimeoutDefault,
-			OverlapWait:         false,
-			ReviewStart:         domain.LadoReviewStartWithChecks,
+			ProjectID:             projectID,
+			MaxConcurrent:         domain.LadoDefaultProjectMaxConcurrent,
+			CheckCommands:         []domain.LadoCheckCommand{},
+			CheckTimeoutMinutes:   domain.LadoCheckTimeoutDefault,
+			OverlapWait:           false,
+			ReviewStart:           domain.LadoReviewStartWithChecks,
+			OrchestratorAutoClear: domain.DefaultLadoOrchestratorAutoClear(),
 		}, nil
 	}
 	if err != nil {
@@ -165,7 +167,12 @@ func ladoProjectSettingsFromGen(row gen.LadoProjectSetting) (domain.LadoProjectS
 		OverlapWait:         row.OverlapWait == 1,
 		OverlapIgnore:       ignore,
 		ReviewStart:         domain.LadoReviewStart(row.ReviewStart),
-		UpdatedAt:           row.UpdatedAt,
+		OrchestratorAutoClear: domain.LadoOrchestratorAutoClear{
+			Enabled:       row.OrchestratorAutoClear == 1,
+			IdleMinutes:   int(row.OrchestratorAutoClearIdleMinutes),
+			ContextTokens: row.OrchestratorAutoClearContextTokens,
+		},
+		UpdatedAt: row.UpdatedAt,
 	}, nil
 }
 
@@ -216,6 +223,31 @@ func (s *Store) SetLadoProjectReviewStart(ctx context.Context, projectID domain.
 			ProjectID:   string(projectID),
 			ReviewStart: string(start),
 			UpdatedAt:   event.At.UTC(),
+		}); err != nil {
+			return err
+		}
+		_, err := appendLadoAuditEventTx(ctx, q, event)
+		return err
+	})
+}
+
+// SetLadoProjectOrchestratorAutoClear stores when the project's orchestrator
+// chat clears itself before a human message (#186) with the audit event, in
+// one transaction; the change takes the event's time. A project without LADO
+// settings gets them with LADO mode off. The table refuses limits outside
+// their ranges (domain.LadoOrchestratorAutoClear.Valid).
+func (s *Store) SetLadoProjectOrchestratorAutoClear(ctx context.Context, projectID domain.ProjectID, value domain.LadoOrchestratorAutoClear, event domain.LadoAuditEvent) error {
+	if err := s.writeMu.LockContext(ctx); err != nil {
+		return err
+	}
+	defer s.writeMu.Unlock()
+	return s.inTx(ctx, "set LADO project orchestrator auto clear", func(q *gen.Queries) error {
+		if err := q.UpsertLadoProjectOrchestratorAutoClear(ctx, gen.UpsertLadoProjectOrchestratorAutoClearParams{
+			ProjectID:                          string(projectID),
+			OrchestratorAutoClear:              boolInt(value.Enabled),
+			OrchestratorAutoClearIdleMinutes:   int64(value.IdleMinutes),
+			OrchestratorAutoClearContextTokens: value.ContextTokens,
+			UpdatedAt:                          event.At.UTC(),
 		}); err != nil {
 			return err
 		}
