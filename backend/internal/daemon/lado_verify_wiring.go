@@ -46,6 +46,9 @@ func wireLadoVerify(store *sqlite.Store, blobs *ladoblob.Store, clients *ladoRep
 		Branches:  work.branches,
 		Log:       log,
 	}
+	// The boundary review of a parts run's integration PR runs with the
+	// approved boundary_review model (issue #106).
+	deps.BoundaryReviewer = ladoBoundaryReviewer{store: store}
 	if work.reviews != nil {
 		deps.Reviews = ladoReviews{manager: work.reviews, runs: store}
 	}
