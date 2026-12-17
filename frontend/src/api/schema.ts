@@ -2862,7 +2862,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer an open question: a needs-input answer reaches the worker as a message the developer wrote, a chat request is resolved with the decision or form; recorded only once delivered. 404 LADO_ASK_NOT_OPEN, 409 LADO_ASK_WORKER_GONE, 400 LADO_ASK_INVALID, 502 LADO_ASK_DELIVERY_FAILED (the question stays open) */
+        /** Answer an open question: a needs-input answer reaches the worker as a message the developer wrote, a chat request is resolved with the decision or form; recorded only once delivered. A report_question (a question a LADO worker attached to its done report without blocking the work) is not sent to the worker: the answer is recorded with one LADO notice to the project orchestrator. 404 LADO_ASK_NOT_OPEN, 409 LADO_ASK_WORKER_GONE, 400 LADO_ASK_INVALID, 502 LADO_ASK_DELIVERY_FAILED (the question stays open) */
         post: operations["answerLadoAsk"];
         delete?: never;
         options?: never;
@@ -2896,7 +2896,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Move an open needs-input question, or any question of an ended worker, to resolved without sending anything, with a record; a pending chat request of a live worker is refused with LADO_ASK_INVALID */
+        /** Move an open needs-input question, or any question of an ended worker, to resolved without sending anything, with a record; a report_question can be moved even while its worker lives, without a notice; a pending chat request of a live worker is refused with LADO_ASK_INVALID */
         post: operations["resolveLadoAsk"];
         delete?: never;
         options?: never;
@@ -3649,7 +3649,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List a LADO mode project's Ask list: its LADO workers, the open questions of their needs-input reports and pending chat requests, those of workers that ended, and the recently closed ones; a project without LADO mode answers an empty list */
+        /** List a LADO mode project's Ask list: its LADO workers, the open questions of their needs-input reports and pending chat requests, those of workers that ended, the questions done reports attached without blocking the work (nonBlocking), and the recently closed ones; a project without LADO mode answers an empty list */
         get: operations["listLadoProjectAsks"];
         put?: never;
         post?: never;
@@ -9956,7 +9956,7 @@ export interface components {
             key: string;
             projectId: string;
             sessionId: string;
-            /** @description A needs_input answer, 1 to 4000 characters; it reaches the worker as a message the developer wrote. */
+            /** @description A needs_input or report_question answer, 1 to 4000 characters. A needs_input answer reaches the worker as a message the developer wrote; a report_question answer goes to the project's orchestrator as a LADO notice and the worker is not woken. */
             text?: string;
         };
         AppMemoryResponse: {
@@ -12586,6 +12586,8 @@ export interface components {
             message?: string;
             note?: string;
             outputs?: components["schemas"]["ReportOutputRequest"][];
+            /** @description LADO fork (#191): questions that do not block the work, done reports of LADO workers only; at most 5, each 1 to 1000 characters, kept as written. Others refuse with INVALID_REPORT_QUESTIONS or LADO_REPORT_QUESTION_UNSUPPORTED. */
+            questions?: string[];
             sessionId: string;
             /** @enum {string} */
             state?: "checkpoint" | "needs_input" | "stuck" | "done";
@@ -13290,7 +13292,7 @@ export interface components {
             issue: number;
             key: string;
             /** @enum {string} */
-            kind?: "needs_input" | "chat_approval" | "chat_input";
+            kind?: "needs_input" | "chat_approval" | "chat_input" | "report_question";
             /**
              * @description How the Ask list closed it; omitted when it closed some other way.
              * @enum {string}
@@ -13308,6 +13310,8 @@ export interface components {
             gone: components["schemas"]["LadoAskResponse"][];
             /** @description False for a project without LADO mode; its list is empty. */
             ladoMode: boolean;
+            /** @description The questions LADO workers added to their done reports, oldest first: the work went on, they wait for an answer, which goes to the project's orchestrator, or a move to resolved. They are never gone. */
+            nonBlocking: components["schemas"]["LadoAskResponse"][];
             /** @description The questions the developer can answer, oldest first. */
             open: components["schemas"]["LadoAskResponse"][];
             projectId: string;
@@ -13317,6 +13321,8 @@ export interface components {
             workers: components["schemas"]["LadoAskWorkerResponse"][];
         };
         LadoAskProjectCountResponse: {
+            /** @description Questions of done reports waiting for an answer, apart from open: the work does not wait for them. */
+            nonBlocking: number;
             /** @description Open questions, those of ended workers included until they are moved to resolved. */
             open: number;
             projectId: string;
@@ -13329,10 +13335,10 @@ export interface components {
             /** @description The worker ended: the question takes no answer, only a move to resolved. */
             gone: boolean;
             issue: number;
-            /** @description Names the question within its session: ni:<hash> for a needs-input note, chat:<requestId> for a chat request. */
+            /** @description Names the question within its session: ni:<hash> for a needs-input note, chat:<requestId> for a chat request, rq:<question id> for a question of a done report. */
             key: string;
             /** @enum {string} */
-            kind: "needs_input" | "chat_approval" | "chat_input";
+            kind: "needs_input" | "chat_approval" | "chat_input" | "report_question";
             /** Format: date-time */
             lastAskedAt: string;
             projectId: string;
