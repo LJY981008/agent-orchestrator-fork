@@ -4,15 +4,19 @@ import { aoBridge } from "./bridge";
 import {
 	approveLadoPlan,
 	changeLadoCeiling,
+	changeLadoRuleOperation,
 	claimLadoKnowledge,
 	fetchLadoDispatchSettings,
 	fetchLadoEffective,
 	fetchLadoExecution,
 	fetchLadoKnowledge,
+	fetchLadoRuleObservations,
 	fetchLadoTaskTimings,
 	fetchLadoTimings,
 	importLadoKnowledge,
 	LadoApiError,
+	ladoRuleObservationsQueryKey,
+	ladoRulesQueryRoot,
 	ladoTaskTimingsQueryKey,
 	ladoTaskViewQueryKey,
 	setLadoMode,
@@ -20,6 +24,7 @@ import {
 	updateLadoProjectSettings,
 	type LadoExecution,
 	type LadoRule,
+	type LadoRuleObservations,
 } from "./lado";
 
 const { approvePlanMock, changeRuleMock, setLadoModeMock } = vi.hoisted(() => ({
@@ -149,6 +154,107 @@ describe("changeLadoCeiling", () => {
 			params: { path: { ruleId: "agent.permission.ceiling" } },
 			body: { baseVersion: 4, ceiling: { mode: "accept-edits" } },
 		});
+	});
+});
+
+// LADO fork: a rule's operation mode, like the ceiling, needs the human (#124).
+describe("changeLadoRuleOperation", () => {
+	const observing = {
+		...ceiling,
+		id: "git.commit.message.korean",
+		version: 2,
+		ceiling: undefined,
+		operation: "observe",
+		observedRuns: 3,
+		observedHeads: 7,
+	} as unknown as LadoRule;
+	const enforcing = { ...observing, version: 3, operation: "enforce", observedRuns: 0, observedHeads: 0 } as unknown as LadoRule;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it("passes only the rule and the mode to the desktop app and returns the rule it changed", async () => {
+		changeRuleMock.mockResolvedValue({ status: "changed", rule: enforcing });
+		await expect(changeLadoRuleOperation("git.commit.message.korean", "enforce")).resolves.toEqual(enforcing);
+		expect(changeRuleMock).toHaveBeenCalledWith("git.commit.message.korean", { operation: "enforce" });
+		expect(get).not.toHaveBeenCalled();
+		expect(patch).not.toHaveBeenCalled();
+	});
+
+	it("resolves to null when cancelled and keeps a refusal's code", async () => {
+		changeRuleMock.mockResolvedValueOnce({ status: "cancelled" });
+		await expect(changeLadoRuleOperation("git.commit.message.korean", "observe")).resolves.toBeNull();
+		changeRuleMock.mockResolvedValueOnce({
+			status: "error",
+			code: "LADO_RULE_OPERATION_INVALID",
+			message: "This rule has no operation mode.",
+		});
+		const error = await changeLadoRuleOperation("lado.commit.korean", "observe").catch((caught: unknown) => caught);
+		expect(error).toBeInstanceOf(LadoApiError);
+		expect((error as LadoApiError).code).toBe("LADO_RULE_OPERATION_INVALID");
+		expect(patch).not.toHaveBeenCalled();
+	});
+
+	it("patches the active version directly in a browser", async () => {
+		changeRuleMock.mockResolvedValue(null);
+		get.mockResolvedValue({ data: { rule: observing, versions: [] }, error: undefined });
+		patch.mockResolvedValue({ data: { applied: true, impact: { projects: [], tasks: [] }, rule: enforcing }, error: undefined });
+		await expect(changeLadoRuleOperation("git.commit.message.korean", "enforce")).resolves.toEqual(enforcing);
+		expect(patch).toHaveBeenCalledWith("/api/v1/lado/rules/{ruleId}", {
+			params: { path: { ruleId: "git.commit.message.korean" } },
+			body: { baseVersion: 2, operation: { mode: "enforce" } },
+		});
+	});
+});
+
+describe("fetchLadoRuleObservations", () => {
+	const observations: LadoRuleObservations = {
+		runs: 2,
+		heads: 3,
+		observations: [
+			{
+				taskId: "lado-task-1",
+				sessionId: "demo-7",
+				prUrl: "https://github.com/acme/demo/pull/12",
+				headSha: "a".repeat(40),
+				kind: "commit_messages",
+				outcome: "fail",
+				code: "not_korean",
+				summary: "1 commit is not written in Korean.",
+				ruleVersion: 2,
+				createdAt: "2026-12-17T01:00:00Z",
+			},
+		],
+	} as LadoRuleObservations;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it("reads a rule's observations, with the limit only when one is given", async () => {
+		get.mockResolvedValue({ data: observations, error: undefined });
+		await expect(fetchLadoRuleObservations("git.commit.message.korean", 50)).resolves.toEqual(observations);
+		expect(get).toHaveBeenLastCalledWith("/api/v1/lado/rules/{ruleId}/observations", {
+			params: { path: { ruleId: "git.commit.message.korean" }, query: { limit: 50 } },
+		});
+		await fetchLadoRuleObservations("git.commit.message.korean");
+		expect(get).toHaveBeenLastCalledWith("/api/v1/lado/rules/{ruleId}/observations", {
+			params: { path: { ruleId: "git.commit.message.korean" }, query: {} },
+		});
+	});
+
+	it("keeps the daemon's refusal code", async () => {
+		get.mockResolvedValue({ data: undefined, error: { code: "LADO_RULE_NOT_FOUND", message: "No such rule." } });
+		const error = await fetchLadoRuleObservations("gone").catch((caught: unknown) => caught);
+		expect(error).toBeInstanceOf(LadoApiError);
+		expect((error as LadoApiError).code).toBe("LADO_RULE_NOT_FOUND");
+	});
+
+	it("keys the observations under the rules list, so a rules refresh reaches them", () => {
+		const key = ladoRuleObservationsQueryKey("git.commit.message.korean");
+		expect(key).toEqual(["lado", "rules", "git.commit.message.korean", "observations"]);
+		expect(key.slice(0, ladoRulesQueryRoot.length)).toEqual([...ladoRulesQueryRoot]);
 	});
 });
 
