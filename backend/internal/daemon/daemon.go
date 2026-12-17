@@ -1015,15 +1015,18 @@ func Run(buildVersion string) (retErr error) {
 		return err
 	}
 	var reportCoordinator *reportsvc.Coordinator
+	// LADO fork: the Ask list (issue #129) reads the workers' questions and
+	// turns their needs-input reports into one-line notices for the
+	// orchestrator. It is built before the report service, which stores a
+	// done report's non-blocking questions through it (#191).
+	ladoAsk := wireLadoAsk(store, sessMgr, chatSvc, ladoResponseLanguage(cfg, log), log)
 	reportSvc := reportsvc.New(reportsvc.Deps{Store: store, Artifacts: chatSvc, OnCreated: func(domain.ReportRecord) {
 		if reportCoordinator != nil {
 			reportCoordinator.Wake()
 		}
-	}})
-	// LADO fork: the Ask list (issue #129) reads the workers' questions and
-	// turns their needs-input reports into one-line notices for the
-	// orchestrator.
-	ladoAsk := wireLadoAsk(store, sessMgr, chatSvc, ladoResponseLanguage(cfg, log), log)
+	},
+		Questions: ladoAsk, // LADO fork (#191): a done report's non-blocking questions
+	})
 	reportCoordinator = reportsvc.NewCoordinator(reportsvc.CoordinatorDeps{
 		Store:    store,
 		Delivery: reportSemanticDelivery{chat: chatSvc, sessions: reportSessions, store: store},

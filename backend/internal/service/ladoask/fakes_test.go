@@ -42,6 +42,12 @@ type fakeStore struct {
 	messages map[domain.SessionID]time.Time
 	answers  []domain.LadoAskAnswer
 	audits   []domain.LadoAuditEvent
+	// questions and notices are the report questions (#191) and the
+	// orchestrator notices their answers queued; questionReports the
+	// reports stored with them.
+	questions       []domain.LadoReportQuestion
+	questionReports []domain.ReportRecord
+	notices         []domain.LadoOrchestratorNotice
 	// fail names the read that fails with errStore.
 	fail string
 }
@@ -275,6 +281,64 @@ func (f *fakeStore) AddLadoAskAnswer(_ context.Context, a domain.LadoAskAnswer, 
 	defer f.mu.Unlock()
 	f.answers = append(f.answers, a)
 	f.audits = append(f.audits, ev)
+	return nil
+}
+
+func (f *fakeStore) CreateReportWithLadoQuestions(_ context.Context, rec domain.ReportRecord, questions []domain.LadoReportQuestion) (domain.ReportRecord, []domain.LadoReportQuestion, error) {
+	if err := f.failing("questions"); err != nil {
+		return domain.ReportRecord{}, nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var added []domain.LadoReportQuestion
+	for _, q := range questions {
+		q.ReportID = rec.ID
+		if err := q.Validate(); err != nil {
+			return domain.ReportRecord{}, nil, err
+		}
+		added = append(added, q)
+	}
+	f.questionReports = append(f.questionReports, rec)
+	f.questions = append(f.questions, added...)
+	return rec, added, nil
+}
+
+func (f *fakeStore) ListOpenLadoReportQuestions(_ context.Context, p domain.ProjectID) ([]domain.LadoReportQuestion, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []domain.LadoReportQuestion
+	for _, q := range f.questions {
+		if q.ProjectID == p && !f.recordedLocked(q.SessionID, domain.LadoReportQuestionAskKey(q.ID)) {
+			out = append(out, q)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) recordedLocked(session domain.SessionID, key string) bool {
+	for _, a := range f.answers {
+		if a.SessionID == session && a.AskKey == key {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeStore) AddLadoAskAnswerWithNotice(_ context.Context, a domain.LadoAskAnswer, ev domain.LadoAuditEvent, n domain.LadoOrchestratorNotice) error {
+	if err := a.Validate(); err != nil {
+		return err
+	}
+	if err := f.failing("add"); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.recordedLocked(a.SessionID, a.AskKey) {
+		return domain.ErrLadoReportQuestionClosed
+	}
+	f.answers = append(f.answers, a)
+	f.audits = append(f.audits, ev)
+	f.notices = append(f.notices, n)
 	return nil
 }
 

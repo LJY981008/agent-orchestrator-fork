@@ -56,6 +56,13 @@ func (s *Service) Answer(ctx context.Context, in AnswerInput) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
+	if ask.Kind == domain.LadoAskReportQuestion {
+		// The answer goes to the orchestrator; the worker is not woken.
+		if err := s.answerReportQuestion(ctx, ask, in); err != nil {
+			return View{}, err
+		}
+		return s.List(ctx, in.ProjectID)
+	}
 	if ask.Gone {
 		return View{}, apierr.Conflict(domain.LadoAskWorkerGone,
 			"The worker of this question ended, so no answer can reach it. Move the question to resolved and continue in a new task or plan request.",
@@ -81,7 +88,8 @@ func (s *Service) Answer(ctx context.Context, in AnswerInput) (View, error) {
 
 // Resolve moves an open question to resolved without sending anything: it
 // was answered some way LADO keeps no record of, such as the terminal
-// composer, or its worker ended. A live chat request is refused with
+// composer, or its worker ended. A report question can be resolved whether
+// or not its worker lives; no notice is queued. A live chat request is refused with
 // LadoAskInvalid, because only an answer releases it; a Gone one is taken.
 // It returns the project's Ask list afterwards.
 func (s *Service) Resolve(ctx context.Context, project domain.ProjectID, session domain.SessionID, key string) (View, error) {
@@ -94,7 +102,7 @@ func (s *Service) Resolve(ctx context.Context, project domain.ProjectID, session
 	if err != nil {
 		return View{}, err
 	}
-	if ask.Kind != domain.LadoAskNeedsInput && !ask.Gone {
+	if ask.Kind != domain.LadoAskNeedsInput && ask.Kind != domain.LadoAskReportQuestion && !ask.Gone {
 		return View{}, apierr.Invalid(domain.LadoAskInvalid,
 			"A pending chat request is closed by answering it, not by moving it to resolved.", nil)
 	}
@@ -113,14 +121,18 @@ func (s *Service) openAsk(ctx context.Context, project domain.ProjectID, session
 	if err != nil {
 		return domain.LadoAsk{}, err
 	}
-	for _, asks := range [][]domain.LadoAsk{v.Open, v.Gone} {
+	for _, asks := range [][]domain.LadoAsk{v.Open, v.Gone, v.NonBlocking} {
 		for _, a := range asks {
 			if a.SessionID == session && a.Key == key {
 				return a, nil
 			}
 		}
 	}
-	return domain.LadoAsk{}, apierr.NotFound(domain.LadoAskNotOpen,
+	return domain.LadoAsk{}, notOpen(session, key)
+}
+
+func notOpen(session domain.SessionID, key string) error {
+	return apierr.NotFound(domain.LadoAskNotOpen,
 		fmt.Sprintf("No open question %s of session %s.", key, session))
 }
 
@@ -209,6 +221,21 @@ func offeredDecision(activity *domain.ConversationActivity, id string) (string, 
 
 // record stores the record of a question with its audit event.
 func (s *Service) record(ctx context.Context, ask domain.LadoAsk, outcome domain.LadoAskOutcome, answer string, in AnswerInput) error {
+	rec, event, err := s.newRecord(ask, outcome, answer, in)
+	if err != nil {
+		return err
+	}
+	if err := s.deps.Store.AddLadoAskAnswer(ctx, rec, event); err != nil {
+		if outcome == domain.LadoAskAnswered {
+			s.deps.Log.Error("LADO ask: the answer reached the worker but was not recorded", "session", ask.SessionID, "key", ask.Key, "err", err)
+		}
+		return errors.Errorf("record the LADO ask %s of session %s: %w", ask.Key, ask.SessionID, err)
+	}
+	return nil
+}
+
+// newRecord builds the record of a question and its audit event.
+func (s *Service) newRecord(ask domain.LadoAsk, outcome domain.LadoAskOutcome, answer string, in AnswerInput) (domain.LadoAskAnswer, domain.LadoAuditEvent, error) {
 	now := s.now()
 	rec := domain.LadoAskAnswer{
 		ID:        domain.LadoAskAnswerIDPrefix + s.deps.NewID(),
@@ -236,19 +263,13 @@ func (s *Service) record(ctx context.Context, ask domain.LadoAsk, outcome domain
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return errors.Errorf("encode the LADO ask audit event: %w", err)
+		return domain.LadoAskAnswer{}, domain.LadoAuditEvent{}, errors.Errorf("encode the LADO ask audit event: %w", err)
 	}
 	event := domain.LadoAuditEvent{
 		At: now, Actor: auditActor, Action: domain.LadoAskAuditAction(outcome),
 		SubjectKind: auditSubjectKind, SubjectID: string(ask.SessionID) + "/" + ask.Key, Payload: encoded,
 	}
-	if err := s.deps.Store.AddLadoAskAnswer(ctx, rec, event); err != nil {
-		if outcome == domain.LadoAskAnswered {
-			s.deps.Log.Error("LADO ask: the answer reached the worker but was not recorded", "session", ask.SessionID, "key", ask.Key, "err", err)
-		}
-		return errors.Errorf("record the LADO ask %s of session %s: %w", ask.Key, ask.SessionID, err)
-	}
-	return nil
+	return rec, event, nil
 }
 
 // keyLocks serializes the answers to one question (session and key).

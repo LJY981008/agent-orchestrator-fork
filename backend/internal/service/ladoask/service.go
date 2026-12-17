@@ -56,6 +56,11 @@ type Store interface {
 	LadoAskAnswersByProject(ctx context.Context, project domain.ProjectID, since time.Time, limit int) ([]domain.LadoAskAnswer, error)
 	LadoAskAnswersBySession(ctx context.Context, session domain.SessionID) ([]domain.LadoAskAnswer, error)
 	AddLadoAskAnswer(ctx context.Context, answer domain.LadoAskAnswer, audit domain.LadoAuditEvent) error
+
+	// Report questions (#191).
+	CreateReportWithLadoQuestions(ctx context.Context, rec domain.ReportRecord, questions []domain.LadoReportQuestion) (domain.ReportRecord, []domain.LadoReportQuestion, error)
+	ListOpenLadoReportQuestions(ctx context.Context, project domain.ProjectID) ([]domain.LadoReportQuestion, error)
+	AddLadoAskAnswerWithNotice(ctx context.Context, answer domain.LadoAskAnswer, audit domain.LadoAuditEvent, notice domain.LadoOrchestratorNotice) error
 }
 
 // Messenger sends a needs_input answer to the worker as a message the
@@ -158,16 +163,21 @@ type View struct {
 	// workers that ended; both oldest first.
 	Open []domain.LadoAsk
 	Gone []domain.LadoAsk
+	// NonBlocking are the questions workers added to their done reports
+	// (#191), oldest first: they wait for an answer while the work goes on,
+	// and are never Gone.
+	NonBlocking []domain.LadoAsk
 	// Resolved are the recent records and the questions answered some other
 	// way within the window, newest first.
 	Resolved []Closed
 }
 
 // ProjectCount is the number of open questions, Gone ones included, of a
-// LADO mode project.
+// LADO mode project, and apart from them its non-blocking questions.
 type ProjectCount struct {
-	ProjectID domain.ProjectID
-	Open      int
+	ProjectID   domain.ProjectID
+	Open        int
+	NonBlocking int
 }
 
 // List works out a project's Ask list.
@@ -189,7 +199,7 @@ func (s *Service) Counts(ctx context.Context) ([]ProjectCount, error) {
 		if err != nil {
 			return nil, err
 		}
-		counts = append(counts, ProjectCount{ProjectID: project, Open: len(v.Open) + len(v.Gone)})
+		counts = append(counts, ProjectCount{ProjectID: project, Open: len(v.Open) + len(v.Gone), NonBlocking: len(v.NonBlocking)})
 	}
 	return counts, nil
 }
@@ -244,7 +254,8 @@ func (s *Service) language(ctx context.Context) domain.LadoResponseLanguage {
 
 // view works out a project's Ask list at now.
 func (s *Service) view(ctx context.Context, project domain.ProjectID, now time.Time) (View, error) {
-	v := View{ProjectID: project, Workers: []Worker{}, Open: []domain.LadoAsk{}, Gone: []domain.LadoAsk{}, Resolved: []Closed{}}
+	v := View{ProjectID: project, Workers: []Worker{}, Open: []domain.LadoAsk{}, Gone: []domain.LadoAsk{},
+		NonBlocking: []domain.LadoAsk{}, Resolved: []Closed{}}
 	settings, err := s.deps.Store.LadoProjectSettings(ctx, project)
 	if err != nil {
 		return View{}, errors.Errorf("read the LADO settings of project %s: %w", project, err)
@@ -285,6 +296,9 @@ func (s *Service) view(ctx context.Context, project domain.ProjectID, now time.T
 	}
 	sortAsks(v.Open)
 	sortAsks(v.Gone)
+	if v.NonBlocking, err = s.reportQuestionAsks(ctx, project); err != nil {
+		return View{}, err
+	}
 	records, err := s.deps.Store.LadoAskAnswersByProject(ctx, project, since, resolvedRecordsLimit)
 	if err != nil {
 		return View{}, errors.Errorf("list the LADO ask records of project %s: %w", project, err)

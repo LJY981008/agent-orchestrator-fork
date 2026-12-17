@@ -5,7 +5,9 @@ package daemon
 // conversation activities and messages and LADO's relays, answers through
 // the session manager and the chat service, and is the report coordinator's
 // Brief hook, so a LADO worker's needs-input report reaches the orchestrator
-// as a one-line notice while the Ask tab shows the note.
+// as a one-line notice while the Ask tab shows the note. It is also the
+// report service's question hook (#191): a done report's non-blocking
+// questions are listed apart, and their answers go to the orchestrator.
 
 import (
 	"context"
@@ -16,6 +18,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoask"
+	reportsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/report"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
 )
@@ -25,6 +28,9 @@ var (
 	_ ladoask.Chat               = (*chatsvc.Service)(nil)
 	_ ladoAskMessenger           = (*sessionmanager.Manager)(nil)
 	_ controllers.LadoAskService = (*ladoask.Service)(nil)
+	// The report service stores a done report's non-blocking questions
+	// through the Ask list (#191).
+	_ reportsvc.ReportQuestions = (*ladoask.Service)(nil)
 )
 
 // wireLadoAsk builds the Ask list. sender is the session manager: a
