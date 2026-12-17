@@ -99,7 +99,8 @@ type StageView struct {
 	Stage domain.LadoStage
 	// Harness is the harness the project's stage runs: the orchestrator's,
 	// else the worker's, for plan and critic; the worker's for execution,
-	// integration and resolve. Empty when the project names none.
+	// part review, integration and resolve; the project's reviewer for the
+	// boundary review. Empty when the project names none.
 	Harness domain.AgentHarness
 	// Project and Global are the two scopes' values, nil without one.
 	Project, Global *domain.LadoStageAgent
@@ -396,16 +397,20 @@ func (s *Service) project(ctx context.Context, projectID domain.ProjectID) (doma
 
 // stageHarnesses is the harness each of the project's stages runs, as the
 // plan worker (ladotask planAgent) and the execution agent (ladopolicy
-// ChooseAgent without a task's own agent) pick it.
+// ChooseAgent without a task's own agent) pick it. The part reviewer runs
+// the execution's harness; the boundary review is AO's review, which runs
+// the project's reviewer (domain.LadoBoundaryReviewHarness).
 func stageHarnesses(cfg domain.ProjectConfig) map[domain.LadoStage]domain.AgentHarness {
 	plan := cmp.Or(cfg.Orchestrator.Harness, cfg.Worker.Harness)
 	execution := cfg.Worker.Harness
 	return map[domain.LadoStage]domain.AgentHarness{
-		domain.LadoStagePlan:        plan,
-		domain.LadoStageCritic:      plan,
-		domain.LadoStageExecution:   execution,
-		domain.LadoStageIntegration: execution,
-		domain.LadoStageResolve:     execution,
+		domain.LadoStagePlan:           plan,
+		domain.LadoStageCritic:         plan,
+		domain.LadoStageExecution:      execution,
+		domain.LadoStagePartReview:     execution,
+		domain.LadoStageIntegration:    execution,
+		domain.LadoStageBoundaryReview: domain.LadoBoundaryReviewHarness(cfg),
+		domain.LadoStageResolve:        execution,
 	}
 }
 
@@ -435,6 +440,7 @@ func (s *Service) view(ctx context.Context, project domain.ProjectRecord) (Proje
 		// is what the worker runs with.
 		ExecutionModel:  cmp.Or(cfg.Worker.AgentConfig.Model, cfg.AgentConfig.Model),
 		ExecutionEffort: cmp.Or(cfg.Worker.AgentConfig.Effort, cfg.AgentConfig.Effort),
+		ReviewerHarness: harnesses[domain.LadoStageBoundaryReview],
 	})
 	catalogs := map[domain.AgentHarness]catalogRead{}
 	view := ProjectView{ProjectID: projectID, Stages: make([]StageView, 0, len(domain.LadoStages))}

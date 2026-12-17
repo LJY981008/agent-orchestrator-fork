@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -10,6 +11,7 @@ func TestLadoStageParent(t *testing.T) {
 	for stage, want := range map[LadoStage]LadoStage{
 		LadoStagePlan: "", LadoStageCritic: LadoStagePlan, LadoStageExecution: "",
 		LadoStageIntegration: LadoStageExecution, LadoStageResolve: LadoStageExecution, "review": "",
+		LadoStagePartReview: LadoStageExecution, LadoStageBoundaryReview: "",
 	} {
 		if got := stage.Parent(); got != want {
 			t.Errorf("%q.Parent() = %q, want %q", stage, got, want)
@@ -23,6 +25,18 @@ func TestLadoStageParent(t *testing.T) {
 	if LadoStage("review").Valid() || LadoStage("").Valid() {
 		t.Error("an unknown stage is valid")
 	}
+	want := []LadoStage{"plan", "critic", "execution", "part_review", "integration", "boundary_review", "resolve"}
+	if len(LadoStages) != len(want) {
+		t.Fatalf("LadoStages = %v, want %v", LadoStages, want)
+	}
+	for i, stage := range want {
+		if LadoStages[i] != stage {
+			t.Errorf("LadoStages[%d] = %q, want %q", i, LadoStages[i], stage)
+		}
+	}
+	if !slices.Contains(LadoStageSources, LadoStageFromReviewer) || LadoStageFromReviewer != "reviewer" {
+		t.Errorf("sources %v lack reviewer", LadoStageSources)
+	}
 }
 
 func TestValidateLadoStageAgents(t *testing.T) {
@@ -35,7 +49,7 @@ func TestValidateLadoStageAgents(t *testing.T) {
 	}{
 		"nil":                 {nil, nil},
 		"empty":               {LadoStageAgents{}, nil},
-		"every stage":         {LadoStageAgents{LadoStagePlan: claude("fable", "high"), LadoStageCritic: claude("sonnet", ""), LadoStageExecution: {Harness: HarnessCodex, Model: "gpt-5.1-codex"}, LadoStageIntegration: claude("opus", "medium"), LadoStageResolve: claude("haiku", "")}, nil},
+		"every stage":         {LadoStageAgents{LadoStagePlan: claude("fable", "high"), LadoStageCritic: claude("sonnet", ""), LadoStageExecution: {Harness: HarnessCodex, Model: "gpt-5.1-codex"}, LadoStageIntegration: claude("opus", "medium"), LadoStageResolve: claude("haiku", ""), LadoStagePartReview: claude("haiku", "low"), LadoStageBoundaryReview: {Harness: HarnessCodex, Model: "gpt-5", Effort: "high"}}, nil},
 		"a long model":        {LadoStageAgents{LadoStagePlan: claude(strings.Repeat("m", LadoStageValueMaxBytes), "")}, nil},
 		"effort alone":        {LadoStageAgents{LadoStagePlan: claude("", "high")}, ErrLadoStageEffortWithoutModel},
 		"no model":            {LadoStageAgents{LadoStagePlan: claude("", "")}, ErrLadoStageInvalid},
@@ -84,15 +98,18 @@ func TestLadoStageSetting(t *testing.T) {
 // setting existed.
 func TestResolveLadoStageAgentsEmpty(t *testing.T) {
 	in := LadoStageInput{PlanHarness: HarnessClaudeCode, PlanModel: "opus", PlanEffort: "high",
-		ExecutionHarness: HarnessCodex, ExecutionModel: "gpt-5"}
+		ExecutionHarness: HarnessCodex, ExecutionModel: "gpt-5", ReviewerHarness: HarnessClaudeCode}
 	plan := LadoStageResolved{Harness: HarnessClaudeCode, Model: "opus", Effort: "high", Source: LadoStageFromOrchestrator}
 	execution := LadoStageResolved{Harness: HarnessCodex, Model: "gpt-5", Source: LadoStageFromWorker}
 	want := LadoStageResolution{
 		Plan:        plan,
 		Critic:      LadoStageResolved{Harness: HarnessClaudeCode, Model: "opus", Effort: "high", Source: LadoStageFromPlanStage},
 		Execution:   execution,
+		PartReview:  LadoStageResolved{Harness: HarnessCodex, Model: "gpt-5", Source: LadoStageFromExecutionStage},
 		Integration: LadoStageResolved{Harness: HarnessCodex, Model: "gpt-5", Source: LadoStageFromExecutionStage},
-		Resolve:     LadoStageResolved{Harness: HarnessCodex, Model: "gpt-5", Source: LadoStageFromExecutionStage},
+		// The boundary review inherits nothing: AO's reviewer picks.
+		BoundaryReview: LadoStageResolved{Harness: HarnessClaudeCode, Source: LadoStageFromReviewer},
+		Resolve:        LadoStageResolved{Harness: HarnessCodex, Model: "gpt-5", Source: LadoStageFromExecutionStage},
 	}
 	if got := ResolveLadoStageAgents(in); got != want {
 		t.Fatalf("resolution = %+v\nwant %+v", got, want)
@@ -119,7 +136,7 @@ func TestResolveLadoStageAgentsOrder(t *testing.T) {
 		return LadoStageAgent{Harness: HarnessCodex, Model: model, Effort: effort}
 	}
 	base := LadoStageInput{PlanHarness: HarnessClaudeCode, PlanModel: "opus", PlanEffort: "xhigh",
-		ExecutionHarness: HarnessClaudeCode, ExecutionModel: "sonnet"}
+		ExecutionHarness: HarnessClaudeCode, ExecutionModel: "sonnet", ReviewerHarness: HarnessClaudeCode}
 	type stageWant struct {
 		stage  LadoStage
 		model  string
@@ -181,6 +198,22 @@ func TestResolveLadoStageAgentsOrder(t *testing.T) {
 				{LadoStagePlan, "opus", "xhigh", LadoStageFromOrchestrator},
 			},
 		},
+		"the part review inherits the execution's final pair": {
+			global: LadoStageAgents{LadoStageExecution: claude("opus", "medium")},
+			want: []stageWant{
+				{LadoStagePartReview, "opus", "medium", LadoStageFromExecutionStage},
+				{LadoStageBoundaryReview, "", "", LadoStageFromReviewer},
+			},
+		},
+		"the part review and boundary review take their own settings": {
+			project: LadoStageAgents{LadoStagePartReview: claude("haiku", "")},
+			global:  LadoStageAgents{LadoStageBoundaryReview: claude("fable", "max"), LadoStageExecution: claude("opus", "medium")},
+			want: []stageWant{
+				{LadoStagePartReview, "haiku", "", LadoStageFromProject},
+				{LadoStageBoundaryReview, "fable", "max", LadoStageFromGlobal},
+				{LadoStageExecution, "opus", "medium", LadoStageFromGlobal},
+			},
+		},
 		"the task's own model comes before the settings": {
 			project:   LadoStageAgents{LadoStageExecution: claude("opus", "high"), LadoStageIntegration: claude("haiku", "")},
 			taskModel: true,
@@ -188,6 +221,7 @@ func TestResolveLadoStageAgentsOrder(t *testing.T) {
 				{LadoStageExecution, "sonnet", "", LadoStageFromTask},
 				{LadoStageIntegration, "haiku", "", LadoStageFromProject},
 				{LadoStageResolve, "sonnet", "", LadoStageFromExecutionStage},
+				{LadoStagePartReview, "sonnet", "", LadoStageFromExecutionStage},
 			},
 		},
 	} {
@@ -199,6 +233,45 @@ func TestResolveLadoStageAgentsOrder(t *testing.T) {
 			if stage.Model != w.model || stage.Effort != w.effort || stage.Source != w.source || stage.Harness != HarnessClaudeCode {
 				t.Errorf("%s: %s = %+v, want claude-code %s %q from %s", name, w.stage, stage, w.model, w.effort, w.source)
 			}
+		}
+	}
+}
+
+// The boundary review runs the project's reviewer harness: a setting of the
+// execution's harness does not reach it, and without a reviewer harness it
+// takes no setting.
+func TestResolveLadoStageAgentsBoundaryReviewHarness(t *testing.T) {
+	settings := LadoStageAgents{LadoStageBoundaryReview: {Harness: HarnessCodex, Model: "gpt-5", Effort: "high"}}
+	in := LadoStageInput{Global: settings, ExecutionHarness: HarnessClaudeCode, ExecutionModel: "sonnet",
+		ReviewerHarness: HarnessCodex}
+	got := ResolveLadoStageAgents(in).BoundaryReview
+	if want := (LadoStageResolved{Harness: HarnessCodex, Model: "gpt-5", Effort: "high", Source: LadoStageFromGlobal}); got != want {
+		t.Errorf("codex reviewer = %+v, want %+v", got, want)
+	}
+	in.ReviewerHarness = HarnessClaudeCode
+	got = ResolveLadoStageAgents(in).BoundaryReview
+	if want := (LadoStageResolved{Harness: HarnessClaudeCode, Source: LadoStageFromReviewer}); got != want {
+		t.Errorf("claude reviewer past a codex setting = %+v, want %+v", got, want)
+	}
+	in.ReviewerHarness = ""
+	got = ResolveLadoStageAgents(in).BoundaryReview
+	if want := (LadoStageResolved{Source: LadoStageFromReviewer}); got != want {
+		t.Errorf("no reviewer harness = %+v, want %+v", got, want)
+	}
+}
+
+func TestLadoBoundaryReviewHarness(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg  ProjectConfig
+		want AgentHarness
+	}{
+		"the configured reviewer": {ProjectConfig{Worker: RoleOverride{Harness: HarnessClaudeCode},
+			Reviewers: []ReviewerConfig{{Harness: ReviewerCodex}}}, HarnessCodex},
+		"the worker's harness": {ProjectConfig{Worker: RoleOverride{Harness: HarnessCodex}}, HarnessCodex},
+		"the fallback":         {ProjectConfig{}, AgentHarness(FallbackReviewerHarness)},
+	} {
+		if got := LadoBoundaryReviewHarness(tc.cfg); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
 	}
 }

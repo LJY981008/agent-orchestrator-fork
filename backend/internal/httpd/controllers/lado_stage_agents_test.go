@@ -76,6 +76,8 @@ func newLadoStageServer(t *testing.T) (*memoryStageStore, *httptest.Server) {
 		AgentConfig:  domain.AgentConfig{Model: "claude-opus-5-5"},
 		Orchestrator: domain.RoleOverride{Harness: domain.HarnessClaudeCode, AgentConfig: domain.AgentConfig{Effort: "high"}},
 		Worker:       domain.RoleOverride{Harness: domain.HarnessClaudeCode},
+		// The boundary review runs the project's Codex reviewer.
+		Reviewers: []domain.ReviewerConfig{{Harness: domain.ReviewerCodex}},
 	}}}
 	svc := ladostage.New(ladostage.Deps{Store: store, Projects: projects, Catalog: catalog, Clock: func() time.Time { return ladoRuleTime }})
 	return store, newLadoTestServer(t, httpd.APIDeps{LadoStageAgents: svc})
@@ -90,15 +92,21 @@ func TestLadoAPI_StageAgentsGlobal(t *testing.T) {
 	}
 
 	body, status, _ = doRequest(t, srv, "PUT", ladoStageAgentsPath,
-		`{"stages":{"plan":{"harness":"claude-code","model":"claude-fable-5-2","effort":"max"},"execution":{"harness":"codex","model":"my-codex-model","effort":""}}}`)
+		`{"stages":{"plan":{"harness":"claude-code","model":"claude-fable-5-2","effort":"max"},"execution":{"harness":"codex","model":"my-codex-model","effort":""},`+
+			`"part_review":{"harness":"claude-code","model":"claude-opus-5-5","effort":"low"},"boundary_review":{"harness":"codex","model":"my-codex-model"}}}`)
 	if status != http.StatusOK {
 		t.Fatalf("PUT = %d %s", status, body)
 	}
 	got := decodeLadoJSON[controllers.LadoStageAgentsResponse](t, body).Stages
 	if got.Plan == nil || *got.Plan != (controllers.LadoStageAgentResponse{Harness: "claude-code", Model: "claude-fable-5-2", Effort: "max"}) ||
 		got.Execution == nil || *got.Execution != (controllers.LadoStageAgentResponse{Harness: "codex", Model: "my-codex-model"}) ||
+		got.PartReview == nil || *got.PartReview != (controllers.LadoStageAgentResponse{Harness: "claude-code", Model: "claude-opus-5-5", Effort: "low"}) ||
+		got.BoundaryReview == nil || *got.BoundaryReview != (controllers.LadoStageAgentResponse{Harness: "codex", Model: "my-codex-model"}) ||
 		got.Critic != nil || got.Integration != nil || got.Resolve != nil {
 		t.Fatalf("kept = %+v", got)
+	}
+	if !strings.Contains(string(body), `"part_review":{`) || !strings.Contains(string(body), `"boundary_review":{`) {
+		t.Fatalf("body = %s, want the review stages under their stage keys", body)
 	}
 	if !strings.Contains(string(body), `"effort":""`) || strings.Contains(string(body), `"critic"`) {
 		t.Fatalf("body = %s, want the set stages only, each with its effort", body)
@@ -131,7 +139,7 @@ func TestLadoAPI_StageAgentsGlobal(t *testing.T) {
 			t.Errorf("%s: PUT = %d %s, want %d %s", c.name, status, body, c.status, c.code)
 		}
 	}
-	if len(store.events) != 1 || len(store.scopes[""]) != 2 {
+	if len(store.events) != 1 || len(store.scopes[""]) != 4 {
 		t.Fatalf("refused PUTs changed the store: %+v, %d events", store.scopes[""], len(store.events))
 	}
 
@@ -155,18 +163,37 @@ func TestLadoAPI_StageAgentsProject(t *testing.T) {
 		domain.LadoStageExecution: {Harness: domain.HarnessCodex, Model: "my-codex-model"},
 	}
 
-	body, status, _ = doRequest(t, server, "PUT", path, `{"stages":{"execution":{"harness":"codex","model":"my-codex-model"}}}`)
-	wantLadoErrorCode(t, body, status, http.StatusBadRequest, ladostage.CodeHarnessMismatch)
+	// Without a value the boundary review is AO's reviewer default on the
+	// project's reviewer harness.
+	body, status, _ = doRequest(t, server, "GET", path, "")
+	if status != http.StatusOK {
+		t.Fatalf("GET = %d %s", status, body)
+	}
+	for _, s := range decodeLadoJSON[controllers.LadoProjectStageAgentsResponse](t, body).Stages {
+		if s.Stage == "boundary_review" && (s.Harness != "codex" || s.Effective != (controllers.LadoStageResolvedResponse{Harness: "codex", Source: "reviewer"})) {
+			t.Errorf("boundary_review without a value = %+v, want AO's Codex reviewer default", s)
+		}
+	}
+
+	for _, refused := range []string{
+		`{"stages":{"execution":{"harness":"codex","model":"my-codex-model"}}}`,
+		`{"stages":{"boundary_review":{"harness":"claude-code","model":"claude-opus-5-5"}}}`,
+		`{"stages":{"part_review":{"harness":"codex","model":"my-codex-model"}}}`,
+	} {
+		body, status, _ = doRequest(t, server, "PUT", path, refused)
+		wantLadoErrorCode(t, body, status, http.StatusBadRequest, ladostage.CodeHarnessMismatch)
+	}
 	if len(store.scopes["mer"]) != 0 {
 		t.Fatalf("a refused PUT kept %+v", store.scopes["mer"])
 	}
 
-	body, status, _ = doRequest(t, server, "PUT", path, `{"stages":{"critic":{"harness":"claude-code","model":"claude-opus-5-5","effort":"low"}}}`)
+	body, status, _ = doRequest(t, server, "PUT", path, `{"stages":{"critic":{"harness":"claude-code","model":"claude-opus-5-5","effort":"low"},`+
+		`"boundary_review":{"harness":"codex","model":"my-codex-model"}}}`)
 	if status != http.StatusOK {
 		t.Fatalf("PUT = %d %s", status, body)
 	}
 	got := decodeLadoJSON[controllers.LadoProjectStageAgentsResponse](t, body)
-	if got.ProjectID != "mer" || len(got.Stages) != 5 {
+	if got.ProjectID != "mer" || len(got.Stages) != 7 {
 		t.Fatalf("view = %+v", got)
 	}
 	order := make([]string, 0, len(got.Stages))
@@ -175,7 +202,7 @@ func TestLadoAPI_StageAgentsProject(t *testing.T) {
 		order = append(order, s.Stage)
 		byStage[s.Stage] = s
 	}
-	if strings.Join(order, ",") != "plan,critic,execution,integration,resolve" {
+	if strings.Join(order, ",") != "plan,critic,execution,part_review,integration,boundary_review,resolve" {
 		t.Fatalf("stage order = %v", order)
 	}
 	plan := byStage["plan"]
@@ -196,12 +223,19 @@ func TestLadoAPI_StageAgentsProject(t *testing.T) {
 	if resolve := byStage["resolve"]; resolve.Effective.Source != "execution_stage" || resolve.Effective.Model != "claude-opus-5-5" {
 		t.Errorf("resolve = %+v, want the execution's value", resolve)
 	}
+	if part := byStage["part_review"]; part.Harness != "claude-code" || part.Effective.Source != "execution_stage" || part.Effective.Model != "claude-opus-5-5" {
+		t.Errorf("part_review = %+v, want the execution's value", part)
+	}
+	if boundary := byStage["boundary_review"]; boundary.Harness != "codex" || !boundary.ProjectApplies ||
+		boundary.Effective != (controllers.LadoStageResolvedResponse{Harness: "codex", Model: "my-codex-model", Source: "project"}) {
+		t.Errorf("boundary_review = %+v, want the project's Codex value", boundary)
+	}
 	if strings.Contains(string(body), `"projectReason"`) {
 		t.Errorf("body = %s, want no projectReason while every project value applies", body)
 	}
 
 	body, status, _ = doRequest(t, server, "GET", path, "")
-	if status != http.StatusOK || len(decodeLadoJSON[controllers.LadoProjectStageAgentsResponse](t, body).Stages) != 5 {
+	if status != http.StatusOK || len(decodeLadoJSON[controllers.LadoProjectStageAgentsResponse](t, body).Stages) != 7 {
 		t.Fatalf("GET = %d %s", status, body)
 	}
 }
@@ -221,16 +255,19 @@ func TestLadoAPI_StageAgentsWithoutAServiceAnswerNotImplemented(t *testing.T) {
 }
 
 // TestLadoAPI_EffectiveShowsStageModels: the effective view names the
-// execution's effort and source and the integration and resolve workers'
-// values, and the approval comparison says the agent changed.
+// execution's effort and source and the part review, integration, boundary
+// review and resolve workers' values, and the approval comparison says the
+// agent changed.
 func TestLadoAPI_EffectiveShowsStageModels(t *testing.T) {
 	view := ladopolicy.EffectiveView{
 		Resolution: ladopolicy.Resolution{Ceiling: domain.PermissionModeAuto, Mode: domain.PermissionModeAuto,
 			Content: ladopolicy.SnapshotContent{ProjectID: "mer", TaskID: "lado-task-1"}},
 		Agent: ladopolicy.AgentChoice{Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: ladopolicy.AgentFromProject,
 			Stages: ladopolicy.AgentStages{
-				Integration: domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "claude-fable-5-2", Source: domain.LadoStageFromGlobal},
-				Resolve:     domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: domain.LadoStageFromExecutionStage},
+				PartReview:     domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: domain.LadoStageFromExecutionStage},
+				Integration:    domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "claude-fable-5-2", Source: domain.LadoStageFromGlobal},
+				BoundaryReview: domain.LadoStageResolved{Harness: domain.HarnessCodex, Source: domain.LadoStageFromReviewer},
+				Resolve:        domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: domain.LadoStageFromExecutionStage},
 			}},
 		Approved: &ladopolicy.ApprovedView{ApprovedAt: ladoRuleTime, AgentChanged: true},
 	}
@@ -243,11 +280,16 @@ func TestLadoAPI_EffectiveShowsStageModels(t *testing.T) {
 	resp := decodeLadoJSON[controllers.LadoEffectiveResponse](t, body)
 	want := controllers.LadoEffectiveAgentResponse{Harness: "claude-code", Model: "claude-opus-5-5", Effort: "high", Source: "project",
 		Stages: controllers.LadoEffectiveStagesResponse{
-			Integration: controllers.LadoStageResolvedResponse{Harness: "claude-code", Model: "claude-fable-5-2", Source: "global"},
-			Resolve:     controllers.LadoStageResolvedResponse{Harness: "claude-code", Model: "claude-opus-5-5", Effort: "high", Source: "execution_stage"},
+			PartReview:     controllers.LadoStageResolvedResponse{Harness: "claude-code", Model: "claude-opus-5-5", Effort: "high", Source: "execution_stage"},
+			Integration:    controllers.LadoStageResolvedResponse{Harness: "claude-code", Model: "claude-fable-5-2", Source: "global"},
+			BoundaryReview: controllers.LadoStageResolvedResponse{Harness: "codex", Source: "reviewer"},
+			Resolve:        controllers.LadoStageResolvedResponse{Harness: "claude-code", Model: "claude-opus-5-5", Effort: "high", Source: "execution_stage"},
 		}}
 	if resp.Agent != want {
 		t.Fatalf("agent = %+v, want %+v", resp.Agent, want)
+	}
+	if !strings.Contains(string(body), `"partReview":{`) || !strings.Contains(string(body), `"boundaryReview":{`) {
+		t.Fatalf("body = %s, want partReview and boundaryReview stages", body)
 	}
 	if resp.Approved == nil || !resp.Approved.AgentChanged || resp.Approved.Matches {
 		t.Fatalf("approved = %+v, want agentChanged", resp.Approved)
@@ -281,12 +323,17 @@ func TestLadoAPI_ExecutionShowsTheSessionModel(t *testing.T) {
 	if got.SessionModel != "" || got.SessionEffort != "" {
 		t.Fatalf("without a session reader the session model is %q/%q, want none", got.SessionModel, got.SessionEffort)
 	}
+	// The boundary review has no value: AO's reviewer picks.
 	wantStages := controllers.LadoExecutionSnapshotStagesResponse{
+		PartReview:  controllers.LadoSnapshotStageAgentResponse{Model: "claude-sonnet-5"},
 		Integration: controllers.LadoSnapshotStageAgentResponse{Model: "claude-sonnet-5"},
 		Resolve:     controllers.LadoSnapshotStageAgentResponse{Model: "claude-sonnet-5"},
 	}
 	if got.Snapshot.Effort != "" || got.Snapshot.Stages != wantStages {
 		t.Fatalf("snapshot effort %q, stages %+v; want the agent's model for every role", got.Snapshot.Effort, got.Snapshot.Stages)
+	}
+	if !strings.Contains(string(body), `"boundaryReview":{"harness":"","model":"","effort":""}`) {
+		t.Fatalf("body = %s, want an empty boundaryReview", body)
 	}
 
 	sessions := &fakeSessionService{sessions: map[domain.SessionID]domain.Session{worker: {SessionRecord: rec}}}

@@ -12,15 +12,16 @@ import (
 // Compiler names the snapshot format. SnapshotContent's fields, their JSON
 // names and their order are the format: changing any of them needs a new
 // name.
-const Compiler = "lado-policy/4"
+const Compiler = "lado-policy/5"
 
 // SnapshotContent is what applied to one approval (docs/LJY-PRD/HARNESS.md
 // §8): the on rules with the binding behind each, the AO worker
 // instructions, the on setup items of the agent's tool with the binding
 // behind each, the AO system layer, the accepted setup warnings, the worker's
 // rule text, the workflow gates and the validators of the on rules, the agent
-// with its model, effort and permission mode, the models of the integration
-// and resolve workers, and the problems found. Lists are never nil, so
+// with its model, effort and permission mode, the models of the part
+// reviewer, integration, boundary review and resolve workers, and the
+// problems found. Lists are never nil, so
 // they encode as [].
 type SnapshotContent struct {
 	Compiler  string            `json:"compiler"`
@@ -28,8 +29,10 @@ type SnapshotContent struct {
 	ProjectID domain.ProjectID  `json:"projectId"`
 	TaskID    domain.LadoTaskID `json:"taskId"`
 	Agent     SnapshotAgent     `json:"agent"`
-	// Stages are the integration and resolve workers' models; lado-policy/3
-	// snapshots have none, and StageAgent falls back to Agent for them.
+	// Stages are the models of the workers that follow an execution;
+	// lado-policy/3 snapshots have none and lado-policy/4 ones no part or
+	// boundary review: StageAgent falls back to Agent for them, and
+	// BoundaryReviewAgent gives AO's reviewer default.
 	Stages            SnapshotStages        `json:"stages"`
 	PermissionCeiling domain.PermissionMode `json:"permissionCeiling"`
 	Rules             []SnapshotRule        `json:"rules"`
@@ -59,11 +62,18 @@ type SnapshotAgent struct {
 }
 
 // SnapshotStages are the models of the workers that follow an execution, on
-// the agent's harness. Where the values came from is left out, so a setting
-// that gives the same value asks for no new approval.
+// the agent's harness, and of the boundary review, on the harness of AO's
+// reviewer. Where the values came from is left out, so a setting that gives
+// the same value asks for no new approval.
 type SnapshotStages struct {
 	Integration SnapshotStageAgent `json:"integration"`
 	Resolve     SnapshotStageAgent `json:"resolve"`
+	// PartReview is the part reviewer's (lado-policy/5).
+	PartReview SnapshotStageAgent `json:"part_review"`
+	// BoundaryReview is the boundary review's: AO's review of the
+	// integration PR of a run in parts (lado-policy/5). Empty without a
+	// setting, so AO's reviewer runs with its own model.
+	BoundaryReview SnapshotReviewStageAgent `json:"boundary_review"`
 }
 
 // SnapshotStageAgent is one stage's model and effort; an empty effort passes
@@ -73,18 +83,33 @@ type SnapshotStageAgent struct {
 	Effort string `json:"effort"`
 }
 
+// SnapshotReviewStageAgent is the boundary review's value: the harness it
+// names, its model and its effort. All empty is AO's reviewer default.
+type SnapshotReviewStageAgent struct {
+	Harness domain.AgentHarness `json:"harness"`
+	Model   string              `json:"model"`
+	Effort  string              `json:"effort"`
+}
+
 // StageAgent returns the model and effort a worker of stage spawns with
 // under the snapshot: the agent's for an execution (a single execution, a
-// part or a part merge), the stage's own for integration and resolve. A
-// stage without a model, as in a lado-policy/3 snapshot, takes the agent's,
-// whose effort such a snapshot leaves empty, so it spawns as before. An
-// unknown stage takes the agent's.
+// part or a part merge), the stage's own for the part review, integration
+// and resolve. A stage without a model, as in a lado-policy/3 snapshot or a
+// lado-policy/4 one's part review, takes the agent's, whose effort a
+// lado-policy/3 snapshot leaves empty, so it spawns as before. The boundary
+// review gives its own value only (BoundaryReviewAgent), without the
+// harness. An unknown stage takes the agent's.
 func (c SnapshotContent) StageAgent(stage domain.LadoStage) SnapshotStageAgent {
 	agent := SnapshotStageAgent{Model: c.Agent.Model, Effort: c.Agent.Effort}
 	var own SnapshotStageAgent
 	switch stage {
+	case domain.LadoStagePartReview:
+		own = c.Stages.PartReview
 	case domain.LadoStageIntegration:
 		own = c.Stages.Integration
+	case domain.LadoStageBoundaryReview:
+		boundary := c.BoundaryReviewAgent()
+		return SnapshotStageAgent{Model: boundary.Model, Effort: boundary.Effort}
 	case domain.LadoStageResolve:
 		own = c.Stages.Resolve
 	default:
@@ -94,6 +119,18 @@ func (c SnapshotContent) StageAgent(stage domain.LadoStage) SnapshotStageAgent {
 		return agent
 	}
 	return own
+}
+
+// BoundaryReviewAgent returns the boundary review's value under the snapshot:
+// the setting's harness, model and effort, or the zero value without one, as
+// in every snapshot before lado-policy/5, so AO's reviewer picks its own
+// model. It never falls back to the agent: the boundary review runs AO's
+// reviewer, which may be another harness.
+func (c SnapshotContent) BoundaryReviewAgent() SnapshotReviewStageAgent {
+	if c.Stages.BoundaryReview.Model == "" {
+		return SnapshotReviewStageAgent{}
+	}
+	return c.Stages.BoundaryReview
 }
 
 // SnapshotRule is one on rule: the version that applied and why it applied.
@@ -201,8 +238,10 @@ func snapshotContent(in Input, r Resolution) SnapshotContent {
 		TaskID:    in.TaskID,
 		Agent:     SnapshotAgent{Harness: in.Agent.Harness, Model: in.Agent.Model, Effort: in.Agent.Effort, PermissionMode: r.Mode},
 		Stages: SnapshotStages{
-			Integration: SnapshotStageAgent{Model: in.Agent.Stages.Integration.Model, Effort: in.Agent.Stages.Integration.Effort},
-			Resolve:     SnapshotStageAgent{Model: in.Agent.Stages.Resolve.Model, Effort: in.Agent.Stages.Resolve.Effort},
+			Integration:    SnapshotStageAgent{Model: in.Agent.Stages.Integration.Model, Effort: in.Agent.Stages.Integration.Effort},
+			Resolve:        SnapshotStageAgent{Model: in.Agent.Stages.Resolve.Model, Effort: in.Agent.Stages.Resolve.Effort},
+			PartReview:     SnapshotStageAgent{Model: in.Agent.Stages.PartReview.Model, Effort: in.Agent.Stages.PartReview.Effort},
+			BoundaryReview: snapshotReviewStage(in.Agent.Stages.BoundaryReview),
 		},
 		PermissionCeiling: r.Ceiling,
 		Rules:             []SnapshotRule{},
@@ -253,6 +292,15 @@ func snapshotContent(in Input, r Resolution) SnapshotContent {
 		c.Capabilities = append(c.Capabilities, SnapshotCapability(capability))
 	}
 	return c
+}
+
+// snapshotReviewStage is the boundary review's final value as the snapshot
+// keeps it: empty without a model, so AO's reviewer default names no harness.
+func snapshotReviewStage(r domain.LadoStageResolved) SnapshotReviewStageAgent {
+	if r.Model == "" {
+		return SnapshotReviewStageAgent{}
+	}
+	return SnapshotReviewStageAgent{Harness: r.Harness, Model: r.Model, Effort: r.Effort}
 }
 
 // snapshotValidator returns the validator of the on rule id, whose
