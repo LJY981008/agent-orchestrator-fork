@@ -27,6 +27,10 @@ func (s *Service) stopUnwanted(ctx context.Context) error {
 		return errors.Errorf("list the running executions: %w", err)
 	}
 	var problems []error
+	// reviewsStopped holds the parts runs whose part reviewers this pass
+	// stopped (#106); a run whose reviewers could not all stop keeps its
+	// part workers until a later pass, which then stops both.
+	reviewsStopped := map[domain.LadoQueueEntryID]error{}
 	for _, exec := range running {
 		if ctx.Err() != nil {
 			break
@@ -40,6 +44,19 @@ func (s *Service) stopUnwanted(ctx context.Context) error {
 			continue
 		}
 		if reason := unwanted(task, exec.PlanApprovalID); reason != "" {
+			if exec.Role == domain.LadoRolePart && exec.QueueEntryID != "" {
+				err, done := reviewsStopped[exec.QueueEntryID]
+				if !done {
+					err = s.stopRunReviews(ctx, exec.QueueEntryID, reason)
+					reviewsStopped[exec.QueueEntryID] = err
+					if err != nil {
+						problems = append(problems, errors.Errorf("execution %s: %w", exec.SessionID, err))
+					}
+				}
+				if err != nil {
+					continue
+				}
+			}
 			if err := s.stopRun(ctx, exec.TaskID, exec.SessionID, reason); err != nil {
 				problems = append(problems, err)
 			}

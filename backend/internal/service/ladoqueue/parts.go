@@ -143,6 +143,12 @@ type partRun struct {
 	// only for a run in several (multi).
 	repos     []domain.LadoPartRunRepo
 	partRepos map[string][]domain.LadoTaskPartRepo
+	// reviews are the run's part review rows (#106, part_review.go), and
+	// settings, tight and now the pass's, for starting reviewers.
+	reviews  []domain.LadoPartReview
+	settings domain.LadoDispatchSettings
+	tight    bool
+	now      time.Time
 }
 
 // multi reports whether the run keeps integration branches in several
@@ -161,6 +167,11 @@ func (s *Service) advanceRun(ctx context.Context, active domain.LadoActivePartRu
 	}
 	if reason := unwanted(task, active.Entry.PlanApprovalID); reason != "" {
 		// The pass that stops unwanted runs (stopUnwanted) stops its workers.
+		// The part reviewers are no executions: they stop here, before the
+		// run ends and leaves the passes (#106).
+		if err := s.stopRunReviews(ctx, active.Entry.ID, reason); err != nil {
+			return err
+		}
 		_, err := s.deps.Store.EndLadoPartRun(ctx, active.Entry.ID, reason == stopApprovalSuperseded, s.deps.Clock().UTC())
 		return err
 	}
@@ -177,7 +188,12 @@ func (s *Service) advanceRun(ctx context.Context, active domain.LadoActivePartRu
 	if err != nil {
 		return err
 	}
-	r := &partRun{run: active.Run, entry: active.Entry, task: task, parts: parts, execs: map[domain.SessionID]domain.LadoExecution{}, holds: holds}
+	reviews, err := s.deps.Store.LadoPartReviews(ctx, active.Entry.ID)
+	if err != nil {
+		return err
+	}
+	r := &partRun{run: active.Run, entry: active.Entry, task: task, parts: parts, execs: map[domain.SessionID]domain.LadoExecution{}, holds: holds,
+		reviews: reviews, settings: settings, tight: tight, now: now}
 	if err := s.loadRepos(ctx, r); err != nil {
 		return err
 	}
@@ -200,22 +216,28 @@ func (s *Service) followPart(ctx context.Context, r *partRun, i int) error {
 	part := &r.parts[i]
 	switch part.State {
 	case domain.LadoPartRunning:
-		done, note, ended, err := s.workerOutcome(ctx, r, part.SessionID)
+		// A part whose reviewer asked for changes runs again while its
+		// worker fixes them: only a done report after the request counts
+		// (part_review.go).
+		last, reviewed := r.lastReview(*part)
+		fixing := reviewed && last.State == domain.LadoPartReviewChanges && !last.FixRequestedAt.IsZero()
+		var since time.Time
+		if fixing {
+			since = last.FixRequestedAt
+		}
+		done, note, ended, err := s.workerOutcomeSince(ctx, r, part.SessionID, since)
 		if err != nil || (!done && !ended) {
 			return err
+		}
+		if fixing {
+			return s.fixOutcome(ctx, r, i, last, done, note)
 		}
 		if !done {
 			return s.partAttemptFailed(ctx, r, i, "the part's worker ended without reporting done")
 		}
-		s.stopFinished(ctx, r.task.ID, part.SessionID)
-		next := *part
-		next.State, next.Summary, next.WaitingReason, next.WaitingDetail = domain.LadoPartDone, note, "", ""
-		if err := s.writePart(ctx, part, next); err != nil {
-			return err
-		}
-		return s.mergeDone(ctx, r, i)
+		return s.partDone(ctx, r, i, note)
 	case domain.LadoPartDone:
-		return s.mergeDone(ctx, r, i)
+		return s.reviewDone(ctx, r, i)
 	case domain.LadoPartMerging:
 		return s.finishMerge(ctx, r, i)
 	case domain.LadoPartConflict:
@@ -557,6 +579,10 @@ func (s *Service) failRun(ctx context.Context, r *partRun, partID, message strin
 			}
 		}
 	}
+	// The run starts no worker any more, so no reviewer reads on (#106).
+	if err := s.stopRunReviews(ctx, r.entry.ID, "the parts run failed"); err != nil {
+		s.deps.Log.Warn("LADO could not stop every part reviewer of a failed parts run", "task", r.task.ID, "err", err)
+	}
 	text := "part " + partID + ": " + message
 	failed, err := s.deps.Store.FailLadoPartRun(ctx, r.entry.ID, text, s.audit("part.failed", r.entry.ID, map[string]any{"task": r.task.ID, "part": partID, "reason": message}))
 	if err != nil {
@@ -862,7 +888,7 @@ func (s *Service) startIntegration(ctx context.Context, r *partRun, settings dom
 	}
 	r.run.IntegrationAttempts = attempt
 	req := domain.LadoRunRequest{Entry: r.entry.ID, Role: domain.LadoRoleIntegration, Attempt: attempt}
-	prompt := integrationPrompt(r.task, in, checks, r.run, r.parts, r.repos, s.runKnowledge(ctx, r), s.integrationVerifySkills(ctx, r.repos))
+	prompt := integrationPrompt(r.task, in, checks, r.run, r.parts, r.repos, s.runKnowledge(ctx, r), s.integrationVerifySkills(ctx, r.repos), r.reviewHandoffs())
 	started, err := s.startRunWorker(ctx, r, req, in, r.run.Branch, r.run.HeadSHA, nil, prompt, settings, nil, "")
 	if started {
 		load.Workers++

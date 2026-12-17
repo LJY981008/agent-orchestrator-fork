@@ -109,7 +109,7 @@ func TestVerifySkillParagraph(t *testing.T) {
 	part := domain.LadoTaskPart{PartID: "a", Title: "A", Steps: []int{1}}
 	for name, prompt := range map[string]string{
 		"worker":      workerPrompt(task, in, "main", false, nil, verifySkills{known: true}),
-		"integration": integrationPrompt(task, in, nil, run1, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}),
+		"integration": integrationPrompt(task, in, nil, run1, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}, nil),
 	} {
 		if !strings.Contains(prompt, "\nrun:\n  status: done              # done | none | not_applicable\n") ||
 			!strings.Contains(prompt, "    - lado/verify/<file>") || !strings.Contains(prompt, "  reason: <why you ran nothing") {
@@ -220,7 +220,7 @@ func TestIntegrationVerifySkills(t *testing.T) {
 	task, in := testTask(), mrRunInput(mrMultiRepoPlanText)
 	run := domain.LadoPartRun{Branch: "lado/abc/integration", HeadSHA: testDispatchSHA}
 	part := domain.LadoTaskPart{PartID: "a", Title: "A", Steps: []int{1}}
-	prompt := integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, repos, nil, got)
+	prompt := integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, repos, nil, got, nil)
 	wantAll(t, "workspace integration", prompt, []string{
 		"keeps verify skills at `web/.claude/skills/verify/SKILL.md` and `services/app/.codex/skills/verify/SKILL.md`",
 	}, []string{"If the worktree"})

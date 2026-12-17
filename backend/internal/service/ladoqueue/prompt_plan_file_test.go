@@ -25,7 +25,7 @@ func TestWorkerPromptsNameThePlanFileToReadAgain(t *testing.T) {
 		"single":      workerPrompt(task, in, "main", false, nil, verifySkills{}),
 		"part":        partPrompt(task, in, part, []domain.LadoTaskPart{part}, "b/store", nil),
 		"merge":       mergePrompt(task, in, part, "b/merge", "", part.MergeTipSHA),
-		"integration": integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}),
+		"integration": integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}, nil),
 	}
 	for role, prompt := range prompts {
 		if !strings.Contains(prompt, "kept read-only at `"+planFile+"`, byte for byte") {
