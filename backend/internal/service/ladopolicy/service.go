@@ -52,6 +52,7 @@ const (
 	actionBindingSet       = "rule.binding_set"
 	actionProtectedChanged = "rule.protected_changed"
 	actionBuiltinUpgraded  = "rule.builtin_upgraded"
+	actionOperationChanged = "rule.operation_changed"
 )
 
 // ruleSubjectKind is the subject kind of a rule's audit events.
@@ -81,6 +82,11 @@ type Store interface {
 	// LatestLadoAuditEvent reads the subject's latest audit event, and false
 	// when it has none.
 	LatestLadoAuditEvent(ctx context.Context, subjectKind, subjectID string) (domain.LadoAuditEvent, bool, error)
+	// LadoRuleObservationCounts counts the observe outcomes of each rule
+	// named, in one read (#124); a rule without any is missing.
+	LadoRuleObservationCounts(ctx context.Context, ruleIDs []domain.LadoRuleID) (map[domain.LadoRuleID]domain.LadoRuleObservationCounts, error)
+	// ListLadoRuleObservations lists a rule's newest observe outcomes.
+	ListLadoRuleObservations(ctx context.Context, ruleID domain.LadoRuleID, limit int) ([]domain.LadoRuleOutcome, error)
 }
 
 // Projects reads AO's project registry.
@@ -203,6 +209,13 @@ type RuleView struct {
 	// Labels names each override's scope by LabelKey: a project's name or a
 	// task's issue title. A scope LADO no longer finds has no label.
 	Labels map[string]string
+	// Operation is the rule's operating mode (#124), empty for a rule it does
+	// not apply to (domain.LadoRuleContent.OperationApplies).
+	Operation domain.LadoRuleOperation
+	// ObservedRuns and ObservedHeads count what the rule observed: the
+	// distinct (execution, PR) pairs and the distinct heads. Both are 0 for
+	// a rule without an operating mode.
+	ObservedRuns, ObservedHeads int
 }
 
 // LabelKey is the RuleView.Labels key of a scope.
@@ -369,6 +382,9 @@ type UpdateInput struct {
 	Paths *domain.LadoProtectedPathsConfig
 	// Archived archives or unarchives the rule.
 	Archived *bool
+	// Operation is the rule's new operating mode (#124). Only a rule it
+	// applies to takes one, alone and only with presence.
+	Operation *domain.LadoRuleOperation
 	// Reason goes into the audit log.
 	Reason string
 	// ProposalID is the rule proposal the change comes from, kept in the
@@ -388,10 +404,11 @@ type UpdateInput struct {
 // Update changes a rule's content, which adds a version when the content's
 // hash changes, and archives or unarchives it. A protected rule refuses both:
 // only the permission ceiling's mode and the protected paths change, with a
-// human-presence proof (docs/LJY-PRD/HARNESS.md §14).
+// human-presence proof (docs/LJY-PRD/HARNESS.md §14). A rule's operating mode
+// changes alone, also with a human-presence proof (#124).
 func (s *Service) Update(ctx context.Context, id domain.LadoRuleID, in UpdateInput) (ChangeResult, error) {
 	edits := in.Name != nil || in.Category != nil || in.Instruction != nil || in.Conflicts != nil || in.Archived != nil
-	if !edits && in.CeilingMode == nil && in.Paths == nil {
+	if !edits && in.CeilingMode == nil && in.Paths == nil && in.Operation == nil {
 		return ChangeResult{}, apierr.Invalid("LADO_RULE_UPDATE_EMPTY", "Send a change to the rule.", nil)
 	}
 	rules, err := s.rules(ctx)
@@ -402,6 +419,14 @@ func (s *Service) Update(ctx context.Context, id domain.LadoRuleID, in UpdateInp
 	switch {
 	case !ok:
 		return ChangeResult{}, ruleNotFound(id)
+	// Before the protected check: a protected rule's operation is refused
+	// as what it is, not as any protected change.
+	case in.Operation != nil && (edits || in.CeilingMode != nil || in.Paths != nil):
+		return ChangeResult{}, operationInvalid(id, "Change a rule's operating mode on its own.")
+	case in.Operation != nil && !domain.ValidLadoRuleOperation(*in.Operation):
+		return ChangeResult{}, operationInvalid(id, "Choose observe or enforce as the rule's operating mode.")
+	case in.Operation != nil && !rule.Version.Content.OperationApplies(rule.Protected):
+		return ChangeResult{}, operationInvalid(id, "Only an unprotected rule with a validator, a tool policy or a workflow gate has an operating mode.")
 	case rule.Protected && (edits || (id != domain.LadoRulePermissionCeiling && id != domain.LadoRuleProtectedPaths)):
 		return ChangeResult{}, ruleProtected(id)
 	case in.CeilingMode != nil && id != domain.LadoRulePermissionCeiling:
@@ -414,6 +439,9 @@ func (s *Service) Update(ctx context.Context, id domain.LadoRuleID, in UpdateInp
 		return ChangeResult{}, planRoleFixed(id)
 	}
 	now := s.now()
+	if in.Operation != nil {
+		return s.changeOperation(ctx, rules, rule, in, now)
+	}
 	if in.CeilingMode != nil {
 		return s.changeCeiling(ctx, rules, rule, in, now)
 	}
@@ -531,7 +559,8 @@ func (s *Service) changeCeiling(ctx context.Context, rules []domain.LadoRule, ru
 	var from domain.LadoCeilingConfig
 	_ = json.Unmarshal(rule.Version.Content.Config, &from)
 	return s.changeSetting(ctx, rules, rule, in, now, settingChange{
-		config: domain.LadoCeilingConfig{Mode: mode},
+		edit:   withConfig(domain.LadoCeilingConfig{Mode: mode}),
+		action: actionProtectedChanged,
 		from:   from.Mode,
 		to:     mode,
 		where:  "Change the permission ceiling in the AO desktop app.",
@@ -556,29 +585,57 @@ func (s *Service) changeProtectedPaths(ctx context.Context, rules []domain.LadoR
 		from.Globs = []string{}
 	}
 	return s.changeSetting(ctx, rules, rule, in, now, settingChange{
-		config: domain.LadoProtectedPathsConfig{Globs: globs},
+		edit:   withConfig(domain.LadoProtectedPathsConfig{Globs: globs}),
+		action: actionProtectedChanged,
 		from:   from.Globs,
 		to:     globs,
 		where:  "Change the protected paths in the AO desktop app.",
 	})
 }
 
-// settingChange is a new setting of a protected rule: its config, what the
-// audit event records it changed from and to, and where the developer makes
-// the change.
+// changeOperation sets the operating mode of a rule it applies to (#124):
+// observe records what the rule would have blocked, enforce blocks. Either
+// way needs a human-presence proof, because enforce starts blocking and
+// observe stops it; a dry run needs none and shows the approved tasks the
+// new version sends back to review.
+func (s *Service) changeOperation(ctx context.Context, rules []domain.LadoRule, rule domain.LadoRule, in UpdateInput, now time.Time) (ChangeResult, error) {
+	mode := *in.Operation
+	return s.changeSetting(ctx, rules, rule, in, now, settingChange{
+		edit: func(c *domain.LadoRuleContent) {
+			// Normalize keeps observe and stores enforce as empty.
+			c.Operation = mode
+		},
+		action: actionOperationChanged,
+		from:   rule.Version.Content.EffectiveOperation(),
+		to:     mode,
+		where:  "Change the rule's operating mode in the AO desktop app.",
+	})
+}
+
+// withConfig is a settingChange edit that sets the rule's config.
+func withConfig(config any) func(*domain.LadoRuleContent) {
+	return func(c *domain.LadoRuleContent) { c.Config = configJSON(config) }
+}
+
+// settingChange is a change that needs a human's presence: how it edits the
+// rule's content, its audit action, what the audit event records it changed
+// from and to, and where the developer makes the change.
 type settingChange struct {
-	config   any
+	edit     func(*domain.LadoRuleContent)
+	action   string
 	from, to any
 	where    string
 }
 
-// changeSetting gives a protected rule the config of change as its next
-// version, made by the human whose presence the request proves, with the
-// audit event rule.protected_changed. A config the rule has already changes
-// nothing; a dry run shows the change and its impact without presence.
+// changeSetting gives a rule the content change edits as its next version,
+// made by the human whose presence the request proves, with the audit event
+// change.action: rule.protected_changed for a protected rule's setting,
+// rule.operation_changed for an operating mode. Content the rule has already
+// changes nothing; a dry run shows the change and its impact without
+// presence.
 func (s *Service) changeSetting(ctx context.Context, rules []domain.LadoRule, rule domain.LadoRule, in UpdateInput, now time.Time, change settingChange) (ChangeResult, error) {
 	content := rule.Version.Content
-	content.Config = configJSON(change.config)
+	change.edit(&content)
 	content = content.Normalize()
 	if content.SHA256() == rule.Version.Content.SHA256() {
 		return ChangeResult{Rule: s.views(ctx, rule)[0], Impact: noImpact(), Applied: !in.DryRun}, nil
@@ -602,7 +659,7 @@ func (s *Service) changeSetting(ctx context.Context, rules []domain.LadoRule, ru
 	if proof.Dev {
 		after.Version.Actor = actorDevPresence
 	}
-	updated, err := s.deps.Store.AddLadoRuleVersion(ctx, after.Version, rule.Version.Number, &proof, s.event(after.Version.Actor, actionProtectedChanged, rule.ID, now, map[string]any{
+	updated, err := s.deps.Store.AddLadoRuleVersion(ctx, after.Version, rule.Version.Number, &proof, s.event(after.Version.Actor, change.action, rule.ID, now, map[string]any{
 		"from":    change.from,
 		"to":      change.to,
 		"version": after.Version.Number,
@@ -1275,8 +1332,11 @@ func replaceRule(rules []domain.LadoRule, after domain.LadoRule) []domain.LadoRu
 }
 
 // views labels the scopes of the rules' overrides, looking each scope up
-// once.
+// once, and gives each rule with an operating mode its mode and what it
+// observed, read once for all of them. Rules without one, such as a prompt
+// rule's dry run, read no counts (#173).
 func (s *Service) views(ctx context.Context, rules ...domain.LadoRule) []RuleView {
+	counts := s.observationCounts(ctx, rules)
 	known := map[string]string{}
 	views := make([]RuleView, 0, len(rules))
 	for _, rule := range rules {
@@ -1292,9 +1352,66 @@ func (s *Service) views(ctx context.Context, rules ...domain.LadoRule) []RuleVie
 				labels[key] = label
 			}
 		}
-		views = append(views, RuleView{Rule: rule, Labels: labels})
+		view := RuleView{Rule: rule, Labels: labels}
+		if rule.Version.Content.OperationApplies(rule.Protected) {
+			view.Operation = rule.Version.Content.EffectiveOperation()
+			view.ObservedRuns, view.ObservedHeads = counts[rule.ID].Runs, counts[rule.ID].Heads
+		}
+		views = append(views, view)
 	}
 	return views
+}
+
+// observationCounts reads what the rules with an operating mode observed, in
+// one read, and nothing when none has one. A failed read shows no counts:
+// they only inform, so the rules still show.
+func (s *Service) observationCounts(ctx context.Context, rules []domain.LadoRule) map[domain.LadoRuleID]domain.LadoRuleObservationCounts {
+	var ids []domain.LadoRuleID
+	for _, rule := range rules {
+		if rule.Version.Content.OperationApplies(rule.Protected) {
+			ids = append(ids, rule.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	counts, err := s.deps.Store.LadoRuleObservationCounts(ctx, ids)
+	if err != nil {
+		s.deps.Log.Warn("LADO could not count what its rules observed", "err", err)
+		return nil
+	}
+	return counts
+}
+
+// Observations is what a rule observed (#124): the counts of
+// LadoRuleObservationCounts and the newest outcomes.
+type Observations struct {
+	Runs, Heads int
+	Outcomes    []domain.LadoRuleOutcome
+}
+
+// Observations returns what a rule observed, with at most limit of its newest
+// outcomes. A rule without an operating mode observed nothing.
+func (s *Service) Observations(ctx context.Context, id domain.LadoRuleID, limit int) (Observations, error) {
+	rule, err := s.rule(ctx, id)
+	if err != nil {
+		return Observations{}, err
+	}
+	if !rule.Version.Content.OperationApplies(rule.Protected) {
+		return Observations{Outcomes: []domain.LadoRuleOutcome{}}, nil
+	}
+	counts, err := s.deps.Store.LadoRuleObservationCounts(ctx, []domain.LadoRuleID{id})
+	if err != nil {
+		return Observations{}, s.loadFailed(err)
+	}
+	outcomes, err := s.deps.Store.ListLadoRuleObservations(ctx, id, limit)
+	if err != nil {
+		return Observations{}, s.loadFailed(err)
+	}
+	if outcomes == nil {
+		outcomes = []domain.LadoRuleOutcome{}
+	}
+	return Observations{Runs: counts[id].Runs, Heads: counts[id].Heads, Outcomes: outcomes}, nil
 }
 
 // label names a scope for the app: a project's name, a task's issue title. A
@@ -1409,6 +1526,12 @@ func ruleNotFound(id domain.LadoRuleID) error {
 func ruleProtected(id domain.LadoRuleID) error {
 	return apierr.New(apierr.KindForbidden, "LADO_RULE_PROTECTED",
 		"This rule is protected: it is always on, and only the permission ceiling's mode and the protected paths can change.", map[string]any{"rule": string(id)})
+}
+
+// operationInvalid refuses an operating mode change, as
+// domain.ErrLadoRuleOperationInvalid's LADO_RULE_OPERATION_INVALID.
+func operationInvalid(id domain.LadoRuleID, message string) error {
+	return apierr.Invalid(domain.LadoRuleOperationInvalidCode, message, map[string]any{"rule": string(id)})
 }
 
 // planRoleFixed refuses what a plan worker role's rule does not take: a
