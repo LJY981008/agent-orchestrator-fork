@@ -191,6 +191,10 @@ func (p PromptSource) KnowledgeSection(ctx context.Context, kind domain.SessionK
 		if found && (domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) || domain.IsLadoJudgeClientRequestID(rec.ClientRequestID)) {
 			role = knowledgeReader
 		}
+		if found && domain.IsLadoSelfAnalystClientRequestID(rec.ClientRequestID) {
+			// A self-watch analyst reads notes and writes none (#170).
+			role = knowledgeReader
+		}
 	}
 	idx, err := p.Knowledge.Index(ctx, projectID)
 	if err != nil {

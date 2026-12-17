@@ -61,8 +61,23 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 
 | | 파일 수 |
 |---|---|
-| 포크가 고친 upstream 파일 | 190 (upstream 수정 173, 삭제 5, 그대로 10, #130 뒤 #143 이 처음 고친 2) |
-| 포크가 더한 lado 접두어 없는 파일 | 176 (그중 `docs/work-history` 82개는 한 행으로 묶음, upstream 에 같은 경로 없음) |
+| 포크가 고친 upstream 파일 | 192 (upstream 수정 173, 삭제 5, 그대로 10, #130 뒤 #143 이 처음 고친 2, upstream 이 더하고 #131 이 LADO 키를 더한 2) |
+| 포크가 더한 lado 접두어 없는 파일 | 178 (그중 `docs/work-history` 82개는 한 행으로 묶음, upstream 에 같은 경로 없음) |
+
+### PR 마다 CI 가 검사한다 (#184)
+
+#182·#183 이 공유 파일을 고치고도 아래 두 표의 PR 번호와 기능 점검표 행을 남기지 않은 채 병합됐다. 그 뒤로 main 을 향한 PR 마다 `.github/workflows/lado-upstream-sync-check.yml` 의 **LADO upstream sync doc / upstream-sync-doc** 검사가 `scripts/lado-upstream-sync-check.mjs` 로 이 문서를 본다.
+
+- **대상 파일**: PR 이 바꾸거나 더한 파일(merge-base..head, 상태 A·M). 위 '만든 방법' 의 LADO 전용 규칙(경로 조각이 lado 로 시작, `docs/LJY-PRD/`, `LADO*.md`, `migrations_lado/`)에 걸리는 파일과 생성 파일(`openapi.yaml`, `frontend/src/api/schema.ts`, `tray-catalog.generated.ts`, `storage/sqlite/gen/`), 지운 파일은 뺀다.
+- **요구**: 대상 파일마다 '포크가 고친 upstream 파일' 또는 '포크가 더한 lado 접두어 없는 파일' 표의 행(첫 칸의 경로, `*`·`**` 패턴 포함)의 PR 열에 이 PR 번호가 있다. 대상 파일이 하나라도 있으면 아래 '점검표' 에 PR 열이 이 PR 번호인 행이 있다(`#18` 은 `#183` 에 들지 않는다).
+- **어느 표에 더하나**: 행이 없는 파일은 '## 기준 커밋' 표의 '병합할 upstream(고정)' 커밋에 그 경로가 있으면 '고친' 표에, 없으면 '더한' 표에 더하라고 짚는다. 다음 동기화가 그 sha 를 바꾸면 검사도 따라간다.
+- **면제**
+  - LADO 전용·생성 파일·삭제만 바뀐 PR 은 대상이 없어 통과한다.
+  - upstream 동기화 PR: PR 안의 병합 커밋 부모 중 base 에 없고 포크 첫 커밋 `652f5597b0` 을 품지 않는 것(upstream 이력)이 있으면 검사를 건너뛴다. 파트 브랜치·main 을 다시 병합한 커밋은 면제되지 않는다.
+  - 기능이 아닌 변경(버그 수정·CI·문서)은 PR 본문에 `upstream-sync-check: no-feature-row <이유>` 줄(이유 5자 이상)을 넣어 점검표 행만 면제한다. 공유 파일 표의 PR 번호는 면제되지 않는다.
+- **PR 번호는 PR 을 연 뒤 정해진다.** 첫 실행이 실패하면 번호를 채워 다시 push 한다(synchronize 로 다시 돈다). 본문만 고치면 edited 로 다시 돈다.
+- **로컬 재현**: `node scripts/lado-upstream-sync-check.mjs --pr <N> --base origin/main --head HEAD`(문서는 작업 트리의 것을 읽는다. 커밋의 문서로 보려면 `--doc-ref <rev>`, 본문 면제 줄은 `--body-file <파일>`). 종료 코드 0 통과·면제, 1 문서에 빠진 것, 2 사용법·git 오류.
+- **Sentry 안전 코드(같은 #184)**: `backend/internal/observe/sentryobs/lado_errorcodes_test.go` 의 `TestLadoServerFaultCodesAreSafeForSentry` 가 상수·변수·한 단계 감싼 함수로 넘긴 500 코드까지 찾는다. 동기화 PR 에서 이 테스트가 upstream 코드를 짚으면 upstream `sentryobs.go` 가 아니라 `lado_safe_error_codes.go` 의 upstream 묶음에 더한다.
 
 ### 미리 볼 것
 
@@ -75,9 +90,9 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 - **마이그레이션 0216**: `storage/sqlite/migrations/0216_conversation_turn_lookup_indexes.sql` 과 그 테스트는 storage 파트(6단계)가 지운다(upstream 의 216 금지 번호).
 - **CI**: `.github/scripts/sqlite-race-shard.sh`·`.github/sqlite-race-weights.tsv`(#100)는 upstream storage-race 로 대체하며 지운다(merge 파트, 5단계).
 
-### 포크가 고친 upstream 파일 (190)
+### 포크가 고친 upstream 파일 (192)
 
-`httpd/router.go`·`service/chat/queue.go` 두 행은 #130 뒤 #143(PR #180)이 처음 고친 파일이라 #119(PR #181)에서 더했다. 이 두 행의 upstream 쪽 열은 #130 기준으로 재지 않았다.
+`httpd/router.go`·`service/chat/queue.go` 두 행은 #130 뒤 #143(PR #180)이 처음 고친 파일이라 #119(PR #181)에서 더했다. `i18n/ru.json`·`tr.json` 두 행은 공통 조상에 없고 upstream(117d16aa17)이 더한 파일인데, #130(PR #131)이 포크 LADO 키를 더해 그 뒤 PR 마다 고쳐 왔다. 위 목록 명령(`--diff-filter=M $B`)에는 잡히지 않아 #184 에서 더했다. 이 네 행의 upstream 쪽 열은 #130 기준으로 재지 않았다.
 
 | 파일 | 포크 커밋(PR) | 종류 | upstream 쪽 | 맡을 파트 | 처리(3단계) |
 |---|---|---|---|---|---|
@@ -87,7 +102,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `.github/workflows/go.yml` | #31, #100 | CI | 수정(+130/-160) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); Windows ladoverify 단계를 windows-workspace 에 다시 넣음; #99/#100 sqlite-race 6샤드는 upstream storage-race 로 대체 |
 | `AGENTS.md` | #3, #128 | 문서(포크 줄) | 수정(+33/-13) | merge(R7) | R7: upstream 쪽 + 포크 줄; 포크의 로그인 시 시작 쓰기 예외 줄 유지. #128(동기화 뒤): 'API contract changes' 의 함께 커밋 줄 아래 'LADO fork:' 한 줄(파트 워커는 생성 파일을 커밋하지 않고 통합 워커가 다시 만든다) — 다음 동기화도 포크 줄로 유지 |
 | `CLAUDE.md` | #3 | 문서(포크 줄) | 수정(+13/-2) | merge(R7) | R7: upstream 쪽 + 포크 줄; 포크의 로그인 시 시작 쓰기 예외 줄 유지 |
-| `DESIGN.md` | #6, #8, #11, #13, #14, #31, #37, #38, #45, #72, #88 | 문서 | 수정(+81/-20) | merge(R7) | R7: upstream 쪽 + 포크 줄; 결정 기록 행은 양쪽 모두(포크 행 뒤 upstream 행) |
+| `DESIGN.md` | #6, #8, #11, #13, #14, #31, #37, #38, #45, #72, #88, #183 | 문서 | 수정(+81/-20) | merge(R7) | R7: upstream 쪽 + 포크 줄; 결정 기록 행은 양쪽 모두(포크 행 뒤 upstream 행) |
 | `README.md` | #9 | 문서 | 수정(+132/-125) | merge(R7) | 자동 병합(포크 줄 + upstream 쪽) |
 | `backend/internal/adapters/agent/claudecode/auth_test.go` | #47 | 포크 기능(§1.2 밖) (테스트) | 수정(+60/-5) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
 | `backend/internal/adapters/agent/claudecode/claudecode.go` | #47 | 포크 기능(§1.2 밖) | 수정(+197/-16) | adapters | 자동 병합(포크 줄 + upstream 쪽) |
@@ -115,7 +130,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `backend/internal/cli/review.go` | #52 | 포크 기능(§1.2 밖) | 수정(+201/-23) | api | 자동 병합(포크 줄 + upstream 쪽) |
 | `backend/internal/cli/root.go` | #37, #52 | TDD §1.2 훅 | 수정(+197/-16) | api | R4: upstream 쪽 + 포크 훅 재적용; `DoctorGitLabHostRESTBase` 와 upstream 새 필드; 명령 목록은 upstream 것 + `newLadoCommand`(upstream 이 cue 명령을 지움) |
 | `backend/internal/cli/start.go` | #2 | 배포 기본값 | 수정(+161/-19) | api | 자동 병합(포크 줄 + upstream 쪽) |
-| `backend/internal/daemon/daemon.go` | #5, #6, #8, #11, #13, #14, #31, #37, #45, #47, #56, #58, #77, #80, #88, #94, #98, #108, #112, #117 | TDD §1.2 훅·포크 버그 수정 | 수정(+1297/-272) | api | R4: upstream 쪽 + 포크 훅 재적용; `wireLado` 는 switcher/accounts 앞, `wireLadoWork` 는 projectSvc·WarmCanonicalRepos 뒤; LADO API deps 더하고 Cues 뺌; LADO 대기를 upstream 의 새 채팅 정지 앞에; `deviceClaudeFolder()` |
+| `backend/internal/daemon/daemon.go` | #5, #6, #8, #11, #13, #14, #31, #37, #45, #47, #56, #58, #77, #80, #88, #94, #98, #108, #112, #117, #182, #199 | TDD §1.2 훅·포크 버그 수정 | 수정(+1297/-272) | api | R4: upstream 쪽 + 포크 훅 재적용; `wireLado` 는 switcher/accounts 앞, `wireLadoWork` 는 projectSvc·WarmCanonicalRepos 뒤; LADO API deps 더하고 Cues 뺌; LADO 대기를 upstream 의 새 채팅 정지 앞에; `deviceClaudeFolder()` |
 | `backend/internal/daemon/lifecycle_wiring.go` | #5, #8, #13, #14, #52, #67 | 포크 버그 수정·TDD §1.2 훅 | 수정(+326/-43) | api | R4: upstream 쪽 + 포크 훅 재적용; 인터페이스에 upstream `PersistChatEffort` + LADO setter |
 | `backend/internal/daemon/scm_wiring.go` | #6, #57, #80 | TDD §1.2 훅 | 수정(+67/-2) | api | R4: upstream 쪽 + 포크 훅 재적용; upstream `scmObserverConfig`·reviewRefresher.Bind + 포크 `SetReviewThreadReader` |
 | `backend/internal/daemon/tracker_wiring.go` | #6, #80 | TDD §1.2 훅 | 수정(+1/-1) | api | 자동 병합(포크 줄 + upstream 쪽) |
@@ -124,7 +139,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `backend/internal/domain/projectconfig.go` | #81 | 포크 기능(§1.2 밖) | 수정(+73/-17) | api | R4: upstream 쪽 + 포크 훅 재적용; `WorkspaceAssets` + upstream `BrowserTemporary`·`Attribution` |
 | `backend/internal/domain/repository_identity.go` | #52 | 포크 기능(§1.2 밖) | 수정(+35/-5) | api | R4: upstream 쪽 + 포크 훅 재적용; 포크의 SSH 포트 sameHost 유지, `errors.Errorf` 로 |
 | `backend/internal/domain/session.go` | #68, #111 | 포크 버그 수정 | 수정(+311/-13) | api | 자동 병합(포크 줄 + upstream 쪽) |
-| `backend/internal/httpd/api.go` | #5, #6, #8, #11, #13, #14, #31, #45, #47, #55, #56, #58, #88, #94, #98, #108, #112 | TDD §1.2 훅 | 수정(+338/-29) | api | R4: upstream 쪽 + 포크 훅 재적용; upstream deps + LADO deps, lado·projectMemos 컨트롤러 등록, clear 경로 시간 제한 유지 |
+| `backend/internal/httpd/api.go` | #5, #6, #8, #11, #13, #14, #31, #45, #47, #55, #56, #58, #88, #94, #98, #108, #112, #182, #199 | TDD §1.2 훅 | 수정(+338/-29) | api | R4: upstream 쪽 + 포크 훅 재적용; upstream deps + LADO deps, lado·projectMemos 컨트롤러 등록, clear 경로 시간 제한 유지 |
 | `backend/internal/httpd/apispec/openapi.yaml` | #5, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #52, #55, #56, #57, #58, #62, #63, #70, #76, #77, #78, #81, #86, #88, #93, #94, #98, #108, #111, #112, #117 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+28572/-11470) | merge(R2 재생성) | R2: upstream 쪽 받고 `npm run sqlc`·`npm run api` 로 다시 만듦 |
 | `backend/internal/httpd/apispec/specgen/build.go` | #5, #31, #45, #52, #55 | TDD §1.2 훅 | 수정(+2663/-289) | api | R4: upstream 쪽 + 포크 훅 재적용 |
 | `backend/internal/httpd/controllers/conversations.go` | #45, #55, #112 | TDD §1.2 훅 | 수정(+528/-47) | api | R4: upstream 쪽 + 포크 훅 재적용; clear 경로·`clearContext`·`clearMemoPayload` + upstream prewarm·permission-modes 경로 |
@@ -193,10 +208,10 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `cloud/Dockerfile` | #102 | 포크 버그 수정 | 삭제 | merge(R3 삭제 수용) | 삭제 수용(R3); upstream 이 cloud/ 를 공개 저장소에서 뺌(#102 Debian 고정은 같이 사라짐) |
 | `desktop-version-floor.json` | #2 | 배포 기본값 | 그대로 | merge | 포크 쪽 그대로(upstream 안 바꿈) |
 | `docs/architecture.md` | #74 | 문서 | 수정(+251/-23) | merge(R7 문서) | R7: upstream 쪽 + 포크 줄 |
-| `frontend/e2e/support/fake-bridge.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+426/-21) | 통합 | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/e2e/support/fake-bridge.ts` | #3, #8, #11, #13, #14, #31, #45, #98, #183 | TDD §1.2 훅 | 수정(+426/-21) | 통합 | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/forge.config.ts` | #2 | 배포 기본값 | 수정(+138/-12) | 통합 | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: 통합 |
 | `frontend/scripts/mac-differential-v2.test.mjs` | #2 | 배포 기본값 (테스트) | 그대로 | merge | 포크 쪽 그대로(upstream 안 바꿈) |
-| `frontend/scripts/sync-tray-catalog.mjs` | #8, #11, #13, #14, #31, #45, #57, #63, #70, #78, #98 | TDD §1.2 훅·포크 버그 수정 | 수정(+13/-2) | 통합 | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: 통합 |
+| `frontend/scripts/sync-tray-catalog.mjs` | #8, #11, #13, #14, #31, #45, #57, #63, #70, #78, #98, #183 | TDD §1.2 훅·포크 버그 수정 | 수정(+13/-2) | 통합 | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: 통합 |
 | `frontend/src/api/schema.ts` | #5, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #52, #55, #56, #57, #58, #62, #63, #70, #76, #77, #78, #81, #86, #88, #93, #94, #98, #108, #111, #112, #117 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+25926/-7610) | merge(R2 재생성) | R2: upstream 쪽 받고 `npm run sqlc`·`npm run api` 로 다시 만듦 |
 | `frontend/src/docs/content/configuration/projects.mdx` | #81 | 문서 | 수정(+27/-16) | merge(R7 문서) | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/docs/content/dashboard.mdx` | #45 | 문서 | 수정(+10/-12) | merge(R7 문서) | R7: upstream 쪽 + 포크 절("Claude commands in Chat") |
@@ -209,7 +224,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `frontend/src/main/tray-catalog.generated.ts` | #7, #8, #11, #13, #14, #31, #45, #57, #63, #70, #78, #98 | 포크 기능(§1.2 밖)·포크 버그 수정·배포 기본값 | 수정(+86/-26) | 통합(R2 재생성) | R2: upstream 쪽 받고 `npm run sqlc`·`npm run api` 로 다시 만듦 |
 | `frontend/src/main/ui-settings.test.ts` | #7 | 배포 기본값 (테스트) | 수정(+5/-0) | fe | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/main/ui-settings.ts` | #7 | 배포 기본값 | 그대로 | fe | 포크 쪽 그대로(upstream 안 바꿈) |
-| `frontend/src/preload.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+516/-35) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/preload.ts` | #3, #8, #11, #13, #14, #31, #45, #98, #183 | TDD §1.2 훅 | 수정(+516/-35) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
 | `frontend/src/renderer/components/CommandPalette.tsx` | #6 | TDD §1.2 훅 | 수정(+1262/-285) | feboard | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: feboard |
 | `frontend/src/renderer/components/CreateProjectFlow.test.tsx` | #81 | 포크 기능(§1.2 밖) (테스트) | 수정(+728/-137) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/renderer/components/CreateProjectFlow.tsx` | #6, #81 | TDD §1.2 훅 | 수정(+556/-676) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
@@ -247,15 +262,17 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `frontend/src/renderer/hooks/useConversationConnecting.test.tsx` | #74 | 포크 버그 수정 (테스트) | 수정(+15/-3) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/renderer/hooks/useWorkspaceQuery.test.tsx` | #111 | 포크 버그 수정 (테스트) | 수정(+507/-41) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/renderer/hooks/useWorkspaceQuery.ts` | #111 | 포크 버그 수정 | 수정(+833/-91) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
-| `frontend/src/renderer/i18n/de.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4494/-648) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
-| `frontend/src/renderer/i18n/en.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4486/-641) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
-| `frontend/src/renderer/i18n/es.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4678/-652) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
-| `frontend/src/renderer/i18n/fr.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4678/-652) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
-| `frontend/src/renderer/i18n/ja.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4481/-635) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
-| `frontend/src/renderer/i18n/ko.json` | #3, #6, #7, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | TDD §1.2 훅·포크 버그 수정·배포 기본값 | 수정(+4481/-635) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
-| `frontend/src/renderer/i18n/pt-BR.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4681/-655) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
-| `frontend/src/renderer/i18n/zh-CN.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4484/-638) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
-| `frontend/src/renderer/lib/bridge.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+227/-16) | fe | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/i18n/de.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118, #182, #183, #199 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4494/-648) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/en.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118, #182, #183, #199 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4486/-641) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/es.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118, #182, #183, #199 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4678/-652) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/fr.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118, #182, #183, #199 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4678/-652) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/ja.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118, #182, #183, #199 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4481/-635) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/ko.json` | #3, #6, #7, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118, #182, #183, #199 | TDD §1.2 훅·포크 버그 수정·배포 기본값 | 수정(+4481/-635) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/pt-BR.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118, #182, #183, #199 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4681/-655) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/i18n/ru.json` | #131, #147, #150, #152, #153, #158, #160, #165, #166, #167, #169, #172, #174, #181, #182, #183, #195, #199 | 포크 기능(§1.2 밖) | 공통 조상에 없음(upstream 이 더함), #131 에서 포크 LADO 키를 더함 | 통합 | 다음 동기화: upstream 쪽 + 포크 LADO 키 유지 |
+| `frontend/src/renderer/i18n/tr.json` | #131, #147, #150, #152, #153, #158, #160, #165, #166, #167, #169, #172, #174, #181, #182, #183, #195, #199 | 포크 기능(§1.2 밖) | 공통 조상에 없음(upstream 이 더함), #131 에서 포크 LADO 키를 더함 | 통합 | 다음 동기화: upstream 쪽 + 포크 LADO 키 유지 |
+| `frontend/src/renderer/i18n/zh-CN.json` | #3, #6, #8, #11, #13, #14, #31, #37, #38, #43, #45, #47, #55, #56, #57, #58, #62, #63, #66, #70, #72, #76, #77, #78, #80, #81, #82, #86, #88, #93, #94, #98, #108, #111, #112, #117, #118, #182, #183, #199 | 포크 기능(§1.2 밖)·포크 버그 수정 | 수정(+4484/-638) | fe | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: fe |
+| `frontend/src/renderer/lib/bridge.ts` | #3, #8, #11, #13, #14, #31, #45, #98, #183 | TDD §1.2 훅 | 수정(+227/-16) | fe | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/renderer/lib/event-transport.test.ts` | #6, #8, #11, #13, #47, #74 | 포크 버그 수정·포크 기능(§1.2 밖) (테스트) | 수정(+547/-105) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
 | `frontend/src/renderer/lib/event-transport.ts` | #6, #8, #11, #13, #47 | TDD §1.2 훅 | 수정(+379/-177) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
 | `frontend/src/renderer/lib/report-problem.test.ts` | #2 | 배포 기본값 (테스트) | 수정(+115/-174) | feboard | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: feboard |
@@ -263,7 +280,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `frontend/src/renderer/lib/telemetry.init.test.ts` | #2 | 배포 기본값 (테스트) | 수정(+929/-2) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/renderer/stores/ui-store.test.ts` | #112 | 포크 기능(§1.2 밖) (테스트) | 수정(+786/-4) | fe | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/renderer/stores/ui-store.ts` | #11, #13, #14, #55, #112 | TDD §1.2 훅 | 수정(+1012/-69) | fe | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: fe |
-| `frontend/src/renderer/test/setup.ts` | #3, #8, #11, #13, #14, #31, #45, #98 | TDD §1.2 훅 | 수정(+260/-33) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
+| `frontend/src/renderer/test/setup.ts` | #3, #8, #11, #13, #14, #31, #45, #98, #183 | TDD §1.2 훅 | 수정(+260/-33) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/renderer/types/conversation.ts` | #45, #112 | TDD §1.2 훅 | 수정(+366/-36) | feboard | R5: 충돌 덩어리는 upstream 쪽, 자동 병합된 포크 줄 유지; 훅 확인·재적용: feboard |
 | `frontend/src/renderer/types/workspace.ts` | #111 | 포크 버그 수정 | 수정(+321/-47) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
 | `frontend/src/shared/posthog-config.ts` | #2 | 배포 기본값 | 수정(+1/-1) | fe | R5: upstream 쪽(포크 변경 남지 않음); 훅 확인·재적용: fe |
@@ -272,7 +289,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `packages/product-ui/src/SessionsBoardView.tsx` | #6, #8, #72 | TDD §1.2 훅 | 수정(+322/-239) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
 | `translations/README.ko.md` | #9 | 문서 | 수정(+111/-119) | merge(R7 문서) | 자동 병합(포크 줄 + upstream 쪽) |
 
-### 포크가 더한 lado 접두어 없는 파일 (176)
+### 포크가 더한 lado 접두어 없는 파일 (178)
 
 | 파일 | 포크 커밋(PR) | 종류 | upstream 쪽 | 맡을 파트 | 처리(3단계) |
 |---|---|---|---|---|---|
@@ -359,13 +376,15 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `frontend/src/renderer/components/settings/ProjectMemoSection.tsx` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
 | `frontend/src/renderer/components/settings/RulesSection.test.tsx` | #11, #31, #37 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
 | `frontend/src/renderer/components/settings/RulesSection.tsx` | #11, #31, #37 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
-| `frontend/src/renderer/components/settings/RunsSection.test.tsx` | #13, #37, #38, #47, #108 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
-| `frontend/src/renderer/components/settings/RunsSection.tsx` | #13, #37, #38, #47, #108 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
-| `frontend/src/renderer/hooks/useLado.ts` | #6, #8, #11, #13, #31, #38, #47, #56, #58, #70, #88, #94, #98, #108, #117 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/RunsSection.test.tsx` | #13, #37, #38, #47, #108, #183 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/components/settings/RunsSection.tsx` | #13, #37, #38, #47, #108, #183 | 포크 기능(§1.2 밖) | 없음(포크만) | fe | 포크 파일 그대로 |
+| `frontend/src/renderer/hooks/useLado.ts` | #6, #8, #11, #13, #31, #38, #47, #56, #58, #70, #88, #94, #98, #108, #117, #183 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
 | `frontend/src/renderer/hooks/useLadoChatRetention.test.tsx` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
 | `frontend/src/renderer/hooks/useLadoChatRetention.ts` | #112 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
 | `frontend/src/renderer/hooks/useLadoClaudeChrome.test.tsx` | #45 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
 | `frontend/src/renderer/hooks/useLadoClaudeChrome.ts` | #45 | TDD §1.2 훅 | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/hooks/useLadoReviewMetrics.test.tsx` | #182 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
+| `frontend/src/renderer/hooks/useLadoReviewMetrics.ts` | #182 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
 | `frontend/src/renderer/hooks/useLadoSetup.ts` | #14 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
 | `frontend/src/renderer/hooks/useProjectMemo.ts` | #55 | 포크 기능(§1.2 밖) | 없음(포크만) | feboard | 포크 파일 그대로 |
 | `frontend/src/renderer/lib/chat-clear-fold.test.ts` | #112 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로 |
@@ -451,6 +470,7 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 | `harness-release-feeds.yml` | 남김 | 일정 실행은 upstream 이 이미 `!github.event.repository.fork` 로 막는다 |
 | `deploy-docs.yml`, `release-latest-guard.yml` | 건너뜀(조건 이미 있음) | upstream 이 `!github.event.repository.fork` 로 막는다. 포크는 GitHub 상 fork 다 |
 | `build-artifacts.yml`, `harness-proof-build.yml`(새), `mac-update-e2e.yml` | 남김(수동 실행만) | `workflow_dispatch` 로만 돈다. PR 검사에 나타나지 않는다 |
+| `lado-upstream-sync-check.yml`(포크) | 남김 | upstream 에 없는 포크 전용 워크플로(#184). 다음 동기화에서 충돌하지 않는다. 동기화 PR 은 스스로 면제된다. 필수 검사 이름을 걸게 되면 `upstream-sync-doc` 도 넣는다 |
 
 ## 기능 점검표
 
@@ -490,6 +510,15 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 - 80행: `httpd/router.go` 의 `r.Use(ladoDesktopMiddleware(deps.LadoPresence))`, chat `service.go` `Resolve`·`ResolveInput`, `history.go` `EditMessage`, `queue.go` `EditQueuedTurn` 의 첫 줄 게이트, `frontend/src/main.ts` 의 `installLadoDesktopOrigin(...)` 한 줄. main.ts 의 셸 세션에 다른 `onBeforeSendHeaders` 리스너가 생기면 이 리스너를 대신해 앱의 사람 입력이 거절된다.
 
 위 두 요약의 행 수에는 들지 않는다.
+
+81·82행은 #126(PR #182)·#122(PR #183)이 더한 기능인데 그 PR 들에서 공유 파일 표의 PR 번호와 점검표 행이 빠져 #184 에서 채웠다(2026-12-17, 두 행의 명령을 이 브랜치에서 돌려 모두 통과). #184 부터는 같은 누락을 PR 마다 CI 가 짚는다(아래 'PR 마다 CI 가 검사한다'). 다음 동기화에서 이 행들로 본다:
+
+- 81행: `daemon/daemon.go` 의 `ladoReviewMetrics := wireLadoReviewMetrics(store, ladoVerify, log)` 한 줄과 `APIDeps` 의 `LadoReviewMetrics: ladoReviewMetrics,`(본문 `lado_review_metrics_wiring.go`), `httpd/api.go` 의 `APIDeps.LadoReviewMetrics` 필드와 `LadoController{... ReviewMetrics: deps.LadoReviewMetrics, ...}` 의 한 항목. i18n 10개 로케일 끝의 `lado.reviewMetrics.*` 키.
+- 82행: `frontend/src/preload.ts` 의 `lado.presence.acceptCompletion`·`changeCompletionSettings` 두 함수(채널 상수·타입 import 포함), `frontend/src/renderer/lib/bridge.ts`·`frontend/src/renderer/test/setup.ts`·`frontend/e2e/support/fake-bridge.ts` 의 같은 두 함수 스텁, `frontend/scripts/sync-tray-catalog.mjs` 의 `lado.presence.completionSettings.*`·`lado.presence.completionAccept.*` 키, `components/settings/RunsSection.tsx` 의 `<LadoCompletionSettingsCard />` 마운트, `hooks/useLado.ts` 의 `lado-completion` import 와 완료 판정 훅 다섯 개, `DESIGN.md` 의 2026-12-16 완료 판정 줄. 화면 본체는 `components/lado/LadoCompletion*.tsx`.
+
+위 두 요약의 행 수에는 들지 않는다.
+
+83행은 #170(PR #199)이 더했다. 다음 동기화에서 `daemon/daemon.go` 를 upstream 쪽으로 고르면 `newDaemonLogger` 바로 뒤의 Tap·기본 로거 설치(`installLadoSelfWatchDefault`)와 `log` 감싸기가 빠져, 자가 개선이 켜져도 데몬 로그를 하나도 세지 못한다(오류도 나지 않는다). 기본 로거 설치는 `log` 를 감싸기 전에 와야 한 레코드가 Tap 을 한 번만 지난다. `wireLado` 는 게이트도 돌려주는 `wireLadoGate` 가 됐다. 이 행으로 본다. 위 두 요약의 행 수에는 들지 않는다.
 
 ### 결과 값과 나빠짐
 
@@ -588,6 +617,9 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 | 78 | 운영 | 규칙 초안 배경 호출의 사용량 건너뛰기(`session_manager/chat_spawn.go` `runRecordBackgroundTask` 의 `!isLadoBackgroundTaskID(rec.ID)` 조건, `RunLadoBackgroundTask` 의 합성 기록 `lado-rules-<uuid>`) | #172 (#125) | `cd backend && go test ./internal/session_manager/ -count=1 -run '^(TestRunLadoBackgroundTaskUsesHarnessModelAndSkipsUsage\|TestRunLadoBackgroundTaskHookKeepsSessionUsage\|TestIsLadoBackgroundTaskID)$'`<br>`cd backend && go test ./internal/service/ladoproposal/ -count=1`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoRuleProposalWiredEndToEnd$'` | 해당 없음(#125 에서 더함) | 통과 | 통합 |
 | 79 | 계획·실행 | 워커 규칙 상한·읽기 전용 닫힌 판정(`service/chat/service.go` `startLocked` 의 `ladoStartsReadOnly` — 게이트의 `ReadOnlySession` 또는 시작 env 의 `AO_LADO_PLAN_WORKER=1` 이면 읽기 전용, bypass 에서도 훅이 계획 워커 쓰기·LADO 워커 push 를 막음) | #176 (#171) | `cd backend && go test ./internal/service/chat/ -count=1 -run '^TestLadoReadOnlyMarkStartsReadOnlyWithoutTheGate$'`<br>`cd backend && go test ./internal/cli/ -count=1 -run '^(TestHooksKeepAPlanWorkerReadOnlyInBypassMode\|TestHooksGuardALadoWorkerInBypassMode)$'`<br>`cd backend && go test ./internal/session_manager/ -count=1 -run '^(TestCodexChatSpawnOfAReadOnlyLadoSessionCarriesTheMark\|TestApplyLadoSetupHomeMarksCodexReadOnlySessions)$'` | 해당 없음(#171 에서 더함) | 통과 | 통합 |
 | 80 | 채팅 | 루프백 사람 이름 입력 차단(`httpd/router.go` 의 `ladoDesktopMiddleware`, chat `service.go` `Resolve`·`ResolveInput`·`history.go` `EditMessage`·`queue.go` `EditQueuedTurn` 첫 줄 게이트, `frontend/src/main.ts` 의 `installLadoDesktopOrigin`) | #180 (#143) | `cd backend && go test ./internal/httpd/ -count=1 -run '^(TestLadoDesktopMiddleware.*\|TestRouterCarriesTheDesktopOriginToHandlers)$'`<br>`cd backend && go test ./internal/service/chat/ -count=1 -run '^(TestLadoGateRefusesAPersonsInputBeforeTheController\|TestLadoGateLetsAnAllowedAnswerThrough)$'`<br>`cd backend && go test ./internal/service/ladogate/ -count=1 -run '^TestHumanInput'`<br>`cd backend && go test ./internal/service/ladopresence/ -count=1`<br>`cd backend && go test ./internal/session_manager/ -count=1 -run '^TestUserAuthoredSendToALadoWorkerNeedsTheDesktopApp$'`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoHumanInput'`<br>`npm --prefix frontend test -- src/main/lado-desktop-origin.test.ts` | 해당 없음(#143 에서 더함) | 통과 | 통합 |
+| 81 | 리뷰 | 리뷰·검증 지표와 요약 선택 제안 가르기(`service/ladometrics` 프로젝트 지표·병합 뒤 수정 커밋·병렬 효율, 검증 항목 실패 기록 `lado_verify_item_fails`, 리뷰 수정 요청 요약의 선택 제안 가르기, `httpd/api.go`·`daemon.go` 배선) | #182 (#126) | `cd backend && go test ./internal/service/ladometrics/ -count=1`<br>`cd backend && go test ./internal/service/ladoverify/ -count=1 -run '^(TestRecordItemFails\|TestRecordItemFailsWritesOnChange\|TestVerifyRecordsItemFails\|TestCommitsAfterMerge\|TestCommitsAfterMergeNeedsDatedGit\|TestParseDatedCommits)$'`<br>`cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^(TestLadoMetrics.*\|TestListLadoVerificationsForExecutionsFirstSeen\|TestLadoVerifyItemFailsOpenClearAndList)$'`<br>`cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^TestLadoMigrateVerifyItemFails$'`<br>`cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoAPI_ReviewMetrics'`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoReviewMetricsWiringWithoutVerify$'`<br>`cd backend && go test ./internal/domain/ -count=1 -run '^(TestLadoVerifyFailClears\|TestLadoVerifyItemFailValidateOpen)$'`<br>`npm --prefix frontend test -- src/renderer/hooks/useLadoReviewMetrics.test.tsx src/renderer/components/lado/LadoReviewMetricsCard.test.tsx src/renderer/components/lado/LadoParallelEfficiencySection.test.tsx src/renderer/lib/lado-metrics.test.ts` | 해당 없음(#126 에서 더함) | 통과 | 통합 |
+| 82 | 계획·실행 | 완료 판정(별도 모델·enforce 되돌리기·병합·통합 승인 보류, 판정 세션 읽기 전용 훅, `preload.ts`·`bridge.ts`·`test/setup.ts`·`fake-bridge.ts` 의 presence 함수, `sync-tray-catalog.mjs` 의 확인창 키, `RunsSection.tsx`·`useLado.ts` 설정 카드) | #183 (#122) | `cd backend && go test ./internal/domain/ -count=1 -run '^(TestLadoCompletion.*\|TestNewLadoCompletionCheck\|TestLadoJudgeClientRequestID)$'`<br>`cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^TestLadoMigrateCompletion$'`<br>`cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^(TestLadoCompletionCheckLifecycle\|TestLadoCompletionSettingsStore\|TestUseLadoPresenceProofOnce)$'`<br>`cd backend && go test ./internal/service/ladotask/ -count=1 -run '^(TestCompletion.*\|TestJudgeSection\|TestJudgeRecheck)$'`<br>`cd backend && go test ./internal/service/ladoqueue/ ./internal/service/ladousage/ ./internal/service/ladoverify/ ./internal/service/ladowatch/ -count=1 -run '^TestCompletion'`<br>`cd backend && go test ./internal/service/ladogate/ -count=1 -run '^(TestAuthorizeSpawnGrantsJudgesOnlyToLADO\|TestJudgeAndOtherLadoIDsDoNotCross\|TestJudgesStayAtTheRulesCeilingAndReadOnly)$'`<br>`cd backend && go test ./internal/session_manager/ -count=1 -run '^(TestLadoCompletionJudgeIsMarked\|TestMarkLadoReadOnlyEnvDropsJudgeMarkOfOtherSessions)$'`<br>`cd backend && go test ./internal/cli/ -count=1 -run '^(TestLadoCompletion.*\|TestLadoJudge.*\|TestAnswerLadoPlanWorkerJudgeBranchOrder\|TestHooksKeepAJudgeReadOnlyInBypassMode)$'`<br>`cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoAPI_Completion'`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoCompletionE2E'`<br>`npm --prefix frontend test -- src/renderer/lib/lado-completion.test.ts src/renderer/components/lado/LadoCompletionChecks.test.tsx src/renderer/components/lado/LadoCompletionSettingsCard.test.tsx src/main/lado-presence.test.ts src/renderer/components/settings/RunsSection.test.tsx` | 해당 없음(#122 에서 더함) | 통과 | 통합 |
+| 83 | 운영 | LADO 자가 개선의 로그 탭·배선(`daemon/daemon.go` 의 `ladoselfwatch.NewTap()`·`installLadoSelfWatchDefault`(`slog.SetDefault`)·`log` 를 `tap.Handler` 로 감싸기, `wireLadoGate`·`wireLadoSelfWatch`·`SetSelfAnalyses`·`SetSelfAnalysts`·`Start`·`Wait`·`APIDeps` 줄, `httpd/api.go` `LadoSelfWatch`, `controllers/lado_projects.go` `registerSelfWatch`) | #199 (#170) | `cd backend && go test ./internal/daemon/ -count=1 -run '^TestWireLadoSelfWatch'`<br>`cd backend && go test ./internal/service/ladoselfwatch/ -count=1` | 해당 없음(#170 에서 더함) | 통과 | 통합 |
 
 ### 첫 부모 커밋과 행의 대조
 
@@ -943,6 +975,30 @@ cd backend && go test ./internal/service/ladopresence/ -count=1
 cd backend && go test ./internal/session_manager/ -count=1 -run '^TestUserAuthoredSendToALadoWorkerNeedsTheDesktopApp$'
 cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoHumanInput'
 npm --prefix frontend test -- src/main/lado-desktop-origin.test.ts
+# 81. 리뷰·검증 지표와 요약 선택 제안 가르기 (#182 (#126))
+cd backend && go test ./internal/service/ladometrics/ -count=1
+cd backend && go test ./internal/service/ladoverify/ -count=1 -run '^(TestRecordItemFails|TestRecordItemFailsWritesOnChange|TestVerifyRecordsItemFails|TestCommitsAfterMerge|TestCommitsAfterMergeNeedsDatedGit|TestParseDatedCommits)$'
+cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^(TestLadoMetrics.*|TestListLadoVerificationsForExecutionsFirstSeen|TestLadoVerifyItemFailsOpenClearAndList)$'
+cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^TestLadoMigrateVerifyItemFails$'
+cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoAPI_ReviewMetrics'
+cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoReviewMetricsWiringWithoutVerify$'
+cd backend && go test ./internal/domain/ -count=1 -run '^(TestLadoVerifyFailClears|TestLadoVerifyItemFailValidateOpen)$'
+npm --prefix frontend test -- src/renderer/hooks/useLadoReviewMetrics.test.tsx src/renderer/components/lado/LadoReviewMetricsCard.test.tsx src/renderer/components/lado/LadoParallelEfficiencySection.test.tsx src/renderer/lib/lado-metrics.test.ts
+# 82. 완료 판정(별도 모델·enforce 되돌리기·병합·통합 승인 보류) (#183 (#122))
+cd backend && go test ./internal/domain/ -count=1 -run '^(TestLadoCompletion.*|TestNewLadoCompletionCheck|TestLadoJudgeClientRequestID)$'
+cd backend && go test ./internal/storage/sqlite/ -count=1 -run '^TestLadoMigrateCompletion$'
+cd backend && go test ./internal/storage/sqlite/store/ -count=1 -run '^(TestLadoCompletionCheckLifecycle|TestLadoCompletionSettingsStore|TestUseLadoPresenceProofOnce)$'
+cd backend && go test ./internal/service/ladotask/ -count=1 -run '^(TestCompletion.*|TestJudgeSection|TestJudgeRecheck)$'
+cd backend && go test ./internal/service/ladoqueue/ ./internal/service/ladousage/ ./internal/service/ladoverify/ ./internal/service/ladowatch/ -count=1 -run '^TestCompletion'
+cd backend && go test ./internal/service/ladogate/ -count=1 -run '^(TestAuthorizeSpawnGrantsJudgesOnlyToLADO|TestJudgeAndOtherLadoIDsDoNotCross|TestJudgesStayAtTheRulesCeilingAndReadOnly)$'
+cd backend && go test ./internal/session_manager/ -count=1 -run '^(TestLadoCompletionJudgeIsMarked|TestMarkLadoReadOnlyEnvDropsJudgeMarkOfOtherSessions)$'
+cd backend && go test ./internal/cli/ -count=1 -run '^(TestLadoCompletion.*|TestLadoJudge.*|TestAnswerLadoPlanWorkerJudgeBranchOrder|TestHooksKeepAJudgeReadOnlyInBypassMode)$'
+cd backend && go test ./internal/httpd/controllers/ -count=1 -run '^TestLadoAPI_Completion'
+cd backend && go test ./internal/daemon/ -count=1 -run '^TestLadoCompletionE2E'
+npm --prefix frontend test -- src/renderer/lib/lado-completion.test.ts src/renderer/components/lado/LadoCompletionChecks.test.tsx src/renderer/components/lado/LadoCompletionSettingsCard.test.tsx src/main/lado-presence.test.ts src/renderer/components/settings/RunsSection.test.tsx
+# 83. LADO 자가 개선의 로그 탭·배선 (#199 (#170))
+cd backend && go test ./internal/daemon/ -count=1 -run '^TestWireLadoSelfWatch'
+cd backend && go test ./internal/service/ladoselfwatch/ -count=1
 ```
 
 </details>

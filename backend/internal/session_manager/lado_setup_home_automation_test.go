@@ -78,6 +78,7 @@ func TestApplyLadoSetupHomeMarksReadOnlyAutomations(t *testing.T) {
 			domain.LadoAutomationAllowancesEnv:  `[{"kind":"command","value":"git push"}]`,
 			domain.LadoAutomationArtifactDirEnv: "/elsewhere",
 			domain.LadoWorkerAutomationEnv:      "1",
+			domain.LadoSelfAnalystEnv:           "1",
 		}
 	}
 
@@ -123,6 +124,9 @@ func TestApplyLadoSetupHomeMarksReadOnlyAutomations(t *testing.T) {
 	if _, ok := env[domain.LadoKnowledgeGardenerEnv]; ok {
 		t.Error("auto-1 kept the gardener mark")
 	}
+	if _, ok := env[domain.LadoSelfAnalystEnv]; ok {
+		t.Error("auto-1 kept the self-watch analyst mark")
+	}
 	if _, ok := env[domain.LadoWorkerAutomationEnv]; ok {
 		t.Error("the read-only auto-1 kept the worker automation mark")
 	}
@@ -138,7 +142,7 @@ func TestApplyLadoSetupHomeMarksReadOnlyAutomations(t *testing.T) {
 		t.Errorf("auto-w %s = %q, want 1", domain.LadoWorkerAutomationEnv, env[domain.LadoWorkerAutomationEnv])
 	}
 	for _, key := range []string{domain.LadoPlanWorkerEnv, domain.LadoReadOnlyAutomationEnv, domain.LadoAutomationArtifactDirEnv,
-		domain.LadoAutomationAllowancesEnv, domain.LadoKnowledgeGardenerEnv} {
+		domain.LadoAutomationAllowancesEnv, domain.LadoKnowledgeGardenerEnv, domain.LadoSelfAnalystEnv} {
 		if _, ok := env[key]; ok {
 			t.Errorf("auto-w kept %s", key)
 		}

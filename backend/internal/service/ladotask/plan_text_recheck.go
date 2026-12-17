@@ -433,6 +433,9 @@ func (p PromptSource) recheckBody(ctx context.Context, kind domain.SessionKind, 
 	if project, run, _, ok := domain.ParseLadoGardenerClientRequestID(rec.ClientRequestID); ok {
 		return gardenerRecheck(project, run), nil
 	}
+	if project, incident, _, ok := domain.ParseLadoSelfAnalystClientRequestID(rec.ClientRequestID); ok { // LADO fork (#170)
+		return selfAnalystRecheck(project, incident), nil
+	}
 	if id, ok := domain.ParseLadoPartReviewerClientRequestID(rec.ClientRequestID); ok {
 		return partReviewerRecheck(id), nil
 	}

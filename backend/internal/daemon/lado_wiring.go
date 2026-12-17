@@ -52,6 +52,13 @@ type ladoSessionTarget interface {
 // automations, tracker intake or the API can spawn or send, and before
 // sessions restore.
 func wireLado(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGateTarget, knowledge ladoKnowledgeIndex, log *slog.Logger) *ladoproject.Service {
+	projects, _ := wireLadoGate(store, sessions, chat, knowledge, log)
+	return projects
+}
+
+// wireLadoGate is wireLado that also returns the worker gate, so the daemon
+// can install self-watch's analyses (issue #170) once it has built them.
+func wireLadoGate(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGateTarget, knowledge ladoKnowledgeIndex, log *slog.Logger) (*ladoproject.Service, *ladogate.Gate) {
 	gate := ladogate.New(store, store, store, store, store)
 	gate.SetPlanWorkers(store)
 	// A knowledge gardener (issue #113) starts only while its run in the
@@ -74,7 +81,7 @@ func wireLado(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGateTarg
 	sessions.SetWorkGate(gate)
 	chat.SetWorkGate(gate)
 	sessions.SetLadoPrompt(ladotask.PromptSource{Settings: store, Sessions: store, Policies: store, Rules: store, Knowledge: knowledge, DBChanges: store, Log: log, Automations: gate}.Standing)
-	return ladoproject.New(ladoproject.Deps{Store: store, Projects: store})
+	return ladoproject.New(ladoproject.Deps{Store: store, Projects: store}), gate
 }
 
 // ladoWork is LADO's services wireLadoWork builds.
