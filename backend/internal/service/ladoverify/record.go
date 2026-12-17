@@ -862,6 +862,10 @@ func (s *Service) reviewItem(ctx context.Context, in headInputs, opts verifyOpti
 			return domain.LadoVerifyItem{}, errors.Errorf("read the review runs: %w", err)
 		}
 		ev.reviewRuns = review.Runs
+		if err := s.readPartReviews(ctx, in.exec, &review); err != nil {
+			return domain.LadoVerifyItem{}, err
+		}
+		s.markVerdictsSeen(ctx, review.Rounds, review.Runs)
 	}
 	item, action, err := EvaluateReview(review)
 	if err != nil {
@@ -871,6 +875,50 @@ func (s *Service) reviewItem(ctx context.Context, in headInputs, opts verifyOpti
 		s.reviewAction(ctx, in, review.Rounds, action)
 	}
 	return item, nil
+}
+
+// readPartReviews gives a parts run's integration execution (#106) each
+// part's last part review and, with any, the boundary_review stage's choice.
+// A choice LADO cannot read is logged and leaves the round without a model,
+// as before stage models.
+func (s *Service) readPartReviews(ctx context.Context, exec domain.LadoExecution, review *ReviewInput) error {
+	if exec.Role != domain.LadoRoleIntegration || exec.QueueEntryID == "" {
+		return nil
+	}
+	rows, err := s.deps.Store.LadoPartReviews(ctx, exec.QueueEntryID)
+	if err != nil {
+		return errors.Errorf("read the part reviews: %w", err)
+	}
+	review.Parts = LastPartReviews(rows)
+	if len(review.Parts) == 0 || s.deps.BoundaryReviewer == nil {
+		return nil
+	}
+	agent, err := s.deps.BoundaryReviewer.BoundaryReviewAgent(ctx, exec)
+	if err != nil {
+		s.deps.Log.Warn("LADO could not read the boundary review's model; the review starts with AO's", "session", exec.SessionID, "err", err)
+		return nil
+	}
+	review.Boundary = agent
+	return nil
+}
+
+// markVerdictsSeen records, once per round, when LADO first read the
+// verdict of one of its review rounds (#106): how long a verdict waited
+// counts toward the review's time. What fails is logged; the next pass
+// tries again.
+func (s *Service) markVerdictsSeen(ctx context.Context, rounds []domain.LadoExecutionReview, runs []domain.ReviewRun) {
+	verdicts := make(map[string]bool, len(runs))
+	for _, run := range runs {
+		verdicts[run.ID] = run.Verdict == domain.VerdictApproved || run.Verdict == domain.VerdictChangesRequested
+	}
+	for _, round := range rounds {
+		if !round.VerdictSeenAt.IsZero() || !verdicts[round.ReviewRunID] {
+			continue
+		}
+		if err := s.deps.Store.MarkLadoExecutionReviewVerdictSeen(ctx, round.ReviewRunID, s.now()); err != nil {
+			s.deps.Log.Warn("LADO could not record when it read a review's verdict", "session", round.ExecutionSessionID, "run", round.ReviewRunID, "err", err)
+		}
+	}
 }
 
 // severalPRs reports whether the execution has, or expects, more than one
@@ -905,7 +953,7 @@ func (s *Service) reviewAction(ctx context.Context, in headInputs, rounds []doma
 	session := in.exec.SessionID
 	switch {
 	case action.Trigger:
-		ids, err := s.deps.Reviews.Trigger(ctx, session, in.exec.PR.URL, action.Harness)
+		ids, err := s.deps.Reviews.Trigger(ctx, session, in.exec.PR.URL, action.Harness, action.Config)
 		if err != nil {
 			s.deps.Log.Warn("LADO could not start a review", "session", session, "head", in.head, "err", err)
 			return

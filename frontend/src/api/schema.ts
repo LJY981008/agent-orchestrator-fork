@@ -3523,6 +3523,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/part-reviews/{reviewId}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit a part reviewer's verdict on its part's range; only the review's running reviewer session may, once */
+        post: operations["submitLadoPartReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/plan-requests/{requestId}/critique": {
         parameters: {
             query?: never;
@@ -4279,25 +4296,8 @@ export interface paths {
         delete: operations["deleteLadoRule"];
         options?: never;
         head?: never;
-        /** Edit, archive or unarchive a rule, or show what the change reaches with dryRun; the permission ceiling's mode, the protected paths' globs and a rule's operating mode need a human-presence proof */
+        /** Edit, archive or unarchive a rule, or show what the change reaches with dryRun; the permission ceiling's mode and the protected paths' globs need a human-presence proof */
         patch: operations["updateLadoRule"];
-        trace?: never;
-    };
-    "/api/v1/lado/rules/{ruleId}/observations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List the verdicts a rule in observe let through, newest first, with its run and head counts */
-        get: operations["listLadoRuleObservations"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/lado/sessions/{sessionId}/claude-chrome": {
@@ -11585,6 +11585,13 @@ export interface components {
             /** @enum {string} */
             reviewStart: "with_checks" | "after_checks";
         };
+        ControllersLadoSnapshotReviewStageAgentResponse: {
+            effort: string;
+            /** @description The reviewer harness the value names; empty for AO's reviewer default. */
+            harness: string;
+            /** @description Empty for AO's reviewer default, which picks its own model. */
+            model: string;
+        };
         ControllersListKeptArtifactsResponse: {
             sets: components["schemas"]["ControllersKeptArtifactsView"][];
         };
@@ -13969,7 +13976,11 @@ export interface components {
             items: components["schemas"]["LadoSetupItemStateResponse"][];
         };
         LadoEffectiveStagesResponse: {
+            /** @description The boundary review: its own setting for the project's reviewer harness, else no model or effort (source reviewer), so AO's reviewer picks. */
+            boundaryReview: components["schemas"]["LadoStageResolvedResponse"];
             integration: components["schemas"]["LadoStageResolvedResponse"];
+            /** @description The part reviewer: its own setting, else the execution's value. */
+            partReview: components["schemas"]["LadoStageResolvedResponse"];
             resolve: components["schemas"]["LadoStageResolvedResponse"];
         };
         LadoEvidenceCriterionResponse: {
@@ -14144,8 +14155,12 @@ export interface components {
             stages: components["schemas"]["LadoExecutionSnapshotStagesResponse"];
         };
         LadoExecutionSnapshotStagesResponse: {
+            /** @description What the boundary review of the run's integration pull request runs with; empty, as in every snapshot before lado-policy/5, is AO's reviewer default. */
+            boundaryReview: components["schemas"]["ControllersLadoSnapshotReviewStageAgentResponse"];
             /** @description What an integration worker of the run spawns with. */
             integration: components["schemas"]["LadoSnapshotStageAgentResponse"];
+            /** @description What a part reviewer of the run spawns with; a snapshot before lado-policy/5 gives the execution's model. */
+            partReview: components["schemas"]["LadoSnapshotStageAgentResponse"];
             /** @description What a resolve worker of the run spawns with. */
             resolve: components["schemas"]["LadoSnapshotStageAgentResponse"];
         };
@@ -14639,6 +14654,54 @@ export interface components {
              */
             updatedAt?: null | string;
         };
+        LadoPartReviewResponse: {
+            /** @description The reviewer attempt within the round, from 1. */
+            attempt: number;
+            /** @description AO's cost estimate of the reviewer session in nano dollars; omitted when AO priced none of its events. */
+            costNanos?: null | number;
+            /** @description The effort the reviewer ran with; empty for the harness's default. */
+            effort: string;
+            /** @description The reviewer's findings as it submitted them. */
+            findings?: string;
+            harness: string;
+            /**
+             * Format: int64
+             * @description The reviewer session's input, as AO counts it: cache reads and writes included.
+             */
+            inputTokens: number;
+            /** @description The model the reviewer ran with; empty for the harness's default. */
+            model: string;
+            /** Format: int64 */
+            outputTokens: number;
+            /**
+             * Format: date-time
+             * @description When the part worker reported done for this round.
+             */
+            partDoneAt?: null | string;
+            /** @description From the reviewer session's start to its verdict; omitted until the verdict. */
+            reviewMs?: null | number;
+            /** @description The reviewer session; omitted while LADO spawns it. */
+            reviewerSessionId?: string;
+            /** @description The review round, from 1; a round after the first reads only what changed since the round before. */
+            round: number;
+            /**
+             * Format: date-time
+             * @description When the reviewer session was linked.
+             */
+            startedAt?: null | string;
+            /**
+             * @description starting while LADO spawns the reviewer; running once its session is linked; approved or changes_requested once it submitted; handed_off when the integration worker fixes the findings (the part worker ended or the rounds ran out); failed when the reviewer used up its attempts; cancelled when the run ended or a failed attempt gave way to the next.
+             * @enum {string}
+             */
+            state: "starting" | "running" | "approved" | "changes_requested" | "handed_off" | "failed" | "cancelled";
+            /**
+             * Format: date-time
+             * @description When the reviewer submitted its verdict.
+             */
+            submittedAt?: null | string;
+            /** @description From the part's done report to the verdict: how long the part waited for its review; omitted until the verdict. */
+            waitMs?: null | number;
+        };
         LadoPartRunRepoResponse: {
             /** @description The repository's base branch the dispatch resolved. */
             baseBranch?: string;
@@ -15018,7 +15081,7 @@ export interface components {
              * @enum {string}
              */
             globalWarning?: "harness_mismatch" | "model_unavailable";
-            /** @description The harness the project's stage runs: the orchestrator's, else the worker's, for plan, critic and completion; the worker's for execution, integration and resolve. Empty when the project names none. */
+            /** @description The harness the project's stage runs: the orchestrator's, else the worker's, for plan, critic and completion; the worker's for execution, part_review, integration and resolve; the project's reviewer for boundary_review. Empty when the project names none. */
             harness: string;
             /** @description The project's value; omitted without one. */
             project?: components["schemas"]["LadoStageAgentResponse"];
@@ -15030,11 +15093,11 @@ export interface components {
              */
             projectReason?: "harness_mismatch";
             /** @enum {string} */
-            stage: "plan" | "critic" | "execution" | "integration" | "resolve" | "completion";
+            stage: "plan" | "critic" | "execution" | "part_review" | "integration" | "boundary_review" | "resolve" | "completion";
         };
         LadoProjectStageAgentsResponse: {
             projectId: string;
-            /** @description Every stage in order: plan, critic, execution, integration, resolve, completion. */
+            /** @description Every stage in order: plan, critic, execution, part_review, integration, boundary_review, resolve, completion. */
             stages: components["schemas"]["LadoProjectStageAgentResponse"][];
         };
         LadoProjectUsageResponse: {
@@ -15395,42 +15458,6 @@ export interface components {
         LadoRuleListResponse: {
             rules: components["schemas"]["LadoRuleResponse"][];
         };
-        LadoRuleObservationResponse: {
-            /** @description That verdict's code, such as commit_messages_failed. */
-            code: string;
-            /** Format: date-time */
-            createdAt: string;
-            headSha: string;
-            /** @description The verification item, such as commit_messages. */
-            kind: string;
-            /**
-             * @description The verdict the rule would have given.
-             * @enum {string}
-             */
-            outcome: "fail" | "confirm";
-            prUrl: string;
-            /** @description The rule version the execution's snapshot pinned. */
-            ruleVersion: number;
-            /** @description The execution's session. */
-            sessionId: string;
-            summary: string;
-            taskId: string;
-        };
-        LadoRuleObservationsResponse: {
-            /** @description Heads with an observation. */
-            heads: number;
-            /** @description The newest observations first; empty for a rule without an operating mode. */
-            observations: components["schemas"]["LadoRuleObservationResponse"][];
-            /** @description Executions and pull requests with an observation; 0 for a rule without an operating mode. */
-            runs: number;
-        };
-        LadoRuleOperationRequest: {
-            /**
-             * @description observe records what the rule's check would have blocked and lets the work through; enforce blocks.
-             * @enum {string}
-             */
-            mode: "observe" | "enforce";
-        };
         LadoRuleOverrideResponse: {
             /** @description The project's name or the task's issue title; empty when LADO no longer finds the scope. */
             label: string;
@@ -15613,15 +15640,6 @@ export interface components {
             /** @description The text workers get while the rule is on. */
             instruction: string;
             name: string;
-            /** @description Heads the rule observed a fail or confirm on while in observe; omitted when 0, as for a rule without an operating mode. */
-            observedHeads?: number;
-            /** @description Executions and pull requests the rule observed a fail or confirm on while in observe; omitted when 0, as for a rule without an operating mode. */
-            observedRuns?: number;
-            /**
-             * @description How the rule's mechanical check acts: enforce blocks as it always did; observe records what it would have blocked and lets the work through. Omitted for a rule without one: a protected rule, or one with only prompt or plan_role.
-             * @enum {string}
-             */
-            operation?: "observe" | "enforce";
             /** @description Project and task bindings; a scope without one inherits. */
             overrides: components["schemas"]["LadoRuleOverrideResponse"][];
             /** @description The protected paths' globs; only paths.protected has them. */
@@ -15661,11 +15679,6 @@ export interface components {
             instruction: string;
             name: string;
             number: number;
-            /**
-             * @description The version's operating mode; omitted for a rule without one.
-             * @enum {string}
-             */
-            operation?: "observe" | "enforce";
             paths?: components["schemas"]["LadoRulePaths"];
             sha256: string;
         };
@@ -16529,6 +16542,8 @@ export interface components {
             model: string;
         };
         LadoStageAgentsByStage: {
+            /** @description AO's review of the integration pull request of a run in parts; it runs the project's reviewer harness. Without a value AO's reviewer picks its own model. */
+            boundary_review?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The completion judge, which checks a run's done report against its plan (#122); it runs the plan harness and inherits the critic. */
             completion?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The plan review worker. */
@@ -16537,6 +16552,8 @@ export interface components {
             execution?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The integration worker of a run in parts. */
             integration?: components["schemas"]["LadoStageAgentResponse"];
+            /** @description The read-only reviewer of one part's change in a run in parts; it runs the execution's harness. */
+            part_review?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The plan worker (the designer). */
             plan?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The worker that resolves a base overlap or conflict. */
@@ -16554,10 +16571,10 @@ export interface components {
             /** @description The model LADO passes; empty passes none, so AO picks. */
             model: string;
             /**
-             * @description project or global: that scope's setting; plan_stage, execution_stage or critic_stage: inherited from that stage's final value (critic_stage for the completion judge); task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model.
+             * @description project or global: that scope's setting; plan_stage, execution_stage or critic_stage: inherited from that stage's final value (critic_stage for the completion judge); task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model; reviewer: AO's reviewer default, no model or effort (boundary review).
              * @enum {string}
              */
-            source: "project" | "global" | "plan_stage" | "execution_stage" | "task" | "orchestrator" | "worker" | "critic_stage";
+            source: "project" | "global" | "plan_stage" | "execution_stage" | "task" | "orchestrator" | "worker" | "reviewer" | "critic_stage";
         };
         LadoTaskExecutionResponse: {
             /**
@@ -16638,6 +16655,10 @@ export interface components {
             phase: number;
             /** @description How the part went in each of the run's repositories, in the run's order; one with an empty repo for a run in one repository. */
             repos?: components["schemas"]["LadoTaskPartRepoResponse"][];
+            /** @description The part's last review: its newest round's newest reviewer attempt; omitted while the part had no review, as in a run whose plan does not require one. */
+            review?: components["schemas"]["LadoPartReviewResponse"];
+            /** @description How many review rounds the part's review took so far; 0 without a review. */
+            reviewRounds: number;
             /** @description The part's newest worker session. */
             sessionId?: string;
             /** @description The integration branch's commit the part's branch started from. */
@@ -17074,8 +17095,8 @@ export interface components {
             advancedTip?: string;
             /** @description base_branch: the remote base held the head before any approval. */
             alreadyOnBase?: boolean;
-            /** @description commit_messages: for rule_block_limit, how many other heads of the same execution's PR the rule must have blocked after a fix request before a human decides instead of the worker. */
-            blockLimit?: number;
+            /** @description review: the AO review was the boundary review of a parts run, which reads what joins the parts rather than what each part review approved. */
+            boundary?: boolean;
             /** @description base_branch and protection: the base branch. */
             branch?: string;
             /** @description completion: the completion check that decided the item. */
@@ -17124,8 +17145,6 @@ export interface components {
             moved?: components["schemas"]["LadoReflogEntryResponse"][];
             /** @description review: what LADO noted, such as AO choosing the reviewer. */
             note?: string;
-            /** @description commit_messages: for rule_observed, the code the rule in observe would have given, such as commit_messages_failed. */
-            observed?: string;
             /** @description paths: how many changed paths are outside the plan. */
             outsideCount?: number;
             /** @description paths: the first 50 changed paths no affected_paths entry matches. */
@@ -17134,6 +17153,8 @@ export interface components {
             overlap?: string[];
             /** @description base_branch: how many files changed on the remote base branch overlap the head or the plan. */
             overlapCount?: number;
+            /** @description review: in a parts run whose plan requires review, each part's last part review; omitted for a run without part reviews. */
+            parts?: components["schemas"]["LadoVerifyPartReviewResponse"][];
             /** @description db_changes: the plan's change_kinds names db_schema. */
             planned?: boolean;
             /** @description base_branch: for pr_repo_not_in_workspace, the PR's repository, as provider:[host/]owner/name. */
@@ -17174,10 +17195,10 @@ export interface components {
         };
         LadoVerifyItemResponse: {
             /**
-             * @description Omitted for a plain pass. not_required: the item does not apply to the execution; verifying: LADO could not compute the item yet; worktree_dirty: the worktree is at the head but has uncommitted changes or untracked files before the head's first check command, so the commands wait (details.dirty lists them); worktree_changed: the worktree changed since LADO's last check command on the head; head_unavailable: the head is not in the local repository and LADO could not fetch it; base_deleted: the local base branch that existed at dispatch is gone; base_advanced: the remote base branch moved past the head's merge base without touching its files; base_overlap: it moved with a change to files the head changed or the plan names, so the head must take in the base; pr_repo_not_in_workspace: the PR is open in a repository that is none of the workspace's child repositories, so LADO cannot verify it; base_not_default: the PR's repository is not the issue's and the PR's target or the dispatch's base branch is not that repository's default branch; no_db_changes: the head adds or changes no SQL file the database change settings name; db_change_secrets_missing: a secret the settings name has no stored value, so no SQL could run; db_change_applied_modified: the head changes or deletes a SQL file LADO applied, which LADO never runs again (details.modified lists them); db_change_unplanned: the head has SQL files and the plan's change_kinds lacks db_schema; completion_pending: the worker has not reported done since the newest completion check, or the check waits for or is in its judgement; completion_incomplete: the judge found plan conditions missing; completion_stale: the check passed, but its head is not an ancestor of the PR head; completion_escalated: the checks stopped for a human (details.checkId, details.escalation); completion_released: the run is no longer enforced (the mode was lowered, or enforce restarted after it began), so a gate that did not pass lets it through; rule_observed: an info item whose rule is in observe, so what it would have given (details.observed) does not block; rule_block_limit: the rule had already blocked details.blockLimit other heads of the PR after fix requests, so a human decides instead of another fix request.
+             * @description Omitted for a plain pass. not_required: the item does not apply to the execution; verifying: LADO could not compute the item yet; worktree_dirty: the worktree is at the head but has uncommitted changes or untracked files before the head's first check command, so the commands wait (details.dirty lists them); worktree_changed: the worktree changed since LADO's last check command on the head; head_unavailable: the head is not in the local repository and LADO could not fetch it; base_deleted: the local base branch that existed at dispatch is gone; base_advanced: the remote base branch moved past the head's merge base without touching its files; base_overlap: it moved with a change to files the head changed or the plan names, so the head must take in the base; pr_repo_not_in_workspace: the PR is open in a repository that is none of the workspace's child repositories, so LADO cannot verify it; base_not_default: the PR's repository is not the issue's and the PR's target or the dispatch's base branch is not that repository's default branch; no_db_changes: the head adds or changes no SQL file the database change settings name; db_change_secrets_missing: a secret the settings name has no stored value, so no SQL could run; db_change_applied_modified: the head changes or deletes a SQL file LADO applied, which LADO never runs again (details.modified lists them); db_change_unplanned: the head has SQL files and the plan's change_kinds lacks db_schema; part_review_unapproved: in a parts run, the boundary review approved but a part merged without its part review's approval (handed_off or failed), so the developer confirms it at integration approval (details.parts lists the parts); completion_pending: the worker has not reported done since the newest completion check, or the check waits for or is in its judgement; completion_incomplete: the judge found plan conditions missing; completion_stale: the check passed, but its head is not an ancestor of the PR head; completion_escalated: the checks stopped for a human (details.checkId, details.escalation); completion_released: the run is no longer enforced (the mode was lowered, or enforce restarted after it began), so a gate that did not pass lets it through.
              * @enum {string}
              */
-            code?: "not_required" | "verifying" | "checks_pending" | "checks_failed" | "none_reported" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "commands_failed" | "command_timed_out" | "worktree_missing" | "no_tests" | "none_configured" | "head_unavailable" | "commit_messages_failed" | "commit_messages_unclear" | "protected_path" | "outside_plan" | "base_moved" | "base_deleted" | "reflog_off" | "already_on_base" | "no_local_branch" | "base_advanced" | "base_overlap" | "pr_repo_not_in_workspace" | "base_not_default" | "unprotected" | "protection_unknown" | "unprotected_gitlab" | "review_pending" | "changes_requested" | "review_inconclusive" | "no_db_changes" | "db_change_secrets_missing" | "db_change_applied_modified" | "db_change_unplanned" | "completion_pending" | "completion_incomplete" | "completion_stale" | "completion_escalated" | "completion_released" | "rule_observed" | "rule_block_limit";
+            code?: "not_required" | "verifying" | "checks_pending" | "checks_failed" | "none_reported" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "commands_failed" | "command_timed_out" | "worktree_missing" | "no_tests" | "none_configured" | "head_unavailable" | "commit_messages_failed" | "commit_messages_unclear" | "protected_path" | "outside_plan" | "base_moved" | "base_deleted" | "reflog_off" | "already_on_base" | "no_local_branch" | "base_advanced" | "base_overlap" | "pr_repo_not_in_workspace" | "base_not_default" | "unprotected" | "protection_unknown" | "unprotected_gitlab" | "review_pending" | "changes_requested" | "review_inconclusive" | "part_review_unapproved" | "no_db_changes" | "db_change_secrets_missing" | "db_change_applied_modified" | "db_change_unplanned" | "completion_pending" | "completion_incomplete" | "completion_stale" | "completion_escalated" | "completion_released";
             details: components["schemas"]["LadoVerifyItemDetailsResponse"];
             /**
              * @description db_changes is optional: only a head in a repository whose production database change settings are on has it, after evidence. completion is optional: only a single or integration run whose session has an enforce completion check has it, last.
@@ -17189,6 +17210,17 @@ export interface components {
              * @enum {string}
              */
             outcome: "pass" | "wait" | "fail" | "confirm" | "info";
+        };
+        LadoVerifyPartReviewResponse: {
+            effort?: string;
+            model?: string;
+            part: string;
+            round: number;
+            /**
+             * @description approved alone counts as the part review's approval; handed_off and failed parts merged without it.
+             * @enum {string}
+             */
+            state: "starting" | "running" | "approved" | "changes_requested" | "handed_off" | "failed" | "cancelled";
         };
         LadoVerifyTextResponse: {
             /** @enum {string} */
@@ -19581,6 +19613,14 @@ export interface components {
             content: string;
             sessionId: string;
         };
+        SubmitLadoPartReviewRequest: {
+            /** @description The reviewer's findings as it wrote them, at most 64 KiB; changes_requested needs them, approved may leave them empty. */
+            findings: string;
+            /** @description The part reviewer's own session; LADO takes the verdict only from the review's running reviewer session. */
+            sessionId: string;
+            /** @enum {string} */
+            verdict: "approved" | "changes_requested";
+        };
         SubmitLadoPlanRequest: {
             /** @description The whole plan file. */
             content: string;
@@ -19964,8 +20004,6 @@ export interface components {
             dryRun?: boolean;
             instruction?: null | string;
             name?: null | string;
-            /** @description The rule's new operating mode; only an unprotected rule with a validator, a tool policy or a workflow gate takes one, and on its own. Otherwise it refuses with LADO_RULE_OPERATION_INVALID. Either way needs a presence proof. */
-            operation?: components["schemas"]["LadoRuleOperationRequest"];
             /** @description The protected paths' new globs; only paths.protected takes them. Invalid globs refuse with LADO_PROTECTED_PATHS_INVALID and the first one's index and reason. */
             paths?: components["schemas"]["LadoRulePaths"];
             /** @description Goes into the audit log. */
@@ -33840,6 +33878,78 @@ export interface operations {
             };
         };
     };
+    submitLadoPartReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LADO part review id: one reviewer attempt of one round of one part. */
+                reviewId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitLadoPartReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoPartReviewResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     submitLadoPlanCritique: {
         parameters: {
             query?: never;
@@ -37230,68 +37340,6 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    listLadoRuleObservations: {
-        parameters: {
-            query?: {
-                /** @description At most this many, newest first; 20 when omitted. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                /** @description LADO rule id, such as agent.permission.ceiling. */
-                ruleId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LadoRuleObservationsResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Found */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };

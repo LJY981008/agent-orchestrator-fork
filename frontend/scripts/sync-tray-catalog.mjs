@@ -117,6 +117,10 @@ const KEYS = [
 	"lado.protection.part.skippedPipeline",
 	"lado.protection.part.integrationStatus",
 	"lado.presence.integration.reviewInconclusive",
+	// LADO fork: parts merged without their reviewer's approval (#106).
+	"lado.presence.integration.partReviewUnapproved",
+	"lado.partReview.state.handedOff",
+	"lado.partReview.state.failed",
 	"lado.presence.integration.noTests",
 	"lado.presence.integration.otherCode",
 	"lado.presence.integration.nextStatus",

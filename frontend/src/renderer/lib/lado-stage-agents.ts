@@ -1,13 +1,16 @@
 // LADO fork: the model and effort of each LADO stage's workers (issue #103).
-// Six stages: the plan worker and its review run before an approval, the
-// execution, integration and resolve workers run what the approval fixed,
-// and the completion judge (issue #122) checks a run's done report against
-// its plan; it runs the plan harness and inherits the review's value.
-// A global value per stage is the default, a project's value overrides it;
-// a stage with neither follows what it inherits (the plan stage's or the
-// execution stage's final value, else the project orchestrator's or worker's
-// model). A value names its harness; a stage that runs another skips it. A
-// PUT replaces the whole scope: a stage left out follows the default.
+// Eight stages: the plan worker and its review run before an approval; the
+// execution worker, its part reviewer (#106), the integration worker, the
+// boundary review of the integration's pull request (#106) and the resolve
+// worker run what the approval fixed; and the completion judge (issue #122)
+// checks a run's done report against its plan; it runs the plan harness and
+// inherits the review's value. A global value per stage is the default, a
+// project's value overrides it; a stage with neither follows what it
+// inherits (the plan stage's or the execution stage's final value, else the
+// project orchestrator's or worker's model), and the boundary review with
+// neither leaves AO's reviewer its own default. A value names its harness; a
+// stage that runs another skips it. A PUT replaces the whole scope: a stage
+// left out follows the default.
 import type { components } from "../../api/schema";
 import type { MessageKey } from "../i18n/messages";
 import { apiClient } from "./api-client";
@@ -19,16 +22,18 @@ export type LadoStageAgents = components["schemas"]["LadoStageAgentsResponse"];
 export type LadoProjectStageAgents = components["schemas"]["LadoProjectStageAgentsResponse"];
 export type LadoProjectStageAgent = components["schemas"]["LadoProjectStageAgentResponse"];
 export type LadoStageResolved = components["schemas"]["LadoStageResolvedResponse"];
+/** A stage the daemon resolves a model and effort for. */
 export type LadoStage = LadoProjectStageAgent["stage"];
+/** Where a stage's value comes from; reviewer is AO's reviewer default of the boundary review. */
 export type LadoStageSource = LadoStageResolved["source"];
 export type LadoStageHarness = LadoStageAgent["harness"];
 
 /** The stages in the order the daemon lists them. */
-export const LADO_STAGES: readonly LadoStage[] = ["plan", "critic", "execution", "integration", "resolve", "completion"];
+export const LADO_STAGES: readonly LadoStage[] = ["plan", "critic", "execution", "part_review", "integration", "boundary_review", "resolve", "completion"];
 /** The stages that run before an approval; changing them never touches one. */
 export const LADO_PLAN_STAGES: readonly LadoStage[] = ["plan", "critic"];
 /** The stages an approval fixes; changing them sends approved, waiting tasks back for review. */
-export const LADO_EXECUTION_STAGES: readonly LadoStage[] = ["execution", "integration", "resolve"];
+export const LADO_EXECUTION_STAGES: readonly LadoStage[] = ["execution", "part_review", "integration", "boundary_review", "resolve"];
 /** The completion judge (issue #122): no approval fixes it, so a change applies from the next judge. */
 export const LADO_JUDGE_STAGES: readonly LadoStage[] = ["completion"];
 /** The harnesses a stage value may name. */
@@ -38,7 +43,9 @@ export const ladoStageLabelKeys = {
 	plan: "lado.stageAgents.stage.plan",
 	critic: "lado.stageAgents.stage.critic",
 	execution: "lado.stageAgents.stage.execution",
+	part_review: "lado.stageAgents.stage.partReview",
 	integration: "lado.stageAgents.stage.integration",
+	boundary_review: "lado.stageAgents.stage.boundaryReview",
 	resolve: "lado.stageAgents.stage.resolve",
 	completion: "lado.stageAgents.stage.completion",
 } as const satisfies Record<LadoStage, MessageKey>;

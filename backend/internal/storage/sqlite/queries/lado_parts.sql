@@ -231,6 +231,14 @@ WHERE session_id = ?
 ORDER BY created_at DESC, id DESC
 LIMIT 1;
 
+-- name: LatestSessionReportAt :one
+-- The state, note and time of a session's newest report.
+SELECT state, note, created_at
+FROM reports
+WHERE session_id = ?
+ORDER BY created_at DESC, id DESC
+LIMIT 1;
+
 -- name: BumpLadoPartRunIntegrationAttempts :execrows
 -- Counts one more start of the integration worker, while it still has the
 -- count the caller read, and when a start that fails may be tried again.

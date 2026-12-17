@@ -233,8 +233,11 @@ const SETUP_KINDS = [
 ] as const;
 
 type Failure = LadoPresenceFailure;
-// The dialogs' words, and the setup kinds as the renderer names them.
-type PresenceMessageKey = Extract<TrayMessageKey, `lado.presence.${string}` | `lado.setup.kind.${string}` | `lado.protection.part.${string}`>;
+// The dialogs' words, and the setup kinds and part review states as the renderer names them.
+type PresenceMessageKey = Extract<
+	TrayMessageKey,
+	`lado.presence.${string}` | `lado.setup.kind.${string}` | `lado.protection.part.${string}` | `lado.partReview.state.${string}`
+>;
 type Translate = (key: PresenceMessageKey, vars?: Record<string, string | number>) => string;
 type IssueChangesSubject = {
 	sha256: string;
@@ -3379,6 +3382,15 @@ function confirmLine(t: Translate, item: VerifyItem): string {
 			return t("lado.presence.integration.unprotectedGitlab");
 		case "review_inconclusive":
 			return t("lado.presence.integration.reviewInconclusive", { count: typeof details.rounds === "number" ? details.rounds : 0 });
+		case "part_review_unapproved": {
+			// Parts merged without their reviewer's approval: the integration
+			// worker fixed the findings, or the reviewer failed (#106).
+			const parts = recordList(details.parts).flatMap((entry) => {
+				const state = PART_REVIEW_STATES[String(entry.state ?? "")];
+				return state ? [`${String(entry.part ?? "")} (${t(state)})`] : [];
+			});
+			return t("lado.presence.integration.partReviewUnapproved", { count: parts.length, examples: examples(parts, parts.length) });
+		}
 		case "no_tests":
 			return t("lado.presence.integration.noTests");
 		case "db_change_applied_modified": {
@@ -3399,6 +3411,12 @@ function confirmLine(t: Translate, item: VerifyItem): string {
 			return t("lado.presence.integration.otherCode", { code: excerpt(item.code, MAX_EXAMPLE_CHARS) });
 	}
 }
+
+// The states of a part merged without its reviewer's approval (#106).
+const PART_REVIEW_STATES: Partial<Record<string, PresenceMessageKey>> = {
+	handed_off: "lado.partReview.state.handedOff",
+	failed: "lado.partReview.state.failed",
+};
 
 // What a base branch's rules lack, as the daemon names it (ladoverify
 // MissingProtection), by the words the app shows it with.

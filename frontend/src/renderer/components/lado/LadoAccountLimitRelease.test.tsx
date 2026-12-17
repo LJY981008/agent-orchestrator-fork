@@ -49,6 +49,7 @@ const part: lado.LadoTaskPart = {
 	state: "waiting",
 	attempts: 0,
 	mergeAttempts: 0,
+	reviewRounds: 0,
 	updatedAt: "2026-11-10T09:00:00Z",
 };
 

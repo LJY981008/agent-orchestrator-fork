@@ -43,8 +43,8 @@ func TestOwnerPromptsTellHowToResolveReviewThreads(t *testing.T) {
 		for name, prompt := range map[string]string{
 			"worker":             workerPrompt(tc.task, mrRunInput(mrPlanText), "main", false, nil, verifySkills{}),
 			"repos worker":       workerPrompt(tc.task, mrRunInput(mrMultiRepoPlanText), "main", true, nil, verifySkills{}),
-			"single integration": integrationPrompt(tc.task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}),
-			"multi integration":  integrationPrompt(tc.task, mrRunInput(mrMultiRepoPlanText), nil, run, []domain.LadoTaskPart{part}, repos, nil, verifySkills{}),
+			"single integration": integrationPrompt(tc.task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}, nil),
+			"multi integration":  integrationPrompt(tc.task, mrRunInput(mrMultiRepoPlanText), nil, run, []domain.LadoTaskPart{part}, repos, nil, verifySkills{}, nil),
 		} {
 			name = string(tc.task.Repo.Provider) + " " + name
 			wantAll(t, name, prompt, append([]string{tc.tool}, reviewThreadGuidance...), []string{tc.absent})

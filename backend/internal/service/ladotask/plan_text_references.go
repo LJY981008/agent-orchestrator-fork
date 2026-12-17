@@ -54,11 +54,16 @@ const (
 	// refuses the Skill and Agent tools, so they read every file by path.
 	referenceDesigner
 	referenceCritic
+	// referencePartReviewer reviews one part's change (#106). Its hook, like
+	// a plan worker's, refuses the Skill and Agent tools, and it changes no
+	// file.
+	referencePartReviewer
 )
 
-// planWorker reports whether the role is a plan worker's.
+// planWorker reports whether the role reads every file by path: a plan
+// worker's or a part reviewer's.
 func (r referenceRole) planWorker() bool {
-	return r == referenceDesigner || r == referenceCritic
+	return r == referenceDesigner || r == referenceCritic || r == referencePartReviewer
 }
 
 // Sentences the section's tests and the integration test look for.
@@ -80,6 +85,11 @@ func referenceBullets(role referenceRole, harness domain.AgentHarness) []string 
 				"most of these files are protected paths, and a change outside affected_paths needs the developer's confirmation. " +
 				"Put that step in the integration steps when more than one part changes what it describes.",
 			"Add a step that creates a new skill only when the issue asks for one, or say in the plan's prose why the area needs one.",
+		}
+	case referencePartReviewer:
+		return []string{
+			"Read with your file reading tool the skills and agent files whose descriptions cover the part's area, and check the part's change against what they state. " +
+				"Do not change them: when the part's change makes one of them wrong and the plan's affected_paths name it, ask for the update as a finding.",
 		}
 	case referenceCritic:
 		return []string{
@@ -293,6 +303,9 @@ func (p PromptSource) ReferencesSection(ctx context.Context, kind domain.Session
 				return ""
 			}
 			role = referenceImplementer
+			if found && domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {
+				role = referencePartReviewer
+			}
 			if _, planRole, _, ok := domain.ParseLadoPlanWorkerClientRequestID(rec.ClientRequestID); found && ok {
 				role = referenceDesigner
 				if planRole == domain.LadoPlanRoleCritic {

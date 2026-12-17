@@ -5,16 +5,22 @@
 // run across repositories (#64) has an integration branch in each, and a
 // part's merge can conflict in one of them. Both say how big each part is
 // (#69): the plan view warns about parts over the sizing limits, and the task
-// view shows each part's steps, compactions and cost.
+// view shows each part's steps, compactions and cost. In a run whose plan
+// requires a review, the task view also shows each part's newest review
+// (#106): its state, round, model, how long the part waited for the verdict,
+// how long the reviewer read and the tokens it used.
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useLadoTaskParts, useLadoTaskUsage } from "../../hooks/useLado";
 import type { LadoPlan, LadoPlanPart, LadoTask, LadoTaskPart, LadoTaskPartState, LadoTaskUsage } from "../../lib/lado";
 import { ladoErrorText, ladoPartStateText, ladoPartWaitingText } from "../../lib/lado-errors";
-import { ladoCostText } from "../../lib/lado-usage";
+import { type LadoPartReviewView, ladoPartReview, ladoPartReviewStateText } from "../../lib/lado-part-reviews";
+import { ladoCostText, ladoTokensText } from "../../lib/lado-usage";
 import type { MessageKey } from "../../i18n/messages";
 import { useNavigateToSession } from "../../lib/navigate-to-session";
 import { cn } from "../../lib/utils";
+import { formatDuration } from "../SessionMemoryPanel";
+import { ladoModelEffortText } from "./lado-stage-agents";
 import { type LadoTaskStatusTone, ladoTaskToneDotClass } from "./lado-task-status";
 
 /** Parts grouped by their display phase, in the plan's order; phase 0 (a cycle) last. */
@@ -268,6 +274,7 @@ function PartProgressRow({
 	const why = waiting || (part.state === "failed" ? part.error : "");
 	const repos = part.repos ?? [];
 	const manyRepos = repos.length > 1;
+	const review = ladoPartReview(part);
 	return (
 		<li className="flex min-w-0 flex-col gap-0.5 px-3 py-2 text-xs leading-5" data-testid="lado-part" data-part-id={part.id} data-state={part.state}>
 			<div className="flex min-w-0 flex-wrap items-center gap-x-2">
@@ -292,6 +299,7 @@ function PartProgressRow({
 						})
 					: t("lado.parts.measureSteps", { steps: part.steps.length })}
 			</span>
+			{review ? <PartReviewLine partId={part.id} review={review} onOpen={onOpen} /> : null}
 			{why ? (
 				<span className="truncate pl-3.5 text-settings-muted" title={why}>
 					{why}
@@ -325,6 +333,58 @@ function PartProgressRow({
 				</span>
 			) : null}
 		</li>
+	);
+}
+
+// A finding the part's worker or the integration worker fixes reads as a
+// warning; a review that ended without a verdict as a failure.
+const reviewStateClass: Partial<Record<LadoPartReviewView["state"], string>> = {
+	changes_requested: "text-[var(--color-status-in-review)]",
+	handed_off: "text-[var(--color-status-in-review)]",
+	failed: "text-error",
+};
+
+/**
+ * The part's newest review on one line: its state, round and attempt, the
+ * reviewer's model, how long the part waited from its done report to the
+ * verdict and how long the reviewer read, and its tokens; then the first
+ * line of the findings while someone still fixes them.
+ */
+function PartReviewLine({ partId, review, onOpen }: { partId: string; review: LadoPartReviewView; onOpen: (sessionId: string) => void }) {
+	const { t, i18n } = useTranslation();
+	const facts = [t("lado.parts.review.round", { round: review.round })];
+	if (review.attempt > 1) facts.push(t("lado.parts.attempt", { attempt: review.attempt }));
+	facts.push(ladoModelEffortText(t, review.model, review.effort));
+	if (typeof review.waitMs === "number") facts.push(t("lado.parts.review.wait", { duration: formatDuration(review.waitMs) }));
+	if (typeof review.reviewMs === "number") facts.push(t("lado.parts.review.time", { duration: formatDuration(review.reviewMs) }));
+	if (review.inputTokens > 0 || review.outputTokens > 0) {
+		facts.push(
+			t("lado.parts.review.tokens", {
+				input: ladoTokensText(review.inputTokens, i18n.language),
+				output: ladoTokensText(review.outputTokens, i18n.language),
+			}),
+		);
+	}
+	const findings = review.state === "changes_requested" || review.state === "handed_off" ? (review.findings ?? "").trim() : "";
+	const reviewer = review.reviewerSessionId;
+	return (
+		<div className="flex min-w-0 flex-col pl-3.5 text-2xs" data-testid={`lado-part-review-${partId}`} data-state={review.state}>
+			<div className="flex min-w-0 flex-wrap items-center gap-x-2">
+				<span className="text-muted-foreground">{t("lado.parts.review.label")}</span>
+				<span className={cn("font-medium text-foreground", reviewStateClass[review.state])}>{ladoPartReviewStateText(t, review.state)}</span>
+				<span className="min-w-0 truncate tabular-nums text-muted-foreground">{facts.join(" · ")}</span>
+				{reviewer ? (
+					<span className="ml-auto shrink-0">
+						<SessionLink label={t("lado.parts.review.openSession")} onClick={() => onOpen(reviewer)} />
+					</span>
+				) : null}
+			</div>
+			{findings ? (
+				<span className="truncate text-settings-muted" title={findings} data-testid="lado-part-review-findings">
+					{findings.split("\n")[0]}
+				</span>
+			) : null}
+		</div>
 	);
 }
 

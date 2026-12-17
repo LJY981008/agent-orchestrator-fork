@@ -81,6 +81,11 @@ type LadoController struct {
 	// Sessions reads the model and effort a LADO worker session resolved to
 	// at spawn, for the execution reads (issue #103). Nil leaves them out.
 	Sessions LadoSessionRecordReader
+	// PartReviewSubmitter takes a part reviewer's verdict (issue #106).
+	PartReviewSubmitter LadoPartReviewSubmitter
+	// PartReviews reads a parts run's part reviews for the parts read (issue
+	// #106). Nil leaves the parts without their reviews.
+	PartReviews LadoPartReviewReader
 }
 
 const (
@@ -151,6 +156,7 @@ func (c *LadoController) Register(r chi.Router) {
 	c.registerAsks(r) // LADO fork: the Ask list (issue #129)
 	// LADO fork: approval bundles (issue #141).
 	c.registerBundles(r)
+	c.registerPartReviews(r) // LADO fork: part reviews (issue #106)
 	// LADO fork: completion checks (issue #122).
 	c.registerCompletion(r)
 }

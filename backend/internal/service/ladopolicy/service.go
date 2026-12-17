@@ -829,8 +829,9 @@ type ApprovedView struct {
 	// enabledPlugins setting turns on changed.
 	SetupAdded, SetupRemoved, SetupChanged []domain.LadoSetupItemID
 	// AgentChanged reports that the agent, or the model or effort an
-	// execution, integration or resolve worker would spawn with, is not the
-	// approved one: the execution stage settings changed, for one.
+	// execution, part review, integration, boundary review or resolve
+	// worker would spawn with, is not the approved one: the execution stage
+	// settings changed, for one.
 	AgentChanged bool
 }
 
@@ -912,20 +913,23 @@ func (s *Service) approved(ctx context.Context, task domain.LadoTask, now Resolu
 	return view, nil
 }
 
-// agentChanged reports whether two snapshots run other agents, or spawn an
-// execution, integration or resolve worker with another model or effort. It
-// compares what the workers get, so a lado-policy/3 snapshot without stages
-// matches a later one whose stages inherit the agent's model.
+// agentChanged reports whether two snapshots run other agents, spawn an
+// execution, part review, integration or resolve worker with another model
+// or effort, or give the boundary review another value. It compares what the
+// workers get, so a lado-policy/3 or /4 snapshot without a stage matches a
+// later one whose stage inherits the agent's model or, for the boundary
+// review, leaves AO's reviewer default.
 func agentChanged(then, now SnapshotContent) bool {
 	if then.Agent.Harness != now.Agent.Harness {
 		return true
 	}
-	for _, stage := range []domain.LadoStage{domain.LadoStageExecution, domain.LadoStageIntegration, domain.LadoStageResolve} {
+	for _, stage := range []domain.LadoStage{domain.LadoStageExecution, domain.LadoStagePartReview,
+		domain.LadoStageIntegration, domain.LadoStageResolve} {
 		if then.StageAgent(stage) != now.StageAgent(stage) {
 			return true
 		}
 	}
-	return false
+	return then.BoundaryReviewAgent() != now.BoundaryReviewAgent()
 }
 
 // diffRules compares the on rules of two snapshots by id.
@@ -1089,6 +1093,14 @@ func (s *Service) scopeOf(ctx context.Context, project domain.ProjectRecord) (pr
 	return projectScope{record: project, aoRules: ReadAORules(ctx, project), stages: stages, globalStages: global}, nil
 }
 
+// agent is the agent that runs task, or the project's worker agent for the
+// zero task, under the scope's stage settings; the boundary review takes
+// the project's reviewer harness.
+func (scope projectScope) agent(task domain.LadoTask) AgentChoice {
+	return ChooseAgent(task, scope.record).WithStages(scope.stages, scope.globalStages,
+		domain.LadoBoundaryReviewHarness(scope.record.Config))
+}
+
 // projectInput is what resolution reads for a project under rules. Its agent
 // is the project's worker agent, as for a task without its own, under the
 // stage settings, and its local setup that agent tool's.
@@ -1096,7 +1108,7 @@ func (s *Service) projectInput(ctx context.Context, rules []domain.LadoRule, sco
 	in := Input{
 		Rules:     rules,
 		ProjectID: domain.ProjectID(scope.record.ID),
-		Agent:     ChooseAgent(domain.LadoTask{}, scope.record).WithStages(scope.stages, scope.globalStages),
+		Agent:     scope.agent(domain.LadoTask{}),
 		AORules:   scope.aoRules,
 		AOBuild:   s.deps.AOBuild,
 	}
@@ -1125,7 +1137,7 @@ func (s *Service) taskInput(ctx context.Context, rules []domain.LadoRule, task d
 		Rules:       rules,
 		ProjectID:   task.ProjectID,
 		TaskID:      task.ID,
-		Agent:       ChooseAgent(task, scope.record).WithStages(scope.stages, scope.globalStages),
+		Agent:       scope.agent(task),
 		PlanCeiling: ceiling,
 		AORules:     scope.aoRules,
 		AOBuild:     s.deps.AOBuild,

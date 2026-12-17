@@ -292,6 +292,28 @@ func (q *Queries) InsertLadoTaskPart(ctx context.Context, arg InsertLadoTaskPart
 	return err
 }
 
+const latestSessionReportAt = `-- name: LatestSessionReportAt :one
+SELECT state, note, created_at
+FROM reports
+WHERE session_id = ?
+ORDER BY created_at DESC, id DESC
+LIMIT 1
+`
+
+type LatestSessionReportAtRow struct {
+	State     string
+	Note      string
+	CreatedAt time.Time
+}
+
+// The state, note and time of a session's newest report.
+func (q *Queries) LatestSessionReportAt(ctx context.Context, sessionID string) (LatestSessionReportAtRow, error) {
+	row := q.db.QueryRowContext(ctx, latestSessionReportAt, sessionID)
+	var i LatestSessionReportAtRow
+	err := row.Scan(&i.State, &i.Note, &i.CreatedAt)
+	return i, err
+}
+
 const latestSessionReportState = `-- name: LatestSessionReportState :one
 SELECT state, note
 FROM reports
