@@ -3968,6 +3968,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/projects/{projectId}/self-watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a project's self-watch settings, what it did in the last 24 hours and its incidents, newest first */
+        get: operations["getLadoSelfWatch"];
+        /** Replace a project's self-watch settings. 400 LADO_SELF_WATCH_INVALID names the field (details.field); 409 LADO_SELF_WATCH_TAKEN when another project has it on (details.projectId) */
+        put: operations["updateLadoSelfWatch"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/self-watch/incidents/{incidentId}/ignore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ignore a self-watch incident, or take it back: an ignored incident counts occurrences but is never analysed or filed. 404 LADO_SELF_INCIDENT_NOT_FOUND */
+        post: operations["setLadoSelfIncidentIgnored"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/projects/{projectId}/settings": {
         parameters: {
             query?: never;
@@ -4298,6 +4333,23 @@ export interface paths {
         head?: never;
         /** Edit, archive or unarchive a rule, or show what the change reaches with dryRun; the permission ceiling's mode and the protected paths' globs need a human-presence proof */
         patch: operations["updateLadoRule"];
+        trace?: never;
+    };
+    "/api/v1/lado/self-watch/incidents/{incidentId}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit an analysis session's report on its incident. 400 LADO_SELF_REPORT_INVALID names the field (details.field); 409 LADO_SELF_ANALYSIS_CLOSED when the session is not the incident's running analysis */
+        post: operations["submitLadoSelfAnalysisReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/lado/sessions/{sessionId}/claude-chrome": {
@@ -15736,6 +15788,99 @@ export interface components {
             /** @description What git or ssh printed, when there is one to show. */
             problemDetail?: string;
         };
+        LadoSelfIncidentResponse: {
+            /** @description Sessions the failure touched, at most 20. */
+            affectedSessions: string[];
+            /** @description LADO tasks the failure touched, at most 20. */
+            affectedTasks: string[];
+            analysisAttempts: number;
+            /** @description Why the latest analysis ended without a report, such as timed_out. */
+            analysisFailure?: string;
+            /** @description The incident's latest analysis session. */
+            analysisSessionId?: string;
+            /**
+             * @description Why no plan was requested for the filed task; omitted when one was or none was due.
+             * @enum {string}
+             */
+            autoPlanHeld?: "cap" | "min_count" | "off" | "failed";
+            /** Format: date-time */
+            autoPlanRequestedAt?: string;
+            /** @description Occurrences in all. */
+            count: number;
+            /** @description Occurrences in the current cycle, which the minimum counts compare to. */
+            cycleCount: number;
+            /** @description The open issue the analysis found the incident to repeat. */
+            duplicateOf?: string;
+            /** Format: date-time */
+            firstSeenAt: string;
+            /**
+             * @description Why the incident is held; omitted when it is not.
+             * @enum {string}
+             */
+            held?: "issue_cap" | "analysis_cap" | "create_failed" | "mode_off";
+            /** Format: int64 */
+            id: number;
+            ignored: boolean;
+            /** @description The issue filed for the incident. */
+            issueRef?: string;
+            /** @description What failed: a log message, an HTTP 5xx route, a failure code or a check name. */
+            kind: string;
+            /** Format: date-time */
+            lastSeenAt: string;
+            /** @enum {string} */
+            level: "error" | "warn";
+            /** @description The open task a linked incident joined. */
+            linkedTaskId?: string;
+            /** @description The component or table the failure is in. */
+            location: string;
+            /** @description The issue of an earlier cycle, closed before the failure came back. */
+            previousIssueRef?: string;
+            /** @enum {string} */
+            source: "daemon_log" | "lado_failure" | "ci_flake" | "worker_report" | "automation";
+            /** @enum {string} */
+            state: "collecting" | "queued" | "analyzing" | "analyzed" | "filed" | "linked" | "held";
+            /** @description The LADO task of the filed issue. */
+            taskId?: string;
+            /** @description The analysis judged the failure to come from upstream AO code. */
+            upstreamCandidate: boolean;
+        };
+        LadoSelfWatchResponse: {
+            incidents: components["schemas"]["LadoSelfIncidentResponse"][];
+            /** @description The project's LADO mode; self-watch files issues only while it is on. */
+            ladoMode: boolean;
+            projectId: string;
+            settings: components["schemas"]["LadoSelfWatchSettingsResponse"];
+            /** @description Another project that has self-watch on; omitted when none has. */
+            takenBy?: string;
+            today: components["schemas"]["LadoSelfWatchTodayResponse"];
+        };
+        LadoSelfWatchSettingsResponse: {
+            analysisDailyCap: number;
+            analysisTimeoutMinutes: number;
+            autoPlan: boolean;
+            autoPlanDailyCap: number;
+            dailyIssueCap: number;
+            enabled: boolean;
+            errorMinCount: number;
+            redactTerms: string[];
+            /** @description Canonical id of the repository the issues go to; empty when the project has one repository. */
+            repository: string;
+            sources: ("daemon_log" | "lado_failure" | "ci_flake" | "worker_report" | "automation")[];
+            /**
+             * Format: date-time
+             * @description When the settings were last saved; omitted before they were.
+             */
+            updatedAt?: string;
+            warnMinCount: number;
+        };
+        LadoSelfWatchTodayResponse: {
+            /** @description Analysis sessions started. */
+            analyses: number;
+            /** @description Issues filed. */
+            issues: number;
+            /** @description Automatic plan requests. */
+            plans: number;
+        };
         LadoSessionClaudeChromeResponse: {
             /** @enum {string} */
             basis?: "launch" | "setting";
@@ -19105,6 +19250,10 @@ export interface components {
         SetLadoLogFingerprintIgnoredRequest: {
             ignored: boolean;
         };
+        SetLadoSelfIncidentIgnoredRequest: {
+            /** @description An ignored incident counts occurrences but is never analysed or filed. */
+            ignored: boolean;
+        };
         SetLadoSetupBindingRequest: {
             /** @description Show the change without making it; needs no presence proof. */
             dryRun?: boolean;
@@ -19629,6 +19778,12 @@ export interface components {
             /** @description The submitting session; it must be the request's designer. */
             sessionId: string;
         };
+        SubmitLadoSelfAnalysisReportRequest: {
+            /** @description The report: front matter (incident, duplicate_of, upstream_candidate) and a body of at most 32 KiB with a non-empty '## 원인 후보' section. */
+            content: string;
+            /** @description The analysis session sending the report; it must be the incident's running analysis. */
+            sessionId: string;
+        };
         SubmitReviewComment: {
             /** @description The required change. */
             body: string;
@@ -20008,6 +20163,30 @@ export interface components {
             paths?: components["schemas"]["LadoRulePaths"];
             /** @description Goes into the audit log. */
             reason?: string;
+        };
+        UpdateLadoSelfWatchRequest: {
+            /** @description Analysis sessions started in the last 24 hours at most. */
+            analysisDailyCap: number;
+            /** @description Minutes an analysis session may run before LADO stops it. */
+            analysisTimeoutMinutes: number;
+            /** @description Request a plan for a filed incident's task. */
+            autoPlan: boolean;
+            /** @description Automatic plan requests in the last 24 hours at most. */
+            autoPlanDailyCap: number;
+            /** @description Issues filed in the last 24 hours at most. */
+            dailyIssueCap: number;
+            /** @description Watch LADO's own failures for this project. Only one project can have it on. */
+            enabled: boolean;
+            /** @description Occurrences of an error in a cycle before it is analysed. */
+            errorMinCount: number;
+            /** @description Terms LADO replaces in issues, besides secrets: at most 50, each 2 to 100 characters without control characters. */
+            redactTerms: string[];
+            /** @description Canonical id of the repository the issues go to; empty when the project has one repository. */
+            repository: string;
+            /** @description Where LADO looks for failures; each at most once. */
+            sources: ("daemon_log" | "lado_failure" | "ci_flake" | "worker_report" | "automation")[];
+            /** @description Occurrences of a warning in a cycle before it is analysed. */
+            warnMinCount: number;
         };
         UpdateLadoSetupItemRequest: {
             /** @description The version the edit started from; a newer one refuses the edit. */
@@ -35682,6 +35861,193 @@ export interface operations {
             };
         };
     };
+    getLadoSelfWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSelfWatchResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    updateLadoSelfWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLadoSelfWatchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSelfWatchResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    setLadoSelfIncidentIgnored: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project the incident belongs to. */
+                projectId: string;
+                /** @description Self-watch incident id. */
+                incidentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetLadoSelfIncidentIgnoredRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSelfIncidentResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     getLadoProjectSettings: {
         parameters: {
             query?: never;
@@ -37322,6 +37688,78 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    submitLadoSelfAnalysisReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Self-watch incident id the analysis is for. */
+                incidentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitLadoSelfAnalysisReportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSelfIncidentResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

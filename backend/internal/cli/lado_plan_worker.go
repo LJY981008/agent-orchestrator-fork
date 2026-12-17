@@ -59,7 +59,8 @@ var ladoPlanSubmitPipe = regexp.MustCompile(`^printf '%s' '[^']*(?:'\\''[^']*)*'
 
 // ladoPlanWorkerSession reports whether the hook runs for a LADO plan worker.
 // A knowledge gardener is marked as one too (domain.LadoKnowledgeGardenerEnv
-// beside it), and answerLadoPlanWorker gives it the gardener's decision.
+// beside it), and answerLadoPlanWorker gives it the gardener's decision; so
+// is a self-watch analyst (domain.LadoSelfAnalystEnv, #170).
 func ladoPlanWorkerSession() bool {
 	return os.Getenv(domain.LadoPlanWorkerEnv) == "1"
 }
@@ -253,13 +254,19 @@ func shellPipeline(command string) ([][]string, bool) {
 // (#106), marked as a plan worker too, gets ladoPartReviewerToolDecision and
 // its own refusal; it comes next, before the gardener's mark. A knowledge
 // gardener, marked as a plan worker too, gets ladoGardenerToolDecision and
-// its own refusal instead.
+// its own refusal instead. A self-watch analyst (#170), marked as a plan
+// worker too, gets ladoSelfAnalystToolDecision and its own refusal, after the
+// automation's and the gardener's marks; a session that carries the
+// analyst's mark beside a judge's, a gardener's or an automation's is refused
+// every call.
 func answerLadoPlanWorker(out io.Writer, event string, payload []byte) (bool, error) {
 	var allow bool
 	var denyMessage, allowReason string
 	switch {
 	case ladoJudgeMarkConflict():
 		allow, denyMessage = false, ladoJudgeMarkConflictMessage
+	case ladoSelfAnalystMarkConflict():
+		allow, denyMessage = false, ladoSelfAnalystMarkConflictMessage
 	case ladoJudgeSession():
 		allow = ladoJudgeToolDecision(payload)
 		denyMessage, allowReason = ladoJudgeDenyMessage, "LADO completion judge: read-only call"
@@ -272,6 +279,9 @@ func answerLadoPlanWorker(out io.Writer, event string, payload []byte) (bool, er
 	case ladoGardenerSession():
 		allow = ladoGardenerToolDecision(payload)
 		denyMessage, allowReason = ladoGardenerDenyMessage, "LADO knowledge gardener: read-only call"
+	case ladoSelfAnalystSession():
+		allow = ladoSelfAnalystToolDecision(payload)
+		denyMessage, allowReason = ladoSelfAnalystDenyMessage, "LADO self-watch analyst: read-only call"
 	default:
 		allow = ladoPlanWorkerToolDecision(payload)
 		denyMessage, allowReason = ladoPlanWorkerDenyMessage, "LADO plan worker: read-only call"

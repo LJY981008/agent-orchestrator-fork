@@ -138,17 +138,19 @@ func sameAgent(a, b ports.Agent) bool {
 
 // markLadoReadOnlyEnv marks the launch environment of a read-only LADO
 // session (domain.IsLadoReadOnlyClientRequestID): a plan worker, a knowledge
-// gardener, a completion judge and a part reviewer all get
-// domain.LadoPlanWorkerEnv, so the Chat driver passes the read-only tool
+// gardener, a completion judge, a part reviewer and a self-watch analyst all
+// get domain.LadoPlanWorkerEnv, so the Chat driver passes the read-only tool
 // lists and AO's hook command decides each tool call. A gardener gets
 // domain.LadoKnowledgeGardenerEnv too, so the hook allows its knowledge
 // commands (#113); a completion judge gets domain.LadoCompletionJudgeEnv, so
-// the hook allows its verdict command only (#122); and a part reviewer gets
-// domain.LadoPartReviewerEnv, so the hook allows its submit command (#106).
-// A read-only session loses a gardener mark it inherited, which would allow
-// it more commands. Every session that is no judge loses an inherited judge
-// mark and every one that is no part reviewer an inherited part reviewer
-// mark, so no execution inherits a read-only hook path from a base
+// the hook allows its verdict command only (#122); a part reviewer gets
+// domain.LadoPartReviewerEnv, so the hook allows its submit command (#106);
+// and a self-watch analyst gets domain.LadoSelfAnalystEnv, so the hook allows
+// its report command only (#170). A read-only session loses a gardener mark
+// it inherited, which would allow it more commands. Every session that is no
+// judge loses an inherited judge mark, every one that is no part reviewer an
+// inherited part reviewer mark and every one that is no analyst an inherited
+// analyst mark, so no execution inherits a read-only hook path from a base
 // environment; other sessions keep the rest as before.
 func markLadoReadOnlyEnv(rec domain.SessionRecord, env map[string]string) {
 	if env == nil {
@@ -161,12 +163,19 @@ func markLadoReadOnlyEnv(rec domain.SessionRecord, env map[string]string) {
 	if !judge {
 		deleteProtectedEnv(env, domain.LadoCompletionJudgeEnv, envKeysCaseInsensitive)
 	}
+	analyst := domain.IsLadoSelfAnalystClientRequestID(rec.ClientRequestID)
+	if !analyst {
+		deleteProtectedEnv(env, domain.LadoSelfAnalystEnv, envKeysCaseInsensitive)
+	}
 	if !domain.IsLadoReadOnlyClientRequestID(rec.ClientRequestID) {
 		return
 	}
 	setProtectedEnv(env, domain.LadoPlanWorkerEnv, "1", envKeysCaseInsensitive)
 	if judge {
 		setProtectedEnv(env, domain.LadoCompletionJudgeEnv, "1", envKeysCaseInsensitive)
+	}
+	if analyst {
+		setProtectedEnv(env, domain.LadoSelfAnalystEnv, "1", envKeysCaseInsensitive)
 	}
 	if domain.IsLadoGardenerClientRequestID(rec.ClientRequestID) {
 		setProtectedEnv(env, domain.LadoKnowledgeGardenerEnv, "1", envKeysCaseInsensitive)

@@ -51,6 +51,7 @@ var ladoSafeErrorCodes = map[string]struct{}{
 	"LADO_RULES_LOAD_FAILED":               {},
 	"LADO_RULES_SAVE_FAILED":               {},
 	"LADO_RULES_UNAVAILABLE":               {},
+	"LADO_SELF_WATCH_FAILED":               {},
 	"LADO_SETTINGS_LOAD_FAILED":            {},
 	"LADO_SETTINGS_UPDATE_FAILED":          {},
 	"LADO_SETUP_ADOPTION_FAILED":           {},

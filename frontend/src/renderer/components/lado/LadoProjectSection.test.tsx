@@ -31,6 +31,7 @@ vi.mock("../../lib/lado", async (original) => ({
 // The production log watch card (issue #87) and the production database
 // change card (issue #97) have tests of their own.
 vi.mock("./LadoLogWatchCard", () => ({ LadoLogWatchCard: () => <div data-testid="lado-log-watch-card" /> }));
+vi.mock("./LadoSelfWatchCard", () => ({ LadoSelfWatchCard: () => <div data-testid="lado-self-watch-card" /> }));
 vi.mock("./LadoDBChangeSettingsCard", () => ({ LadoDBChangeSettingsCard: () => <div data-testid="lado-db-changes-card" /> }));
 // So does the upstream sync card (issue #136).
 vi.mock("./LadoUpstreamSyncCard", () => ({ LadoUpstreamSyncCard: () => <div data-testid="lado-upstream-sync-card" /> }));

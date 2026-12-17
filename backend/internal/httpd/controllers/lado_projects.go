@@ -78,6 +78,9 @@ type LadoController struct {
 	// ReviewMetrics computes a project's review and verification metrics
 	// (issue #126).
 	ReviewMetrics LadoReviewMetricsService
+	// SelfWatch groups LADO's own failures into incidents and files them as
+	// issues (issue #170).
+	SelfWatch LadoSelfWatchService
 	// Sessions reads the model and effort a LADO worker session resolved to
 	// at spawn, for the execution reads (issue #103). Nil leaves them out.
 	Sessions LadoSessionRecordReader
@@ -158,6 +161,8 @@ func (c *LadoController) Register(r chi.Router) {
 	c.registerPartReviews(r) // LADO fork: part reviews (issue #106)
 	// LADO fork: completion checks (issue #122).
 	c.registerCompletion(r)
+	// LADO fork: self-watch (issue #170).
+	c.registerSelfWatch(r)
 }
 
 func (c *LadoController) getProjectSettings(w http.ResponseWriter, r *http.Request) {
