@@ -163,7 +163,7 @@ func (s *Service) tryAutoClearSend(
 	}
 	conversation, err := s.store.ConversationForSession(ctx, record.ID)
 	if err != nil || conversation.ID != controller.conversation.ID {
-		return domain.ConversationTurn{}, false, nil
+		return domain.ConversationTurn{}, false, nil //nolint:nilerr // An unreadable conversation sends as usual, without a clear.
 	}
 	if !s.autoClearDue(ctx, record, conversation, controller.contextUsed(), msg) {
 		return domain.ConversationTurn{}, false, nil
@@ -177,7 +177,7 @@ func (s *Service) tryAutoClearSend(
 	// work, which keeps the clear off a blocked or busy conversation.
 	if err := controller.beginMemoHold(ctx); err != nil {
 		gate.unlock()
-		return domain.ConversationTurn{}, false, nil
+		return domain.ConversationTurn{}, false, nil //nolint:nilerr // A busy or blocked controller sends as usual, without a clear.
 	}
 	// The message is durable before the clear starts: under the hold it is
 	// recorded as a queued turn that the clear carries to the new branch.
