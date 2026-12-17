@@ -24,6 +24,7 @@ var ladoSafeErrorCodes = map[string]struct{}{
 	"LADO_EXECUTION_LOAD_FAILED":           {},
 	"LADO_MERGE_GATE_FAILED":               {},
 	"LADO_PARTS_LOAD_FAILED":               {},
+	"LADO_PART_REVIEWS_LOAD_FAILED":        {},
 	"LADO_PLANS_LOAD_FAILED":               {},
 	"LADO_PLAN_APPROVE_FAILED":             {},
 	"LADO_PLAN_REQUEST_SAVE_FAILED":        {},

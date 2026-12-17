@@ -22,7 +22,7 @@ func TestTickTriggersReviewWithTheChecks(t *testing.T) {
 	f.store.setCommitChecks(failing.PR.URL, verifyHead3, domain.PullRequestCheck{Name: "build", CommitHash: verifyHead3, Status: domain.PRCheckFailed})
 
 	f.tick()
-	want := []verifyTrigger{{one.SessionID, one.PR.URL, domain.ReviewerCodex}, {failing.SessionID, failing.PR.URL, ""}}
+	want := []verifyTrigger{{worker: one.SessionID, prURL: one.PR.URL, harness: domain.ReviewerCodex}, {worker: failing.SessionID, prURL: failing.PR.URL}}
 	if triggers := f.reviews.triggered(); !slices.Equal(triggers, want) {
 		t.Fatalf("triggers = %+v, want %+v", triggers, want)
 	}

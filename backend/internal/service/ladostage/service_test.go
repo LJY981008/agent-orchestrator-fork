@@ -6,7 +6,6 @@ import (
 	"errors"
 	"maps"
 	"os"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -111,8 +110,9 @@ type fixture struct {
 	catalog *fakeCatalog
 }
 
-// newFixture has project "claude" (orchestrator and worker on Claude Code)
-// and project "mixed" (orchestrator on Claude Code, worker on Codex).
+// newFixture has project "claude" (orchestrator and worker on Claude Code,
+// reviewer on Codex) and project "mixed" (orchestrator on Claude Code, worker
+// on Codex, so its reviewer is Codex too).
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	db := sharedDB(t)
@@ -134,6 +134,7 @@ func newFixture(t *testing.T) fixture {
 			AgentConfig:  domain.AgentConfig{Model: "claude-opus-5-5", Effort: "medium"},
 			Worker:       domain.RoleOverride{Harness: domain.HarnessClaudeCode, AgentConfig: domain.AgentConfig{Effort: "high"}},
 			Orchestrator: domain.RoleOverride{Harness: domain.HarnessClaudeCode, AgentConfig: domain.AgentConfig{Effort: "low"}},
+			Reviewers:    []domain.ReviewerConfig{{Harness: domain.ReviewerCodex}},
 		}},
 		"mixed": {ID: "mixed", Config: domain.ProjectConfig{
 			Worker:       domain.RoleOverride{Harness: domain.HarnessCodex, AgentConfig: domain.AgentConfig{Model: "gpt-5.1-codex"}},
@@ -215,6 +216,15 @@ func TestSetRefusals(t *testing.T) {
 		{name: "project plan value of the worker's harness", project: "mixed",
 			agents: domain.LadoStageAgents{domain.LadoStageCritic: {Harness: domain.HarnessCodex, Model: "gpt-5.1-codex"}},
 			want:   ladostage.CodeHarnessMismatch},
+		{name: "project part review value of the reviewer's harness", project: "mixed",
+			agents: domain.LadoStageAgents{domain.LadoStagePartReview: {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5"}},
+			want:   ladostage.CodeHarnessMismatch},
+		{name: "project boundary review value of the worker's harness", project: "claude",
+			agents: domain.LadoStageAgents{domain.LadoStageBoundaryReview: {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5"}},
+			want:   ladostage.CodeHarnessMismatch},
+		{name: "project boundary review effort checked in the reviewer's catalog", project: "claude",
+			agents: domain.LadoStageAgents{domain.LadoStageBoundaryReview: {Harness: domain.HarnessCodex, Model: "gpt-5.1-codex", Effort: "max"}},
+			want:   ladostage.CodeEffortUnsupported},
 		{name: "project model checked in the project scope", project: "claude",
 			agents:  domain.LadoStageAgents{domain.LadoStagePlan: {Harness: domain.HarnessClaudeCode, Model: "claude-fable-5-2"}},
 			prepare: func(c *fakeCatalog) { c.catalogs[catalogKey{"claude-code", "claude", true}] = codexCatalog },
@@ -439,8 +449,12 @@ func TestProjectView(t *testing.T) {
 		domain.LadoStagePlan:        {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "low", Source: domain.LadoStageFromOrchestrator},
 		domain.LadoStageCritic:      {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "low", Source: domain.LadoStageFromPlanStage},
 		domain.LadoStageExecution:   {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: domain.LadoStageFromWorker},
+		domain.LadoStagePartReview:  {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: domain.LadoStageFromExecutionStage},
 		domain.LadoStageIntegration: {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: domain.LadoStageFromExecutionStage},
-		domain.LadoStageResolve:     {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: domain.LadoStageFromExecutionStage},
+		// The boundary review runs the project's Codex reviewer with what
+		// AO's reviewer picks.
+		domain.LadoStageBoundaryReview: {Harness: domain.HarnessCodex, Source: domain.LadoStageFromReviewer},
+		domain.LadoStageResolve:        {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "high", Source: domain.LadoStageFromExecutionStage},
 		// The completion judge (#122) runs the plan harness and inherits
 		// the critic.
 		domain.LadoStageCompletion: {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "low", Source: domain.LadoStageFromCriticStage},
@@ -457,9 +471,10 @@ func TestProjectView(t *testing.T) {
 	// The global plan value is a model the project's cached catalog lacks;
 	// the global execution value is Codex, not this project's harness.
 	global := domain.LadoStageAgents{
-		domain.LadoStagePlan:      {Harness: domain.HarnessClaudeCode, Model: "claude-fable-5-2"},
-		domain.LadoStageCritic:    {Harness: domain.HarnessClaudeCode, Model: "claude-haiku-4-5"},
-		domain.LadoStageExecution: {Harness: domain.HarnessCodex, Model: "gpt-5.1-codex", Effort: "high"},
+		domain.LadoStagePlan:           {Harness: domain.HarnessClaudeCode, Model: "claude-fable-5-2"},
+		domain.LadoStageCritic:         {Harness: domain.HarnessClaudeCode, Model: "claude-haiku-4-5"},
+		domain.LadoStageExecution:      {Harness: domain.HarnessCodex, Model: "gpt-5.1-codex", Effort: "high"},
+		domain.LadoStageBoundaryReview: {Harness: domain.HarnessCodex, Model: "gpt-5.1-codex", Effort: "medium"},
 	}
 	if _, err := f.svc.SetGlobal(ctx, global); err != nil {
 		t.Fatalf("SetGlobal: %v", err)
@@ -486,7 +501,8 @@ func TestProjectView(t *testing.T) {
 			t.Fatalf("the view read catalog %+v, want the project's cached catalog", call)
 		}
 	}
-	plan, critic, execution, integration := view.Stages[0], view.Stages[1], view.Stages[2], view.Stages[3]
+	plan, critic, execution, integration := stageOf(t, view, domain.LadoStagePlan), stageOf(t, view, domain.LadoStageCritic),
+		stageOf(t, view, domain.LadoStageExecution), stageOf(t, view, domain.LadoStageIntegration)
 	if !plan.GlobalApplies || plan.GlobalWarning != ladostage.ReasonModelUnavailable || plan.ProjectApplies {
 		t.Fatalf("plan = %+v, want an applying global value warned model_unavailable", plan)
 	}
@@ -506,9 +522,20 @@ func TestProjectView(t *testing.T) {
 	if integration.Effective != wantEmpty[domain.LadoStageIntegration] {
 		t.Fatalf("integration = %+v", integration)
 	}
+	if part := stageOf(t, view, domain.LadoStagePartReview); part.Harness != domain.HarnessClaudeCode || part.GlobalApplies ||
+		part.Effective != wantEmpty[domain.LadoStagePartReview] {
+		t.Fatalf("part review = %+v, want the execution's value", part)
+	}
+	// The global Codex boundary value applies on the project whose reviewer
+	// is Codex, though its execution stages run Claude Code.
+	boundary := stageOf(t, view, domain.LadoStageBoundaryReview)
+	wantBoundary := domain.LadoStageResolved{Harness: domain.HarnessCodex, Model: "gpt-5.1-codex", Effort: "medium", Source: domain.LadoStageFromGlobal}
+	if boundary.Harness != domain.HarnessCodex || !boundary.GlobalApplies || boundary.GlobalWarning != "" || boundary.Effective != wantBoundary {
+		t.Fatalf("boundary review = %+v, want the global Codex value", boundary)
+	}
 	// The completion judge takes the critic's project value while it has
 	// none of its own.
-	completion := view.Stages[slices.Index(domain.LadoStages, domain.LadoStageCompletion)]
+	completion := stageOf(t, view, domain.LadoStageCompletion)
 	if completion.Harness != domain.HarnessClaudeCode || completion.ProjectApplies || completion.GlobalApplies {
 		t.Fatalf("completion = %+v, want the plan harness without a value of its own", completion)
 	}
@@ -522,7 +549,7 @@ func TestProjectView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	execution, integration = view.Stages[2], view.Stages[3]
+	execution, integration = stageOf(t, view, domain.LadoStageExecution), stageOf(t, view, domain.LadoStageIntegration)
 	if execution.Harness != domain.HarnessCodex || !execution.GlobalApplies || execution.GlobalWarning != "" {
 		t.Fatalf("mixed execution = %+v", execution)
 	}
@@ -536,12 +563,41 @@ func TestProjectView(t *testing.T) {
 	}
 	// The mixed project's plan stages run Claude Code from the
 	// orchestrator: the plan's global value applies there too.
-	if plan := view.Stages[0]; plan.Harness != domain.HarnessClaudeCode || !plan.GlobalApplies {
+	if plan := stageOf(t, view, domain.LadoStagePlan); plan.Harness != domain.HarnessClaudeCode || !plan.GlobalApplies {
 		t.Fatalf("mixed plan = %+v", plan)
 	}
-	if completion := view.Stages[slices.Index(domain.LadoStages, domain.LadoStageCompletion)]; completion.Harness != domain.HarnessClaudeCode {
+	if completion := stageOf(t, view, domain.LadoStageCompletion); completion.Harness != domain.HarnessClaudeCode {
 		t.Fatalf("mixed completion = %+v, want the plan harness", completion)
 	}
+	if boundary := stageOf(t, view, domain.LadoStageBoundaryReview); boundary.Harness != domain.HarnessCodex || !boundary.GlobalApplies {
+		t.Fatalf("mixed boundary review = %+v, want the worker's Codex reviewer", boundary)
+	}
+
+	// A project boundary value of the reviewer's harness is kept and
+	// applies over the global one.
+	view, err = f.svc.SetProject(ctx, "claude", domain.LadoStageAgents{
+		domain.LadoStageBoundaryReview: {Harness: domain.HarnessCodex, Model: "gpt-5.1-codex"},
+	})
+	if err != nil {
+		t.Fatalf("SetProject boundary review: %v", err)
+	}
+	boundary = stageOf(t, view, domain.LadoStageBoundaryReview)
+	wantBoundary = domain.LadoStageResolved{Harness: domain.HarnessCodex, Model: "gpt-5.1-codex", Source: domain.LadoStageFromProject}
+	if !boundary.ProjectApplies || boundary.GlobalApplies || boundary.Effective != wantBoundary {
+		t.Fatalf("project boundary review = %+v, want %+v", boundary, wantBoundary)
+	}
+}
+
+// stageOf is the view's stage.
+func stageOf(t *testing.T, view ladostage.ProjectView, stage domain.LadoStage) ladostage.StageView {
+	t.Helper()
+	for _, sv := range view.Stages {
+		if sv.Stage == stage {
+			return sv
+		}
+	}
+	t.Fatalf("view has no %s stage", stage)
+	return ladostage.StageView{}
 }
 
 func TestMain(m *testing.M) {

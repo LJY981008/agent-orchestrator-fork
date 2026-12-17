@@ -264,26 +264,28 @@ func TestLadoReviewsAskAOAndReturnTheCreatedRuns(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		outcome reviewcore.TriggerResult
+		config  domain.AgentConfig
 		want    []string
 	}{
-		{"several reviewers", reviewcore.TriggerResult{Created: true, Run: domain.ReviewRun{ID: "run-1"}, CreatedRuns: []domain.ReviewRun{{ID: "run-1"}, {ID: "run-2"}}}, []string{"run-1", "run-2"}},
-		{"one run", reviewcore.TriggerResult{Created: true, Run: domain.ReviewRun{ID: "run-3"}}, []string{"run-3"}},
-		{"none created", reviewcore.TriggerResult{Run: domain.ReviewRun{ID: "run-4"}}, []string{}},
+		{"several reviewers", reviewcore.TriggerResult{Created: true, Run: domain.ReviewRun{ID: "run-1"}, CreatedRuns: []domain.ReviewRun{{ID: "run-1"}, {ID: "run-2"}}}, domain.AgentConfig{}, []string{"run-1", "run-2"}},
+		// #106: the boundary review's stage model goes to AO as the config.
+		{"one run with a model", reviewcore.TriggerResult{Created: true, Run: domain.ReviewRun{ID: "run-3"}}, domain.AgentConfig{Model: "gpt-5.5", Effort: "high"}, []string{"run-3"}},
+		{"none created", reviewcore.TriggerResult{Run: domain.ReviewRun{ID: "run-4"}}, domain.AgentConfig{}, []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			manager := &ladoReviewManager{outcome: reviewsvc.TriggerOutcome{TriggerResult: tc.outcome}}
-			ids, err := ladoReviews{manager: manager}.Trigger(ctx, "mer-7", "https://github.com/acme/demo/pull/7", domain.ReviewerHarness("codex"))
+			ids, err := ladoReviews{manager: manager}.Trigger(ctx, "mer-7", "https://github.com/acme/demo/pull/7", domain.ReviewerHarness("codex"), tc.config)
 			if err != nil || !slices.Equal(ids, tc.want) {
 				t.Fatalf("Trigger = %v, %v; want %v", ids, err, tc.want)
 			}
-			want := reviewsvc.TriggerRequest{Harness: "codex", Source: domain.ReviewTriggerManual, PRURL: "https://github.com/acme/demo/pull/7", RejectReviewedHead: true}
+			want := reviewsvc.TriggerRequest{Harness: "codex", Config: tc.config, Source: domain.ReviewTriggerManual, PRURL: "https://github.com/acme/demo/pull/7", RejectReviewedHead: true}
 			if len(manager.requests) != 1 || manager.requests[0] != want {
 				t.Fatalf("requests = %+v, want %+v", manager.requests, want)
 			}
 		})
 	}
 	manager := &ladoReviewManager{err: reviewsvc.ErrHeadAlreadyReviewed}
-	if _, err := (ladoReviews{manager: manager}).Trigger(ctx, "mer-7", "https://github.com/acme/demo/pull/7", ""); !errors.Is(err, reviewsvc.ErrHeadAlreadyReviewed) {
+	if _, err := (ladoReviews{manager: manager}).Trigger(ctx, "mer-7", "https://github.com/acme/demo/pull/7", "", domain.AgentConfig{}); !errors.Is(err, reviewsvc.ErrHeadAlreadyReviewed) {
 		t.Fatalf("Trigger on a reviewed head = %v, want AO's refusal", err)
 	}
 	manager.err = nil

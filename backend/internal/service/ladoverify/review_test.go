@@ -2,6 +2,7 @@ package ladoverify
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -267,7 +268,7 @@ func TestReviewPolicyRounds(t *testing.T) {
 				}
 				return
 			}
-			if details := reviewDetailsOf(t, item); details != tc.details {
+			if details := reviewDetailsOf(t, item); !reflect.DeepEqual(details, tc.details) {
 				t.Fatalf("details = %+v, want %+v", details, tc.details)
 			}
 		})
@@ -544,7 +545,7 @@ func TestReviewPolicyWithTheChecks(t *testing.T) {
 			if action != tc.action {
 				t.Fatalf("action = %+v, want %+v", action, tc.action)
 			}
-			if details := reviewDetailsOf(t, item); details != tc.details {
+			if details := reviewDetailsOf(t, item); !reflect.DeepEqual(details, tc.details) {
 				t.Fatalf("details = %+v, want %+v", details, tc.details)
 			}
 			if !tc.details.Running && strings.Contains(string(item.Details), "running") {

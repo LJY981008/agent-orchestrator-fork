@@ -32,7 +32,7 @@ func sharedFilesPrompts(in ladotask.RunInput) map[string]string {
 		"single":      workerPrompt(task, in, "main", false, nil, verifySkills{}),
 		"part":        partPrompt(task, in, part, []domain.LadoTaskPart{part}, "b/store", nil),
 		"merge":       mergePrompt(task, in, part, "b/merge", "", part.MergeTipSHA),
-		"integration": integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}),
+		"integration": integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}, nil),
 		"resolve":     resolvePrompt(task, in, nil, c, repo, "lado/resolve", "abc", "def"),
 	}
 }

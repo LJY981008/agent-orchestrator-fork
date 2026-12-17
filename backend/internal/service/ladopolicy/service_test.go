@@ -1397,7 +1397,9 @@ func TestEffectiveBlocksAnUnsupportedAgent(t *testing.T) {
 		t.Fatalf("problems = %+v, want the prompt rules blocking cursor", view.Problems)
 	}
 	inherited := domain.LadoStageResolved{Harness: "cursor", Source: domain.LadoStageFromExecutionStage}
-	if want := (AgentChoice{Harness: "cursor", Source: AgentFromTask, Stages: AgentStages{Integration: inherited, Resolve: inherited}}); view.Agent != want || view.Task == nil || view.Task.ID != task.ID || view.Approved != nil {
+	reviewer := domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Source: domain.LadoStageFromReviewer}
+	if want := (AgentChoice{Harness: "cursor", Source: AgentFromTask, Stages: AgentStages{PartReview: inherited, Integration: inherited,
+		BoundaryReview: reviewer, Resolve: inherited}}); view.Agent != want || view.Task == nil || view.Task.ID != task.ID || view.Approved != nil {
 		t.Fatalf("view = %+v, want cursor from the task and no approval", view)
 	}
 
@@ -1926,7 +1928,9 @@ func TestStageSettingsJoinTheSnapshot(t *testing.T) {
 
 	view := effective(t)
 	inherited := stage("", "", domain.LadoStageFromExecutionStage)
-	if want := (AgentChoice{Harness: claude, Source: AgentFromTask, Stages: AgentStages{Integration: inherited, Resolve: inherited}}); view.Agent != want {
+	reviewer := stage("", "", domain.LadoStageFromReviewer)
+	if want := (AgentChoice{Harness: claude, Source: AgentFromTask, Stages: AgentStages{PartReview: inherited, Integration: inherited,
+		BoundaryReview: reviewer, Resolve: inherited}}); view.Agent != want {
 		t.Fatalf("agent without settings = %+v, want %+v", view.Agent, want)
 	}
 	if want := (SnapshotAgent{Harness: claude, PermissionMode: domain.PermissionModeAuto}); view.Approved.Content.Agent != want ||
@@ -1952,13 +1956,15 @@ func TestStageSettingsJoinTheSnapshot(t *testing.T) {
 	}
 	view = effective(t)
 	opus := stage("opus", "high", domain.LadoStageFromExecutionStage)
-	if want := (AgentChoice{Harness: claude, Model: "opus", Effort: "high", Source: AgentFromGlobal, Stages: AgentStages{Integration: opus, Resolve: opus}}); view.Agent != want {
+	if want := (AgentChoice{Harness: claude, Model: "opus", Effort: "high", Source: AgentFromGlobal, Stages: AgentStages{PartReview: opus, Integration: opus,
+		BoundaryReview: reviewer, Resolve: opus}}); view.Agent != want {
 		t.Fatalf("agent with a global execution setting = %+v, want %+v", view.Agent, want)
 	}
 	if view.Approved.Matches || !view.Approved.AgentChanged || len(view.Approved.Changed) != 0 {
 		t.Fatalf("approved = %+v, want the agent changed and no rule", view.Approved)
 	}
-	if want := (SnapshotStages{Integration: SnapshotStageAgent{Model: "opus", Effort: "high"}, Resolve: SnapshotStageAgent{Model: "opus", Effort: "high"}}); view.Content.Stages != want {
+	if want := (SnapshotStages{Integration: SnapshotStageAgent{Model: "opus", Effort: "high"}, Resolve: SnapshotStageAgent{Model: "opus", Effort: "high"},
+		PartReview: SnapshotStageAgent{Model: "opus", Effort: "high"}}); view.Content.Stages != want {
 		t.Fatalf("stages now = %+v, want %+v", view.Content.Stages, want)
 	}
 
@@ -1975,12 +1981,46 @@ func TestStageSettingsJoinTheSnapshot(t *testing.T) {
 	}
 	view = effective(t)
 	want := AgentChoice{Harness: claude, Model: "sonnet", Source: AgentFromProject, Stages: AgentStages{
-		Integration: stage("sonnet", "", domain.LadoStageFromExecutionStage),
-		Resolve:     stage("haiku", "", domain.LadoStageFromProject),
+		PartReview:     stage("sonnet", "", domain.LadoStageFromExecutionStage),
+		Integration:    stage("sonnet", "", domain.LadoStageFromExecutionStage),
+		BoundaryReview: reviewer,
+		Resolve:        stage("haiku", "", domain.LadoStageFromProject),
 	}}
 	if view.Agent != want {
 		t.Fatalf("agent with project settings = %+v, want %+v", view.Agent, want)
 	}
+
+	// The part and boundary reviews take their own settings; the boundary
+	// review keeps the reviewer's harness in the snapshot.
+	set(t, "demo", domain.LadoStageAgents{
+		domain.LadoStagePartReview:     {Harness: claude, Model: "haiku"},
+		domain.LadoStageBoundaryReview: {Harness: claude, Model: "fable", Effort: "max"},
+	})
+	reviewSum := current(t)
+	if reviewSum == approved || reviewSum == projectSum {
+		t.Fatal("part and boundary review settings left the hash")
+	}
+	view = effective(t)
+	if view.Agent.Stages.PartReview != stage("haiku", "", domain.LadoStageFromProject) ||
+		view.Agent.Stages.BoundaryReview != stage("fable", "max", domain.LadoStageFromProject) {
+		t.Fatalf("review stages = %+v", view.Agent.Stages)
+	}
+	if !view.Approved.AgentChanged {
+		t.Fatalf("approved = %+v, want the agent changed by the review stages", view.Approved)
+	}
+	if want := (SnapshotReviewStageAgent{Harness: claude, Model: "fable", Effort: "max"}); view.Content.BoundaryReviewAgent() != want ||
+		view.Content.StageAgent(domain.LadoStagePartReview) != (SnapshotStageAgent{Model: "haiku"}) {
+		t.Fatalf("snapshot stages now = %+v", view.Content.Stages)
+	}
+	set(t, "demo", domain.LadoStageAgents{domain.LadoStageBoundaryReview: {Harness: claude, Model: "fable", Effort: "max"}})
+	if view = effective(t); !view.Approved.AgentChanged {
+		t.Fatalf("approved = %+v, want the boundary review alone to change the agent", view.Approved)
+	}
+	set(t, "demo", domain.LadoStageAgents{
+		domain.LadoStageExecution:   {Harness: claude, Model: "sonnet"},
+		domain.LadoStageIntegration: {Harness: domain.HarnessCodex, Model: "gpt-5.1-codex"},
+		domain.LadoStageResolve:     {Harness: claude, Model: "haiku"},
+	})
 
 	// The task's own model comes before any setting.
 	if _, _, err := fx.store.SetLadoTaskPreferences(ctx, task.ID, "claude-code", "opus-task", fx.now); err != nil {
@@ -2091,5 +2131,32 @@ func TestUpdateRecordsProposalID(t *testing.T) {
 	}
 	if id, err := fx.svc.LastProposalID(ctx, rule.ID); err != nil || id != "" {
 		t.Fatalf("LastProposalID after a developer's change = %q, %v; want none", id, err)
+	}
+}
+
+// A lado-policy/4 approval compares with a lado-policy/5 snapshot by what
+// the workers get: without part or boundary review settings the part
+// reviewer runs the agent's pair and the boundary review AO's reviewer
+// default, so the agent did not change; a boundary review setting changes it.
+func TestAgentChangedAcrossLadoPolicy4(t *testing.T) {
+	var v4 SnapshotContent
+	if err := json.Unmarshal([]byte(`{"compiler":"lado-policy/4","agent":{"harness":"claude-code","model":"opus","effort":"high","permissionMode":"auto"},`+
+		`"stages":{"integration":{"model":"opus","effort":"high"},"resolve":{"model":"opus","effort":"high"}}}`), &v4); err != nil {
+		t.Fatal(err)
+	}
+	opus := SnapshotStageAgent{Model: "opus", Effort: "high"}
+	v5 := SnapshotContent{Compiler: Compiler, Agent: v4.Agent,
+		Stages: SnapshotStages{Integration: opus, Resolve: opus, PartReview: opus}}
+	if agentChanged(v4, v5) {
+		t.Error("a lado-policy/5 snapshot without review settings changed the agent of a lado-policy/4 one")
+	}
+	v5.Stages.PartReview = SnapshotStageAgent{Model: "haiku"}
+	if !agentChanged(v4, v5) {
+		t.Error("a part review model did not change the agent")
+	}
+	v5.Stages.PartReview = opus
+	v5.Stages.BoundaryReview = SnapshotReviewStageAgent{Harness: domain.HarnessClaudeCode, Model: "fable"}
+	if !agentChanged(v4, v5) {
+		t.Error("a boundary review model did not change the agent")
 	}
 }

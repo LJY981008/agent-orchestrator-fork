@@ -139,8 +139,11 @@ func mergePrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTas
 // knowledge notes the run's workers made (#113): the worker folds them into
 // the notes on their areas before it opens a pull request. skills is what
 // LADO read of the verify skill at the repositories' base commits (#123).
+// handoffs are the parts that merged without their part reviewer's approval
+// (#106): the worker fixes their findings and reviews their unreviewed
+// commits.
 func integrationPrompt(task domain.LadoTask, in ladotask.RunInput, checks []domain.LadoCheckCommand, run domain.LadoPartRun, parts []domain.LadoTaskPart,
-	repos []domain.LadoPartRunRepo, notes []domain.LadoKnowledgeEntry, skills verifySkills) string {
+	repos []domain.LadoPartRunRepo, notes []domain.LadoKnowledgeEntry, skills verifySkills, handoffs []partReviewHandoff) string {
 	example := ""
 	if id, err := domain.ParseLadoIssueRef(task.IssueRef); err == nil {
 		if n := domain.LadoIssueNumber(id); n > 0 {
@@ -182,6 +185,7 @@ func integrationPrompt(task domain.LadoTask, in ladotask.RunInput, checks []doma
 	b.WriteString("- changes outside a part's paths that the plan did not ask for.\n\n")
 	b.WriteString("Fix every contradiction you find and commit the fixes. Write what you fixed and why in the pull request description and in the work log's \"통합 검수\" section when the plan keeps one. ")
 	b.WriteString("When a contradiction needs a decision the plan does not make (such as which part's design is right), do not fix it: run `ao report --needs-input --note \"<the contradiction and the choices>\"` and wait for the developer.\n\n")
+	b.WriteString(partReviewHandoffParagraph(handoffs))
 	b.WriteString("## 2. Finish the plan\n\n")
 	if rest := plan.IntegrationSteps(); len(rest) > 0 {
 		fmt.Fprintf(&b, "Then do steps %s of the plan, which no part took. ", stepList(rest))

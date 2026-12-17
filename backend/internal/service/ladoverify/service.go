@@ -91,6 +91,10 @@ type Store interface {
 	ListLadoExecutionPRReviews(ctx context.Context, session domain.SessionID, prURL string) ([]domain.LadoExecutionReview, error)
 	AddLadoExecutionPRReview(ctx context.Context, r domain.LadoExecutionReview, prURL string) error
 	MarkLadoExecutionReviewCancelled(ctx context.Context, runID string, at time.Time) error
+	// When LADO first read a round's verdict, and the part reviews of a
+	// parts run (#106).
+	MarkLadoExecutionReviewVerdictSeen(ctx context.Context, reviewRunID string, at time.Time) error
+	LadoPartReviews(ctx context.Context, entry domain.LadoQueueEntryID) ([]domain.LadoPartReview, error)
 	ReplaceLadoEvidenceLinks(ctx context.Context, session domain.SessionID, headSHA string, links []domain.LadoEvidenceLink) error
 	SettleLadoExecutionPR(ctx context.Context, session domain.SessionID, prURL string, state domain.PRState, at time.Time, audit *domain.LadoAuditEvent) error
 	// Settles the executions that waited for a repository's PR and no
@@ -182,6 +186,9 @@ type Deps struct {
 	// Reviews is AO's review service. Without it a review the plan requires
 	// waits.
 	Reviews Reviews
+	// BoundaryReviewer reads the boundary_review stage's model for a parts
+	// run's boundary review (#106). Without it the review starts with AO's.
+	BoundaryReviewer BoundaryReviewer
 	// Artifacts reads the sessions' artifact versions. Without them no
 	// evidence file is found.
 	Artifacts Artifacts

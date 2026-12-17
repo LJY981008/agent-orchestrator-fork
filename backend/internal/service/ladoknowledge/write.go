@@ -33,11 +33,11 @@ type WriteInput struct {
 // were taken (LADO_KNOWLEDGE_CHANGED with currentRevision). A note file LADO
 // cannot read is never written over (LADO_KNOWLEDGE_EXISTS with
 // details.unreadable): the owner fixes or removes it first. A plan critic
-// only reads knowledge (LADO_KNOWLEDGE_READ_ONLY). Each source's blob is
-// what git hash-object gives for the file in the session's folder, changes
-// not yet committed included; a missing file refuses the note. A knowledge
-// gardener's sources take the base ref's blobs instead (baseSources), and
-// each of its changes counts on its run (garden.go).
+// and a part reviewer only read knowledge (LADO_KNOWLEDGE_READ_ONLY). Each
+// source's blob is what git hash-object gives for the file in the session's
+// folder, changes not yet committed included; a missing file refuses the
+// note. A knowledge gardener's sources take the base ref's blobs instead
+// (baseSources), and each of its changes counts on its run (garden.go).
 func (s *Service) Write(ctx context.Context, in WriteInput) (domain.LadoKnowledgeEntry, error) {
 	if !domain.ValidLadoKnowledgeSlug(in.Slug) {
 		return domain.LadoKnowledgeEntry{}, apierr.Invalid(CodeInvalidNote,
@@ -292,6 +292,11 @@ func (s *Service) writer(ctx context.Context, id domain.SessionID) (domain.Sessi
 	}
 	if _, role, _, ok := domain.ParseLadoPlanWorkerClientRequestID(rec.ClientRequestID); ok && role == domain.LadoPlanRoleCritic {
 		return domain.SessionRecord{}, domain.ProjectRecord{}, apierr.Conflict(CodeReadOnly, "A plan critic only reads project knowledge.", nil)
+	}
+	if domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {
+		// A part reviewer (#106) reviews one part's change and only reads,
+		// as a plan critic does.
+		return domain.SessionRecord{}, domain.ProjectRecord{}, apierr.Conflict(CodeReadOnly, "A part reviewer only reads project knowledge.", nil)
 	}
 	return rec, p, nil
 }

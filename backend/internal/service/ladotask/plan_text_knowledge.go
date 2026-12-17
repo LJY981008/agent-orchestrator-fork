@@ -45,8 +45,9 @@ const (
 	// Its hook takes only write, so it gets no other command.
 	knowledgeDesigner
 	// knowledgeReader only reads: a plan critic, whose findings judge one
-	// plan and are no lasting project fact, and a completion judge (#122),
-	// whose verdict judges one done report. The daemon refuses their writes.
+	// plan and are no lasting project fact, a part reviewer (#106), whose
+	// findings judge one part, and a completion judge (#122), whose verdict
+	// judges one done report. The daemon refuses their writes.
 	knowledgeReader
 	// knowledgeGardener tidies the notes with every knowledge command, its
 	// report included (#113, plan_text_garden.go).
@@ -152,7 +153,7 @@ func renderKnowledgeSection(role knowledgeRole, idx ladoknowledge.Index) string 
 // KnowledgeSection returns the project knowledge section of a session: ""
 // without a knowledge store, outside LADO mode, for a session that is not an
 // orchestrator or a worker, for a folder that belongs to another repository,
-// and for a plan critic when there are no notes to read. Knowledge is helper
+// and for a plan critic or a part reviewer when there are no notes to read. Knowledge is helper
 // context, so a failure to read it is logged and leaves the section out
 // instead of failing the session's start.
 func (p PromptSource) KnowledgeSection(ctx context.Context, kind domain.SessionKind, projectID domain.ProjectID, sessionID domain.SessionID) string {
@@ -187,7 +188,7 @@ func (p PromptSource) KnowledgeSection(ctx context.Context, kind domain.SessionK
 		if found && domain.IsLadoGardenerClientRequestID(rec.ClientRequestID) {
 			role = knowledgeGardener
 		}
-		if found && domain.IsLadoJudgeClientRequestID(rec.ClientRequestID) {
+		if found && (domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) || domain.IsLadoJudgeClientRequestID(rec.ClientRequestID)) {
 			role = knowledgeReader
 		}
 	}

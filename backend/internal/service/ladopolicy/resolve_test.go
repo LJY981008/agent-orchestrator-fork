@@ -671,81 +671,107 @@ func TestResolveAORulesFileUnreadable(t *testing.T) {
 
 // WithStages puts the execution stage settings on the chosen agent: the
 // task's own model first, then the project's and the global setting for the
-// agent's harness, then the agent's model with no effort; integration and
-// resolve take their own setting, else the execution's final value.
+// agent's harness, then the agent's model with no effort; the part review,
+// integration and resolve take their own setting, else the execution's final
+// value; the boundary review takes its own setting for the reviewer's
+// harness, else nothing (AO's reviewer default).
 func TestAgentChoiceWithStages(t *testing.T) {
 	claude, codex := domain.HarnessClaudeCode, domain.HarnessCodex
 	worker := ladopolicy.AgentChoice{Harness: claude, Model: "sonnet", Source: ladopolicy.AgentFromWorker}
 	stage := func(harness domain.AgentHarness, model, effort string, source domain.LadoStageSource) domain.LadoStageResolved {
 		return domain.LadoStageResolved{Harness: harness, Model: model, Effort: effort, Source: source}
 	}
+	reviewerDefault := func(harness domain.AgentHarness) domain.LadoStageResolved {
+		return stage(harness, "", "", domain.LadoStageFromReviewer)
+	}
+	// inherited is every stage after the execution inheriting its pair, with
+	// AO's reviewer default on the boundary review.
+	inherited := func(harness domain.AgentHarness, model, effort string, reviewer domain.AgentHarness) ladopolicy.AgentStages {
+		in := stage(harness, model, effort, domain.LadoStageFromExecutionStage)
+		return ladopolicy.AgentStages{PartReview: in, Integration: in, BoundaryReview: reviewerDefault(reviewer), Resolve: in}
+	}
 	cases := []struct {
 		name            string
 		agent           ladopolicy.AgentChoice
 		project, global domain.LadoStageAgents
+		reviewer        domain.AgentHarness
 		want            ladopolicy.AgentChoice
 	}{
 		{
-			name:  "no settings keep the worker's model with no effort",
-			agent: worker,
-			want: ladopolicy.AgentChoice{Harness: claude, Model: "sonnet", Source: "worker", Stages: ladopolicy.AgentStages{
-				Integration: stage(claude, "sonnet", "", domain.LadoStageFromExecutionStage),
-				Resolve:     stage(claude, "sonnet", "", domain.LadoStageFromExecutionStage),
-			}},
+			name:     "no settings keep the worker's model with no effort",
+			agent:    worker,
+			reviewer: claude,
+			want:     ladopolicy.AgentChoice{Harness: claude, Model: "sonnet", Source: "worker", Stages: inherited(claude, "sonnet", "", claude)},
 		},
 		{
-			name:    "the project's execution setting comes before the global one",
-			agent:   worker,
-			project: domain.LadoStageAgents{domain.LadoStageExecution: {Harness: claude, Model: "opus", Effort: "high"}},
-			global:  domain.LadoStageAgents{domain.LadoStageExecution: {Harness: claude, Model: "haiku"}, domain.LadoStageResolve: {Harness: claude, Model: "fable"}},
+			name:     "the project's execution setting comes before the global one",
+			agent:    worker,
+			reviewer: claude,
+			project:  domain.LadoStageAgents{domain.LadoStageExecution: {Harness: claude, Model: "opus", Effort: "high"}},
+			global:   domain.LadoStageAgents{domain.LadoStageExecution: {Harness: claude, Model: "haiku"}, domain.LadoStageResolve: {Harness: claude, Model: "fable"}},
 			want: ladopolicy.AgentChoice{Harness: claude, Model: "opus", Effort: "high", Source: "project", Stages: ladopolicy.AgentStages{
-				Integration: stage(claude, "opus", "high", domain.LadoStageFromExecutionStage),
-				Resolve:     stage(claude, "fable", "", domain.LadoStageFromGlobal),
+				PartReview:     stage(claude, "opus", "high", domain.LadoStageFromExecutionStage),
+				Integration:    stage(claude, "opus", "high", domain.LadoStageFromExecutionStage),
+				BoundaryReview: reviewerDefault(claude),
+				Resolve:        stage(claude, "fable", "", domain.LadoStageFromGlobal),
 			}},
 		},
 		{
-			name:   "a setting of another harness is skipped",
-			agent:  worker,
-			global: domain.LadoStageAgents{domain.LadoStageExecution: {Harness: codex, Model: "gpt-5.1-codex"}},
+			name:     "a setting of another harness is skipped",
+			agent:    worker,
+			reviewer: claude,
+			global: domain.LadoStageAgents{domain.LadoStageExecution: {Harness: codex, Model: "gpt-5.1-codex"},
+				domain.LadoStageBoundaryReview: {Harness: codex, Model: "gpt-5.1-codex"}},
+			want: ladopolicy.AgentChoice{Harness: claude, Model: "sonnet", Source: "worker", Stages: inherited(claude, "sonnet", "", claude)},
+		},
+		{
+			name:     "the part and boundary reviews take their own settings",
+			agent:    worker,
+			reviewer: codex,
+			project:  domain.LadoStageAgents{domain.LadoStagePartReview: {Harness: claude, Model: "haiku"}},
+			global:   domain.LadoStageAgents{domain.LadoStageBoundaryReview: {Harness: codex, Model: "gpt-5.1-codex", Effort: "high"}},
 			want: ladopolicy.AgentChoice{Harness: claude, Model: "sonnet", Source: "worker", Stages: ladopolicy.AgentStages{
-				Integration: stage(claude, "sonnet", "", domain.LadoStageFromExecutionStage),
-				Resolve:     stage(claude, "sonnet", "", domain.LadoStageFromExecutionStage),
+				PartReview:     stage(claude, "haiku", "", domain.LadoStageFromProject),
+				Integration:    stage(claude, "sonnet", "", domain.LadoStageFromExecutionStage),
+				BoundaryReview: stage(codex, "gpt-5.1-codex", "high", domain.LadoStageFromGlobal),
+				Resolve:        stage(claude, "sonnet", "", domain.LadoStageFromExecutionStage),
 			}},
 		},
 		{
-			name:    "the task's own model comes before any setting",
-			agent:   ladopolicy.AgentChoice{Harness: claude, Model: "opus", Source: ladopolicy.AgentFromTask},
-			project: domain.LadoStageAgents{domain.LadoStageExecution: {Harness: claude, Model: "haiku", Effort: "low"}, domain.LadoStageIntegration: {Harness: claude, Model: "sonnet"}},
+			name:     "the task's own model comes before any setting",
+			agent:    ladopolicy.AgentChoice{Harness: claude, Model: "opus", Source: ladopolicy.AgentFromTask},
+			reviewer: claude,
+			project:  domain.LadoStageAgents{domain.LadoStageExecution: {Harness: claude, Model: "haiku", Effort: "low"}, domain.LadoStageIntegration: {Harness: claude, Model: "sonnet"}},
 			want: ladopolicy.AgentChoice{Harness: claude, Model: "opus", Source: "task", Stages: ladopolicy.AgentStages{
-				Integration: stage(claude, "sonnet", "", domain.LadoStageFromProject),
-				Resolve:     stage(claude, "opus", "", domain.LadoStageFromExecutionStage),
+				PartReview:     stage(claude, "opus", "", domain.LadoStageFromExecutionStage),
+				Integration:    stage(claude, "sonnet", "", domain.LadoStageFromProject),
+				BoundaryReview: reviewerDefault(claude),
+				Resolve:        stage(claude, "opus", "", domain.LadoStageFromExecutionStage),
 			}},
 		},
 		{
-			name:   "a task that chose only its agent takes a setting",
-			agent:  ladopolicy.AgentChoice{Harness: codex, Source: ladopolicy.AgentFromTask},
-			global: domain.LadoStageAgents{domain.LadoStageExecution: {Harness: codex, Model: "gpt-5.1-codex", Effort: "high"}},
-			want: ladopolicy.AgentChoice{Harness: codex, Model: "gpt-5.1-codex", Effort: "high", Source: "global", Stages: ladopolicy.AgentStages{
-				Integration: stage(codex, "gpt-5.1-codex", "high", domain.LadoStageFromExecutionStage),
-				Resolve:     stage(codex, "gpt-5.1-codex", "high", domain.LadoStageFromExecutionStage),
-			}},
+			name:     "a task that chose only its agent takes a setting",
+			agent:    ladopolicy.AgentChoice{Harness: codex, Source: ladopolicy.AgentFromTask},
+			reviewer: claude,
+			global:   domain.LadoStageAgents{domain.LadoStageExecution: {Harness: codex, Model: "gpt-5.1-codex", Effort: "high"}},
+			want:     ladopolicy.AgentChoice{Harness: codex, Model: "gpt-5.1-codex", Effort: "high", Source: "global", Stages: inherited(codex, "gpt-5.1-codex", "high", claude)},
 		},
 		{
-			name:  "a task that chose only its agent keeps the task as source without a setting",
-			agent: ladopolicy.AgentChoice{Harness: codex, Source: ladopolicy.AgentFromTask},
-			want: ladopolicy.AgentChoice{Harness: codex, Source: "task", Stages: ladopolicy.AgentStages{
-				Integration: stage(codex, "", "", domain.LadoStageFromExecutionStage),
-				Resolve:     stage(codex, "", "", domain.LadoStageFromExecutionStage),
-			}},
+			name:     "a task that chose only its agent keeps the task as source without a setting",
+			agent:    ladopolicy.AgentChoice{Harness: codex, Source: ladopolicy.AgentFromTask},
+			reviewer: codex,
+			want:     ladopolicy.AgentChoice{Harness: codex, Source: "task", Stages: inherited(codex, "", "", codex)},
 		},
 		{
-			name:   "no agent takes nothing",
-			global: domain.LadoStageAgents{domain.LadoStageExecution: {Harness: claude, Model: "opus"}},
+			name:     "no agent takes nothing",
+			reviewer: claude,
+			global: domain.LadoStageAgents{domain.LadoStageExecution: {Harness: claude, Model: "opus"},
+				domain.LadoStageBoundaryReview: {Harness: claude, Model: "opus"}},
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := c.agent.WithStages(c.project, c.global); got != c.want {
+			if got := c.agent.WithStages(c.project, c.global, c.reviewer); got != c.want {
 				t.Errorf("WithStages() = %+v, want %+v", got, c.want)
 			}
 		})

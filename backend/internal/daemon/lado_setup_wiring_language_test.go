@@ -120,7 +120,7 @@ func TestLadoReviewerSectionKeepsTheLanguage(t *testing.T) {
 			return "partial", errors.New("the store is closed")
 		}, lang},
 	} {
-		got, err := ladoReviewerSection(c.section, fixedLadoLanguage(domain.LadoResponseLanguageGerman), slog.New(slog.DiscardHandler))(ctx, "w-1", domain.HarnessClaudeCode)
+		got, err := ladoReviewerSection(c.section, nil, fixedLadoLanguage(domain.LadoResponseLanguageGerman), slog.New(slog.DiscardHandler))(ctx, "w-1", domain.HarnessClaudeCode)
 		if err != nil || got != c.want {
 			t.Fatalf("%s: section = %q, %v; want %q", c.name, got, err, c.want)
 		}
