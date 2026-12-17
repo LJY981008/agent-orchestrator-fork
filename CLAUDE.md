@@ -12,8 +12,14 @@ app-data location. The read exceptions are an explicit user-initiated import
 from a validated Chrome, Firefox, or Safari profile: read known source files
 without modifying them and keep snapshots and results under `~/.ao`; and chat
 import reading Conductor's `com.conductor.app/conductor.db` with SQLite
-`mode=ro`, never writing or checkpointing it. One
-write exception is Chrome mode's native-messaging host manifest, which Chrome
+`mode=ro`, never writing or checkpointing it; and the LADO fork's Claude in
+Chrome diagnosis reading the two Anthropic native host manifests
+(`com.anthropic.claude_code_browser_extension.json`,
+`com.anthropic.claude_browser_extension.json`) in the browsers'
+`NativeMessagingHosts` directories (on Windows the registry values that point
+at them and the files they point at), never writing them and keeping nothing
+it reads.
+One write exception is Chrome mode's native-messaging host manifest, which Chrome
 only reads from its own `NativeMessagingHosts` directory: written only by an
 explicit `ao browser chrome setup`, removed by `remove`, pointing at a wrapper
 under `~/.ao` and holding no AO state. Likewise `ao service install` writes
