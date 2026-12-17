@@ -250,6 +250,12 @@ type Service struct {
 	// (#122); completionMu also orders a verdict after a pass.
 	completionMu sync.Mutex
 	completion   completionLoop
+	// selfAnalyses is self-watch's analysis state (#170), which the daemon
+	// installs after it builds both services, and selfLoop what the analysis
+	// loop keeps between passes. selfMu guards both.
+	selfMu       sync.Mutex
+	selfAnalyses SelfAnalyses
+	selfLoop     selfAnalystLoop
 }
 
 // New returns a Service.
