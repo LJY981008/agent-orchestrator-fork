@@ -137,15 +137,24 @@ func sameAgent(a, b ports.Agent) bool {
 }
 
 // markLadoReadOnlyEnv marks the launch environment of a read-only LADO
-// session (domain.IsLadoReadOnlyClientRequestID): a plan worker and a
-// knowledge gardener both get domain.LadoPlanWorkerEnv, so the Chat driver
-// passes the read-only tool lists and AO's hook command decides each tool
-// call, and a gardener gets domain.LadoKnowledgeGardenerEnv too, so the hook
-// allows its knowledge commands (#113). A plan worker loses a gardener mark
-// it inherited, which would allow it more knowledge commands; other sessions
-// are left as they are, as before.
+// session (domain.IsLadoReadOnlyClientRequestID): a plan worker, a knowledge
+// gardener and a part reviewer all get domain.LadoPlanWorkerEnv, so the Chat
+// driver passes the read-only tool lists and AO's hook command decides each
+// tool call, a gardener gets domain.LadoKnowledgeGardenerEnv too, so the hook
+// allows its knowledge commands (#113), and a part reviewer gets
+// domain.LadoPartReviewerEnv, so the hook allows its submit command (#106).
+// A read-only session loses the other kind's mark it inherited, which would
+// allow it more commands. Any session that is not a part reviewer loses the
+// part reviewer mark, so no execution inherits a read-only hook path from a
+// base environment; other sessions keep the rest as before.
 func markLadoReadOnlyEnv(rec domain.SessionRecord, env map[string]string) {
-	if env == nil || !domain.IsLadoReadOnlyClientRequestID(rec.ClientRequestID) {
+	if env == nil {
+		return
+	}
+	if !domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {
+		deleteProtectedEnv(env, domain.LadoPartReviewerEnv, envKeysCaseInsensitive)
+	}
+	if !domain.IsLadoReadOnlyClientRequestID(rec.ClientRequestID) {
 		return
 	}
 	setProtectedEnv(env, domain.LadoPlanWorkerEnv, "1", envKeysCaseInsensitive)
@@ -153,5 +162,8 @@ func markLadoReadOnlyEnv(rec domain.SessionRecord, env map[string]string) {
 		setProtectedEnv(env, domain.LadoKnowledgeGardenerEnv, "1", envKeysCaseInsensitive)
 	} else {
 		deleteProtectedEnv(env, domain.LadoKnowledgeGardenerEnv, envKeysCaseInsensitive)
+	}
+	if domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {
+		setProtectedEnv(env, domain.LadoPartReviewerEnv, "1", envKeysCaseInsensitive)
 	}
 }
