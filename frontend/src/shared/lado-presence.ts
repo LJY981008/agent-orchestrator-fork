@@ -3,7 +3,7 @@
 // renderer names the plan revision, the rule and mode or protected paths, the
 // project and its mode or check commands, the setup entries to adopt, the
 // adoption to restore, the setup change, the run whose integration to
-// approve, the Claude in Chrome setting, or a repository's production
+// approve, a rule's operation mode (#124), the Claude in Chrome setting, or a repository's production
 // database change settings and a pull request's SQL to apply (#97), or an
 // automation's extra allowances (#135) or raising its access to worker
 // (#164), or an approval bundle's items and released waits (#141), or a
@@ -66,12 +66,23 @@ export const LADO_CEILING_MODES: readonly LadoCeilingMode[] = ["accept-edits", "
 export type LadoPresenceRulePaths = components["schemas"]["LadoRulePaths"];
 
 /**
- * Only the permission ceiling's mode and the protected paths need the human;
- * every other rule change does not.
+ * A rule's operation mode (#124): observe records what it would have blocked
+ * without blocking, enforce blocks. Only unprotected rules with a validator,
+ * a tool policy or a workflow gate have one.
+ */
+export type LadoRuleOperation = "observe" | "enforce";
+
+/** The operation modes, the one that blocks last. */
+export const LADO_RULE_OPERATIONS: readonly LadoRuleOperation[] = ["observe", "enforce"];
+
+/**
+ * Only the permission ceiling's mode, the protected paths and a rule's
+ * operation mode (#124) need the human; every other rule change does not.
  */
 export type LadoPresenceRuleChangeRequest =
 	| { ruleId: string; ceiling: { mode: LadoCeilingMode } }
-	| { ruleId: string; paths: LadoPresenceRulePaths };
+	| { ruleId: string; paths: LadoPresenceRulePaths }
+	| { ruleId: string; operation: { mode: LadoRuleOperation } };
 
 export type LadoPresenceRule = components["schemas"]["LadoRuleResponse"];
 

@@ -174,7 +174,9 @@ func verificationParagraph(snapshot domain.LadoPolicySnapshot, checks []domain.L
 }
 
 // snapshotValidators returns the kinds of the validators a rule snapshot
-// fixed. A snapshot from before lado-policy/3 has none.
+// fixed that block. A validator the snapshot pins as observe (#124) only
+// records what it would have blocked, so the worker is not told its rule
+// must be followed. A snapshot from before lado-policy/3 has none.
 func snapshotValidators(snapshot domain.LadoPolicySnapshot) map[ladopolicy.ValidatorKind]bool {
 	var content ladopolicy.SnapshotContent
 	kinds := map[ladopolicy.ValidatorKind]bool{}
@@ -182,6 +184,9 @@ func snapshotValidators(snapshot domain.LadoPolicySnapshot) map[ladopolicy.Valid
 		return kinds
 	}
 	for _, v := range content.Validators {
+		if v.Operation == domain.LadoRuleObserve {
+			continue
+		}
 		kinds[v.Kind] = true
 	}
 	return kinds

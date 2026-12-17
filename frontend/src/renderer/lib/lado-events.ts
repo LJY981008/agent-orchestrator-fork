@@ -85,6 +85,7 @@ export type LadoEventBatchOptions = {
 export function createLadoEventBatch(queryClient: Pick<QueryClient, "getQueryData">, options: LadoEventBatchOptions = {}) {
 	// Whether rules changed, and the LADO projects the change reaches.
 	let rulesChanged = false;
+	let ruleOutcomesChanged = false;
 	const ruleProjects = new Set<string>();
 	// Whether local setup changed, and the LADO projects the change reaches.
 	let setupChanged = false;
@@ -153,6 +154,13 @@ export function createLadoEventBatch(queryClient: Pick<QueryClient, "getQueryDat
 				if (typeof payload.projectId === "string" && payload.projectId) ruleProjects.add(payload.projectId);
 				return true;
 			}
+			// A verification recorded what a rule blocked or would have blocked
+			// (#124). It changes no rule and no approval, so only the rules list's
+			// observed counts and the observations under it refetch.
+			if (payload?.kind === "lado_rule_outcomes") {
+				ruleOutcomesChanged = true;
+				return true;
+			}
 			// Local setup applies like rules: one event for each LADO project a
 			// managed item, version, binding or acceptance reaches.
 			if (payload?.kind === "lado_setup") {
@@ -186,6 +194,12 @@ export function createLadoEventBatch(queryClient: Pick<QueryClient, "getQueryDat
 			return false;
 		},
 		flush(invalidate: (queryKey: QueryKey) => void): void {
+			// A recorded outcome refreshes only the rules list and the observations
+			// under it; a rule change in the same batch refreshes that list anyway.
+			if (ruleOutcomesChanged) {
+				if (!rulesChanged) invalidate(ladoRulesQueryRoot);
+				ruleOutcomesChanged = false;
+			}
 			// A rule change can send approved tasks back to review: refresh the
 			// rules, what applies in each project reached, its lanes, and the
 			// open task view, whose key does not name its project.

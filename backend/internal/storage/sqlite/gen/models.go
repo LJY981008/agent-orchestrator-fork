@@ -1278,6 +1278,24 @@ type LadoRuleBinding struct {
 	UpdatedAt time.Time
 }
 
+type LadoRuleOutcome struct {
+	ID                 string
+	RuleID             string
+	RuleVersionID      string
+	Operation          string
+	TaskID             string
+	ExecutionSessionID string
+	PRURL              string
+	HeadSha            string
+	ItemKind           string
+	Outcome            string
+	Code               string
+	Summary            string
+	FixRequested       int64
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
 type LadoRuleProposal struct {
 	ID             string
 	ProjectID      string
@@ -1346,6 +1364,7 @@ type LadoRuleVersion struct {
 	Sha256          string
 	Actor           string
 	CreatedAt       time.Time
+	Operation       string
 }
 
 type LadoSelfIncident struct {

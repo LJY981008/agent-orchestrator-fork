@@ -539,6 +539,11 @@ const passedCheck = (status: string) => status === "passed" || status === "skipp
 const failedCheck = (status: string) => status === "failed" || status === "cancelled";
 const finishedRun = (run: LadoVerifyCommandRun) => run.status === "passed" || run.status === "failed" || run.status === "timed_out" || run.status === "error";
 
+// How often an enforced rule may block a pull request's heads after fix
+// requests before LADO hands it to the developer (domain.LadoRuleBlockLimit);
+// the item's details carry it, this is for a daemon that left it out.
+const LADO_RULE_BLOCK_LIMIT = 2;
+
 // The worker's reviewer that AO does not know (service/ladoverify/review.go planReviewer).
 const unknownReviewer = /^unknown reviewer (.+); AO chose$/;
 
@@ -550,6 +555,20 @@ const unknownReviewer = /^unknown reviewer (.+); AO chose$/;
 function itemDetail(t: TFunction, item: LadoVerifyItem, verification: LadoVerification): string {
 	const { code, details } = item;
 	if (code === "not_required") return t("lado.verify.notRequired");
+	// A rule in observe mode turns what it would have blocked into info, the
+	// original code in observed; an enforced rule still blocked after its fix
+	// requests goes to the developer (#124). Both lines add what the item
+	// found, as the original verdict would have said it.
+	if (code === "rule_observed" || code === "rule_block_limit") {
+		const original = code === "rule_observed" ? details.observed : item.kind === "commit_messages" ? "commit_messages_failed" : undefined;
+		const originalText = original ? ladoReasonText(t, original) : "";
+		const head =
+			code === "rule_observed"
+				? t("lado.verify.ruleObserved", { code: originalText })
+				: t("lado.verify.ruleBlockLimit", { limit: details.blockLimit ?? LADO_RULE_BLOCK_LIMIT });
+		const found = original ? itemDetail(t, { ...item, code: original as LadoVerifyItem["code"], outcome: "fail" }, verification) : "";
+		return found && found !== originalText ? `${head} · ${found}` : head;
+	}
 	const fallback = code ? ladoReasonText(t, code) : "";
 	switch (item.kind) {
 		case "required_checks": {

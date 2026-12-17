@@ -28,6 +28,7 @@ type LadoRuleService interface {
 	Delete(ctx context.Context, id domain.LadoRuleID) error
 	SetBinding(ctx context.Context, in ladopolicy.BindingInput) (ladopolicy.ChangeResult, error)
 	Effective(ctx context.Context, in ladopolicy.EffectiveInput) (ladopolicy.EffectiveView, error)
+	Observations(ctx context.Context, id domain.LadoRuleID, limit int) (ladopolicy.Observations, error)
 }
 
 const (
@@ -35,6 +36,14 @@ const (
 	ladoRulePath      = "/api/v1/lado/rules/{ruleId}"
 	ladoBindingsPath  = "/api/v1/lado/bindings"
 	ladoEffectivePath = "/api/v1/lado/effective"
+
+	// ladoRuleObservationsPath lists what a rule in observe let through
+	// (#124).
+	ladoRuleObservationsPath = "/api/v1/lado/rules/{ruleId}/observations"
+	// defaultLadoRuleObservations and maxLadoRuleObservations bound how
+	// many observations one read lists.
+	defaultLadoRuleObservations = 20
+	maxLadoRuleObservations     = 100
 )
 
 func (c *LadoController) listRules(w http.ResponseWriter, r *http.Request) {
@@ -110,6 +119,7 @@ func (c *LadoController) getRule(w http.ResponseWriter, r *http.Request) {
 			Enforcement:   ladoStrings(v.Content.Enforcement),
 			Ceiling:       ladoRuleCeiling(v.RuleID, v.Content),
 			Paths:         ladoRulePaths(v.RuleID, v.Content),
+			Operation:     ladoRuleOperation(view.Rule.Protected, v.Content),
 			ConflictsWith: ladoStrings(v.Content.Conflicts),
 			SHA256:        v.SHA256,
 			Actor:         v.Actor,
@@ -155,12 +165,55 @@ func (c *LadoController) updateRule(w http.ResponseWriter, r *http.Request) {
 	if req.Paths != nil {
 		in.Paths = &domain.LadoProtectedPathsConfig{Globs: req.Paths.Globs}
 	}
+	if req.Operation != nil {
+		mode := domain.LadoRuleOperation(req.Operation.Mode)
+		in.Operation = &mode
+	}
 	result, err := c.Rules.Update(r.Context(), ladoRuleID(r), in)
 	if err != nil {
 		envelope.WriteError(w, r, err)
 		return
 	}
 	envelope.WriteJSON(w, http.StatusOK, ladoRuleChangeResponse(result))
+}
+
+// listRuleObservations lists what a rule in observe let through, newest
+// first, with its run and head counts (#124).
+func (c *LadoController) listRuleObservations(w http.ResponseWriter, r *http.Request) {
+	if c.Rules == nil {
+		apispec.NotImplemented(w, r, "GET", ladoRuleObservationsPath)
+		return
+	}
+	limit := defaultLadoRuleObservations
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > maxLadoRuleObservations {
+			envelope.WriteAPIError(w, r, http.StatusBadRequest, "bad_request", "INVALID_QUERY", "limit must be a whole number from 1 to 100", nil)
+			return
+		}
+		limit = value
+	}
+	got, err := c.Rules.Observations(r.Context(), ladoRuleID(r), limit)
+	if err != nil {
+		envelope.WriteError(w, r, err)
+		return
+	}
+	resp := LadoRuleObservationsResponse{Runs: got.Runs, Heads: got.Heads, Observations: make([]LadoRuleObservationResponse, 0, len(got.Outcomes))}
+	for _, o := range got.Outcomes {
+		resp.Observations = append(resp.Observations, LadoRuleObservationResponse{
+			TaskID:      string(o.TaskID),
+			SessionID:   o.ExecutionSessionID,
+			PRURL:       o.PRURL,
+			HeadSHA:     o.HeadSHA,
+			Kind:        string(o.ItemKind),
+			Outcome:     string(o.Outcome),
+			Code:        o.Code,
+			Summary:     o.Summary,
+			RuleVersion: o.RuleVersion,
+			CreatedAt:   o.CreatedAt,
+		})
+	}
+	envelope.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (c *LadoController) deleteRule(w http.ResponseWriter, r *http.Request) {
@@ -275,6 +328,15 @@ func ladoRulePaths(id domain.LadoRuleID, content domain.LadoRuleContent) *LadoRu
 	return &LadoRulePaths{Globs: ladoOrEmptyStrings(cfg.Globs)}
 }
 
+// ladoRuleOperation returns a version's operating mode, empty for a rule
+// without one.
+func ladoRuleOperation(protected bool, content domain.LadoRuleContent) string {
+	if !content.OperationApplies(protected) {
+		return ""
+	}
+	return string(content.EffectiveOperation())
+}
+
 func ladoRuleResponse(view ladopolicy.RuleView) LadoRuleResponse {
 	rule := view.Rule
 	content := rule.Version.Content
@@ -302,6 +364,9 @@ func ladoRuleResponse(view ladopolicy.RuleView) LadoRuleResponse {
 		Strength:      string(content.Strength()),
 		Ceiling:       ladoRuleCeiling(rule.ID, content),
 		Paths:         ladoRulePaths(rule.ID, content),
+		Operation:     string(view.Operation),
+		ObservedRuns:  view.ObservedRuns,
+		ObservedHeads: view.ObservedHeads,
 		ConflictsWith: ladoStrings(content.Conflicts),
 		Global:        string(rule.Global),
 		Overrides:     overrides,

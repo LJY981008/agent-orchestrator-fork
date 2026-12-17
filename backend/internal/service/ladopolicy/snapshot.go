@@ -11,7 +11,9 @@ import (
 
 // Compiler names the snapshot format. SnapshotContent's fields, their JSON
 // names and their order are the format: changing any of them needs a new
-// name.
+// name. Adding a field that is omitted when empty at the end of a struct
+// keeps the bytes of every existing snapshot, so it keeps the name (#124
+// operation).
 const Compiler = "lado-policy/5"
 
 // SnapshotContent is what applied to one approval (docs/LJY-PRD/HARNESS.md
@@ -144,6 +146,9 @@ type SnapshotRule struct {
 	Enforcement []domain.LadoEnforcement `json:"enforcement"`
 	Strength    domain.LadoStrength      `json:"strength"`
 	Source      SnapshotSource           `json:"source"`
+	// Operation is observe for a rule that only records what its validator,
+	// tool policy or workflow gate would block (#124); empty means enforce.
+	Operation domain.LadoRuleOperation `json:"operation,omitempty"`
 }
 
 // SnapshotSource is the binding behind a SnapshotRule.
@@ -217,6 +222,8 @@ type SnapshotValidator struct {
 	RuleID domain.LadoRuleID `json:"ruleId"`
 	Kind   ValidatorKind     `json:"kind"`
 	Config json.RawMessage   `json:"config"`
+	// Operation is the rule's: observe, or empty for enforce (#124).
+	Operation domain.LadoRuleOperation `json:"operation,omitempty"`
 }
 
 // SnapshotCapability is what the agent can do about one class the rules
@@ -260,6 +267,7 @@ func snapshotContent(in Input, r Resolution) SnapshotContent {
 			continue
 		}
 		content := e.Rule.Version.Content.Normalize()
+		operation := snapshotOperation(content, e.Rule.Protected)
 		c.Rules = append(c.Rules, SnapshotRule{
 			RuleID:      e.Rule.ID,
 			VersionID:   e.Rule.Version.ID,
@@ -270,12 +278,14 @@ func snapshotContent(in Input, r Resolution) SnapshotContent {
 			Enforcement: content.Enforcement,
 			Strength:    content.Strength(),
 			Source:      SnapshotSource{Scope: e.Source.Scope, ScopeID: e.Source.ScopeID, State: e.Source.State},
+			Operation:   operation,
 		})
 		if content.Has(domain.LadoEnforcementWorkflowGate) {
 			c.WorkflowGates = append(c.WorkflowGates, e.Rule.ID)
 		}
 		if content.Has(domain.LadoEnforcementValidator) {
 			if v, ok := snapshotValidator(e.Rule.ID, content); ok {
+				v.Operation = operation
 				c.Validators = append(c.Validators, v)
 			}
 		}
@@ -301,6 +311,16 @@ func snapshotReviewStage(r domain.LadoStageResolved) SnapshotReviewStageAgent {
 		return SnapshotReviewStageAgent{}
 	}
 	return SnapshotReviewStageAgent{Harness: r.Harness, Model: r.Model, Effort: r.Effort}
+}
+
+// snapshotOperation is the operation a snapshot records for a rule of the
+// normalized content: observe when the rule observes and the mode applies to
+// it, else empty, which is enforce and keeps the snapshot's bytes.
+func snapshotOperation(content domain.LadoRuleContent, protected bool) domain.LadoRuleOperation {
+	if content.EffectiveOperation() == domain.LadoRuleObserve && content.OperationApplies(protected) {
+		return domain.LadoRuleObserve
+	}
+	return ""
 }
 
 // snapshotValidator returns the validator of the on rule id, whose

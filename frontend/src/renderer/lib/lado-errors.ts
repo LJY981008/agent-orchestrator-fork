@@ -125,6 +125,7 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_RULE_CONFLICTS_TOO_MANY: "lado.error.ruleConflictsTooMany",
 	LADO_RULE_UPDATE_EMPTY: "lado.error.ruleUpdateEmpty",
 	LADO_RULE_CEILING_INVALID: "lado.error.ruleCeilingInvalid",
+	LADO_RULE_OPERATION_INVALID: "lado.error.ruleOperationInvalid",
 	LADO_RULE_CHANGED: "lado.error.ruleChanged",
 	LADO_RULE_ARCHIVED: "lado.error.ruleArchived",
 	LADO_RULE_PROTECTED: "lado.error.ruleProtected",

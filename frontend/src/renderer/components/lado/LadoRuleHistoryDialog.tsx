@@ -2,7 +2,8 @@
 // changes and every edit adds one, so the list is the rule's whole history:
 // who made each version, when, and what it said. An older version of a rule
 // the developer edits can be restored: the editor opens with its text, and
-// saving adds it as the newest version.
+// saving adds it as the newest version. A version of a rule with an
+// operation mode (#124) says whether it observed or enforced.
 import type { TFunction } from "i18next";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -23,7 +24,7 @@ import {
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
 import { Button } from "../ui/button";
-import { ladoCategoryLabel, ladoCeilingModeLabel } from "./LadoRuleRows";
+import { ladoCategoryLabel, ladoCeilingModeLabel, ladoOperationLabel } from "./LadoRuleRows";
 import { CloseButton } from "../ui/close-button";
 
 // Who made a version (backend/internal/service/ladopolicy/service.go).
@@ -146,6 +147,15 @@ export function LadoRuleHistoryDialog({
 											: shown.conflictsWith.map((conflict) => names.get(conflict) ?? conflict).join(", ")}
 									</VersionEntry>
 								</dl>
+							) : null}
+							{shown?.operation ? (
+								<p
+									className="px-(--settings-row-inset) text-control text-settings-muted"
+									data-testid="lado-rule-version-operation"
+									data-operation={shown.operation}
+								>
+									{t("lado.rules.history.operation", { mode: ladoOperationLabel(t, shown.operation) })}
+								</p>
 							) : null}
 							{restorable ? (
 								<div className="flex justify-end">

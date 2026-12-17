@@ -128,6 +128,7 @@ func (c *LadoController) Register(r chi.Router) {
 	r.Get("/lado/rules/{ruleId}", c.getRule)
 	r.Patch("/lado/rules/{ruleId}", c.updateRule)
 	r.Delete("/lado/rules/{ruleId}", c.deleteRule)
+	r.Get("/lado/rules/{ruleId}/observations", c.listRuleObservations)
 	r.Put("/lado/bindings", c.setBinding)
 	r.Get("/lado/effective", c.getEffective)
 	r.Get("/lado/queue", c.listQueue)

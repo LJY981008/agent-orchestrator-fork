@@ -13295,8 +13295,62 @@ paths:
                 $ref: '#/components/schemas/APIError'
           description: Not Implemented
       summary: Edit, archive or unarchive a rule, or show what the change reaches
-        with dryRun; the permission ceiling's mode and the protected paths' globs
-        need a human-presence proof
+        with dryRun; the permission ceiling's mode, the protected paths' globs and
+        a rule's operating mode need a human-presence proof
+      tags:
+      - lado
+  /api/v1/lado/rules/{ruleId}/observations:
+    get:
+      operationId: listLadoRuleObservations
+      parameters:
+      - description: LADO rule id, such as agent.permission.ceiling.
+        in: path
+        name: ruleId
+        required: true
+        schema:
+          description: LADO rule id, such as agent.permission.ceiling.
+          type: string
+      - description: At most this many, newest first; 20 when omitted.
+        in: query
+        name: limit
+        schema:
+          description: At most this many, newest first; 20 when omitted.
+          maximum: 100
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoRuleObservationsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: List the verdicts a rule in observe let through, newest first, with
+        its run and head counts
       tags:
       - lado
   /api/v1/lado/self-watch/incidents/{incidentId}/report:
@@ -44572,6 +44626,81 @@ components:
       required:
       - rules
       type: object
+    LadoRuleObservationResponse:
+      properties:
+        code:
+          description: That verdict's code, such as commit_messages_failed.
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        headSha:
+          type: string
+        kind:
+          description: The verification item, such as commit_messages.
+          type: string
+        outcome:
+          description: The verdict the rule would have given.
+          enum:
+          - fail
+          - confirm
+          type: string
+        prUrl:
+          type: string
+        ruleVersion:
+          description: The rule version the execution's snapshot pinned.
+          type: integer
+        sessionId:
+          description: The execution's session.
+          type: string
+        summary:
+          type: string
+        taskId:
+          type: string
+      required:
+      - taskId
+      - sessionId
+      - prUrl
+      - headSha
+      - kind
+      - outcome
+      - code
+      - summary
+      - ruleVersion
+      - createdAt
+      type: object
+    LadoRuleObservationsResponse:
+      properties:
+        heads:
+          description: Heads with an observation.
+          type: integer
+        observations:
+          description: The newest observations first; empty for a rule without an
+            operating mode.
+          items:
+            $ref: '#/components/schemas/LadoRuleObservationResponse'
+          type: array
+        runs:
+          description: Executions and pull requests with an observation; 0 for a rule
+            without an operating mode.
+          type: integer
+      required:
+      - runs
+      - heads
+      - observations
+      type: object
+    LadoRuleOperationRequest:
+      properties:
+        mode:
+          description: observe records what the rule's check would have blocked and
+            lets the work through; enforce blocks.
+          enum:
+          - observe
+          - enforce
+          type: string
+      required:
+      - mode
+      type: object
     LadoRuleOverrideResponse:
       properties:
         label:
@@ -44968,6 +45097,24 @@ components:
           type: string
         name:
           type: string
+        observedHeads:
+          description: Heads the rule observed a fail or confirm on while in observe;
+            omitted when 0, as for a rule without an operating mode.
+          type: integer
+        observedRuns:
+          description: Executions and pull requests the rule observed a fail or confirm
+            on while in observe; omitted when 0, as for a rule without an operating
+            mode.
+          type: integer
+        operation:
+          description: 'How the rule''s mechanical check acts: enforce blocks as it
+            always did; observe records what it would have blocked and lets the work
+            through. Omitted for a rule without one: a protected rule, or one with
+            only prompt or plan_role.'
+          enum:
+          - observe
+          - enforce
+          type: string
         overrides:
           description: Project and task bindings; a scope without one inherits.
           items:
@@ -45068,6 +45215,12 @@ components:
           type: string
         number:
           type: integer
+        operation:
+          description: The version's operating mode; omitted for a rule without one.
+          enum:
+          - observe
+          - enforce
+          type: string
         paths:
           $ref: '#/components/schemas/LadoRulePaths'
         sha256:
@@ -48915,6 +49068,11 @@ components:
         alreadyOnBase:
           description: 'base_branch: the remote base held the head before any approval.'
           type: boolean
+        blockLimit:
+          description: 'commit_messages: for rule_block_limit, how many other heads
+            of the same execution''s PR the rule must have blocked after a fix request
+            before a human decides instead of the worker.'
+          type: integer
         boundary:
           description: 'review: the AO review was the boundary review of a parts run,
             which reads what joins the parts rather than what each part review approved.'
@@ -49029,6 +49187,10 @@ components:
           type: array
         note:
           description: 'review: what LADO noted, such as AO choosing the reviewer.'
+          type: string
+        observed:
+          description: 'commit_messages: for rule_observed, the code the rule in observe
+            would have given, such as commit_messages_failed.'
           type: string
         outsideCount:
           description: 'paths: how many changed paths are outside the plan.'
@@ -49163,7 +49325,10 @@ components:
             the checks stopped for a human (details.checkId, details.escalation);
             completion_released: the run is no longer enforced (the mode was lowered,
             or enforce restarted after it began), so a gate that did not pass lets
-            it through.'
+            it through; rule_observed: an info item whose rule is in observe, so what
+            it would have given (details.observed) does not block; rule_block_limit:
+            the rule had already blocked details.blockLimit other heads of the PR
+            after fix requests, so a human decides instead of another fix request.'
           enum:
           - not_required
           - verifying
@@ -49209,6 +49374,8 @@ components:
           - completion_stale
           - completion_escalated
           - completion_released
+          - rule_observed
+          - rule_block_limit
           type: string
         details:
           $ref: '#/components/schemas/LadoVerifyItemDetailsResponse'
@@ -56468,6 +56635,12 @@ components:
           type:
           - "null"
           - string
+        operation:
+          $ref: '#/components/schemas/LadoRuleOperationRequest'
+          description: The rule's new operating mode; only an unprotected rule with
+            a validator, a tool policy or a workflow gate takes one, and on its own.
+            Otherwise it refuses with LADO_RULE_OPERATION_INVALID. Either way needs
+            a presence proof.
         paths:
           $ref: '#/components/schemas/LadoRulePaths'
           description: The protected paths' new globs; only paths.protected takes

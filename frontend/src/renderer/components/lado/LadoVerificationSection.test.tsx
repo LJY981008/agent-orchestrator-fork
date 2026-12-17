@@ -1445,3 +1445,42 @@ test("names the completion item last and words each of its outcomes", () => {
 	renderSection(withCompletion(completionItem({ code: "completion_released" })));
 	expect(row("completion")).toHaveTextContent("The run is no longer enforced, so the check no longer holds it");
 });
+
+// Rule operation modes (#124): a rule in observe mode records what it would
+// have blocked as info, and an enforced rule still blocked after its fix
+// requests goes to the developer.
+test("words an observed rule and a rule handed over after its block limit", () => {
+	const englishCommits = {
+		commits: [
+			{ sha: "b".repeat(40), subject: "feat: add login", result: "not_korean" as const },
+			{ sha: "c".repeat(40), subject: "fix: 로그인 고침", result: "ok" as const },
+		],
+		prTitle: { text: "Add login", result: "not_korean" as const },
+	};
+	const { unmount } = renderSection(
+		execution({
+			verification: verification({
+				items: items({
+					commit_messages: { outcome: "info", code: "rule_observed", details: { ...englishCommits, observed: "commit_messages_failed" } },
+				}),
+			}),
+		}),
+	);
+	expect(
+		within(row("commit_messages")).getByText("Observed, not blocking (would have been Commit messages are not in Korean) · 2 messages are not in Korean"),
+	).toBeInTheDocument();
+	unmount();
+
+	renderSection(
+		execution({
+			verification: verification({
+				items: items({
+					commit_messages: { outcome: "confirm", code: "rule_block_limit", details: { ...englishCommits, blockLimit: 2 } },
+				}),
+			}),
+		}),
+	);
+	expect(
+		within(row("commit_messages")).getByText("Blocked again after 2 fix requests: handed to you · 2 messages are not in Korean"),
+	).toBeInTheDocument();
+});
