@@ -124,6 +124,9 @@ type PartStore interface {
 	BumpLadoPartRunIntegrationAttempts(ctx context.Context, entryID domain.LadoQueueEntryID, old int, retryAt time.Time) (bool, error)
 	LadoExecutionsForEntry(ctx context.Context, entryID domain.LadoQueueEntryID) ([]domain.LadoExecution, error)
 	LatestSessionReport(ctx context.Context, sessionID domain.SessionID) (domain.ReportState, string, bool, error)
+	// PartReviewStore keeps the part reviews of the runs whose plan
+	// requires review (#106).
+	PartReviewStore
 }
 
 // Tasks reads a task's issue now and the inputs its worker starts from.
@@ -255,6 +258,12 @@ type Service struct {
 	// resolveRecheck is, by execution, when the resolver looks at its PR's
 	// branches again after a look that found nothing to do yet.
 	resolveRecheck map[domain.SessionID]time.Time
+	// reviewReminders is, by part review, when LADO reminded its reviewer
+	// to submit (part_review.go). It starts again empty when the daemon
+	// does, which costs a reviewer at most one more reminder.
+	reviewReminders map[domain.LadoPartReviewID]time.Time
+	// wake asks the loop for a pass now, as after a part reviewer's verdict.
+	wake chan struct{}
 }
 
 // New returns a Service.
@@ -283,7 +292,8 @@ func New(deps Deps) *Service {
 	if deps.Lease <= 0 {
 		deps.Lease = defaultLease
 	}
-	return &Service{deps: deps, issueMisses: map[domain.LadoQueueEntryID]int{}, resolveRecheck: map[domain.SessionID]time.Time{}}
+	return &Service{deps: deps, issueMisses: map[domain.LadoQueueEntryID]int{}, resolveRecheck: map[domain.SessionID]time.Time{},
+		reviewReminders: map[domain.LadoPartReviewID]time.Time{}, wake: make(chan struct{}, 1)}
 }
 
 // Start dispatches at once and then every Interval until ctx is done. The
@@ -302,6 +312,7 @@ func (s *Service) Start(ctx context.Context) <-chan struct{} {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+			case <-s.wake:
 			}
 		}
 	}()
@@ -355,6 +366,15 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 		}
 	}
 	return errors.Join(problems...)
+}
+
+// Wake asks the loop Start runs for a pass now; a pass already asked for
+// covers it.
+func (s *Service) Wake() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
 }
 
 // Stop stops a worker session through AO. It is the task service's Killer,

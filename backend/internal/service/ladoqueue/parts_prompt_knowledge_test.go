@@ -49,7 +49,7 @@ func TestIntegrationPromptListsTheRunsNewNotes(t *testing.T) {
 		{Slug: "part-b-map", Title: "Where part b\nlives", Revision: 1},
 		{Slug: "part-a-map", Title: "Where part a lives", Revision: 2},
 	}
-	prompt := integrationPrompt(task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, notes, verifySkills{})
+	prompt := integrationPrompt(task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, notes, verifySkills{}, nil)
 	wantAll(t, "integration", prompt, []string{
 		runKnowledgeHeading + "\n\nThe workers of this run wrote these new project knowledge notes:\n\n" +
 			"- [[part-a-map]] — Where part a lives (rev 2)\n- [[part-b-map]] — Where part b lives (rev 1)\n",
@@ -67,7 +67,7 @@ func TestIntegrationPromptListsTheRunsNewNotes(t *testing.T) {
 	}
 
 	for _, empty := range [][]domain.LadoKnowledgeEntry{nil, {}} {
-		if prompt := integrationPrompt(task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, empty, verifySkills{}); strings.Contains(prompt, runKnowledgeHeading) ||
+		if prompt := integrationPrompt(task, mrRunInput(mrPlanText), nil, run, []domain.LadoTaskPart{part}, nil, empty, verifySkills{}, nil); strings.Contains(prompt, runKnowledgeHeading) ||
 			strings.Contains(prompt, "ao lado knowledge") {
 			t.Fatalf("a run without new notes got the paragraph:\n%s", prompt)
 		}
