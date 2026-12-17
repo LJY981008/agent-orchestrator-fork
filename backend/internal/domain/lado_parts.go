@@ -735,6 +735,13 @@ const (
 	// LadoWaitingPartOverlap means a running part of the same task may touch
 	// the same files; the part's detail names it.
 	LadoWaitingPartOverlap = "part_overlap"
+	// LadoWaitingCompletionCheck means a part's worker reported done and its
+	// enforce completion check has not passed yet: LADO keeps the worker and
+	// merges the part once the check passes (#122).
+	LadoWaitingCompletionCheck = "completion_check"
+	// LadoWaitingCompletionEscalated means a part's enforce completion checks
+	// stopped and wait for a human to accept the work or lower the mode.
+	LadoWaitingCompletionEscalated = "completion_escalated"
 )
 
 // LadoTaskPart is one part of a task's parts run as LADO records it: the
@@ -954,10 +961,11 @@ func LadoRunClientRequestID(r LadoRunRequest) string {
 // ParseLadoRunClientRequestID reads back an id of an execution, a single
 // worker's (LadoClientRequestID) or a parts run worker's
 // (LadoRunClientRequestID). A plan worker's id is none, and so is any id
-// under a gardener's prefix "lado:garden/" (LadoGardenerClientRequestID): a
-// gardener is no execution of a queue entry.
+// under a gardener's prefix "lado:garden/" (LadoGardenerClientRequestID) or
+// a completion judge's prefix "lado:judge/" (LadoJudgeClientRequestID): a
+// gardener or a judge is no execution of a queue entry.
 func ParseLadoRunClientRequestID(s string) (LadoRunRequest, bool) {
-	if strings.HasPrefix(s, ladoGardenClientRequestPrefix) {
+	if strings.HasPrefix(s, ladoGardenClientRequestPrefix) || strings.HasPrefix(s, ladoJudgeClientRequestPrefix) {
 		return LadoRunRequest{}, false
 	}
 	if entry, attempt, ok := ParseLadoClientRequestID(s); ok {

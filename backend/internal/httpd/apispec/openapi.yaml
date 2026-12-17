@@ -8816,6 +8816,323 @@ paths:
         proof, and it applies from each session's next controller start
       tags:
       - lado
+  /api/v1/lado/completion-checks/{checkId}/accept:
+    post:
+      operationId: acceptLadoCompletionCheck
+      parameters:
+      - description: The completion check id.
+        in: path
+        name: checkId
+        required: true
+        schema:
+          description: The completion check id.
+          type: string
+      - description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the
+          AO desktop app over the method, path and body.
+        in: header
+        name: X-LADO-Presence
+        schema:
+          description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by
+            the AO desktop app over the method, path and body.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoCompletionCheckResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Accept the work of a session whose escalated or incomplete enforce
+        completion check did not pass, with a human-presence proof from the AO desktop
+        app (action completion.accept, subject the check id); the gate lets the session
+        through from then on. 403 LADO_PRESENCE_REQUIRED, 409 LADO_COMPLETION_ACCEPT_REFUSED
+      tags:
+      - lado
+  /api/v1/lado/completion-checks/{checkId}/rating:
+    post:
+      operationId: rateLadoCompletionCheck
+      parameters:
+      - description: The completion check id.
+        in: path
+        name: checkId
+        required: true
+        schema:
+          description: The completion check id.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateLadoCompletionCheckRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoCompletionCheckResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Rate a judged completion verdict agree or disagree for the observation
+        stats; a request from an agent session is refused (403 LADO_COMPLETION_RATING_REFUSED)
+      tags:
+      - lado
+  /api/v1/lado/completion-checks/{checkId}/verdict:
+    post:
+      operationId: submitLadoCompletionVerdict
+      parameters:
+      - description: The completion check id.
+        in: path
+        name: checkId
+        required: true
+        schema:
+          description: The completion check id.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitLadoCompletionVerdictRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoCompletionCheckResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Submit a completion judge's verdict; only the check's own judge session
+        may, while the check is judging (409 LADO_COMPLETION_SUBMIT_REFUSED). LADO
+        reads it against the check's conditions (400 LADO_COMPLETION_VERDICT_INVALID),
+        records it, stops the judge's session and, for an enforced run, sends the
+        worker what is missing or escalates to a human
+      tags:
+      - lado
+  /api/v1/lado/completion-settings:
+    get:
+      operationId: getLadoCompletionSettings
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoCompletionSettingsResponse'
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Get the completion check settings: the mode (off, observe or enforce;
+        observe by default), whether parts are judged, the verdicts a session gets
+        before LADO stops for a human, when the mode last changed and whether the
+        observation period is over'
+      tags:
+      - lado
+    put:
+      operationId: updateLadoCompletionSettings
+      parameters:
+      - description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the
+          AO desktop app over the method, path and body.
+        in: header
+        name: X-LADO-Presence
+        schema:
+          description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by
+            the AO desktop app over the method, path and body.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLadoCompletionSettingsRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoCompletionSettingsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Replace the completion check settings with a human-presence proof from
+        the AO desktop app (action completion.settings, subject mode=<mode>;parts=<true|false>;maxChecks=<n>);
+        the same settings change nothing and need none. modeSince moves to now when
+        the mode changes, so only runs that start afterwards are enforced. 400 LADO_COMPLETION_SETTINGS_INVALID,
+        403 LADO_PRESENCE_REQUIRED
+      tags:
+      - lado
+  /api/v1/lado/completion-stats:
+    get:
+      operationId: getLadoCompletionStats
+      parameters:
+      - description: RFC 3339 start of the period; the settings' modeSince when omitted.
+        in: query
+        name: since
+        schema:
+          description: RFC 3339 start of the period; the settings' modeSince when
+            omitted.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoCompletionStatsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Get the observation stats of the completion checks started since then
+        (the settings'' modeSince by default): how many were judged and how, how the
+        developer rated them, how long the judges took and what their sessions cost'
+      tags:
+      - lado
   /api/v1/lado/connections:
     post:
       operationId: createLadoConnection
@@ -14135,6 +14452,47 @@ paths:
                 $ref: '#/components/schemas/APIError'
           description: Not Implemented
       summary: Cancel a task; the issue is never closed or edited
+      tags:
+      - lado
+  /api/v1/lado/tasks/{taskId}/completion-checks:
+    get:
+      operationId: listLadoTaskCompletionChecks
+      parameters:
+      - description: LADO task id.
+        in: path
+        name: taskId
+        required: true
+        schema:
+          description: LADO task id.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoCompletionCheckListResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'List a task''s completion checks in the order they started: the done
+        report each judged, its mode, the heads and uncommitted paths LADO recorded,
+        the conditions, the verdict, the judge and the developer''s rating'
       tags:
       - lado
   /api/v1/lado/tasks/{taskId}/parts:
@@ -38292,6 +38650,7 @@ components:
           - stalled
           - agent_unavailable
           - conflict_unresolved
+          - completion_escalated
           type: string
         level:
           description: 1 past a cost threshold, 2 past twice it; the resume's number
@@ -39324,6 +39683,322 @@ components:
       - source
       - setting
       type: object
+    LadoCompletionCheckListResponse:
+      properties:
+        checks:
+          items:
+            $ref: '#/components/schemas/LadoCompletionCheckResponse'
+          type: array
+      required:
+      - checks
+      type: object
+    LadoCompletionCheckResponse:
+      properties:
+        attempts:
+          type: integer
+        conditions:
+          items:
+            $ref: '#/components/schemas/LadoCompletionConditionResponse'
+          type: array
+        createdAt:
+          format: date-time
+          type: string
+        dirty:
+          description: The uncommitted and untracked paths the worker's folder had,
+            at most 200.
+          items:
+            type: string
+          type: array
+        escalation:
+          description: 'Why an escalated check stopped: the same conditions missing
+            three times in a row, the settings'' maxChecks verdicts, or the judges
+            failing twice.'
+          enum:
+          - same_reason
+          - max_checks
+          - judge_failed
+          type: string
+        executionSessionId:
+          description: The worker session whose done report the check judges.
+          type: string
+        heads:
+          description: The commit each of the worker's repositories was at, by repository
+            folder.
+          items:
+            $ref: '#/components/schemas/LadoCompletionHeadResponse'
+          type: array
+        id:
+          type: string
+        judgeEffort:
+          type: string
+        judgeModel:
+          type: string
+        judgeMs:
+          description: From the first judge's start to the verdict.
+          format: int64
+          type: integer
+        judgeSessionId:
+          description: The newest judge session.
+          type: string
+        judgeSessions:
+          description: Every judge attempt's session, in order.
+          items:
+            type: string
+          type: array
+        judgedAt:
+          description: When the verdict or the failure was recorded.
+          format: date-time
+          type:
+          - "null"
+          - string
+        missing:
+          description: The conditions the verdict found not met.
+          items:
+            $ref: '#/components/schemas/LadoCompletionMissingResponse'
+          type: array
+        mode:
+          description: 'Fixed when the check started: enforce only for a run that
+            started under enforce and is not a multi-repository run.'
+          enum:
+          - observe
+          - enforce
+          type: string
+        partId:
+          type: string
+        rating:
+          description: The developer's rating of the verdict; omitted when not rated.
+          enum:
+          - agree
+          - disagree
+          type: string
+        reportId:
+          type: string
+        reportedAt:
+          format: date-time
+          type: string
+        result:
+          description: The verdict; omitted until judged.
+          enum:
+          - complete
+          - incomplete
+          type: string
+        role:
+          enum:
+          - single
+          - part
+          - integration
+          type: string
+        startedAt:
+          description: When the first judge started.
+          format: date-time
+          type:
+          - "null"
+          - string
+        state:
+          description: waiting for a judge; judging while one runs; complete or incomplete
+            by the verdict; judge_failed when the judges of an observe check failed;
+            escalated when an enforce check stopped for a human; accepted when the
+            developer accepted the session's work.
+          enum:
+          - waiting
+          - judging
+          - complete
+          - incomplete
+          - judge_failed
+          - escalated
+          - accepted
+          type: string
+        summary:
+          type: string
+        taskId:
+          type: string
+      required:
+      - id
+      - taskId
+      - executionSessionId
+      - reportId
+      - reportedAt
+      - mode
+      - role
+      - heads
+      - dirty
+      - conditions
+      - state
+      - missing
+      - judgeSessions
+      - attempts
+      - createdAt
+      type: object
+    LadoCompletionConditionResponse:
+      properties:
+        id:
+          description: W1 (every change committed), S<n> (plan step), A<n> (acceptance
+            criterion) or T<n> (test command).
+          type: string
+        kind:
+          enum:
+          - commit
+          - step
+          - acceptance
+          - test
+          type: string
+        text:
+          type: string
+      required:
+      - id
+      - kind
+      - text
+      type: object
+    LadoCompletionHeadResponse:
+      properties:
+        repo:
+          description: The repository's folder under the workspace project; empty
+            for a single repository.
+          type: string
+        sha:
+          type: string
+      required:
+      - repo
+      - sha
+      type: object
+    LadoCompletionMissingResponse:
+      properties:
+        id:
+          type: string
+        reason:
+          type: string
+      required:
+      - id
+      - reason
+      type: object
+    LadoCompletionSettingsResponse:
+      properties:
+        maxChecks:
+          description: How many enforce verdicts a session gets after its last escalation
+            before LADO stops and asks a human.
+          maximum: 10
+          minimum: 1
+          type: integer
+        mode:
+          description: off judges nothing; observe (the default) judges each done
+            report and only records the verdict; enforce also sends what is missing
+            back to the worker and holds the session's merge and integration approval
+            until a check passes.
+          enum:
+          - "off"
+          - observe
+          - enforce
+          type: string
+        modeSince:
+          description: When the mode last changed. A run is enforced only when it
+            started at or after it, and the observation period counts from it.
+          format: date-time
+          type: string
+        observationDue:
+          description: 'The observe mode has run its observation period: time to look
+            at the stats and decide whether to enforce. LADO never changes the mode
+            itself.'
+          type: boolean
+        observationEndsAt:
+          description: In observe mode, when the observation period ends (modeSince
+            plus 14 days); omitted otherwise.
+          format: date-time
+          type:
+          - "null"
+          - string
+        parts:
+          description: 'Judge the done report of each part of a parts run too. Off
+            by default: only single and integration runs are judged.'
+          type: boolean
+      required:
+      - mode
+      - parts
+      - maxChecks
+      - modeSince
+      - observationDue
+      type: object
+    LadoCompletionStateCountResponse:
+      properties:
+        count:
+          type: integer
+        state:
+          enum:
+          - waiting
+          - judging
+          - complete
+          - incomplete
+          - judge_failed
+          - escalated
+          - accepted
+          type: string
+      required:
+      - state
+      - count
+      type: object
+    LadoCompletionStatsResponse:
+      properties:
+        agree:
+          type: integer
+        byState:
+          description: Every state, in a fixed order.
+          items:
+            $ref: '#/components/schemas/LadoCompletionStateCountResponse'
+          type: array
+        checks:
+          type: integer
+        complete:
+          type: integer
+        costAverageNanos:
+          format: int64
+          type: integer
+        costNanos:
+          description: The judge sessions' estimated cost together, over the checks
+            with a known cost.
+          format: int64
+          type: integer
+        disagree:
+          type: integer
+        incomplete:
+          type: integer
+        incompleteAgree:
+          description: 'Incomplete verdicts the developer agreed with: what the checks
+            really caught.'
+          type: integer
+        incompleteDisagree:
+          type: integer
+        incompleteUnrated:
+          type: integer
+        judgeMaxMs:
+          format: int64
+          type: integer
+        judgeMedianMs:
+          format: int64
+          type: integer
+        judged:
+          type: integer
+        pricedChecks:
+          type: integer
+        since:
+          format: date-time
+          type: string
+      required:
+      - since
+      - checks
+      - judged
+      - complete
+      - incomplete
+      - byState
+      - agree
+      - disagree
+      - incompleteAgree
+      - incompleteDisagree
+      - incompleteUnrated
+      - judgeMedianMs
+      - judgeMaxMs
+      - costNanos
+      - pricedChecks
+      - costAverageNanos
+      type: object
     LadoConnectionCheckResponse:
       properties:
         host:
@@ -40305,6 +40980,10 @@ components:
           - review_pending
           - changes_requested
           - db_change_secrets_missing
+          - completion_pending
+          - completion_incomplete
+          - completion_stale
+          - completion_escalated
           - status_not_posted
           - merged_without_approval
           - base_overlap
@@ -40565,6 +41244,10 @@ components:
           - review_pending
           - changes_requested
           - db_change_secrets_missing
+          - completion_pending
+          - completion_incomplete
+          - completion_stale
+          - completion_escalated
           - status_not_posted
           - merged_without_approval
           - base_overlap
@@ -42595,8 +43278,8 @@ components:
           type: string
         harness:
           description: 'The harness the project''s stage runs: the orchestrator''s,
-            else the worker''s, for plan and critic; the worker''s for execution,
-            integration and resolve. Empty when the project names none.'
+            else the worker''s, for plan, critic and completion; the worker''s for
+            execution, integration and resolve. Empty when the project names none.'
           type: string
         project:
           $ref: '#/components/schemas/LadoStageAgentResponse'
@@ -42617,6 +43300,7 @@ components:
           - execution
           - integration
           - resolve
+          - completion
           type: string
       required:
       - stage
@@ -42631,7 +43315,7 @@ components:
           type: string
         stages:
           description: 'Every stage in order: plan, critic, execution, integration,
-            resolve.'
+            resolve, completion.'
           items:
             $ref: '#/components/schemas/LadoProjectStageAgentResponse'
           type: array
@@ -44233,7 +44917,8 @@ components:
             a plan session. Sessions of one execution, retries included, share it.
           type: string
         role:
-          description: The role the task's timings show for the session.
+          description: The role the task's timings show for the session; judge for
+            a completion judge, which the timings do not show.
           enum:
           - designer
           - critic
@@ -44241,6 +44926,7 @@ components:
           - part
           - merge
           - integration
+          - judge
           type: string
         sessionId:
           type: string
@@ -46190,6 +46876,10 @@ components:
       type: object
     LadoStageAgentsByStage:
       properties:
+        completion:
+          $ref: '#/components/schemas/LadoStageAgentResponse'
+          description: The completion judge, which checks a run's done report against
+            its plan (#122); it runs the plan harness and inherits the critic.
         critic:
           $ref: '#/components/schemas/LadoStageAgentResponse'
           description: The plan review worker.
@@ -46230,10 +46920,11 @@ components:
           description: The model LADO passes; empty passes none, so AO picks.
           type: string
         source:
-          description: 'project or global: that scope''s setting; plan_stage or execution_stage:
-            inherited from that stage''s final value; task: the task''s own model;
-            orchestrator: the project orchestrator''s model and effort; worker: the
-            project worker''s model.'
+          description: 'project or global: that scope''s setting; plan_stage, execution_stage
+            or critic_stage: inherited from that stage''s final value (critic_stage
+            for the completion judge); task: the task''s own model; orchestrator:
+            the project orchestrator''s model and effort; worker: the project worker''s
+            model.'
           enum:
           - project
           - global
@@ -46242,6 +46933,7 @@ components:
           - task
           - orchestrator
           - worker
+          - critic_stage
           type: string
       required:
       - harness
@@ -46471,7 +47163,11 @@ components:
             has not started; retry after a worker that did not start, until its next
             start; account_limited while the account a new worker would run on is
             at its usage limit (waitingDetail is the reset time), agent_unavailable
-            while its agent cannot start (waitingDetail is the agent).
+            while its agent cannot start (waitingDetail is the agent); completion_check
+            while a done part's enforce completion check has not passed, so LADO keeps
+            its worker and merges it once the check passes; completion_escalated while
+            its enforce checks stopped for a human to accept the work or lower the
+            mode.
           enum:
           - part_dependency
           - part_overlap
@@ -46481,6 +47177,8 @@ components:
           - retry
           - account_limited
           - agent_unavailable
+          - completion_check
+          - completion_escalated
           type: string
       required:
       - id
@@ -46783,6 +47481,10 @@ components:
           - review_pending
           - changes_requested
           - db_change_secrets_missing
+          - completion_pending
+          - completion_incomplete
+          - completion_stale
+          - completion_escalated
           - status_not_posted
           - merged_without_approval
           - base_overlap
@@ -46860,8 +47562,8 @@ components:
     LadoTaskUsageResponse:
       properties:
         sessions:
-          description: The plan sessions, the earlier plan worker attempts, then the
-            executions.
+          description: The plan sessions, the earlier plan worker attempts, the executions,
+            then the completion judges.
           items:
             $ref: '#/components/schemas/LadoSessionUsageResponse'
           type: array
@@ -47377,6 +48079,10 @@ components:
           - review_pending
           - changes_requested
           - db_change_secrets_missing
+          - completion_pending
+          - completion_incomplete
+          - completion_stale
+          - completion_escalated
           type: string
         sha256:
           description: The record's hash, which an integration approval signs as verificationSha256.
@@ -47524,6 +48230,9 @@ components:
         branch:
           description: 'base_branch and protection: the base branch.'
           type: string
+        checkId:
+          description: 'completion: the completion check that decided the item.'
+          type: string
         checks:
           description: 'required_checks: every check recorded for the head, lado/integration
             left out.'
@@ -47574,6 +48283,13 @@ components:
           description: 'protection: the class of a failed read of the rules, which
             the record''s hash covers: http_<status>, rate_limited, transport or other.'
           type: string
+        escalation:
+          description: 'completion: why an escalated check stopped.'
+          enum:
+          - same_reason
+          - max_checks
+          - judge_failed
+          type: string
         fileHead:
           description: 'evidence: the head the file says it describes.'
           type: string
@@ -47595,7 +48311,8 @@ components:
           description: 'review: the reviewer harness.'
           type: string
         missing:
-          description: 'protection: what the base branch''s rules lack. GitHub: pull_request,
+          description: 'completion: the condition ids the newest verdict found missing,
+            sorted. protection: what the base branch''s rules lack. GitHub: pull_request,
             required_status_checks:lado/integration (or required_status_checks:lado/integration:any_source
             when the rules take the check from one app only, which LADO''s status
             cannot satisfy), non_fast_forward, deletion. GitLab: protected_branch,
@@ -47737,7 +48454,15 @@ components:
             a secret the settings name has no stored value, so no SQL could run; db_change_applied_modified:
             the head changes or deletes a SQL file LADO applied, which LADO never
             runs again (details.modified lists them); db_change_unplanned: the head
-            has SQL files and the plan''s change_kinds lacks db_schema.'
+            has SQL files and the plan''s change_kinds lacks db_schema; completion_pending:
+            the worker has not reported done since the newest completion check, or
+            the check waits for or is in its judgement; completion_incomplete: the
+            judge found plan conditions missing; completion_stale: the check passed,
+            but its head is not an ancestor of the PR head; completion_escalated:
+            the checks stopped for a human (details.checkId, details.escalation);
+            completion_released: the run is no longer enforced (the mode was lowered,
+            or enforce restarted after it began), so a gate that did not pass lets
+            it through.'
           enum:
           - not_required
           - verifying
@@ -47777,12 +48502,19 @@ components:
           - db_change_secrets_missing
           - db_change_applied_modified
           - db_change_unplanned
+          - completion_pending
+          - completion_incomplete
+          - completion_stale
+          - completion_escalated
+          - completion_released
           type: string
         details:
           $ref: '#/components/schemas/LadoVerifyItemDetailsResponse'
         kind:
           description: 'db_changes is optional: only a head in a repository whose
-            production database change settings are on has it, after evidence.'
+            production database change settings are on has it, after evidence. completion
+            is optional: only a single or integration run whose session has an enforce
+            completion check has it, last.'
           enum:
           - required_checks
           - commands
@@ -47793,6 +48525,7 @@ components:
           - review
           - evidence
           - db_changes
+          - completion
           type: string
         outcome:
           description: info never decides; evidence is always info.
@@ -50039,6 +50772,16 @@ components:
           type: string
       required:
       - url
+      type: object
+    RateLadoCompletionCheckRequest:
+      properties:
+        rating:
+          enum:
+          - agree
+          - disagree
+          type: string
+      required:
+      - rating
       type: object
     RecordAgentSignInResponse:
       properties:
@@ -53840,6 +54583,18 @@ components:
       required:
       - code
       type: object
+    SubmitLadoCompletionVerdictRequest:
+      properties:
+        content:
+          description: 'The verdict JSON as the judge piped it in: {"result":"complete|incomplete","summary":...,"missing":[{"id":...,"reason":...}]}.'
+          type: string
+        sessionId:
+          description: The judge session that submits; it must be the check's judge.
+          type: string
+      required:
+      - sessionId
+      - content
+      type: object
     SubmitLadoCritiqueRequest:
       properties:
         findings:
@@ -54544,6 +55299,31 @@ components:
       required:
       - chatSessions
       - ladoWorkers
+      type: object
+    UpdateLadoCompletionSettingsRequest:
+      properties:
+        maxChecks:
+          maximum: 10
+          minimum: 1
+          type:
+          - "null"
+          - integer
+        mode:
+          enum:
+          - "off"
+          - observe
+          - enforce
+          type:
+          - "null"
+          - string
+        parts:
+          type:
+          - "null"
+          - boolean
+      required:
+      - mode
+      - parts
+      - maxChecks
       type: object
     UpdateLadoDBChangeSettingsRequest:
       properties:

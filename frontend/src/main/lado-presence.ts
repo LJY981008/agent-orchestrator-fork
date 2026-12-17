@@ -5,7 +5,9 @@
 // database change settings or applying a pull request's SQL by hand (#97),
 // or changing an automation's extra allowances (#135) or raising its access
 // to worker (#164), or splitting a project's repository harness and putting
-// it back (#119), through the human at the desktop app
+// it back (#119), or accepting a session's work without a passed
+// completion check and changing the completion settings (#122), through the
+// human at the desktop app
 // (docs/LJY-PRD/adr/0002-human-presence-approval-channel.md).
 // Any local process can call the daemon's loopback API, so these must come
 // from here. The renderer names a plan revision, the ceiling and a mode or the
@@ -22,7 +24,12 @@ import { createHash, createHmac, randomBytes as cryptoRandomBytes } from "node:c
 import type { BaseWindow, Dialog, IpcMain, IpcMainInvokeEvent, MessageBoxOptions, WebContents } from "electron";
 import {
 	LADO_AUTOMATION_ALLOWANCE_KINDS,
+	LADO_COMPLETION_ESCALATIONS,
+	LADO_COMPLETION_MAX_CHECKS_MAX,
+	LADO_COMPLETION_MAX_CHECKS_MIN,
+	LADO_COMPLETION_MODES,
 	LADO_CEILING_MODES,
+	LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL,
 	LADO_PRESENCE_ADOPT_SETUP_CHANNEL,
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL,
@@ -31,6 +38,7 @@ import {
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
+	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
 	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
@@ -42,6 +50,11 @@ import {
 	LADO_REPO_SPLIT_INSTRUCTION_TARGETS,
 	ladoBundleWaits,
 	type LadoCeilingMode,
+	type LadoCompletionMode,
+	type LadoPresenceAcceptCompletionResult,
+	type LadoPresenceCompletionCheck,
+	type LadoPresenceCompletionSettings,
+	type LadoPresenceCompletionSettingsResult,
 	type LadoPresenceAdoptSetupResult,
 	type LadoPresenceApplyDbChangesResult,
 	type LadoPresenceApproval,
@@ -133,6 +146,14 @@ const UNSAFE_CHAR = new RegExp(UNSAFE_TEXT.source);
 const SETUP_ADOPTIONS_PATH = "/api/v1/lado/setup/adoptions";
 const SETUP_REPO_SPLITS_PATH = "/api/v1/lado/setup/repo-splits";
 const CLAUDE_CHROME_PATH = "/api/v1/lado/claude-chrome";
+const COMPLETION_SETTINGS_PATH = "/api/v1/lado/completion-settings";
+// domain.LadoCompletionCheckID: no slash, so it is one path segment.
+const COMPLETION_CHECK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+// The states an enforce check can be accepted from: the daemon refuses the others.
+const COMPLETION_ACCEPTABLE_STATES: readonly unknown[] = ["incomplete", "escalated"];
+// The missing conditions a confirmation names; the rest are counted.
+const MAX_COMPLETION_MISSING_SHOWN = 10;
+const MAX_COMPLETION_CONDITION_ID = 16;
 const SETUP_ITEMS_PATH = "/api/v1/lado/setup/items";
 const SETUP_BINDINGS_PATH = "/api/v1/lado/setup/bindings";
 const SETUP_ITEM_PATH = /^\/api\/v1\/lado\/setup\/items\/([A-Za-z0-9_-]{1,128})$/;
@@ -384,6 +405,18 @@ const MODE_KEYS: Record<LadoCeilingMode, PresenceMessageKey> = {
 };
 
 // Product names stay as they are in every language.
+const COMPLETION_MODE_KEYS: Record<LadoCompletionMode, PresenceMessageKey> = {
+	off: "lado.presence.completionSettings.modeOff",
+	observe: "lado.presence.completionSettings.modeObserve",
+	enforce: "lado.presence.completionSettings.modeEnforce",
+};
+
+const COMPLETION_ESCALATION_KEYS: Record<(typeof LADO_COMPLETION_ESCALATIONS)[number], PresenceMessageKey> = {
+	same_reason: "lado.presence.completionAccept.sameReason",
+	max_checks: "lado.presence.completionAccept.maxChecks",
+	judge_failed: "lado.presence.completionAccept.judgeFailed",
+};
+
 const SETUP_TOOL_NAMES: Record<SetupTool, string> = { "claude-code": "Claude Code", codex: "Codex" };
 
 const REPO_SPLIT_TARGET_KEYS: Record<LadoRepoSplitInstructionTarget, PresenceMessageKey> = {
@@ -485,6 +518,8 @@ export function registerLadoPresenceIpc(deps: LadoPresenceDeps): void {
 	handle(LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL, approveBundle, "The bundle approval failed.");
 	handle(LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL, splitRepoSetup, "The repository harness split failed.");
 	handle(LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL, revertRepoSplit, "Putting the harness back failed.");
+	handle(LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL, acceptCompletion, "Accepting the work failed.");
+	handle(LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL, changeCompletionSettings, "The completion settings change failed.");
 }
 
 async function approvePlan(
@@ -1352,6 +1387,160 @@ async function changeClaudeChrome(
 	return { status: "changed", settings: changed };
 }
 
+// Accepting a session's work lets it merge and reach integration approval
+// without a passed completion check (#122, presence action
+// completion.accept), so only the human may do it. The renderer names the
+// task and the check; main reads the check from the task's checks itself,
+// does not ask about one the daemon would refuse, names what the judge found
+// missing or why LADO stopped, then signs the accept route of that check.
+async function acceptCompletion(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceAcceptCompletionResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can accept a session's work.");
+	}
+	// The task and the check are all the renderer gives; anything else it sends is ignored.
+	const request = record(input);
+	const taskId = request?.taskId;
+	const checkId = request?.checkId;
+	if (typeof taskId !== "string" || !TASK_ID.test(taskId)) return failure("LADO_TASK_ID_INVALID", "Invalid task id.");
+	if (typeof checkId !== "string" || !COMPLETION_CHECK_ID.test(checkId)) {
+		return failure("LADO_COMPLETION_CHECK_ID_INVALID", "Invalid completion check id.");
+	}
+	const checksPath = `/api/v1/lado/tasks/${encodeURIComponent(taskId)}/completion-checks`;
+	const read = await callDaemon(deps, checksPath, { method: "GET", headers: { accept: "application/json" } });
+	if (!read.ok) return read.failure;
+	const list = record(read.body)?.checks;
+	if (!Array.isArray(list)) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this task's completion checks could not be read.");
+	const found = list.find((entry) => record(entry)?.id === checkId);
+	if (found === undefined) {
+		return failure("LADO_COMPLETION_CHECK_NOT_FOUND", "This task has no such completion check.", { checkId });
+	}
+	const check = completionCheck(found, checkId, taskId);
+	if (!check) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this completion check could not be read.");
+	// The daemon refuses these as well; asking the human first would only
+	// waste a confirmation.
+	if (check.mode !== "enforce" || !COMPLETION_ACCEPTABLE_STATES.includes(check.state)) {
+		return failure("LADO_COMPLETION_ACCEPT_REFUSED", "Only an enforce check that is incomplete or stopped for you can be accepted.", {
+			checkId,
+			mode: check.mode,
+			state: check.state,
+		});
+	}
+	const t = await translator(deps);
+	const head = [t("lado.presence.completionAccept.task", { task: taskId })];
+	if (check.partId) head.push(t("lado.presence.completionAccept.part", { part: oneLine(check.partId) }));
+	const blocks = [head.join("\n")];
+	const escalation = check.state === "escalated" && check.escalation ? COMPLETION_ESCALATION_KEYS[check.escalation] : undefined;
+	if (escalation) blocks.push(t(escalation));
+	if (check.missing.length > 0) {
+		const shown = check.missing.slice(0, MAX_COMPLETION_MISSING_SHOWN);
+		blocks.push(
+			[
+				t("lado.presence.completionAccept.incomplete"),
+				...shown.map((missing) =>
+					t("lado.presence.completionAccept.missing", {
+						id: excerpt(missing.id, MAX_COMPLETION_CONDITION_ID),
+						reason: excerpt(missing.reason),
+					}),
+				),
+				...(check.missing.length > shown.length
+					? [t("lado.presence.completionAccept.moreMissing", { count: check.missing.length - shown.length })]
+					: []),
+			].join("\n"),
+		);
+	}
+	blocks.push(t("lado.presence.completionAccept.warning"));
+	if (
+		!(await confirm(deps, t, t("lado.presence.completionAccept.title"), blocks.join("\n\n"), t("lado.presence.completionAccept.confirm")))
+	) {
+		return { status: "cancelled" };
+	}
+
+	// The proof binds the check through its path; the daemon checks it
+	// against exactly these bytes.
+	const acceptPath = `/api/v1/lado/completion-checks/${encodeURIComponent(checkId)}/accept`;
+	const body = "{}";
+	const sent = await callDaemon(deps, acceptPath, signed(deps, "POST", acceptPath, body));
+	if (!sent.ok) return sent.failure;
+	const accepted = completionCheck(sent.body, checkId, taskId);
+	if (!accepted) return failure(ANSWER_UNREADABLE, "The work was accepted, but the AO daemon's answer could not be read.");
+	return { status: "accepted", check: accepted };
+}
+
+// The completion settings decide how far LADO holds back a worker that
+// stops early (#122, presence action completion.settings), so every change
+// needs the human, in either direction. Main reads the settings from the
+// daemon, names what changes and what a mode change does to running work,
+// then signs exactly the three fields; the daemon moves modeSince itself.
+async function changeCompletionSettings(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceCompletionSettingsResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can change the completion settings.");
+	}
+	// The three settings are all the renderer gives; anything else it sends is ignored.
+	const request = record(input);
+	const mode = request?.mode;
+	const parts = request?.parts;
+	const maxChecks = request?.maxChecks;
+	if (!isCompletionMode(mode) || typeof parts !== "boolean" || !isCompletionMaxChecks(maxChecks)) {
+		return failure(
+			"LADO_COMPLETION_SETTINGS_INVALID",
+			`Send a mode (${LADO_COMPLETION_MODES.join(", ")}), parts and maxChecks from ${LADO_COMPLETION_MAX_CHECKS_MIN} to ${LADO_COMPLETION_MAX_CHECKS_MAX}.`,
+		);
+	}
+	const read = await callDaemon(deps, COMPLETION_SETTINGS_PATH, { method: "GET", headers: { accept: "application/json" } });
+	if (!read.ok) return read.failure;
+	const current = completionSettings(read.body);
+	if (!current) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about the completion settings could not be read.");
+	// Nothing changes, so there is nothing to confirm.
+	if (current.mode === mode && current.parts === parts && current.maxChecks === maxChecks) {
+		return { status: "changed", settings: current };
+	}
+	const t = await translator(deps);
+	const changes: string[] = [];
+	if (current.mode !== mode) {
+		changes.push(
+			t("lado.presence.completionSettings.mode", {
+				from: t(COMPLETION_MODE_KEYS[current.mode]),
+				to: t(COMPLETION_MODE_KEYS[mode]),
+			}),
+		);
+	}
+	if (current.parts !== parts) {
+		changes.push(t(parts ? "lado.presence.completionSettings.partsOn" : "lado.presence.completionSettings.partsOff"));
+	}
+	if (current.maxChecks !== maxChecks) {
+		changes.push(t("lado.presence.completionSettings.maxChecks", { from: current.maxChecks, to: maxChecks }));
+	}
+	// What the mode change does to the work that runs now and later.
+	const notes: string[] = [];
+	if (current.mode !== mode) {
+		if (current.mode === "enforce") notes.push(t("lado.presence.completionSettings.releaseNote"));
+		if (mode === "enforce") notes.push(t("lado.presence.completionSettings.enforceNote"));
+		if (mode === "observe" && current.mode === "off") notes.push(t("lado.presence.completionSettings.observeNote"));
+		if (mode === "off") notes.push(t("lado.presence.completionSettings.offNote"));
+	}
+	const detail = [changes.join("\n"), ...notes, t("lado.presence.completionSettings.detail")].join("\n\n");
+	if (!(await confirm(deps, t, t("lado.presence.completionSettings.title"), detail, t("lado.presence.completionSettings.confirm")))) {
+		return { status: "cancelled" };
+	}
+
+	// The daemon checks the proof against exactly these bytes, and its
+	// subject is domain.LadoCompletionSettingsSubject of these settings.
+	const body = JSON.stringify({ mode, parts, maxChecks });
+	const sent = await callDaemon(deps, COMPLETION_SETTINGS_PATH, signed(deps, "PUT", COMPLETION_SETTINGS_PATH, body));
+	if (!sent.ok) return sent.failure;
+	const changed = completionSettings(sent.body);
+	if (!changed) return failure(ANSWER_UNREADABLE, "The completion settings were changed, but the AO daemon's answer could not be read.");
+	return { status: "changed", settings: changed };
+}
+
 // A repository's production database change settings name a command that
 // runs outside any agent sandbox with secrets against the production
 // database (#97), so only the human may change them. Main reads the settings
@@ -2029,6 +2218,51 @@ function claudeChromeSettings(body: unknown): LadoPresenceClaudeChromeSettings |
 	const settings = record(body);
 	if (typeof settings?.chatSessions !== "boolean" || typeof settings.ladoWorkers !== "boolean") return null;
 	return { chatSessions: settings.chatSessions, ladoWorkers: settings.ladoWorkers };
+}
+
+// The completion settings as the daemon answers them (#122).
+function completionSettings(body: unknown): LadoPresenceCompletionSettings | null {
+	const settings = record(body);
+	if (!isCompletionMode(settings?.mode) || typeof settings.parts !== "boolean" || !isCompletionMaxChecks(settings.maxChecks)) {
+		return null;
+	}
+	if (typeof settings.modeSince !== "string") return null;
+	return { mode: settings.mode, parts: settings.parts, maxChecks: settings.maxChecks, modeSince: settings.modeSince };
+}
+
+// A completion check of the task as the daemon answers it (#122): the daemon's
+// whole record, once the fields the confirmation names read right.
+function completionCheck(body: unknown, checkId: string, taskId: string): LadoPresenceCompletionCheck | null {
+	const check = record(body);
+	if (check?.id !== checkId || check.taskId !== taskId) return null;
+	if (check.mode !== "observe" && check.mode !== "enforce") return null;
+	if (typeof check.state !== "string" || typeof check.role !== "string") return null;
+	if (check.partId !== undefined && typeof check.partId !== "string") return null;
+	const escalation = check.escalation;
+	if (escalation !== undefined && escalation !== "" && !(LADO_COMPLETION_ESCALATIONS as readonly unknown[]).includes(escalation)) {
+		return null;
+	}
+	// A check not judged yet may leave missing out.
+	const missing = check.missing ?? [];
+	if (!Array.isArray(missing)) return null;
+	for (const entry of missing) {
+		const item = record(entry);
+		if (typeof item?.id !== "string" || typeof item.reason !== "string") return null;
+	}
+	return { ...check, missing } as LadoPresenceCompletionCheck;
+}
+
+function isCompletionMode(value: unknown): value is LadoCompletionMode {
+	return typeof value === "string" && (LADO_COMPLETION_MODES as readonly string[]).includes(value);
+}
+
+function isCompletionMaxChecks(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isInteger(value) &&
+		value >= LADO_COMPLETION_MAX_CHECKS_MIN &&
+		value <= LADO_COMPLETION_MAX_CHECKS_MAX
+	);
 }
 
 // The name the dialog shows, from ProjectGetResponse; a project without one

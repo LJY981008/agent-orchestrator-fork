@@ -219,6 +219,17 @@ type Deps struct {
 	// projects (GardenProjects) to request runs itself. nil runs no
 	// gardener.
 	Gardens Gardens
+
+	// CompletionGit reads a worker's folder when LADO starts a completion
+	// check (#122, completion.go); nil uses the system git. The judge loop
+	// runs when the Store keeps completion checks (CompletionStore) and
+	// PlanSessions starts sessions.
+	CompletionGit CompletionGit
+	// Language is the language LADO's notices to the orchestrators are in
+	// (#116); nil uses Korean.
+	Language interface {
+		ResponseLanguage(ctx context.Context) domain.LadoResponseLanguage
+	}
 }
 
 // Service creates, imports and tracks tasks.
@@ -235,6 +246,10 @@ type Service struct {
 	// garden is what the knowledge gardener's loop keeps between passes.
 	gardenMu sync.Mutex
 	garden   gardenLoop
+	// completion is what the completion judge loop keeps between passes
+	// (#122); completionMu also orders a verdict after a pass.
+	completionMu sync.Mutex
+	completion   completionLoop
 }
 
 // New returns a Service.

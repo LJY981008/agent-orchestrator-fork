@@ -25,6 +25,7 @@ type LadoStageAgentsByStage struct {
 	Execution   *LadoStageAgentResponse `json:"execution,omitempty" description:"The execution worker: a single execution, a part or a part merge."`
 	Integration *LadoStageAgentResponse `json:"integration,omitempty" description:"The integration worker of a run in parts."`
 	Resolve     *LadoStageAgentResponse `json:"resolve,omitempty" description:"The worker that resolves a base overlap or conflict."`
+	Completion  *LadoStageAgentResponse `json:"completion,omitempty" description:"The completion judge, which checks a run's done report against its plan (#122); it runs the plan harness and inherits the critic."`
 }
 
 // LadoStageAgentsResponse is the global stage defaults.
@@ -44,13 +45,13 @@ type LadoStageResolvedResponse struct {
 	Harness string `json:"harness" description:"The harness the stage's workers run; empty when the project names none."`
 	Model   string `json:"model" description:"The model LADO passes; empty passes none, so AO picks."`
 	Effort  string `json:"effort" description:"The effort LADO passes; empty passes none, so AO picks one for the model."`
-	Source  string `json:"source" enum:"project,global,plan_stage,execution_stage,task,orchestrator,worker" description:"project or global: that scope's setting; plan_stage or execution_stage: inherited from that stage's final value; task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model."`
+	Source  string `json:"source" enum:"project,global,plan_stage,execution_stage,task,orchestrator,worker,critic_stage" description:"project or global: that scope's setting; plan_stage, execution_stage or critic_stage: inherited from that stage's final value (critic_stage for the completion judge); task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model."`
 }
 
 // LadoProjectStageAgentResponse is one stage as a project sees it.
 type LadoProjectStageAgentResponse struct {
-	Stage          string                    `json:"stage" enum:"plan,critic,execution,integration,resolve"`
-	Harness        string                    `json:"harness" description:"The harness the project's stage runs: the orchestrator's, else the worker's, for plan and critic; the worker's for execution, integration and resolve. Empty when the project names none."`
+	Stage          string                    `json:"stage" enum:"plan,critic,execution,integration,resolve,completion"`
+	Harness        string                    `json:"harness" description:"The harness the project's stage runs: the orchestrator's, else the worker's, for plan, critic and completion; the worker's for execution, integration and resolve. Empty when the project names none."`
 	Project        *LadoStageAgentResponse   `json:"project,omitempty" description:"The project's value; omitted without one."`
 	Global         *LadoStageAgentResponse   `json:"global,omitempty" description:"The global value; omitted without one."`
 	ProjectApplies bool                      `json:"projectApplies" description:"The project's value is set and names the stage's harness."`
@@ -63,7 +64,7 @@ type LadoProjectStageAgentResponse struct {
 // LadoProjectStageAgentsResponse is every stage of a project.
 type LadoProjectStageAgentsResponse struct {
 	ProjectID string                          `json:"projectId"`
-	Stages    []LadoProjectStageAgentResponse `json:"stages" description:"Every stage in order: plan, critic, execution, integration, resolve."`
+	Stages    []LadoProjectStageAgentResponse `json:"stages" description:"Every stage in order: plan, critic, execution, integration, resolve, completion."`
 }
 
 // LadoEffectiveStagesResponse are the final values of the workers that
@@ -114,6 +115,8 @@ func (b *LadoStageAgentsByStage) slot(stage domain.LadoStage) **LadoStageAgentRe
 		return &b.Integration
 	case domain.LadoStageResolve:
 		return &b.Resolve
+	case domain.LadoStageCompletion:
+		return &b.Completion
 	}
 	return nil
 }

@@ -8,7 +8,9 @@
 // sessions with the same role labels and show the same elapsed time once the
 // task merged; the investigation metrics stay on the Timings tab. The newest
 // limited alert offers to release the account limit while one holds, for a
-// developer who switched accounts (issue #92).
+// developer who switched accounts (issue #92). The completion judges
+// (issue #122) show as their own role, which the Timings tab does not have,
+// and a line under the totals adds up what they cost.
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useLadoAlerts, useLadoTaskUsage, useMarkLadoAlertsSeen } from "../../hooks/useLado";
@@ -21,6 +23,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { ladoModelEffortText } from "./lado-stage-agents";
 import { LadoAccountLimitRelease } from "./LadoAccountLimitRelease";
 import { ladoDurationText, roleKeys } from "./LadoTaskTimings";
+
+/** The Timings tab's role names, and the completion judge, which only the usage shows. */
+const usageRoleKeys = {
+	...roleKeys,
+	judge: "lado.usage.role.judge",
+} as const satisfies Record<LadoSessionUsage["role"], string>;
 
 const endKeys = {
 	merged: "lado.usage.end.merged",
@@ -40,7 +48,7 @@ export function LadoTaskUsage({ projectId, taskId }: { projectId: string; taskId
 	}
 	return (
 		<div className="flex flex-col gap-5" data-testid="lado-task-usage">
-			<Summary summary={usage.data.task} />
+			<Summary summary={usage.data.task} sessions={usage.data.sessions} />
 			<Alerts projectId={projectId} taskId={taskId} />
 			<Sessions sessions={usage.data.sessions} />
 		</div>
@@ -51,7 +59,7 @@ function tokenTotal(totals: LadoUsageTotals): number {
 	return totals.inputTokens + totals.outputTokens;
 }
 
-function Summary({ summary }: { summary: LadoTaskUsageSummary }) {
+function Summary({ summary, sessions }: { summary: LadoTaskUsageSummary; sessions: LadoSessionUsage[] }) {
 	const { t, i18n } = useTranslation();
 	const locale = i18n.language;
 	const totals = summary.totals;
@@ -93,11 +101,25 @@ function Summary({ summary }: { summary: LadoTaskUsageSummary }) {
 				/>
 			</dl>
 			<p className="text-caption leading-4 text-settings-muted" data-testid="lado-usage-estimate-note">{t("lado.usage.estimateNote")}</p>
+			<JudgeTotal sessions={sessions} />
 			{summary.sessionsMissing > 0 ? (
 				<p className="text-caption leading-4 text-settings-muted">{t("lado.usage.sessionsMissing", { sessions: summary.sessionsMissing })}</p>
 			) : null}
 			{summary.incomplete ? <p className="text-caption leading-4 text-settings-muted">{t("lado.usage.incomplete")}</p> : null}
 		</section>
+	);
+}
+
+/** What the task's completion judges cost together (issue #122); nothing without one. */
+function JudgeTotal({ sessions }: { sessions: LadoSessionUsage[] }) {
+	const { t, i18n } = useTranslation();
+	const judges = sessions.filter((session) => session.role === "judge");
+	if (judges.length === 0) return null;
+	const cost = judges.reduce((total, session) => total + session.totals.costNanos, 0);
+	return (
+		<p className="text-caption leading-4 text-settings-muted" data-testid="lado-usage-judge-total">
+			{t("lado.usage.judgeTotal", { count: judges.length, cost: ladoCostText(cost, i18n.language) })}
+		</p>
 	);
 }
 
@@ -267,7 +289,7 @@ function SessionRow({ session, t }: { session: LadoSessionUsage; t: TFunction })
 			<TableCell className="px-3 py-1.5">
 				<span className="flex min-w-0 flex-col">
 					<span className="flex items-baseline gap-1.5">
-						<span className="font-medium text-foreground">{t(roleKeys[session.role])}</span>
+						<span className="font-medium text-foreground">{t(usageRoleKeys[session.role])}</span>
 						{session.usageMissing ? (
 							<span className="text-2xs text-passive" title={t("lado.usage.missingHint")} data-testid="lado-session-usage-missing">
 								{t("lado.usage.missing")}

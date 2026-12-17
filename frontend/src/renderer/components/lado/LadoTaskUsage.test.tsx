@@ -175,6 +175,31 @@ describe("LadoTaskUsage", () => {
 		expect(screen.queryByText(/Investigation/)).not.toBeInTheDocument();
 	});
 
+	it("names the completion judges as their own role and adds up what they cost (issue #122)", async () => {
+		vi.mocked(lado.fetchLadoTaskUsage).mockResolvedValue(
+			usage({}, [
+				session({ sessionId: "demo-7", role: "worker" }),
+				session({ sessionId: "demo-9", role: "judge", totals: totals({ costNanos: 0.4 * DOLLAR }) }),
+				session({ sessionId: "demo-10", role: "judge", partId: "store", totals: totals({ costNanos: 0.35 * DOLLAR }) }),
+			]),
+		);
+		renderWithClient(<LadoTaskUsage projectId="demo" taskId="lado-task-1" />);
+
+		await screen.findByTestId("lado-task-usage");
+		const rows = screen.getAllByTestId("lado-session-usage");
+		expect(rows[1]).toHaveTextContent("Completion judge");
+		expect(rows[2]).toHaveTextContent("store");
+		expect(screen.getByTestId("lado-usage-judge-total")).toHaveTextContent("Completion judges: $0.75 over 2 sessions");
+	});
+
+	it("shows no judge total without a completion judge", async () => {
+		vi.mocked(lado.fetchLadoTaskUsage).mockResolvedValue(usage());
+		renderWithClient(<LadoTaskUsage projectId="demo" taskId="lado-task-1" />);
+
+		await screen.findByTestId("lado-task-usage");
+		expect(screen.queryByTestId("lado-usage-judge-total")).not.toBeInTheDocument();
+	});
+
 	it("ends the elapsed time at the merge and counts the sessions AO no longer has", async () => {
 		vi.mocked(lado.fetchLadoTaskUsage).mockResolvedValue(
 			usage({ endReason: "merged", inProgress: false, elapsedMs: 28 * 60 * MINUTE, sessionsMissing: 1 }),
@@ -308,7 +333,8 @@ describe("LadoTaskDialog Usage tab", () => {
 		const dialog = await screen.findByTestId("lado-task-dialog");
 		await within(dialog).findByText("Body");
 		const tabs = within(dialog).getAllByRole("tab").map((tab) => tab.textContent);
-		expect(tabs.slice(-2)).toEqual(["Timings", "Usage"]);
+		// The completion checks (issue #122) follow it.
+		expect(tabs.slice(-3)).toEqual(["Timings", "Usage", "Completion"]);
 		expect(lado.fetchLadoTaskUsage).not.toHaveBeenCalled();
 
 		await user.click(within(dialog).getByRole("tab", { name: "Usage" }));

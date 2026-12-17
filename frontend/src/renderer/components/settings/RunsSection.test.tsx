@@ -17,6 +17,11 @@ vi.mock("../lado/LadoStageAgentsCard", () => ({
 	LadoStageAgentsCard: ({ projectId }: { projectId?: string }) => <div data-testid="lado-stage-agents-card" data-project-id={projectId ?? ""} />,
 }));
 
+// So does the completion check card (issue #122).
+vi.mock("../lado/LadoCompletionSettingsCard", () => ({
+	LadoCompletionSettingsCard: () => <div data-testid="lado-completion-settings-card" />,
+}));
+
 /** The worker watch card below (issue #42), with nothing saved. */
 const watchDefaults = { compactWindow: 200_000, taskCostCents: 100_00, sessionCostCents: 30_00, sessionCompactions: 3, stallMinutes: 120, wakeEnabled: true };
 const watchSettings: lado.LadoWatchSettings = {
@@ -107,6 +112,16 @@ describe("RunsSection", () => {
 		const watch = await screen.findByTestId("lado-watch-settings");
 		expect(planWorkers.compareDocumentPosition(stageModels) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(stageModels.compareDocumentPosition(watch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
+	it("puts the completion check between the plan workers and the stage models", async () => {
+		renderSection();
+
+		const completion = await screen.findByTestId("lado-completion-settings-card");
+		const planWorkers = await screen.findByTestId("lado-plan-worker-settings");
+		const stageModels = screen.getByTestId("lado-stage-agents-card");
+		expect(planWorkers.compareDocumentPosition(completion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(completion.compareDocumentPosition(stageModels) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
 	it("offers 1 to 8 runs at once and the run times from off to 24 hours", async () => {

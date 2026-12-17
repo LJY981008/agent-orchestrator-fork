@@ -1,6 +1,8 @@
 // LADO fork: the model and effort of each LADO stage's workers (issue #103).
-// Five stages: the plan worker and its review run before an approval, the
-// execution, integration and resolve workers run what the approval fixed.
+// Six stages: the plan worker and its review run before an approval, the
+// execution, integration and resolve workers run what the approval fixed,
+// and the completion judge (issue #122) checks a run's done report against
+// its plan; it runs the plan harness and inherits the review's value.
 // A global value per stage is the default, a project's value overrides it;
 // a stage with neither follows what it inherits (the plan stage's or the
 // execution stage's final value, else the project orchestrator's or worker's
@@ -22,11 +24,13 @@ export type LadoStageSource = LadoStageResolved["source"];
 export type LadoStageHarness = LadoStageAgent["harness"];
 
 /** The stages in the order the daemon lists them. */
-export const LADO_STAGES: readonly LadoStage[] = ["plan", "critic", "execution", "integration", "resolve"];
+export const LADO_STAGES: readonly LadoStage[] = ["plan", "critic", "execution", "integration", "resolve", "completion"];
 /** The stages that run before an approval; changing them never touches one. */
 export const LADO_PLAN_STAGES: readonly LadoStage[] = ["plan", "critic"];
 /** The stages an approval fixes; changing them sends approved, waiting tasks back for review. */
 export const LADO_EXECUTION_STAGES: readonly LadoStage[] = ["execution", "integration", "resolve"];
+/** The completion judge (issue #122): no approval fixes it, so a change applies from the next judge. */
+export const LADO_JUDGE_STAGES: readonly LadoStage[] = ["completion"];
 /** The harnesses a stage value may name. */
 export const LADO_STAGE_HARNESSES: readonly LadoStageHarness[] = ["claude-code", "codex"];
 /** The message key of each stage's name, for the settings card and a refused value's error. */
@@ -36,6 +40,7 @@ export const ladoStageLabelKeys = {
 	execution: "lado.stageAgents.stage.execution",
 	integration: "lado.stageAgents.stage.integration",
 	resolve: "lado.stageAgents.stage.resolve",
+	completion: "lado.stageAgents.stage.completion",
 } as const satisfies Record<LadoStage, MessageKey>;
 
 /** Every stage-agent view, the global one and each project's, under one root. */

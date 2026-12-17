@@ -518,13 +518,19 @@ const (
 	// an execution's PR (LadoResolveNeedsHuman). Its session is the
 	// execution's, Value the failed attempts in a row.
 	LadoAlertConflictUnresolved LadoAlertKind = "conflict_unresolved"
+
+	// LadoAlertCompletionEscalated: an execution's enforce completion checks
+	// stopped and wait for a human (#122). Its session is the execution's,
+	// Level the escalation's number in the session and Value the reason
+	// (LadoCompletionEscalation.AlertValue).
+	LadoAlertCompletionEscalated LadoAlertKind = "completion_escalated"
 )
 
 // LadoAlertKinds lists the alert kinds.
 var LadoAlertKinds = []LadoAlertKind{
 	LadoAlertTaskCost, LadoAlertSessionCost, LadoAlertSessionCompactions, LadoAlertLimited,
 	LadoAlertLimitResumed, LadoAlertStallNudged, LadoAlertStalled, LadoAlertAgentUnavailable,
-	LadoAlertConflictUnresolved,
+	LadoAlertConflictUnresolved, LadoAlertCompletionEscalated,
 }
 
 // Valid reports whether k is a known kind.
@@ -581,6 +587,8 @@ const (
 	ladoAlertAgentUnavailable   = "#%d 에이전트 실행 파일을 쓸 수 없어 워커를 기다리게 함"
 	ladoAlertConflictUnresolved = "#%d 실행 %s 의 PR 충돌을 LADO가 풀지 못함 — 직접 해결하세요"
 	ladoAlertUnknown            = "#%d 세션 %s 알림 %s"
+
+	ladoAlertCompletionEscalated = "#%d 실행 %s 의 완료 판정이 멈춤(%s) — 받아들이거나 직접 확인하세요"
 )
 
 // ladoAlertLinesEn are the alert lines in English, by their Korean line.
@@ -597,6 +605,8 @@ var ladoAlertLinesEn = map[string]string{
 	ladoAlertAgentUnavailable:   "#%d the agent executable cannot be used, so the worker waits",
 	ladoAlertConflictUnresolved: "#%d LADO could not resolve the PR conflict of run %s — resolve it yourself",
 	ladoAlertUnknown:            "#%d session %s alert %s",
+
+	ladoAlertCompletionEscalated: "#%d the completion check of run %s stopped (%s) — accept it or check it yourself",
 }
 
 // Line is the alert's one line for the orchestrator and the desktop:
@@ -638,6 +648,9 @@ func (a LadoAlert) LineIn(lang LadoResponseLanguage, issue int) string {
 		return line(ladoAlertAgentUnavailable, issue)
 	case LadoAlertConflictUnresolved:
 		return line(ladoAlertConflictUnresolved, issue, session)
+	case LadoAlertCompletionEscalated:
+		return line(ladoAlertCompletionEscalated, issue, session,
+			LadoCompletionEscalationFromAlertValue(a.Value).text(lang))
 	}
 	return line(ladoAlertUnknown, issue, session, a.Kind)
 }

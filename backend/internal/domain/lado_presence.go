@@ -49,6 +49,11 @@ type LadoPresenceProof struct {
 // subject the split plan's sha256 (LadoSetupRepoSplitPlan.SHA256), and
 // LadoPresenceSetupRepoSplitRevert asks for its revert, its subject the
 // split id (#119).
+// LadoPresenceCompletionAccept accepts the work of a session whose enforce
+// completion checks did not pass, its subject the check id, and
+// LadoPresenceCompletionSettings changes the completion settings (mode,
+// parts, maximum checks), its subject LadoCompletionSettingsSubject of the
+// new settings (#122).
 const (
 	LadoPresencePlanApprove          = "plan.approve"
 	LadoPresenceModeOff              = "project.lado_mode_off"
@@ -66,6 +71,8 @@ const (
 	LadoPresenceBundleApprove        = "plan.bundle_approve"
 	LadoPresenceSetupRepoSplit       = "setup.repo_split"
 	LadoPresenceSetupRepoSplitRevert = "setup.repo_split_revert"
+	LadoPresenceCompletionAccept     = "completion.accept"
+	LadoPresenceCompletionSettings   = "completion.settings"
 )
 
 // ErrLadoPresenceReplayed means the proof's nonce was already used.
