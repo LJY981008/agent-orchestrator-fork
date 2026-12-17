@@ -89,9 +89,30 @@ export function useLadoAskCounts(enabled: boolean) {
  * never breaks on it.
  */
 export function ladoAskOpenCount(counts: LadoAskCounts | undefined, projectId: string): number {
+	return projectCount(counts, projectId, "open");
+}
+
+/**
+ * One project's questions of done reports waiting for an answer (#191), apart
+ * from the open ones: the work does not wait for them. 0 as ladoAskOpenCount
+ * reads it, and for a daemon that does not count them yet.
+ */
+export function ladoAskNonBlockingCount(counts: LadoAskCounts | undefined, projectId: string): number {
+	return projectCount(counts, projectId, "nonBlocking");
+}
+
+function projectCount(counts: LadoAskCounts | undefined, projectId: string, field: "open" | "nonBlocking"): number {
 	const projects = Array.isArray(counts?.projects) ? counts.projects : [];
-	const open = projects.find((project) => project.projectId === projectId)?.open;
-	return typeof open === "number" ? open : 0;
+	const value = projects.find((project) => project.projectId === projectId)?.[field];
+	return typeof value === "number" ? value : 0;
+}
+
+/**
+ * The questions workers added to their done reports (#191), oldest first;
+ * none from a daemon that does not list them yet or a preview.
+ */
+export function ladoAskNonBlocking(list: LadoAskList | undefined): LadoAsk[] {
+	return Array.isArray(list?.nonBlocking) ? list.nonBlocking : [];
 }
 
 function useLadoAskMutation<T>(projectId: string, call: (body: T) => Promise<LadoAskList>) {

@@ -22,24 +22,10 @@ func (s *Store) CreateReport(ctx context.Context, rec domain.ReportRecord) (doma
 	var row gen.Report
 	err := s.inTx(ctx, "create report", func(q *gen.Queries) error {
 		var err error
-		row, err = q.CreateReport(ctx, gen.CreateReportParams{
-			ID: rec.ID, SessionID: string(rec.SessionID), ProjectID: string(rec.ProjectID),
-			State: string(rec.State), Note: rec.Note, Message: rec.Message,
-			CreatedAt: rec.CreatedAt, AvailableAt: rec.AvailableAt,
-			SettlementDeadline: nullTime(rec.SettlementDeadline), RepeatCount: rec.RepeatCount,
-		})
-		if err != nil {
-			return err
-		}
-		for i, output := range rec.Outputs {
-			if err := q.CreateReportOutput(ctx, gen.CreateReportOutputParams{
-				ReportID: rec.ID, Position: int64(i), Kind: string(output.Kind),
-				Reference: output.Reference, Label: output.Label,
-			}); err != nil {
-				return err
-			}
-		}
-		return nil
+		// LADO fork (#191): the body is insertReportTx, which
+		// CreateReportWithLadoQuestions calls in its own transaction too.
+		row, err = insertReportTx(ctx, q, rec)
+		return err
 	})
 	if err != nil {
 		return domain.ReportRecord{}, fmt.Errorf("create report %s: %w", rec.ID, err)
@@ -47,6 +33,29 @@ func (s *Store) CreateReport(ctx context.Context, rec domain.ReportRecord) (doma
 	created := reportFromGen(row)
 	created.Outputs = append([]domain.ReportOutput(nil), rec.Outputs...)
 	return created, nil
+}
+
+// insertReportTx inserts one validated report and its outputs in the caller's
+// transaction.
+func insertReportTx(ctx context.Context, q *gen.Queries, rec domain.ReportRecord) (gen.Report, error) {
+	row, err := q.CreateReport(ctx, gen.CreateReportParams{
+		ID: rec.ID, SessionID: string(rec.SessionID), ProjectID: string(rec.ProjectID),
+		State: string(rec.State), Note: rec.Note, Message: rec.Message,
+		CreatedAt: rec.CreatedAt, AvailableAt: rec.AvailableAt,
+		SettlementDeadline: nullTime(rec.SettlementDeadline), RepeatCount: rec.RepeatCount,
+	})
+	if err != nil {
+		return gen.Report{}, err
+	}
+	for i, output := range rec.Outputs {
+		if err := q.CreateReportOutput(ctx, gen.CreateReportOutputParams{
+			ReportID: rec.ID, Position: int64(i), Kind: string(output.Kind),
+			Reference: output.Reference, Label: output.Label,
+		}); err != nil {
+			return gen.Report{}, err
+		}
+	}
+	return row, nil
 }
 
 // GetReport returns one report by durable ID with its ordered outputs.

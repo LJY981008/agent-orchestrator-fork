@@ -61,6 +61,7 @@ type CreateReportRequest struct {
 	Note      string                `json:"note,omitempty" maxLength:"1000"`
 	Message   string                `json:"message,omitempty" maxLength:"1000"`
 	Outputs   []ReportOutputRequest `json:"outputs,omitempty"`
+	Questions []string              `json:"questions,omitempty" maxItems:"5" description:"LADO fork (#191): questions that do not block the work, done reports of LADO workers only; at most 5, each 1 to 1000 characters, kept as written. Others refuse with INVALID_REPORT_QUESTIONS or LADO_REPORT_QUESTION_UNSUPPORTED."` // LADO fork (#191)
 }
 
 // ReportOutputRequest is one ordered structured output reference.

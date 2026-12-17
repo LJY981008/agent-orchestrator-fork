@@ -6,6 +6,8 @@ import {
 	fetchLadoAskCounts,
 	fetchLadoAsks,
 	ladoAskActivity,
+	ladoAskNonBlocking,
+	ladoAskNonBlockingCount,
 	ladoAskOpenCount,
 	resolveLadoAsk,
 	toLadoWorkerChildren,
@@ -49,6 +51,7 @@ const list = (overrides: Partial<LadoAskList> = {}): LadoAskList => ({
 	workers: [worker()],
 	open: [],
 	gone: [],
+	nonBlocking: [],
 	resolved: [],
 	...overrides,
 });
@@ -88,12 +91,34 @@ describe("Ask calls", () => {
 
 describe("ladoAskOpenCount", () => {
 	it("is the project's open count, 0 when the project is not listed", () => {
-		const counts = { projects: [{ projectId: "p-1", open: 3 }] };
+		const counts = { projects: [{ projectId: "p-1", open: 3, nonBlocking: 1 }] };
 		expect(ladoAskOpenCount(counts, "p-1")).toBe(3);
 		expect(ladoAskOpenCount(counts, "p-2")).toBe(0);
 		expect(ladoAskOpenCount(undefined, "p-1")).toBe(0);
 		// An answer that is not a count list reads as none.
 		expect(ladoAskOpenCount({} as never, "p-1")).toBe(0);
+	});
+});
+
+describe("ladoAskNonBlockingCount", () => {
+	it("is the project's count of done reports' questions, apart from the open count", () => {
+		const counts = { projects: [{ projectId: "p-1", open: 3, nonBlocking: 2 }] };
+		expect(ladoAskNonBlockingCount(counts, "p-1")).toBe(2);
+		expect(ladoAskOpenCount(counts, "p-1")).toBe(3);
+		expect(ladoAskNonBlockingCount(counts, "p-2")).toBe(0);
+		expect(ladoAskNonBlockingCount(undefined, "p-1")).toBe(0);
+		// A daemon that does not count them yet.
+		expect(ladoAskNonBlockingCount({ projects: [{ projectId: "p-1", open: 3 }] } as never, "p-1")).toBe(0);
+	});
+});
+
+describe("ladoAskNonBlocking", () => {
+	it("lists the done reports' questions, none from a daemon that does not list them", () => {
+		const question = ask({ key: "rq:lado-report-question-1", kind: "report_question" });
+		expect(ladoAskNonBlocking(list({ nonBlocking: [question] }))).toEqual([question]);
+		expect(ladoAskNonBlocking(undefined)).toEqual([]);
+		const { nonBlocking: _omitted, ...older } = list();
+		expect(ladoAskNonBlocking(older as LadoAskList)).toEqual([]);
 	});
 });
 
@@ -151,6 +176,11 @@ describe("toLadoWorkerChildren", () => {
 		expect(live?.status).toBe("needs_input");
 		expect(ended?.status).toBe("terminated");
 		expect(toLadoWorkerChildren(undefined, [session])).toEqual([]);
+	});
+
+	it("leaves a worker whose only questions are its done report's where its status puts it", () => {
+		const [child] = toLadoWorkerChildren(list({ nonBlocking: [ask({ key: "rq:lado-report-question-1", kind: "report_question" })] }), [session]);
+		expect(child?.status).toBe("pr_open");
 	});
 });
 

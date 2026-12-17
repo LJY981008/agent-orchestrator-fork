@@ -225,3 +225,54 @@ func TestLadoAskAnswerWiring(t *testing.T) {
 func ladoAskAnswerInput(session domain.SessionID, key string) ladoask.AnswerInput {
 	return ladoask.AnswerInput{ProjectID: "lado-proj", SessionID: session, Key: key, Text: "Port 3002."}
 }
+
+// TestLadoAskReportQuestionWiring: a done report with questions, through the
+// report service wired with the Ask list as its question hook, is a done
+// report and puts the questions in the Ask list apart from the open ones; an
+// answer is not sent to the worker but queued as the orchestrator's notice.
+// A worker of a project without LADO mode cannot attach questions.
+func TestLadoAskReportQuestionWiring(t *testing.T) {
+	ctx := context.Background()
+	f := newLadoAskFixture(t)
+	exec := f.session(t, "lado-proj", domain.KindWorker, domain.LadoClientRequestID("lado-entry-1", 1))
+	plainExec := f.session(t, "plain-proj", domain.KindWorker, domain.LadoClientRequestID("lado-entry-2", 1))
+	manager := &fakeLadoAskSessionManager{}
+	ask := wireLadoAsk(f.store, manager, nil, ladoResponseLanguage(config.Config{}, slog.New(slog.DiscardHandler)), slog.New(slog.DiscardHandler))
+	reports := reportsvc.New(reportsvc.Deps{Store: f.store, Questions: ask})
+
+	const question = "Keep the old flag as an alias?"
+	created, err := reports.Create(ctx, reportsvc.CreateInput{SessionID: exec, State: domain.ReportDone, Note: "finished", Questions: []string{question}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.State != domain.ReportDone || created.SettlementDeadline.IsZero() {
+		t.Fatalf("report = %+v", created)
+	}
+	_, err = reports.Create(ctx, reportsvc.CreateInput{SessionID: plainExec, State: domain.ReportDone, Note: "finished", Questions: []string{question}})
+	var typed *apierr.Error
+	if !errors.As(err, &typed) || typed.Code != domain.LadoReportQuestionUnsupported {
+		t.Fatalf("plain project = %v", err)
+	}
+
+	view, err := ask.List(ctx, "lado-proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Open) != 0 || len(view.NonBlocking) != 1 || view.NonBlocking[0].Question != question || view.NonBlocking[0].SessionID != exec {
+		t.Fatalf("view = %+v", view)
+	}
+	view, err = ask.Answer(ctx, ladoask.AnswerInput{ProjectID: "lado-proj", SessionID: exec, Key: view.NonBlocking[0].Key, Text: "Yes, for one release."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(manager.sent) != 0 || len(view.NonBlocking) != 0 {
+		t.Fatalf("sent %+v, view %+v", manager.sent, view)
+	}
+	var text string
+	if err := f.raw.QueryRow(`SELECT text FROM lado_orchestrator_notices WHERE notice_key LIKE 'lado-ask-answer:%'`).Scan(&text); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(text, domain.LadoNoticePrefix) || !strings.Contains(text, "> "+question) || !strings.Contains(text, "> Yes, for one release.") {
+		t.Fatalf("notice = %q", text)
+	}
+}

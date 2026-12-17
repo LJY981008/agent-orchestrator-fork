@@ -52,8 +52,16 @@ func wantPrompt() string {
 		"run:\n  status: done              # done | none | not_applicable\n  skill: <the verify skill you ran, by its path, or empty>\n" +
 		"  steps:\n    - <one step you took, one line>\n  result: <what you saw, one line>\n" +
 		"  artifacts:\n    - lado/verify/<file>     # a screenshot or log you registered with ao artifact add\n" +
-		"  reason: <why you ran nothing, for none or not_applicable>\n---\n```\n"
+		"  reason: <why you ran nothing, for none or not_applicable>\n---\n```\n" +
+		"\n" + wantDoneQuestions + "\n"
 }
+
+// wantDoneQuestions is the --question guidance of every LADO worker that
+// reports done (#191), written out so a change to it shows in the tests.
+const wantDoneQuestions = "If you have a question that does not block the work, such as a choice the developer may want to change or a follow-up worth considering, " +
+	"add it to your `ao report --done` with `--question \"<the question>\"`, once per question, at most 5. " +
+	"The work still completes: the developer answers in LADO's Ask list, and the answer goes to the project orchestrator, not to you. " +
+	"A question you cannot go on without stays an `ao report --needs-input` report."
 
 // A plan that leaves permission_ceiling out gets the rules' ceiling in its
 // snapshot (ladopolicy taskMode, #171). Under a bypass ceiling its worker

@@ -26,6 +26,7 @@ type CreateInput struct {
 	Note      string
 	Message   string
 	Outputs   []domain.ReportOutput
+	Questions []string // LADO fork (#191)
 }
 
 // ArtifactRecorder shows a reported artifact in the worker's chat thread. It
@@ -41,6 +42,7 @@ type Service struct {
 	newID     func() string
 	onCreated func(domain.ReportRecord)
 	artifacts ArtifactRecorder
+	questions Questions // LADO fork (#191)
 }
 
 // Deps configures a Service. Artifacts is optional.
@@ -50,6 +52,7 @@ type Deps struct {
 	NewID     func() string
 	OnCreated func(domain.ReportRecord)
 	Artifacts ArtifactRecorder
+	Questions Questions // LADO fork (#191)
 }
 
 // New constructs a report Service.
@@ -60,7 +63,8 @@ func New(d Deps) *Service {
 	if d.NewID == nil {
 		d.NewID = func() string { return "rpt_" + uuid.NewString() }
 	}
-	return &Service{store: d.Store, now: d.Now, newID: d.NewID, onCreated: d.OnCreated, artifacts: d.Artifacts}
+	return &Service{store: d.Store, now: d.Now, newID: d.NewID, onCreated: d.OnCreated, artifacts: d.Artifacts,
+		questions: d.Questions} // LADO fork (#191)
 }
 
 // ListProject returns persisted report facts ordered by created_at then id,
@@ -139,7 +143,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.ReportR
 		CreatedAt: now, DeliveryState: domain.ReportPending, AvailableAt: availableAt,
 		SettlementDeadline: settlementDeadline, RepeatCount: 1,
 	}
-	created, err := s.store.CreateReport(ctx, rec)
+	created, err := s.createReport(ctx, session, rec, input.Questions) // LADO fork (#191)
 	if err != nil {
 		return created, err
 	}

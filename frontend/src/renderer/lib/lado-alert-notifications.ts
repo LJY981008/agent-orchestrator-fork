@@ -27,7 +27,7 @@ export const LADO_ALERT_FRESH_MS = 15 * 60_000;
 export type LadoAlertEvent = { alertId: number; projectId: string; taskId: string };
 
 /** The task view tabs a request may open. */
-export type LadoTaskOpenTab = "usage" | "completion";
+export type LadoTaskOpenTab = "usage" | "completion" | "plan";
 
 /** Where a shown alert leads; the ring keeps it so a click after a reload still opens its task. */
 type ShownAlert = { id: number; projectId: string; taskId: string; tab?: LadoTaskOpenTab };
@@ -174,7 +174,7 @@ export function subscribeLadoTaskOpenRequests(listener: () => void): () => void 
 }
 
 /** Shows the project's board, where the task view opens. */
-function showProjectBoard(projectId: string): void {
+export function showProjectBoard(projectId: string): void {
 	const hash = `#/projects/${encodeURIComponent(projectId)}`;
 	if (window.location.hash !== hash) window.location.hash = hash;
 }

@@ -70,7 +70,7 @@ func (c *LadoController) getAskCounts(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := LadoAskCountsResponse{Projects: make([]LadoAskProjectCountResponse, 0, len(counts))}
 	for _, count := range counts {
-		resp.Projects = append(resp.Projects, LadoAskProjectCountResponse{ProjectID: string(count.ProjectID), Open: count.Open})
+		resp.Projects = append(resp.Projects, LadoAskProjectCountResponse{ProjectID: string(count.ProjectID), Open: count.Open, NonBlocking: count.NonBlocking})
 	}
 	envelope.WriteJSON(w, http.StatusOK, resp)
 }
@@ -129,12 +129,13 @@ func (c *LadoController) writeAskView(w http.ResponseWriter, r *http.Request, vi
 
 func ladoAskListResponse(v ladoask.View) LadoAskListResponse {
 	resp := LadoAskListResponse{
-		ProjectID: string(v.ProjectID),
-		LadoMode:  v.LadoMode,
-		Workers:   make([]LadoAskWorkerResponse, 0, len(v.Workers)),
-		Open:      ladoAskResponses(v.Open),
-		Gone:      ladoAskResponses(v.Gone),
-		Resolved:  make([]LadoAskClosedResponse, 0, len(v.Resolved)),
+		ProjectID:   string(v.ProjectID),
+		LadoMode:    v.LadoMode,
+		Workers:     make([]LadoAskWorkerResponse, 0, len(v.Workers)),
+		Open:        ladoAskResponses(v.Open),
+		Gone:        ladoAskResponses(v.Gone),
+		NonBlocking: ladoAskResponses(v.NonBlocking),
+		Resolved:    make([]LadoAskClosedResponse, 0, len(v.Resolved)),
 	}
 	for _, worker := range v.Workers {
 		resp.Workers = append(resp.Workers, LadoAskWorkerResponse{

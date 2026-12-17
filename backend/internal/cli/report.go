@@ -18,6 +18,7 @@ type reportOptions struct {
 	artifacts, prsCreated, prsReviewed  []string
 	checkpoint, needsInput, stuck, done bool
 	json                                bool
+	questions                           []string // LADO fork (#191)
 }
 
 type reportAPIOutput struct {
@@ -31,6 +32,7 @@ type reportAPIRequest struct {
 	Note      string            `json:"note,omitempty"`
 	Message   string            `json:"message,omitempty"`
 	Outputs   []reportAPIOutput `json:"outputs,omitempty"`
+	Questions []string          `json:"questions,omitempty"` // LADO fork (#191)
 }
 
 type reportAPIResponse struct {
@@ -53,6 +55,7 @@ func newReportCommand(ctx *commandContext) *cobra.Command {
 	f.BoolVar(&o.stuck, "stuck", false, "Report that work is stuck")
 	f.BoolVar(&o.done, "done", false, "Report that work is done")
 	f.BoolVar(&o.json, "json", false, "Output as JSON")
+	f.StringArrayVar(&o.questions, "question", nil, "A question that does not block the work; done only, repeatable up to 5") // LADO fork (#191)
 	return cmd
 }
 
@@ -114,6 +117,10 @@ func (c *commandContext) report(ctx context.Context, args []string, o reportOpti
 		}
 	}
 
+	if err := validateReportQuestions(selected, o.questions); err != nil { // LADO fork (#191)
+		return err
+	}
+
 	sessionID := strings.TrimSpace(os.Getenv("AO_SESSION_ID"))
 	if sessionID == "" {
 		return usageError{errors.New("usage: AO_SESSION_ID is required")}
@@ -123,7 +130,8 @@ func (c *commandContext) report(ctx context.Context, args []string, o reportOpti
 		apiOutputs[i] = reportAPIOutput{Kind: string(output.Kind), Reference: output.Reference}
 	}
 	var response reportAPIResponse
-	if err := c.postJSON(ctx, "reports", reportAPIRequest{SessionID: sessionID, State: string(selected), Note: o.note, Message: message, Outputs: apiOutputs}, &response); err != nil || !o.json {
+	// LADO fork (#191): Questions carries --question.
+	if err := c.postJSON(ctx, "reports", reportAPIRequest{SessionID: sessionID, State: string(selected), Note: o.note, Message: message, Outputs: apiOutputs, Questions: o.questions}, &response); err != nil || !o.json {
 		return err
 	}
 	return writeJSON(c.deps.Out, response)
