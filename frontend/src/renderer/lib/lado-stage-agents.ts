@@ -17,31 +17,15 @@ import { apiClient } from "./api-client";
 import { ladoError } from "./lado";
 
 export type LadoStageAgent = components["schemas"]["LadoStageAgentResponse"];
-
-// The part_review and boundary_review stages and the reviewer source (#106)
-// widen the generated types here until the API's schema names them; the
-// integration step of #106 regenerates the schema and goes back to it.
-type SchemaStageResolved = components["schemas"]["LadoStageResolvedResponse"];
-type SchemaProjectStageAgent = components["schemas"]["LadoProjectStageAgentResponse"];
+export type LadoStageAgentsByStage = components["schemas"]["LadoStageAgentsByStage"];
+export type LadoStageAgents = components["schemas"]["LadoStageAgentsResponse"];
+export type LadoProjectStageAgents = components["schemas"]["LadoProjectStageAgentsResponse"];
+export type LadoProjectStageAgent = components["schemas"]["LadoProjectStageAgentResponse"];
+export type LadoStageResolved = components["schemas"]["LadoStageResolvedResponse"];
 /** A stage the daemon resolves a model and effort for. */
-export type LadoStage = SchemaProjectStageAgent["stage"] | "part_review" | "boundary_review";
+export type LadoStage = LadoProjectStageAgent["stage"];
 /** Where a stage's value comes from; reviewer is AO's reviewer default of the boundary review. */
-export type LadoStageSource = SchemaStageResolved["source"] | "reviewer";
-export type LadoStageResolved = Omit<SchemaStageResolved, "source"> & { source: LadoStageSource };
-export type LadoStageAgentsByStage = components["schemas"]["LadoStageAgentsByStage"] & {
-	/** The part reviewer that reads a part's changes once its worker reports done. */
-	part_review?: LadoStageAgent;
-	/** AO's reviewer of the integration's pull request, which reads the boundaries between parts. */
-	boundary_review?: LadoStageAgent;
-};
-export type LadoStageAgents = Omit<components["schemas"]["LadoStageAgentsResponse"], "stages"> & { stages: LadoStageAgentsByStage };
-export type LadoProjectStageAgent = Omit<SchemaProjectStageAgent, "stage" | "effective"> & {
-	stage: LadoStage;
-	effective: LadoStageResolved;
-};
-export type LadoProjectStageAgents = Omit<components["schemas"]["LadoProjectStageAgentsResponse"], "stages"> & {
-	stages: LadoProjectStageAgent[];
-};
+export type LadoStageSource = LadoStageResolved["source"];
 export type LadoStageHarness = LadoStageAgent["harness"];
 
 /** The stages in the order the daemon lists them. */

@@ -6,12 +6,13 @@
 // review, and the review item of the integration's verification lists every
 // part's result and whether a part went in without the reviewer's approval.
 //
-// The types below follow the contract of #106's plan and widen the generated
-// ones until the API's schema names them; the integration step of #106
-// regenerates the schema and goes back to it.
 import type { TFunction } from "i18next";
+import type { components } from "../../api/schema";
 import type { MessageKey } from "../i18n/messages";
-import type { LadoTaskPart, LadoVerifyItem, LadoVerifyItemDetails } from "./lado";
+import type { LadoTaskPart, LadoVerifyCode, LadoVerifyItem, LadoVerifyItemDetails } from "./lado";
+
+/** The newest review of a part, as GET /api/v1/lado/tasks/{taskId}/parts sends it. */
+export type LadoPartReviewView = components["schemas"]["LadoPartReviewResponse"];
 
 /**
  * A part review's state: starting while LADO starts the reviewer, running
@@ -20,62 +21,32 @@ import type { LadoTaskPart, LadoVerifyItem, LadoVerifyItemDetails } from "./lado
  * once the reviewer used up its attempts, cancelled when the run ended or the
  * next attempt replaced it.
  */
-export type LadoPartReviewState = "starting" | "running" | "approved" | "changes_requested" | "handed_off" | "failed" | "cancelled";
-
-/** The newest review of a part, as GET /api/v1/lado/tasks/{taskId}/parts sends it. */
-export type LadoPartReviewView = {
-	state: LadoPartReviewState;
-	round: number;
-	attempt: number;
-	harness: string;
-	model: string;
-	effort: string;
-	partDoneAt?: string;
-	startedAt?: string;
-	submittedAt?: string;
-	/** From the part's done report to the reviewer's verdict. */
-	waitMs?: number;
-	/** From the reviewer's start to its verdict. */
-	reviewMs?: number;
-	inputTokens: number;
-	outputTokens: number;
-	costNanos?: number;
-	findings?: string;
-	reviewerSessionId?: string;
-};
-
-/** A part with its review, once the daemon sends one. */
-export type LadoTaskPartWithReview = LadoTaskPart & { review?: LadoPartReviewView; reviewRounds?: number };
+export type LadoPartReviewState = LadoPartReviewView["state"];
 
 /** One part's result in a review item's details. */
-export type LadoPartReviewSummary = { part: string; round: number; state: string; model?: string; effort?: string };
-
-/** The review item's details with the parts' results and the boundary mark. */
-export type LadoReviewItemDetails = LadoVerifyItemDetails & { parts?: LadoPartReviewSummary[]; boundary?: boolean };
+export type LadoPartReviewSummary = components["schemas"]["LadoVerifyPartReviewResponse"];
 
 /** The confirm code of a run with a part merged without its reviewer's approval. */
-export const LADO_PART_REVIEW_UNAPPROVED = "part_review_unapproved";
+export const LADO_PART_REVIEW_UNAPPROVED = "part_review_unapproved" satisfies LadoVerifyCode;
 
 /** The part's newest review, if the daemon sent one. */
 export function ladoPartReview(part: LadoTaskPart): LadoPartReviewView | undefined {
-	return (part as LadoTaskPartWithReview).review;
+	return part.review;
 }
 
 /** Each part's result in a review item's details; empty for a run without parts. */
 export function ladoReviewParts(details: LadoVerifyItemDetails): LadoPartReviewSummary[] {
-	const parts = (details as LadoReviewItemDetails).parts;
-	if (!Array.isArray(parts)) return [];
-	return parts.filter((part) => part && typeof part.part === "string" && typeof part.state === "string");
+	return details.parts ?? [];
 }
 
 /** Whether the review item is the boundary review of a run in parts. */
 export function ladoReviewBoundary(details: LadoVerifyItemDetails): boolean {
-	return (details as LadoReviewItemDetails).boundary === true;
+	return details.boundary === true;
 }
 
 /** Whether an item asks the developer to confirm parts merged without their reviewer's approval. */
 export function ladoPartReviewUnapproved(item: Pick<LadoVerifyItem, "code">): boolean {
-	return (item.code as string | undefined) === LADO_PART_REVIEW_UNAPPROVED;
+	return item.code === LADO_PART_REVIEW_UNAPPROVED;
 }
 
 /** The parts a review item names that went in without their reviewer's approval. */

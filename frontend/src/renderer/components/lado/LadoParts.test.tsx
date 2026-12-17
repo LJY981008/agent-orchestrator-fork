@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as lado from "../../lib/lado";
-import type { LadoPartReviewView, LadoTaskPartWithReview } from "../../lib/lado-part-reviews";
+import type { LadoPartReviewView } from "../../lib/lado-part-reviews";
 import { LadoPartsProgress, LadoPlanParts } from "./LadoParts";
 
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
@@ -146,9 +146,9 @@ const partsRun: lado.LadoTaskParts = {
 	baseSha: "a".repeat(40),
 	headSha: "b".repeat(40),
 	parts: [
-		{ id: "api", title: "API", phase: 1, steps: [1], affectedPaths: ["api/**"], dependsOn: [], state: "merged", attempts: 1, sessionId: "demo-8", startSha: "a".repeat(40), mergedSha: "b".repeat(40), mergeAttempts: 0, updatedAt: "2026-10-29T09:10:00Z" },
-		{ id: "web", title: "Page", phase: 1, steps: [2], affectedPaths: ["web/**"], dependsOn: [], state: "conflict", attempts: 1, sessionId: "demo-9", mergeSessionId: "demo-11", mergeAttempts: 1, updatedAt: "2026-10-29T09:12:00Z" },
-		{ id: "docs", title: "Docs", phase: 2, steps: [3], affectedPaths: ["docs/**"], dependsOn: ["api", "web"], state: "waiting", waitingReason: "part_dependency", waitingDetail: "web", attempts: 0, mergeAttempts: 0, updatedAt: "2026-10-29T09:00:00Z" },
+		{ id: "api", title: "API", phase: 1, steps: [1], affectedPaths: ["api/**"], dependsOn: [], state: "merged", attempts: 1, sessionId: "demo-8", startSha: "a".repeat(40), mergedSha: "b".repeat(40), mergeAttempts: 0, reviewRounds: 0, updatedAt: "2026-10-29T09:10:00Z" },
+		{ id: "web", title: "Page", phase: 1, steps: [2], affectedPaths: ["web/**"], dependsOn: [], state: "conflict", attempts: 1, sessionId: "demo-9", mergeSessionId: "demo-11", mergeAttempts: 1, reviewRounds: 0, updatedAt: "2026-10-29T09:12:00Z" },
+		{ id: "docs", title: "Docs", phase: 2, steps: [3], affectedPaths: ["docs/**"], dependsOn: ["api", "web"], state: "waiting", waitingReason: "part_dependency", waitingDetail: "web", attempts: 0, mergeAttempts: 0, reviewRounds: 0, updatedAt: "2026-10-29T09:00:00Z" },
 	],
 };
 
@@ -337,8 +337,8 @@ describe("LadoPartsProgress", () => {
 			...change,
 		});
 		const base = partsRun.parts[0]!;
-		const part = (id: string, change: Partial<LadoTaskPartWithReview>): LadoTaskPartWithReview => ({ ...base, id, title: id, ...change });
-		const reviewed: LadoTaskPartWithReview[] = [
+		const part = (id: string, change: Partial<lado.LadoTaskPart>): lado.LadoTaskPart => ({ ...base, id, title: id, ...change });
+		const reviewed: lado.LadoTaskPart[] = [
 			part("api", {
 				state: "merged",
 				reviewRounds: 1,

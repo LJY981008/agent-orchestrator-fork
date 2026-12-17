@@ -143,6 +143,8 @@ function effectiveResponse(overrides: EffectiveOverrides = {}): components["sche
 			stages: {
 				integration: { harness: "claude-code", model: "", effort: "", source: "execution_stage" },
 				resolve: { harness: "claude-code", model: "", effort: "", source: "execution_stage" },
+				partReview: { harness: "claude-code", model: "", effort: "", source: "execution_stage" },
+				boundaryReview: { harness: "", model: "", effort: "", source: "reviewer" },
 			},
 		},
 		aoRules: [],
@@ -392,7 +394,7 @@ function executionResponse(overrides: Partial<ExecutionResponse> = {}): Executio
 			rules: [],
 			setup: [],
 			sha256: POLICY_SHA,
-			stages: { integration: { model: "", effort: "" }, resolve: { model: "", effort: "" } },
+			stages: { integration: { model: "", effort: "" }, resolve: { model: "", effort: "" }, partReview: { model: "", effort: "" }, boundaryReview: { harness: "", model: "", effort: "" } },
 		},
 		startedAt: "2026-10-27T00:00:00Z",
 		task: { id: "lado-task-1", issueRef: "github:acme/demo#12", issueUrl: "https://github.com/acme/demo/issues/12", title: "Fix the flaky login test" },
@@ -2253,8 +2255,7 @@ describe("approving an integration", () => {
 
 	// #106: parts merged without their reviewer's approval, by part and state.
 	it("names the parts merged without their reviewer's approval, in the developer's language", async () => {
-		// The code and the details' parts follow #106's contract until the API's schema names them.
-		const items = [
+		const items: VerifyItem[] = [
 			{
 				kind: "review",
 				outcome: "confirm",
@@ -2268,7 +2269,7 @@ describe("approving an integration", () => {
 					],
 				},
 			},
-		] as unknown as VerifyItem[];
+		];
 		const codes = ["part_review_unapproved"];
 		const preview = () => json(200, integrationPreview({ items, confirm: codes }));
 		const { approveIntegration, calls, dialog } = setup({}, { integrationPreview: preview });

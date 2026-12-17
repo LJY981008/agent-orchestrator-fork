@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { appCatalogs } from "../../i18n/all-messages";
 import * as lado from "../../lib/lado";
 import * as dbChanges from "../../lib/lado-db-changes";
-import type { LadoReviewItemDetails } from "../../lib/lado-part-reviews";
 import { LadoVerificationSection } from "./LadoVerificationSection";
 
 vi.mock("../../lib/lado", async (original) => ({
@@ -121,7 +120,7 @@ function executionFacts(fields: Partial<lado.LadoExecution>): lado.LadoExecution
 			rules: [],
 			prompt: "",
 			setup: [],
-			stages: { integration: { model: "", effort: "" }, resolve: { model: "", effort: "" } },
+			stages: { integration: { model: "", effort: "" }, resolve: { model: "", effort: "" }, partReview: { model: "", effort: "" }, boundaryReview: { harness: "", model: "", effort: "" } },
 		},
 		base: { planSha: "c".repeat(40), commitsAhead: 0 },
 		startedAt: "2026-10-27T08:00:00Z",
@@ -316,8 +315,6 @@ test("says when the review runs alongside the checks", () => {
 });
 
 // #106: the review item of a run in parts, with the contract's details JSON.
-const partDetails = (details: LadoReviewItemDetails): Item["details"] => details;
-
 test("lists each part's review under the boundary review of a run in parts", () => {
 	renderSection(
 		execution({
@@ -325,7 +322,7 @@ test("lists each part's review under the boundary review of a run in parts", () 
 				items: items({
 					review: {
 						outcome: "pass",
-						details: partDetails({
+						details: {
 							rounds: 1,
 							verdict: "approved",
 							boundary: true,
@@ -333,7 +330,7 @@ test("lists each part's review under the boundary review of a run in parts", () 
 								{ part: "core", round: 1, state: "approved", model: "claude-sonnet-5-5", effort: "medium" },
 								{ part: "ui", round: 2, state: "approved" },
 							],
-						}),
+						},
 					},
 				}),
 			}),
@@ -359,8 +356,8 @@ test("asks to confirm the parts merged without their reviewer's approval", () =>
 				items: items({
 					review: {
 						outcome: "confirm",
-						code: "part_review_unapproved" as Item["code"],
-						details: partDetails({
+						code: "part_review_unapproved",
+						details: {
 							rounds: 1,
 							verdict: "approved",
 							boundary: true,
@@ -369,7 +366,7 @@ test("asks to confirm the parts merged without their reviewer's approval", () =>
 								{ part: "queue", round: 3, state: "handed_off" },
 								{ part: "gate", round: 1, state: "failed" },
 							],
-						}),
+						},
 					},
 				}),
 			}),
@@ -393,7 +390,7 @@ test("waits for the parts' reviews still under way", () => {
 					review: {
 						outcome: "wait",
 						code: "review_pending",
-						details: partDetails({
+						details: {
 							boundary: true,
 							parts: [
 								{ part: "core", round: 1, state: "approved" },
@@ -401,7 +398,7 @@ test("waits for the parts' reviews still under way", () => {
 								{ part: "gate", round: 1, state: "running" },
 								{ part: "api", round: 1, state: "starting" },
 							],
-						}),
+						},
 					},
 				}),
 			}),
