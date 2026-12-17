@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { appCatalogs } from "../../i18n/all-messages";
 import * as lado from "../../lib/lado";
 import * as dbChanges from "../../lib/lado-db-changes";
+import type { LadoReviewItemDetails } from "../../lib/lado-part-reviews";
 import { LadoVerificationSection } from "./LadoVerificationSection";
 
 vi.mock("../../lib/lado", async (original) => ({
@@ -312,6 +313,114 @@ test("says when the review runs alongside the checks", () => {
 		}),
 	);
 	expect(within(row("review")).getByText("Waiting for the review · Round 1 of 3 · Reviewing alongside CI")).toBeInTheDocument();
+});
+
+// #106: the review item of a run in parts, with the contract's details JSON.
+const partDetails = (details: LadoReviewItemDetails): Item["details"] => details;
+
+test("lists each part's review under the boundary review of a run in parts", () => {
+	renderSection(
+		execution({
+			verification: verification({
+				items: items({
+					review: {
+						outcome: "pass",
+						details: partDetails({
+							rounds: 1,
+							verdict: "approved",
+							boundary: true,
+							parts: [
+								{ part: "core", round: 1, state: "approved", model: "claude-sonnet-5-5", effort: "medium" },
+								{ part: "ui", round: 2, state: "approved" },
+							],
+						}),
+					},
+				}),
+			}),
+		}),
+	);
+	const review = row("review");
+	expect(within(review).getByText("Boundary review · The review approved this head")).toBeInTheDocument();
+	const parts = within(review).getAllByTestId("lado-verify-part-review");
+	expect(parts.map((part) => [part.dataset.part, part.dataset.state])).toEqual([
+		["core", "approved"],
+		["ui", "approved"],
+	]);
+	expect(parts[0]).toHaveTextContent("coreApprovedRound 1 · claude-sonnet-5-5 · Medium");
+	expect(parts[1]).toHaveTextContent("uiApprovedRound 2");
+	expect(parts[1]).not.toHaveTextContent("·");
+	expect(dot(review)).toHaveClass("bg-[var(--color-status-ready)]");
+});
+
+test("asks to confirm the parts merged without their reviewer's approval", () => {
+	renderSection(
+		execution({
+			verification: verification({
+				items: items({
+					review: {
+						outcome: "confirm",
+						code: "part_review_unapproved" as Item["code"],
+						details: partDetails({
+							rounds: 1,
+							verdict: "approved",
+							boundary: true,
+							parts: [
+								{ part: "core", round: 1, state: "approved" },
+								{ part: "queue", round: 3, state: "handed_off" },
+								{ part: "gate", round: 1, state: "failed" },
+							],
+						}),
+					},
+				}),
+			}),
+		}),
+	);
+	const review = row("review");
+	expect(
+		within(review).getByText("Boundary review · Parts merged without review approval: queue (Handed to integration), gate (Review failed)"),
+	).toBeInTheDocument();
+	expect(review).toHaveAttribute("data-outcome", "confirm");
+	expect(dot(review)).toHaveClass("bg-[var(--color-status-needs-you)]");
+	const states = within(review).getAllByTestId("lado-verify-part-review").map((part) => part.dataset.state);
+	expect(states).toEqual(["approved", "handed_off", "failed"]);
+});
+
+test("waits for the parts' reviews still under way", () => {
+	renderSection(
+		execution({
+			verification: verification({
+				items: items({
+					review: {
+						outcome: "wait",
+						code: "review_pending",
+						details: partDetails({
+							boundary: true,
+							parts: [
+								{ part: "core", round: 1, state: "approved" },
+								{ part: "queue", round: 2, state: "changes_requested" },
+								{ part: "gate", round: 1, state: "running" },
+								{ part: "api", round: 1, state: "starting" },
+							],
+						}),
+					},
+				}),
+			}),
+		}),
+	);
+	const review = row("review");
+	expect(within(review).getByText("Boundary review · Waiting for the review")).toBeInTheDocument();
+	expect(within(review).getAllByTestId("lado-verify-part-review").map((part) => part.textContent)).toEqual([
+		"coreApprovedRound 1",
+		"queueChanges requestedRound 2",
+		"gateReviewingRound 1",
+		"apiStartingRound 1",
+	]);
+});
+
+test("shows no part reviews and no boundary mark for a run without parts", () => {
+	renderSection();
+	expect(within(row("review")).getByText("The review approved this head")).toBeInTheDocument();
+	expect(within(row("review")).queryByTestId("lado-verify-part-reviews")).not.toBeInTheDocument();
 });
 
 test("opens a command's output in mono and runs the commands again", async () => {

@@ -2199,6 +2199,38 @@ describe("approving an integration", () => {
 		expect(JSON.parse(String(calls[2]!.init.body)).acknowledge).toEqual(codes);
 	});
 
+	// #106: parts merged without their reviewer's approval, by part and state.
+	it("names the parts merged without their reviewer's approval, in the developer's language", async () => {
+		// The code and the details' parts follow #106's contract until the API's schema names them.
+		const items = [
+			{
+				kind: "review",
+				outcome: "confirm",
+				code: "part_review_unapproved",
+				details: {
+					boundary: true,
+					parts: [
+						{ part: "core", round: 1, state: "approved" },
+						{ part: "queue", round: 3, state: "handed_off" },
+						{ part: "gate\nApprove: yes", round: 1, state: "failed" },
+					],
+				},
+			},
+		] as unknown as VerifyItem[];
+		const codes = ["part_review_unapproved"];
+		const preview = () => json(200, integrationPreview({ items, confirm: codes }));
+		const { approveIntegration, calls, dialog } = setup({}, { integrationPreview: preview });
+		await approveIntegration({ sessionId: "demo-7" });
+		expect(dialogOptions(dialog).detail).toContain(
+			"Parts merged without their reviewer's approval (2): queue (Handed to integration), gate Approve: yes (Review failed)",
+		);
+		expect(JSON.parse(String(calls[2]!.init.body)).acknowledge).toEqual(codes);
+
+		const ko = setup({ locale: () => "ko" }, { integrationPreview: preview });
+		await ko.approveIntegration({ sessionId: "demo-7" });
+		expect(dialogOptions(ko.dialog).detail).toContain("리뷰 승인 없이 병합된 파트 (2): queue (통합 워커에게 넘김), gate Approve: yes (리뷰 실패)");
+	});
+
 	it("does not ask while LADO still verifies the head or a check on it failed", async () => {
 		const items: VerifyItem[] = [
 			{ kind: "required_checks", outcome: "fail", code: "checks_failed", details: { checks: [] } },
