@@ -35,6 +35,49 @@ type LadoSessionClaudeChromeResponse struct {
 	SettingOn bool `json:"settingOn"`
 }
 
+// LadoClaudeChromeNativeHostResponse is one browser's Claude native host
+// manifest as the daemon read it.
+type LadoClaudeChromeNativeHostResponse struct {
+	// Browser is the browser whose folder or registry key names the manifest.
+	Browser string `json:"browser"`
+	// Host is claude_code (com.anthropic.claude_code_browser_extension) or
+	// claude_desktop (com.anthropic.claude_browser_extension).
+	Host         string `json:"host" enum:"claude_code,claude_desktop"`
+	ManifestPath string `json:"manifestPath"`
+	// TargetPath is the manifest's path value.
+	TargetPath string `json:"targetPath,omitempty"`
+	// State is ok when the target is a file, target_missing when it is not
+	// there, manifest_missing when a registry value names a missing manifest
+	// and unreadable when the manifest cannot be read or has no path.
+	State string `json:"state" enum:"ok,target_missing,manifest_missing,unreadable"`
+	// HomeSessionID is the LADO session whose config home holds the target
+	// or the manifest.
+	HomeSessionID string `json:"homeSessionId,omitempty"`
+}
+
+// LadoClaudeChromeNativeHostsResponse is every Claude native host manifest
+// found. Broken is true when a Claude Code host is not ok, and
+// DesktopHostFound when a Claude Desktop host exists, which the extension
+// picks first.
+type LadoClaudeChromeNativeHostsResponse struct {
+	Hosts            []LadoClaudeChromeNativeHostResponse `json:"hosts"`
+	Broken           bool                                 `json:"broken"`
+	DesktopHostFound bool                                 `json:"desktopHostFound"`
+}
+
+func ladoClaudeChromeNativeHostsResponse(h domain.LadoChromeNativeHosts) LadoClaudeChromeNativeHostsResponse {
+	out := LadoClaudeChromeNativeHostsResponse{
+		Hosts: make([]LadoClaudeChromeNativeHostResponse, 0, len(h.Hosts)), Broken: h.Broken, DesktopHostFound: h.DesktopHostFound,
+	}
+	for _, host := range h.Hosts {
+		out.Hosts = append(out.Hosts, LadoClaudeChromeNativeHostResponse{
+			Browser: host.Browser, Host: string(host.Host), ManifestPath: host.ManifestPath,
+			TargetPath: host.TargetPath, State: string(host.State), HomeSessionID: string(host.HomeSessionID),
+		})
+	}
+	return out
+}
+
 func ladoClaudeChromeSettingsResponse(s domain.LadoClaudeChromeSettings) LadoClaudeChromeSettingsResponse {
 	return LadoClaudeChromeSettingsResponse{ChatSessions: s.ChatSessions, LadoWorkers: s.LadoWorkers}
 }

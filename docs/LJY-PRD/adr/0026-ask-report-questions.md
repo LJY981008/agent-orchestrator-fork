@@ -1,7 +1,7 @@
 # LADO 26. Questions that do not block the work: a done report carries them to the Ask list, and the answer goes to the orchestrator
 
 Date: 2026-12-17
-Status: Accepted. Decided in issue #191, plan revision 1. Extends the Ask list ([adr/0019](0019-ask-list.md)). Design in TDD §5.11 (with §1.2); the upgrade check in upstream-sync.md row 88.
+Status: Accepted. Decided in issue #191, plan revision 1. Extends the Ask list ([adr/0019](0019-ask-list.md)). Design in TDD §5.11 (with §1.2); the upgrade check in upstream-sync.md row 89.
 
 ## Context
 

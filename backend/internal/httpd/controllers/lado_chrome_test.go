@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +23,10 @@ const ladoClaudeChromePath = "/api/v1/lado/claude-chrome"
 func newLadoChromeService(t *testing.T) (*ladochrome.Service, *sqlite.Store) {
 	t.Helper()
 	store := sqlitetest.MustOpenAt(t, t.TempDir())
-	return ladochrome.New(ladochrome.Options{DataDir: t.TempDir(), Store: store}), store
+	return ladochrome.New(ladochrome.Options{
+		DataDir: t.TempDir(), Store: store,
+		NativeHostLocations: func() []ladochrome.NativeHostLocation { return nil },
+	}), store
 }
 
 func decodeLadoChrome(t *testing.T, body []byte) controllers.LadoClaudeChromeSettingsResponse {
@@ -145,9 +151,93 @@ func TestLadoAPI_ClaudeChromeIsNotImplementedWithoutAService(t *testing.T) {
 		{"GET", ladoClaudeChromePath, ""},
 		{"PUT", ladoClaudeChromePath, `{"chatSessions":false,"ladoWorkers":false}`},
 		{"GET", "/api/v1/lado/sessions/s-1/claude-chrome", ""},
+		{"GET", ladoClaudeChromePath + "/native-hosts", ""},
 	} {
 		if _, status := ladoHeaderRequest(t, srv, req.method, req.path, req.body, nil); status != http.StatusNotImplemented {
 			t.Errorf("%s %s = %d, want 501", req.method, req.path, status)
 		}
+	}
+}
+
+// TestLadoAPI_ClaudeChromeNativeHosts is #185: the diagnosis reads the
+// manifests it is given and answers each one's state, and the setting's own
+// GET stays as it was.
+func TestLadoAPI_ClaudeChromeNativeHosts(t *testing.T) {
+	root := t.TempDir()
+	homes := filepath.Join(root, "lado", "homes")
+	manifest := filepath.Join(root, "google-chrome", "NativeMessagingHosts", "com.anthropic.claude_code_browser_extension.json")
+	desktop := filepath.Join(root, "google-chrome", "NativeMessagingHosts", "com.anthropic.claude_browser_extension.json")
+	target := filepath.Join(homes, "egm-1659", "claude", "chrome", "chrome-native-host")
+	if err := os.MkdirAll(filepath.Dir(manifest), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range map[string]string{
+		manifest: `{"path":"` + filepath.ToSlash(target) + `"}`,
+		desktop:  `{"path":"` + filepath.ToSlash(filepath.Join(root, "desktop-host")) + `"}`,
+	} {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := sqlitetest.MustOpenAt(t, t.TempDir())
+	chrome := ladochrome.New(ladochrome.Options{
+		DataDir: t.TempDir(), Store: store, HomesRoot: homes,
+		NativeHostLocations: func() []ladochrome.NativeHostLocation {
+			return []ladochrome.NativeHostLocation{
+				{Browser: "Google Chrome", Host: domain.LadoChromeHostClaudeCode, ManifestPath: manifest},
+				{Browser: "Google Chrome", Host: domain.LadoChromeHostClaudeDesktop, ManifestPath: desktop},
+			}
+		},
+	})
+	srv := newLadoTestServer(t, httpd.APIDeps{LadoClaudeChrome: chrome})
+
+	body, status, _ := doRequest(t, srv, "GET", ladoClaudeChromePath+"/native-hosts", "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body %s", status, body)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"hosts", "broken", "desktopHostFound"} {
+		if _, ok := raw[key]; !ok {
+			t.Fatalf("response %s has no %s", body, key)
+		}
+	}
+	var got controllers.LadoClaudeChromeNativeHostsResponse
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := controllers.LadoClaudeChromeNativeHostsResponse{
+		Hosts: []controllers.LadoClaudeChromeNativeHostResponse{
+			{Browser: "Google Chrome", Host: "claude_code", ManifestPath: manifest, TargetPath: target, State: "target_missing", HomeSessionID: "egm-1659"},
+			{Browser: "Google Chrome", Host: "claude_desktop", ManifestPath: desktop, TargetPath: filepath.Join(root, "desktop-host"), State: "target_missing"},
+		},
+		Broken: true, DesktopHostFound: true,
+	}
+	if len(got.Hosts) != len(want.Hosts) || got.Broken != want.Broken || got.DesktopHostFound != want.DesktopHostFound {
+		t.Fatalf("native hosts = %+v, want %+v", got, want)
+	}
+	for i := range want.Hosts {
+		if got.Hosts[i] != want.Hosts[i] {
+			t.Fatalf("host %d = %+v, want %+v", i, got.Hosts[i], want.Hosts[i])
+		}
+	}
+
+	// The setting's GET answers only the setting, as before.
+	body, status, _ = doRequest(t, srv, "GET", ladoClaudeChromePath, "")
+	if status != http.StatusOK || strings.TrimSpace(string(body)) != `{"chatSessions":true,"ladoWorkers":false}` {
+		t.Fatalf("GET setting = %d %q", status, body)
+	}
+
+	// No manifest at all: an empty list, nothing broken.
+	none := ladochrome.New(ladochrome.Options{
+		DataDir: t.TempDir(), Store: store,
+		NativeHostLocations: func() []ladochrome.NativeHostLocation { return nil },
+	})
+	srv = newLadoTestServer(t, httpd.APIDeps{LadoClaudeChrome: none})
+	body, status, _ = doRequest(t, srv, "GET", ladoClaudeChromePath+"/native-hosts", "")
+	if status != http.StatusOK || strings.TrimSpace(string(body)) != `{"hosts":[],"broken":false,"desktopHostFound":false}` {
+		t.Fatalf("no manifests = %d %q", status, body)
 	}
 }

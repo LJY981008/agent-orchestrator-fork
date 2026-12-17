@@ -3,6 +3,9 @@ import { apiClient } from "./api-client";
 import { LadoApiError } from "./lado";
 import {
 	fetchLadoClaudeChrome,
+	fetchLadoClaudeChromeNativeHosts,
+	ladoClaudeChromeHostBrowsers,
+	ladoClaudeChromeNativeHostsQueryKey,
 	ladoClaudeChromeQueryRoot,
 	ladoClaudeChromeSessionQueryKey,
 	ladoClaudeChromeSettingsQueryKey,
@@ -39,6 +42,45 @@ describe("lado-chrome", () => {
 		expect(ladoClaudeChromeQueryRoot).toEqual(["lado", "claude-chrome"]);
 		expect(ladoClaudeChromeSettingsQueryKey).toEqual(["lado", "claude-chrome", "settings"]);
 		expect(ladoClaudeChromeSessionQueryKey("s-1")).toEqual(["lado", "claude-chrome", "session", "s-1"]);
+		// A change to the setting refreshes the native host diagnosis too (issue #185).
+		expect(ladoClaudeChromeNativeHostsQueryKey).toEqual(["lado", "claude-chrome", "native-hosts"]);
+	});
+
+	it("reads the native host diagnosis (issue #185)", async () => {
+		const diagnosis = { hosts: [], broken: false, desktopHostFound: false };
+		get.mockResolvedValue({ data: diagnosis, error: undefined });
+		await expect(fetchLadoClaudeChromeNativeHosts()).resolves.toEqual(diagnosis);
+		expect(get).toHaveBeenCalledWith("/api/v1/lado/claude-chrome/native-hosts");
+	});
+
+	it("keeps the code of a failed native host read (issue #185)", async () => {
+		get.mockResolvedValue({ data: undefined, error: { code: "NOT_IMPLEMENTED", message: "Not implemented" } });
+		await expect(fetchLadoClaudeChromeNativeHosts()).rejects.toMatchObject({ code: "NOT_IMPLEMENTED" });
+	});
+
+	it("names each broken and Claude Desktop browser once, in order (issue #185)", () => {
+		const host = (browser: string, kind: "claude_code" | "claude_desktop", state: "ok" | "target_missing" | "manifest_missing" | "unreadable") => ({
+			browser,
+			host: kind,
+			manifestPath: `/m/${browser}.json`,
+			state,
+		});
+		expect(
+			ladoClaudeChromeHostBrowsers({
+				hosts: [
+					host("Chromium", "claude_code", "target_missing"),
+					host("Google Chrome", "claude_code", "ok"),
+					host("Brave", "claude_code", "manifest_missing"),
+					host("Chromium", "claude_code", "unreadable"),
+					host("Vivaldi", "claude_desktop", "ok"),
+					host("Vivaldi", "claude_desktop", "target_missing"),
+					host("Google Chrome", "claude_desktop", "unreadable"),
+				],
+				broken: true,
+				desktopHostFound: true,
+			}),
+		).toEqual({ broken: ["Chromium", "Brave"], desktop: ["Vivaldi", "Google Chrome"] });
+		expect(ladoClaudeChromeHostBrowsers({ hosts: [], broken: false, desktopHostFound: false })).toEqual({ broken: [], desktop: [] });
 	});
 
 	it("reads the setting", async () => {

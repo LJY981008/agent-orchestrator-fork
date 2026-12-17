@@ -45,6 +45,13 @@ type Options struct {
 	Store   Store
 	Log     *slog.Logger
 	Now     func() time.Time
+	// HomesRoot is the folder of LADO's session config homes
+	// (ladosetup.HomesRoot), which names the session a native host manifest
+	// points into.
+	HomesRoot string
+	// NativeHostLocations lists where the browsers' native host manifests
+	// are; nil uses DefaultNativeHostLocations. Tests pass temporary ones.
+	NativeHostLocations func() []NativeHostLocation
 }
 
 // Service reads and changes the setting and answers per-session state.
@@ -53,6 +60,9 @@ type Service struct {
 	store Store
 	log   *slog.Logger
 	now   func() time.Time
+
+	homesRoot           string
+	nativeHostLocations func() []NativeHostLocation
 
 	// mu serializes changes so the presence decision and the write see the
 	// same current value; two racing requests cannot both skip the check.
@@ -73,12 +83,19 @@ func New(opts Options) *Service {
 	if now == nil {
 		now = time.Now
 	}
+	locations := opts.NativeHostLocations
+	if locations == nil {
+		locations = DefaultNativeHostLocations
+	}
 	return &Service{
 		path:     filepath.Join(opts.DataDir, "lado", "claude-chrome.json"),
 		store:    opts.Store,
 		log:      log,
 		now:      now,
 		launched: map[domain.SessionID]bool{},
+
+		homesRoot:           opts.HomesRoot,
+		nativeHostLocations: locations,
 	}
 }
 
