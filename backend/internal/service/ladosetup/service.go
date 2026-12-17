@@ -223,6 +223,11 @@ type Deps struct {
 	// homes. RunningTools and CleanupHomes refuse to answer without it, and
 	// ReviewerSection reads the reviewer's worker from it.
 	Sessions Sessions
+	// KeepHomePaths names paths whose session config homes CleanupHomes
+	// keeps even after their session ended: the Claude in Chrome native host
+	// manifests and the scripts they point at (#185). CleanupHomes calls it
+	// once per run; nil keeps nothing.
+	KeepHomePaths func(ctx context.Context) []string
 	// Processes lists the computer's processes; nil uses procmem.Snapshot.
 	Processes func(ctx context.Context) ([]procmem.Process, error)
 	// DevIgnoreProcesses leaves the processes out of RunningTools, for labs

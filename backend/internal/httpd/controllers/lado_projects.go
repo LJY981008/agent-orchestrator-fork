@@ -141,6 +141,7 @@ func (c *LadoController) Register(r chi.Router) {
 	r.Put("/lado/dispatch-settings", c.putDispatchSettings)
 	r.Get("/lado/claude-chrome", c.getClaudeChrome)
 	r.Put("/lado/claude-chrome", c.putClaudeChrome)
+	r.Get("/lado/claude-chrome/native-hosts", c.getClaudeChromeNativeHosts)
 	r.Get("/lado/sessions/{sessionId}/claude-chrome", c.getSessionClaudeChrome)
 	c.registerSetup(r)
 	c.registerVerify(r)

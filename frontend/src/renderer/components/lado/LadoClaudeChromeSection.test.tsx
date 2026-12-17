@@ -11,11 +11,30 @@ import { LadoClaudeChromeSection } from "./LadoClaudeChromeSection";
 vi.mock("../../lib/lado-chrome", async (original) => ({
 	...(await original<typeof import("../../lib/lado-chrome")>()),
 	fetchLadoClaudeChrome: vi.fn(),
+	fetchLadoClaudeChromeNativeHosts: vi.fn(),
 }));
 
 const defaults: chrome.LadoClaudeChromeSettings = { chatSessions: true, ladoWorkers: false };
 // What the daemon holds: a change it accepts is what the next read gets.
 let held: chrome.LadoClaudeChromeSettings = defaults;
+
+// The native host diagnosis (issue #185): nothing to say by default.
+const healthy: chrome.LadoClaudeChromeNativeHosts = {
+	hosts: [
+		{
+			browser: "Google Chrome",
+			host: "claude_code",
+			manifestPath: "/home/u/.config/google-chrome/NativeMessagingHosts/com.anthropic.claude_code_browser_extension.json",
+			targetPath: "/home/u/.ao/data/lado/homes/egm-1/claude/chrome/chrome-native-host",
+			state: "ok",
+			homeSessionId: "egm-1",
+		},
+	],
+	broken: false,
+	desktopHostFound: false,
+};
+const nativeHosts = () => vi.mocked(chrome.fetchLadoClaudeChromeNativeHosts);
+const hostLine = (kind: "broken" | "desktop") => document.querySelector(`[data-claude-chrome-host="${kind}"]`);
 
 // The desktop app's confirmation of turning Claude in Chrome on (lib/lado-chrome.ts).
 const confirmOn = () => vi.mocked(aoBridge.lado.presence.changeClaudeChrome);
@@ -41,6 +60,7 @@ describe("LadoClaudeChromeSection", () => {
 		await appI18n.changeLanguage("en");
 		held = defaults;
 		vi.mocked(chrome.fetchLadoClaudeChrome).mockImplementation(async () => held);
+		nativeHosts().mockResolvedValue(healthy);
 		vi.spyOn(aoBridge.lado.presence, "changeClaudeChrome").mockResolvedValue({ status: "cancelled" });
 		vi.spyOn(apiClient, "PUT").mockImplementation((async (_path: string, init: { body: chrome.LadoClaudeChromeSettings }) => {
 			held = init.body;
@@ -122,5 +142,92 @@ describe("LadoClaudeChromeSection", () => {
 		await new Promise((resolve) => setTimeout(resolve, 20));
 		expect(screen.queryByText("Claude in Chrome")).not.toBeInTheDocument();
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+	});
+
+	describe("native host diagnosis (issue #185)", () => {
+		const manifest = (browser: string, host: "claude_code" | "claude_desktop", state: "ok" | "target_missing" | "manifest_missing" | "unreadable") => ({
+			browser,
+			host,
+			manifestPath: `/home/u/.config/${browser}/NativeMessagingHosts/manifest.json`,
+			state,
+		});
+
+		it("says the Claude Code manifest points at a missing file, names the browsers and how to fix it", async () => {
+			nativeHosts().mockResolvedValue({
+				hosts: [
+					manifest("Google Chrome", "claude_code", "target_missing"),
+					manifest("Chromium", "claude_code", "ok"),
+					manifest("Brave", "claude_code", "unreadable"),
+					// One browser read from two config roots is named once.
+					manifest("Google Chrome", "claude_code", "target_missing"),
+				],
+				broken: true,
+				desktopHostFound: false,
+			});
+			renderSection();
+
+			const status = await screen.findByRole("status");
+			expect(status).toHaveAttribute("data-claude-chrome-host", "broken");
+			expect(status).toHaveClass("text-warning");
+			expect(status.textContent).toContain("(Google Chrome, Brave)");
+			expect(status.textContent).not.toContain("Chromium");
+			expect(status.textContent).toContain("@browser does not connect");
+			expect(status.textContent).toContain("/clear");
+			expect(status.textContent).toContain("start a new chat");
+			// The path is long and stays out of the card.
+			expect(status.textContent).not.toContain("NativeMessagingHosts");
+			expect(hostLine("desktop")).toBeNull();
+			// The switches stay as they are.
+			expect(await chatSwitch()).toBeChecked();
+			expect(await workersSwitch()).not.toBeChecked();
+			expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		});
+
+		it("says a Claude Desktop manifest is there", async () => {
+			nativeHosts().mockResolvedValue({
+				hosts: [manifest("Google Chrome", "claude_code", "ok"), manifest("Google Chrome", "claude_desktop", "ok"), manifest("Vivaldi", "claude_desktop", "target_missing")],
+				broken: false,
+				desktopHostFound: true,
+			});
+			renderSection();
+
+			const status = await screen.findByRole("status");
+			expect(status).toHaveAttribute("data-claude-chrome-host", "desktop");
+			expect(status.textContent).toContain("Claude Desktop connection file (Google Chrome, Vivaldi).");
+			expect(status.textContent).toContain("picks Claude Desktop first");
+			expect(hostLine("broken")).toBeNull();
+		});
+
+		it("shows both lines when both hold", async () => {
+			nativeHosts().mockResolvedValue({
+				hosts: [manifest("Google Chrome", "claude_code", "manifest_missing"), manifest("Google Chrome", "claude_desktop", "ok")],
+				broken: true,
+				desktopHostFound: true,
+			});
+			renderSection();
+
+			await waitFor(() => expect(screen.getAllByRole("status")).toHaveLength(2));
+			expect(hostLine("broken")?.textContent).toContain("(Google Chrome)");
+			expect(hostLine("desktop")?.textContent).toContain("(Google Chrome)");
+		});
+
+		it("shows no line when nothing is wrong", async () => {
+			renderSection();
+			expect(await chatSwitch()).toBeChecked();
+			await waitFor(() => expect(nativeHosts()).toHaveBeenCalled());
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(screen.queryByRole("status")).not.toBeInTheDocument();
+		});
+
+		it("shows no line and keeps the switches when the diagnosis cannot be read", async () => {
+			nativeHosts().mockRejectedValue(new Error("not implemented"));
+			renderSection();
+			expect(await chatSwitch()).toBeChecked();
+			expect(await workersSwitch()).not.toBeChecked();
+			await waitFor(() => expect(nativeHosts()).toHaveBeenCalled());
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(screen.queryByRole("status")).not.toBeInTheDocument();
+			expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		});
 	});
 });

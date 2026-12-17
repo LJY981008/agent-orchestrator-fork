@@ -20,6 +20,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/procmem"
 	reviewcore "github.com/aoagents/agent-orchestrator/backend/internal/review"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladochrome"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladolanguage"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladosetup"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
@@ -98,6 +99,21 @@ type ladoSetupDeps struct {
 	// knowledge reads the project knowledge the standing instructions
 	// carry (issue #24); nil leaves it out.
 	knowledge ladoKnowledgeIndex
+	// keepHomePaths names the paths whose ended sessions' config homes
+	// cleanup keeps (#185); nil keeps none. Only the daemon passes
+	// ladoNativeHostKeepPaths, so tests read no real browser manifests.
+	keepHomePaths func(context.Context) []string
+}
+
+// ladoNativeHostKeepPaths reads the browsers' Claude in Chrome native host
+// manifests each time cleanup runs and names them and their targets, so the
+// config home Claude Code pointed the manifest into stays after its session
+// ends (#185). It only reads the manifests.
+func ladoNativeHostKeepPaths(cfg config.Config) func(context.Context) []string {
+	homes := ladosetup.HomesRoot(cfg.StateDir)
+	return func(context.Context) []string {
+		return ladochrome.ReferencedPaths(ladochrome.ReadNativeHosts(ladochrome.DefaultNativeHostLocations(), homes))
+	}
 }
 
 // wireLadoSetup builds LADO's local setup service over the daemon's folders
@@ -123,6 +139,7 @@ func wireLadoSetup(cfg config.Config, store *sqlite.Store, blobs *ladoblob.Store
 		Projects:           store,
 		Sessions:           store,
 		Processes:          deps.processes,
+		KeepHomePaths:      deps.keepHomePaths,
 		DevIgnoreProcesses: ignore,
 		Log:                log,
 	})
