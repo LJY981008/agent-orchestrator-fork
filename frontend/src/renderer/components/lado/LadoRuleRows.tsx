@@ -4,12 +4,16 @@
 // reach plan workers (docs/LJY-PRD/TDD.md §5.1), so their row has no switch
 // and its menu only edits them and opens the history. Any other rule has its
 // Global switch and a menu for the rest, where turning it off, archiving it
-// and deleting it stay three separate actions.
+// and deleting it stay three separate actions. A rule with an operation mode
+// (#124: unprotected, with a validator, a tool policy or a workflow gate)
+// says whether it observes or enforces and how often it would have blocked,
+// and its menu switches the mode through the desktop confirmation and opens
+// what it observed.
 import type { TFunction } from "i18next";
-import { Archive, ArchiveRestore, History, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Eye, History, MoreHorizontal, Pencil, ShieldCheck, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { LADO_CEILING_MODES, type LadoCeilingMode } from "../../../shared/lado-presence";
+import { LADO_CEILING_MODES, type LadoCeilingMode, type LadoRuleOperation } from "../../../shared/lado-presence";
 import type { MessageKey } from "../../i18n/messages";
 import { ladoIsPlanRole, type LadoRule } from "../../lib/lado";
 import { ladoErrorText } from "../../lib/lado-errors";
@@ -22,6 +26,7 @@ import {
 } from "../../lib/lado-rules";
 import { SettingsOptionMenu } from "../settings/SettingsOptionMenu";
 import { SettingsRow } from "../settings/SettingsRow";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { Switch } from "../ui/switch";
@@ -56,6 +61,30 @@ export function ladoCategoryLabel(t: TFunction, category: string): string {
 
 export function ladoCeilingModeLabel(t: TFunction, mode: LadoCeilingMode): string {
 	return t(ceilingModeKeys[mode]);
+}
+
+// The operation modes as a rule's badge names them (#124).
+const operationKeys: Record<LadoRuleOperation, MessageKey> = {
+	observe: "lado.rules.operation.observe",
+	enforce: "lado.rules.operation.enforce",
+};
+
+/** "Observing" or "Enforcing". */
+export function ladoOperationLabel(t: TFunction, mode: LadoRuleOperation): string {
+	return t(operationKeys[mode]);
+}
+
+/**
+ * How often a rule would have blocked, runs first: a run that kept an English
+ * commit on its branch adds a head for each push, so heads alone overstate it.
+ * Shown while the rule observes, and after it enforces while it has a count.
+ */
+export function ladoObservedCount(t: TFunction, rule: LadoRule): string | undefined {
+	if (!rule.operation) return undefined;
+	const runs = rule.observedRuns ?? 0;
+	const heads = rule.observedHeads ?? 0;
+	if (rule.operation !== "observe" && runs === 0 && heads === 0) return undefined;
+	return t("lado.rules.operation.observedCount", { runs, heads });
 }
 
 /** Where a rule is forced on or off, counted: "On in 1 project", "Off in 2 tasks". */
@@ -164,6 +193,10 @@ export type LadoRuleRowActions = {
 	onArchive: () => void;
 	onUnarchive: () => void;
 	onDelete: () => void;
+	/** Switches observe and enforce; the desktop app confirms it (#124). */
+	onOperationChange?: (mode: LadoRuleOperation) => void;
+	/** Opens what the rule would have blocked while it observed. */
+	onObservations?: () => void;
 };
 
 /**
@@ -190,14 +223,20 @@ export function LadoRuleRow({
 	const name = ladoRuleName(t, rule.id, rule.name);
 	const description = ladoRuleDescription(t, rule.id, rule.name);
 	const planRole = ladoIsPlanRole(rule);
+	const observed = ladoObservedCount(t, rule);
 	const meta = [
 		...(showCategory ? [ladoCategoryLabel(t, rule.category)] : []),
-		...(planRole ? [] : [ladoStrengthLabel(t, rule.strength), ...ladoOverrideSummary(t, rule)]),
+		...(planRole ? [] : [ladoStrengthLabel(t, rule.strength), ...(observed ? [observed] : []), ...ladoOverrideSummary(t, rule)]),
 	].join(" · ");
 	const detail = description && meta ? <>{description} {meta}</> : description || meta;
 	return (
 		<SettingsRow data-testid="lado-rule-row" data-rule-id={rule.id} label={name} description={withFailure(t, detail, error)}>
 			<div className="flex items-center gap-2">
+				{rule.operation ? (
+					<Badge variant="neutral" data-testid="lado-rule-operation" data-operation={rule.operation}>
+						{ladoOperationLabel(t, rule.operation)}
+					</Badge>
+				) : null}
 				{rule.archived ? null : planRole ? (
 					<span className="text-sm text-settings-muted">{t("lado.rules.planRoleAlways")}</span>
 				) : (
@@ -267,6 +306,9 @@ function LadoRuleMenu({ rule, name, busy, actions }: { rule: LadoRule; name: str
 						{t("lado.rules.edit")}
 					</DropdownMenuItem>
 					<HistoryItem onSelect={actions.onHistory} />
+					{rule.operation && actions.onOperationChange ? (
+						<OperationItems rule={rule} onChange={actions.onOperationChange} onObservations={actions.onObservations} />
+					) : null}
 					{archivable ? (
 						<DropdownMenuItem onSelect={actions.onArchive}>
 							<Archive aria-hidden="true" />
@@ -288,5 +330,35 @@ function LadoRuleMenu({ rule, name, busy, actions }: { rule: LadoRule; name: str
 				</>
 			) : null}
 		</RowMenu>
+	);
+}
+
+/** The operation mode's switch and the observations, between History and Archive. */
+function OperationItems({
+	rule,
+	onChange,
+	onObservations,
+}: {
+	rule: LadoRule;
+	onChange: (mode: LadoRuleOperation) => void;
+	onObservations?: () => void;
+}) {
+	const { t } = useTranslation();
+	const observing = rule.operation === "observe";
+	return (
+		<>
+			<DropdownMenuSeparator />
+			<DropdownMenuItem onSelect={() => onChange(observing ? "enforce" : "observe")}>
+				{observing ? <ShieldCheck aria-hidden="true" /> : <Eye aria-hidden="true" />}
+				{t(observing ? "lado.rules.operation.toEnforce" : "lado.rules.operation.toObserve")}
+			</DropdownMenuItem>
+			{onObservations ? (
+				<DropdownMenuItem onSelect={onObservations}>
+					<Eye aria-hidden="true" />
+					{t("lado.rules.observations.open")}
+				</DropdownMenuItem>
+			) : null}
+			<DropdownMenuSeparator />
+		</>
 	);
 }
