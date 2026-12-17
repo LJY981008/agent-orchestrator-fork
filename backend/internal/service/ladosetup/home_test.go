@@ -833,7 +833,16 @@ func TestClaudeHomeDeliversProjectItems(t *testing.T) {
 	execution := f.sessionHome("execution")
 	wantFile(t, filepath.Join(execution, "agents", "team", "b.md"), "agent b\n", 0o600)
 	wantMissing(t, filepath.Join(execution, "commands", "plan.md"))
-	if got := readFile(t, filepath.Join(execution, "settings.json")); got != globalSettings {
-		t.Fatalf("the unpinned execution's settings.json is\n%s\nwant the global one\n%s", got, globalSettings)
+	// A LADO worker's home drops the base's hooks and turns auto memory off
+	// (issue #187).
+	leanSettings, err := stripWorkerSettings([]byte(globalSettings))
+	if err == nil {
+		leanSettings, err = jsonWith(leanSettings, domain.LadoWorkerAutoMemorySetting, []byte("false"))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(execution, "settings.json")); got != string(leanSettings) {
+		t.Fatalf("the unpinned execution's settings.json is\n%s\nwant the global one, lean\n%s", got, leanSettings)
 	}
 }
