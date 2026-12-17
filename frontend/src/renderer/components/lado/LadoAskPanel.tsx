@@ -83,7 +83,7 @@ function LadoAskGoneItem({ ask, name, projectId }: { ask: LadoAsk; name: string;
 	return (
 		<li className="flex min-w-0 flex-col gap-1.5 rounded-(--radius-control) bg-settings-row px-2.5 py-2" data-lado-ask-gone="">
 			<LadoAskMeta ask={ask} name={name} />
-			<LadoAskQuestion text={ask.question} />
+			<LadoAskQuestion kind={ask.kind} text={ask.question} />
 			<p className="text-xs text-settings-muted">{t("lado.ask.goneNote")}</p>
 			<div>
 				<Button
@@ -126,7 +126,11 @@ export function LadoAskResolved({ closed, workerName }: { closed: readonly LadoA
 								.filter(Boolean)
 								.join(" · ")}
 						</p>
-						<p className="line-clamp-3 select-text whitespace-pre-wrap break-words text-sm text-foreground">{item.question}</p>
+						{item.kind === "needs_input" || item.kind === "chat_approval" || item.kind === "chat_input" ? (
+							<LadoAskQuestion kind={item.kind} text={item.question} />
+						) : (
+							<p className="line-clamp-3 select-text whitespace-pre-wrap break-words text-sm text-foreground">{item.question}</p>
+						)}
 						{item.answer ? (
 							<p className="select-text whitespace-pre-wrap break-words text-xs text-settings-muted">
 								<span className="font-medium">{t("lado.ask.answer")}</span> {item.answer}

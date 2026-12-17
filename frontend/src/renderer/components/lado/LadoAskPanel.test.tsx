@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { aoBridge } from "../../lib/bridge";
 import type { LadoAsk, LadoAskList } from "../../lib/lado-asks";
 import { resetWorkerListOptionsForTests } from "../../lib/worker-list-options";
 import type { WorkspaceSession } from "../../types/workspace";
@@ -255,5 +256,72 @@ describe("LadoAskPanel", () => {
 		// Only the blocking question puts its worker under Needs you.
 		expect(within(needsYou).getByText("lado-frontend")).toBeInTheDocument();
 		expect(within(needsYou).queryByText("Keep the old route?")).not.toBeInTheDocument();
+	});
+
+	// #192: a needs-input question leads with its first line, a risk badge, and folds its background.
+	it("shows a needs-input question's first line as its title, the risk badge, and the background folded", async () => {
+		const user = userEvent.setup();
+		const note = "[risk] Apply the SQL to the production database?\nOptions:\n- yes: run it now\n- no: keep it for review\nRecommendation: no\nBackground: the test run passed on the copy.\nRow ids 12, 13.";
+		renderPanel(list({ open: [ask({ question: note })] }));
+		const needsYou = await screen.findByTestId("worker-group-needs_you");
+		const question = needsYou.querySelector("[data-lado-ask-question]") as HTMLElement;
+		expect(within(question).getByText("Apply the SQL to the production database?")).toHaveAttribute("data-lado-ask-title");
+		expect(within(question).getByText("Risky")).toBeInTheDocument();
+		// The options stay open; only the background folds, and opening it shows all of it.
+		expect(within(question).getByText(/Recommendation: no/).closest("details")).toBeNull();
+		const fold = question.querySelector("[data-lado-ask-background]") as HTMLDetailsElement;
+		expect(within(fold).getByText(/the test run passed on the copy/)).toBeInTheDocument();
+		expect(within(fold).getByText(/Row ids 12, 13/)).toBeInTheDocument();
+		expect(fold).not.toHaveAttribute("open");
+		await user.click(within(question).getByText("Background"));
+		expect(fold).toHaveAttribute("open");
+	});
+
+	it("shows no risk badge for an ordinary question", async () => {
+		renderPanel(list());
+		const needsYou = await screen.findByTestId("worker-group-needs_you");
+		expect(within(needsYou).getByText("Which base branch should the part use?")).toHaveAttribute("data-lado-ask-title");
+		expect(within(needsYou).queryByText("Risky")).not.toBeInTheDocument();
+		expect(needsYou.querySelector("[data-lado-ask-background]")).toBeNull();
+	});
+
+	it("keeps a resolved chat approval's original command letter for letter, folded, and copies it", async () => {
+		const user = userEvent.setup();
+		const writeText = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
+		const original = "for f in *.md; do grep -n '_draft_' \"$f\"; done\n# then\necho **done** | tee out_1.txt";
+		renderPanel(
+			list({
+				open: [],
+				resolved: [{ sessionId: "w-ask", key: "chat:req-9", kind: "chat_approval", taskId: "t", issue: 192, question: `Find the drafts\n\n${original}`, outcome: "answered", at: recent }],
+			}),
+		);
+		await user.click(await screen.findByRole("button", { name: /Resolved/ }));
+		const resolved = screen.getByTestId("lado-ask-resolved");
+		expect(within(resolved).getByText("Find the drafts")).toHaveAttribute("data-lado-ask-title");
+		const pre = resolved.querySelector("pre") as HTMLElement;
+		expect(pre.textContent).toBe(original);
+		// The section folding open animates, so the fold's own state is what this checks.
+		const fold = pre.closest("details") as HTMLDetailsElement;
+		expect(fold).not.toHaveAttribute("open");
+		await user.click(within(resolved).getByText("Full text"));
+		expect(fold).toHaveAttribute("open");
+		// No Markdown: the characters stay as they are, never turned into emphasis or a heading.
+		expect(resolved.querySelector("em, strong, h1")).toBeNull();
+		await user.click(within(resolved).getByRole("button", { name: "Copy full text" }));
+		await waitFor(() => expect(writeText).toHaveBeenCalledWith(original));
+		writeText.mockRestore();
+	});
+
+	it("titles an ended worker's chat approval with its headline and folds the command", async () => {
+		renderPanel(
+			list({
+				workers: [worker("w-gone", "lado-api", { isTerminated: true, live: false })],
+				open: [],
+				gone: [ask({ sessionId: "w-gone", gone: true, key: "chat:req-2", kind: "chat_approval", question: "Run: npm\n\nnpm test -- --grep '*x*'" })],
+			}),
+		);
+		const gone = await screen.findByTestId("lado-ask-gone");
+		expect(within(gone).getByText("Run: npm")).toHaveAttribute("data-lado-ask-title");
+		expect(gone.querySelector("pre")?.textContent).toBe("npm test -- --grep '*x*'");
 	});
 });
