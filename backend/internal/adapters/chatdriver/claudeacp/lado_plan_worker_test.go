@@ -146,3 +146,61 @@ func TestClaudeSessionMetaGivesWorkerAutomationsRefusedTools(t *testing.T) {
 		t.Fatalf("read-only lists not used: %v", bothOptions)
 	}
 }
+
+// Issue #187: a LADO worker's session has the deferred tools it never uses
+// refused, merged with the read-only lists, a worker automation's and any
+// the meta names; a session without the mark keeps its meta.
+func TestClaudeSessionMetaTrimsLadoWorkerTools(t *testing.T) {
+	disallowedOf := func(meta map[string]any) []string {
+		t.Helper()
+		options, _ := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
+		got, _ := options["disallowedTools"].([]string)
+		return got
+	}
+	wantAll := func(what string, got []string, want ...[]string) {
+		t.Helper()
+		for _, list := range want {
+			for _, tool := range list {
+				if !slices.Contains(got, tool) {
+					t.Fatalf("%s: disallowed = %v, want %s", what, got, tool)
+				}
+			}
+		}
+		seen := map[string]bool{}
+		for _, tool := range got {
+			if seen[tool] {
+				t.Fatalf("%s: %s refused twice in %v", what, tool, got)
+			}
+			seen[tool] = true
+		}
+	}
+
+	execution := claudeSessionMeta(acpdriver.LaunchConfig{SystemPrompt: "Work.", Env: map[string]string{domain.LadoSessionEnv: "1"}})
+	wantAll("execution", disallowedOf(execution), domain.LadoWorkerTrimmedTools)
+	options, _ := execution["claudeCode"].(map[string]any)["options"].(map[string]any)
+	if _, ok := options["allowedTools"]; ok {
+		t.Fatalf("an execution worker got allowedTools %v", options["allowedTools"])
+	}
+	if slices.Contains(disallowedOf(execution), "Monitor") || slices.Contains(disallowedOf(execution), "TaskCreate") {
+		t.Fatalf("an execution worker lost a tool it uses: %v", disallowedOf(execution))
+	}
+
+	plan := claudeSessionMeta(acpdriver.LaunchConfig{Env: map[string]string{domain.LadoSessionEnv: "1", domain.LadoPlanWorkerEnv: "1"}})
+	wantAll("plan worker", disallowedOf(plan), domain.LadoPlanWorkerDisallowedTools, domain.LadoWorkerTrimmedTools)
+	if allowed, _ := plan["claudeCode"].(map[string]any)["options"].(map[string]any)["allowedTools"].([]string); !slices.Contains(allowed, "Read") {
+		t.Fatalf("a plan worker lost its allowed tools: %v", allowed)
+	}
+
+	merged := withLadoPlanWorkerTools(acpdriver.LaunchConfig{Env: map[string]string{domain.LadoSessionEnv: "1", domain.LadoWorkerAutomationEnv: "1"}},
+		map[string]any{"claudeCode": map[string]any{"options": map[string]any{"disallowedTools": []string{"mcp__*", "CronCreate"}}}})
+	got := disallowedOf(merged)
+	wantAll("merged", got, []string{"mcp__*"}, domain.LadoWorkerAutomationDisallowedTools, domain.LadoWorkerTrimmedTools)
+	if got[0] != "mcp__*" || got[1] != "CronCreate" {
+		t.Fatalf("merged disallowed = %v, want the meta's first", got)
+	}
+
+	other := claudeSessionMeta(acpdriver.LaunchConfig{SystemPrompt: "Work.", Env: map[string]string{domain.LadoSessionEnv: "0"}})
+	if got := disallowedOf(other); len(got) != 0 {
+		t.Fatalf("a session without the mark has disallowed %v", got)
+	}
+}

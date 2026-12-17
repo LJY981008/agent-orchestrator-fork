@@ -9,7 +9,9 @@ package claudeacp
 // session of a project in LADO mode (#135) carries the plan worker's mark too
 // and gets its own lists. A worker automation session (#164) keeps its
 // allowed tools as AO gives them and gets only a list of refused tools, a
-// second line behind the hook's guard.
+// second line behind the hook's guard. Every LADO worker (#187) has the
+// deferred tools it never uses refused, so their names leave its first
+// context.
 
 import (
 	"slices"
@@ -18,31 +20,47 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
 
-// withLadoPlanWorkerTools adds a plan worker's tool lists to meta; any other
-// session's meta comes back as it is.
+// withLadoPlanWorkerTools adds a plan worker's tool lists to meta, and a LADO
+// worker's (domain.LadoSessionEnv, issue #187) the deferred tools it never
+// uses as refused ones; any other session's meta comes back as it is.
 func withLadoPlanWorkerTools(cfg acpdriver.LaunchConfig, meta map[string]any) map[string]any {
 	readOnly := cfg.Env[domain.LadoPlanWorkerEnv] == "1" || cfg.Env[domain.LadoReadOnlyAutomationEnv] == "1"
-	if !readOnly && cfg.Env[domain.LadoWorkerAutomationEnv] != "1" {
+	workerAutomation := cfg.Env[domain.LadoWorkerAutomationEnv] == "1"
+	ladoWorker := cfg.Env[domain.LadoSessionEnv] == "1"
+	if !readOnly && !workerAutomation && !ladoWorker {
 		return meta
 	}
 	meta, options := ladoClaudeCodeOptions(meta)
-	if !readOnly {
+	var disallowed []string
+	if readOnly {
+		var allowed []string
+		allowed, disallowed = ladoPlanWorkerToolLists(cfg)
+		options["allowedTools"] = allowed
+	} else {
 		// Issue #164: a worker automation keeps AO's allowed tools and gets
-		// its refused tools on top of any the meta already names.
-		disallowed, _ := options["disallowedTools"].([]string)
-		disallowed = append([]string(nil), disallowed...)
-		for _, tool := range domain.LadoWorkerAutomationDisallowedTools {
-			if !slices.Contains(disallowed, tool) {
-				disallowed = append(disallowed, tool)
-			}
+		// its refused tools on top of any the meta already names. A LADO
+		// worker does the same with its trimmed tools.
+		existing, _ := options["disallowedTools"].([]string)
+		disallowed = append([]string(nil), existing...)
+		if workerAutomation {
+			disallowed = withTools(disallowed, domain.LadoWorkerAutomationDisallowedTools)
 		}
-		options["disallowedTools"] = disallowed
-		return meta
 	}
-	allowed, disallowed := ladoPlanWorkerToolLists(cfg)
-	options["allowedTools"] = allowed
+	if ladoWorker {
+		disallowed = withTools(disallowed, domain.LadoWorkerTrimmedTools)
+	}
 	options["disallowedTools"] = disallowed
 	return meta
+}
+
+// withTools adds each of tools that list lacks, in order.
+func withTools(list, tools []string) []string {
+	for _, tool := range tools {
+		if !slices.Contains(list, tool) {
+			list = append(list, tool)
+		}
+	}
+	return list
 }
 
 // ladoClaudeCodeOptions returns meta, made when it is nil, and its

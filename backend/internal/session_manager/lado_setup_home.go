@@ -78,6 +78,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	}
 	m.applyLadoLaunchEnv(ctx, rec, domain.HarnessClaudeCode, env)
 	m.applyLadoWorkerEnv(ctx, rec, env) // issue #44: base branch push guard
+	applyLadoWorkerContextEnv(env, rec) // issue #187: a LADO worker's first context
 	if m.ladoSetupHome == nil {
 		return nil
 	}
