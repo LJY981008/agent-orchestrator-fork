@@ -380,6 +380,14 @@ func (d *Detector) emit(b *detectBlock) []Incident {
 	}}
 }
 
+// Fingerprint is detectFingerprint for other LADO watchers: self-watch
+// (issue #170) keys its incidents the same way.
+func Fingerprint(service, kind, key string) string { return detectFingerprint(service, kind, key) }
+
+// Normalize is detectNormalize for other LADO watchers: it drops times,
+// UUIDs, hex and long ids, and numbers, and folds whitespace.
+func Normalize(s string) string { return detectNormalize(s) }
+
 // detectFingerprint is sha256(service, kind, key) in hex. The parts are
 // joined with a newline, which none of them holds.
 func detectFingerprint(service, kind, key string) string {

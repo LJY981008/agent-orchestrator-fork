@@ -200,6 +200,12 @@ func TestDetectJSONLines(t *testing.T) {
 	}
 }
 
+func TestExportedFingerprintAndNormalize(t *testing.T) {
+	if Fingerprint("svc", "kind", "key") != detectFingerprint("svc", "kind", "key") || Normalize("id 4711 at 2026-11-10T09:00:00Z") != detectNormalize("id 4711 at 2026-11-10T09:00:00Z") {
+		t.Fatal("the exported wrappers differ from the detector's own functions")
+	}
+}
+
 func TestDetectFingerprintIsPerService(t *testing.T) {
 	// Two replicas of one service, on two hosts: the ids, times, thread
 	// names, addresses and line numbers differ, the error does not.
