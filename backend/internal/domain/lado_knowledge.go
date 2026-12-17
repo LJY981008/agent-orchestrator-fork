@@ -404,11 +404,25 @@ func ladoKnowledgeHeading(k LadoKnowledgeKind) string {
 // ladoKnowledgeLine is "- [[slug]] — title (rev N)". A title from a file
 // edited outside LADO is put on one line and cut.
 func ladoKnowledgeLine(e LadoKnowledgeEntry) string {
+	return ladoKnowledgeTitledLine(e, LadoKnowledgeTitleMaxRunes)
+}
+
+// ladoKnowledgeTitledLine is an index line whose title is cut at titleRunes
+// runes, with "…" where it was cut. A titleRunes of 0 leaves the title out:
+// "- [[slug]] (rev N)".
+func ladoKnowledgeTitledLine(e LadoKnowledgeEntry, titleRunes int) string {
+	rev := " (rev " + strconv.Itoa(e.Revision) + ")"
+	if titleRunes <= 0 {
+		return "- [[" + e.Slug + "]]" + rev
+	}
 	title := ladoKnowledgeOneLine(e.Title)
 	if title == "" {
 		title = e.Slug
 	}
-	return "- [[" + e.Slug + "]] — " + title + " (rev " + strconv.Itoa(e.Revision) + ")"
+	if r := []rune(title); len(r) > titleRunes {
+		title = string(r[:titleRunes]) + "…"
+	}
+	return "- [[" + e.Slug + "]] — " + title + rev
 }
 
 // ladoKnowledgePromptRank orders notes for a cut index: checked convention
@@ -426,25 +440,81 @@ func ladoKnowledgePromptRank(e LadoKnowledgeEntry) int {
 	return rank
 }
 
-// ladoKnowledgePromptLine is an index line with its stale mark.
-func ladoKnowledgePromptLine(e LadoKnowledgeEntry) string {
-	line := ladoKnowledgeLine(e)
+// ladoKnowledgePromptLine is an index line with its stale mark, its title
+// cut at titleRunes (0 leaves it out).
+func ladoKnowledgePromptLine(e LadoKnowledgeEntry, titleRunes int) string {
+	line := ladoKnowledgeTitledLine(e, titleRunes)
 	if e.State == LadoKnowledgeStale {
 		line += LadoKnowledgeStaleMark
 	}
 	return line + "\n"
 }
 
-// RenderLadoKnowledgePromptIndex renders the index a session's standing
+// Title caps the prompt index tries before it leaves titles out.
+const (
+	ladoKnowledgePromptTitleMinRunes = 24
+	ladoKnowledgePromptTitleMaxRunes = LadoKnowledgeTitleMaxRunes - 1
+)
+
+// LadoKnowledgePromptIndex is the index a session's standing instructions
+// carry and how it was fitted into LadoKnowledgePromptIndexMaxBytes.
+type LadoKnowledgePromptIndex struct {
+	// Text is the index.
+	Text string
+	// TitleRunes is the cap every title was cut at: LadoKnowledgeTitleMaxRunes
+	// when titles are whole, 0 when they were left out.
+	TitleRunes int
+	// Shortened says titles were cut or left out to fit the index. Only the
+	// index's last line says so; the API and the app do not show it.
+	Shortened bool
+	// Dropped are the slugs of the notes left out of the index, highest
+	// priority first. Only these make an index truncated.
+	Dropped []string
+}
+
+// Truncated reports whether notes were left out.
+func (x LadoKnowledgePromptIndex) Truncated() bool { return len(x.Dropped) > 0 }
+
+// LadoKnowledgePromptIndexOf renders the index a session's standing
 // instructions carry: notes grouped by kind, one line each, stale ones
-// marked LadoKnowledgeStaleMark. When all of them do not fit in
-// LadoKnowledgePromptIndexMaxBytes it takes notes by priority
-// (ladoKnowledgePromptRank, then the latest update, then slug) until the next
-// one does not fit, renders those the same way, says how many notes it left
-// out, and reports that it did.
-func RenderLadoKnowledgePromptIndex(entries []LadoKnowledgeEntry) (string, bool) {
-	// Keep room for the truncation line.
+// marked LadoKnowledgeStaleMark. When all of them do not fit it shortens the
+// index in steps and says so on its last line:
+//
+//  1. It cuts every title at the same cap, the largest from
+//     ladoKnowledgePromptTitleMinRunes to ladoKnowledgePromptTitleMaxRunes
+//     that fits, so short titles stay whole.
+//  2. It leaves every title out: "- [[slug]] (rev N)".
+//  3. It takes notes without titles by priority (ladoKnowledgePromptRank,
+//     then the latest update, then slug) until the next one does not fit and
+//     says how many it left out.
+//
+// When everything fits the index is what it was before these steps existed.
+func LadoKnowledgePromptIndexOf(entries []LadoKnowledgeEntry) LadoKnowledgePromptIndex {
+	// Keep room for the last line.
 	budget := LadoKnowledgePromptIndexMaxBytes - 256
+	if text := renderLadoKnowledgePromptGroups(entries, LadoKnowledgeTitleMaxRunes); len(text) <= budget {
+		return LadoKnowledgePromptIndex{Text: text, TitleRunes: LadoKnowledgeTitleMaxRunes}
+	}
+	if text := renderLadoKnowledgePromptGroups(entries, ladoKnowledgePromptTitleMinRunes); len(text) <= budget {
+		lo, hi := ladoKnowledgePromptTitleMinRunes, ladoKnowledgePromptTitleMaxRunes
+		for lo < hi {
+			mid := (lo + hi + 1) / 2
+			if len(renderLadoKnowledgePromptGroups(entries, mid)) <= budget {
+				lo = mid
+			} else {
+				hi = mid - 1
+			}
+		}
+		text := renderLadoKnowledgePromptGroups(entries, lo)
+		text += fmt.Sprintf("\n- … 목차가 %d KiB 를 넘어 제목을 %d자로 줄였다 — 전체 제목은 폴더의 index.md 에서 본다.\n",
+			LadoKnowledgePromptIndexMaxBytes>>10, lo)
+		return LadoKnowledgePromptIndex{Text: text, TitleRunes: lo, Shortened: true}
+	}
+	if text := renderLadoKnowledgePromptGroups(entries, 0); len(text) <= budget {
+		text += fmt.Sprintf("\n- … 목차가 %d KiB 를 넘어 제목을 뺐다 — 전체 제목은 폴더의 index.md 에서 본다.\n",
+			LadoKnowledgePromptIndexMaxBytes>>10)
+		return LadoKnowledgePromptIndex{Text: text, Shortened: true}
+	}
 	ordered := slices.Clone(entries)
 	slices.SortStableFunc(ordered, func(a, b LadoKnowledgeEntry) int {
 		if d := ladoKnowledgePromptRank(a) - ladoKnowledgePromptRank(b); d != 0 {
@@ -457,9 +527,9 @@ func RenderLadoKnowledgePromptIndex(entries []LadoKnowledgeEntry) (string, bool)
 	})
 	headed := map[string]bool{}
 	size := 0
-	var chosen []LadoKnowledgeEntry
+	chosen := 0
 	for _, e := range ordered {
-		add := len(ladoKnowledgePromptLine(e))
+		add := len(ladoKnowledgePromptLine(e, 0))
 		heading := ladoKnowledgeHeading(e.Kind)
 		if !headed[heading] {
 			add += len("### " + heading + "\n")
@@ -473,24 +543,39 @@ func RenderLadoKnowledgePromptIndex(entries []LadoKnowledgeEntry) (string, bool)
 		}
 		headed[heading] = true
 		size += add
-		chosen = append(chosen, e)
+		chosen++
 	}
+	out := LadoKnowledgePromptIndex{Shortened: true}
+	for _, e := range ordered[chosen:] {
+		out.Dropped = append(out.Dropped, e.Slug)
+	}
+	out.Text = renderLadoKnowledgePromptGroups(ordered[:chosen], 0) +
+		fmt.Sprintf("\n- … 목차가 %d KiB 를 넘어 노트 %d개를 뺐다. 빠진 노트는 주로 확인 필요이거나 오래된 노트다. 폴더의 index.md 와 notes/ 에서 전체를 본다.\n",
+			LadoKnowledgePromptIndexMaxBytes>>10, len(out.Dropped))
+	return out
+}
+
+// renderLadoKnowledgePromptGroups draws notes grouped by kind, their titles
+// cut at titleRunes (0 leaves them out).
+func renderLadoKnowledgePromptGroups(entries []LadoKnowledgeEntry, titleRunes int) string {
 	var b strings.Builder
-	for _, g := range ladoKnowledgeGroups(chosen) {
+	for _, g := range ladoKnowledgeGroups(entries) {
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
 		b.WriteString("### " + ladoKnowledgeHeading(g[0].Kind) + "\n")
 		for _, e := range g {
-			b.WriteString(ladoKnowledgePromptLine(e))
+			b.WriteString(ladoKnowledgePromptLine(e, titleRunes))
 		}
 	}
-	left := len(entries) - len(chosen)
-	if left > 0 {
-		fmt.Fprintf(&b, "\n- … 목차가 %d KiB 를 넘어 노트 %d개를 뺐다. 빠진 노트는 주로 확인 필요이거나 오래된 노트다. 폴더의 index.md 와 notes/ 에서 전체를 본다.\n",
-			LadoKnowledgePromptIndexMaxBytes>>10, left)
-	}
-	return b.String(), left > 0
+	return b.String()
+}
+
+// RenderLadoKnowledgePromptIndex renders the prompt index
+// (LadoKnowledgePromptIndexOf) and reports whether notes were left out of it.
+func RenderLadoKnowledgePromptIndex(entries []LadoKnowledgeEntry) (string, bool) {
+	x := LadoKnowledgePromptIndexOf(entries)
+	return x.Text, x.Truncated()
 }
 
 // LadoKnowledgeDiskIndexPreamble heads the index.md LADO keeps in the folder.
