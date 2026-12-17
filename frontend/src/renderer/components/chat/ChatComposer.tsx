@@ -92,26 +92,7 @@ import {
 } from "./ComposerEditor";
 import { browserOffNotice, rankBrowserMentions, type BrowserMentionState } from "./browserMention";
 import { chatUnavailableCommandNotice } from "./chatCommands";
-
-/** LADO fork (#50): what an orchestrator's `/clear` did with the project memo. */
-export type ClearMemoOutcome = { status: "saved" } | { status: "failed"; reason: string };
-
-/**
- * Reads the memo outcome from a `/clear` response. Only saved and failed are
- * worth a line: skipped (a worker, or nothing to hand off) and a daemon that
- * does not write memos answer as before.
- */
-export function clearMemoOutcome(result: unknown): ClearMemoOutcome | null {
-	if (typeof result !== "object" || result === null) return null;
-	const memo = (result as { memo?: { status?: unknown; code?: unknown; message?: unknown } | null }).memo;
-	if (!memo) return null;
-	if (memo.status === "saved") return { status: "saved" };
-	if (memo.status !== "failed") return null;
-	const reason = typeof memo.message === "string" && memo.message.trim()
-		? memo.message.trim().replace(/[.。]+$/u, "")
-		: typeof memo.code === "string" ? memo.code : "";
-	return { status: "failed", reason };
-}
+import type { ClearMemoOutcome } from "./useContextClearAction";
 
 /** LADO fork (#40): the chip a row that names its own kind inserts (an `@browser` mention). */
 function rowToken(row: Suggestion | undefined): ComposerRowToken | undefined {
@@ -411,6 +392,9 @@ export const ChatComposer = memo(function ChatComposer({
 	compactBlocked,
 	onClear,
 	clearing,
+	clearMemo = null,
+	clearError = null,
+	onClearNoticeReset,
 	clearWritesMemo = false,
 	onOpenProjectMemo,
 	browserMention,
@@ -621,10 +605,20 @@ export const ChatComposer = memo(function ChatComposer({
 	compactUnavailable?: string;
 	/** A running turn must be stopped before its history can be compacted. */
 	compactBlocked?: boolean;
-	/** Run AO's built-in `/clear`: a fresh agent context, with the timeline kept. */
+	/**
+	 * Run AO's built-in `/clear`: a fresh agent context, with the timeline kept.
+	 * LADO fork (#186): the shared clear action resolves false when the clear
+	 * was refused; its reason comes back as clearError.
+	 */
 	onClear?: () => void | Promise<unknown>;
 	/** A `/clear` is already replacing the agent's context. */
 	clearing?: boolean;
+	/** LADO fork (#50, #186): what the last clear, typed or pressed, did with the project memo. */
+	clearMemo?: ClearMemoOutcome | null;
+	/** LADO fork (#186): why the last clear, typed or pressed, failed. */
+	clearError?: string | null;
+	/** LADO fork (#186): forgets the last clear's outcome when a new message starts. */
+	onClearNoticeReset?: () => void;
 	/**
 	 * LADO fork (#50): this is an orchestrator, whose `/clear` first has it write
 	 * the project memo. That takes up to a couple of minutes, so it is shown.
@@ -728,8 +722,6 @@ export const ChatComposer = memo(function ChatComposer({
 	const [steerOutcomeNotice, setSteerOutcomeNotice] = useState<string | null>(null);
 	/** Guidance instead of a send or a chip: a terminal-only command, Chrome off. */
 	const [composerNotice, setComposerNotice] = useState<string | null>(null);
-	/** What the last `/clear` did with the project memo, until the next submit. */
-	const [clearMemo, setClearMemo] = useState<ClearMemoOutcome | null>(null);
 	const [deliveryRecoveryNotice, setDeliveryRecoveryNotice] = useState<string | null>(null);
 	const [deliveryUncertain, setDeliveryUncertain] = useState(
 		() =>
@@ -982,7 +974,6 @@ export const ChatComposer = memo(function ChatComposer({
 		setSendError(null);
 		setSteerOutcomeNotice(null);
 		setComposerNotice(null);
-		setClearMemo(null);
 		setTextDraftPersistenceError(null);
 		setDeliveryRecoveryNotice(restoredDeliveryNotice(
 			currentDraft?.composer.delivery,
@@ -2205,7 +2196,7 @@ export const ChatComposer = memo(function ChatComposer({
 		setSteerOutcomeNotice(null);
 		setArtifactReadError(null);
 		setComposerNotice(null);
-		setClearMemo(null);
+		onClearNoticeReset?.();
 
 		if (!recoveringDelivery && !savingQueuedEdit && body === "/compact" && onCompact) {
 			if (fileReferences.length) { setSendError({ message: "chat.draft.fileReferencesCompactUnsupported", code: "FILE_REFERENCES_UNSUPPORTED" }); return; }
@@ -2252,10 +2243,10 @@ export const ChatComposer = memo(function ChatComposer({
 					setSendError({ message: "The agent's context is already being cleared.", code: "SEND_REJECTED" });
 					return;
 				}
+				// LADO fork (#186): the shared action keeps the memo outcome, and a
+				// refusal's reason, for the notices below; a refused clear keeps the draft.
 				const cleared = await onClear();
-				// The context is cleared either way; a memo that could not be saved
-				// is a caveat to show, not a failed /clear.
-				setClearMemo(clearMemoOutcome(cleared));
+				if (cleared === false) return;
 				clearAcceptedDraft(composerRevision.current, mutationToken);
 				mutationFinished = true;
 				submitAccepted.current = true;
@@ -3388,6 +3379,11 @@ export const ChatComposer = memo(function ChatComposer({
 				{clearing && clearWritesMemo ? (
 					<p role="status" data-testid="clear-memo-pending" className="px-1.5 text-xs leading-snug text-muted-foreground">
 						Writing the project memo before clearing. This can take a minute or two.
+					</p>
+				) : null}
+				{clearError ? (
+					<p role="alert" data-testid="clear-error" className="px-1.5 text-xs leading-snug text-error">
+						{clearError}
 					</p>
 				) : null}
 				{clearMemo?.status === "failed" ? (

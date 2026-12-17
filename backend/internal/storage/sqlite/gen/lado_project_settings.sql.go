@@ -31,7 +31,8 @@ func (q *Queries) GetLadoProjectChecks(ctx context.Context, projectID string) (G
 
 const getLadoProjectSettings = `-- name: GetLadoProjectSettings :one
 SELECT project_id, lado_mode, updated_at, max_concurrent, check_commands, check_timeout_minutes,
-    overlap_wait, overlap_ignore_json, review_start
+    overlap_wait, overlap_ignore_json, review_start, orchestrator_auto_clear,
+    orchestrator_auto_clear_idle_minutes, orchestrator_auto_clear_context_tokens
 FROM lado_project_settings
 WHERE project_id = ?
 `
@@ -49,6 +50,9 @@ func (q *Queries) GetLadoProjectSettings(ctx context.Context, projectID string) 
 		&i.OverlapWait,
 		&i.OverlapIgnoreJson,
 		&i.ReviewStart,
+		&i.OrchestratorAutoClear,
+		&i.OrchestratorAutoClearIdleMinutes,
+		&i.OrchestratorAutoClearContextTokens,
 	)
 	return i, err
 }
@@ -88,6 +92,39 @@ type UpsertLadoProjectCheckTimeoutParams struct {
 // overlap_wait 0 (#101).
 func (q *Queries) UpsertLadoProjectCheckTimeout(ctx context.Context, arg UpsertLadoProjectCheckTimeoutParams) error {
 	_, err := q.db.ExecContext(ctx, upsertLadoProjectCheckTimeout, arg.ProjectID, arg.CheckTimeoutMinutes, arg.UpdatedAt)
+	return err
+}
+
+const upsertLadoProjectOrchestratorAutoClear = `-- name: UpsertLadoProjectOrchestratorAutoClear :exec
+INSERT INTO lado_project_settings (project_id, lado_mode, overlap_wait, orchestrator_auto_clear,
+    orchestrator_auto_clear_idle_minutes, orchestrator_auto_clear_context_tokens, updated_at)
+VALUES (?, 0, 0, ?, ?, ?, ?)
+ON CONFLICT (project_id) DO UPDATE SET
+    orchestrator_auto_clear = excluded.orchestrator_auto_clear,
+    orchestrator_auto_clear_idle_minutes = excluded.orchestrator_auto_clear_idle_minutes,
+    orchestrator_auto_clear_context_tokens = excluded.orchestrator_auto_clear_context_tokens,
+    updated_at = excluded.updated_at
+`
+
+type UpsertLadoProjectOrchestratorAutoClearParams struct {
+	ProjectID                          string
+	OrchestratorAutoClear              int64
+	OrchestratorAutoClearIdleMinutes   int64
+	OrchestratorAutoClearContextTokens int64
+	UpdatedAt                          time.Time
+}
+
+// When the orchestrator chat clears itself before a human message (#186). A
+// project without a settings row gets one with LADO mode off and
+// overlap_wait 0 (#101).
+func (q *Queries) UpsertLadoProjectOrchestratorAutoClear(ctx context.Context, arg UpsertLadoProjectOrchestratorAutoClearParams) error {
+	_, err := q.db.ExecContext(ctx, upsertLadoProjectOrchestratorAutoClear,
+		arg.ProjectID,
+		arg.OrchestratorAutoClear,
+		arg.OrchestratorAutoClearIdleMinutes,
+		arg.OrchestratorAutoClearContextTokens,
+		arg.UpdatedAt,
+	)
 	return err
 }
 
@@ -144,7 +181,8 @@ ON CONFLICT (project_id) DO UPDATE SET
     lado_mode = excluded.lado_mode,
     updated_at = excluded.updated_at
 RETURNING project_id, lado_mode, updated_at, max_concurrent, check_commands, check_timeout_minutes,
-    overlap_wait, overlap_ignore_json, review_start
+    overlap_wait, overlap_ignore_json, review_start, orchestrator_auto_clear,
+    orchestrator_auto_clear_idle_minutes, orchestrator_auto_clear_context_tokens
 `
 
 type UpsertLadoProjectSettingsParams struct {
@@ -168,6 +206,9 @@ func (q *Queries) UpsertLadoProjectSettings(ctx context.Context, arg UpsertLadoP
 		&i.OverlapWait,
 		&i.OverlapIgnoreJson,
 		&i.ReviewStart,
+		&i.OrchestratorAutoClear,
+		&i.OrchestratorAutoClearIdleMinutes,
+		&i.OrchestratorAutoClearContextTokens,
 	)
 	return i, err
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
+	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladochrome"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoconnect"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladogate"
@@ -35,6 +36,19 @@ var _ ladonotify.Webhook = (*webhook.Dispatcher)(nil)
 type ladoGateTarget interface {
 	SetWorkGate(ports.WorkGate)
 }
+
+// ladoAutoClearTarget is the chat service: the orchestrator auto clear reads
+// the project settings (#186). It is asserted, not required, so gate-only
+// fakes keep working.
+type ladoAutoClearTarget interface {
+	SetOrchestratorAutoClearSettings(chatsvc.OrchestratorAutoClearSettings)
+}
+
+// The real chat service takes the reader; the store is one.
+var (
+	_ ladoAutoClearTarget                   = (*chatsvc.Service)(nil)
+	_ chatsvc.OrchestratorAutoClearSettings = (*sqlite.Store)(nil)
+)
 
 // ladoSessionTarget is the session manager: it also builds orchestrators'
 // standing instructions.
@@ -80,6 +94,9 @@ func wireLadoGate(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGate
 	gate.SetHumanInput(store)
 	sessions.SetWorkGate(gate)
 	chat.SetWorkGate(gate)
+	if target, ok := chat.(ladoAutoClearTarget); ok {
+		target.SetOrchestratorAutoClearSettings(store)
+	}
 	sessions.SetLadoPrompt(ladotask.PromptSource{Settings: store, Sessions: store, Policies: store, Rules: store, Knowledge: knowledge, DBChanges: store, Log: log, Automations: gate}.Standing)
 	return ladoproject.New(ladoproject.Deps{Store: store, Projects: store}), gate
 }

@@ -111,6 +111,50 @@ func TestLadoAPI_PutProjectReviewStart(t *testing.T) {
 	}
 }
 
+// #186: the orchestrator auto clear goes to the service alone and comes
+// back; a partial object and the service's range refusal are 400s.
+func TestLadoAPI_PutProjectOrchestratorAutoClear(t *testing.T) {
+	value := domain.LadoOrchestratorAutoClear{Enabled: false, IdleMinutes: 30, ContextTokens: 150000}
+	svc := &fakeLadoProjectService{settings: domain.LadoProjectSettings{ProjectID: "mer", OrchestratorAutoClear: value}}
+	srv := newLadoTestServer(t, httpd.APIDeps{LadoProjects: svc})
+
+	body, status, _ := doRequest(t, srv, "PUT", "/api/v1/lado/projects/mer/settings", `{"orchestratorAutoClear":{"enabled":false,"idleMinutes":30,"contextTokens":150000}}`)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body %s", status, body)
+	}
+	if got := decodeLadoSettings(t, body); got.OrchestratorAutoClear != (controllers.LadoOrchestratorAutoClearBody{Enabled: false, IdleMinutes: 30, ContextTokens: 150000}) {
+		t.Fatalf("response = %+v", got)
+	}
+	if svc.gotUpdate.OrchestratorAutoClear == nil || *svc.gotUpdate.OrchestratorAutoClear != value || svc.gotUpdate.LadoMode != nil || svc.gotUpdate.ReviewStart != nil {
+		t.Fatalf("service got %+v, want orchestratorAutoClear %+v alone", svc.gotUpdate, value)
+	}
+	doRequest(t, srv, "PUT", "/api/v1/lado/projects/mer/settings", `{"ladoMode":true}`)
+	if svc.gotUpdate.OrchestratorAutoClear != nil {
+		t.Fatalf("an update without orchestratorAutoClear sent %+v", *svc.gotUpdate.OrchestratorAutoClear)
+	}
+
+	updates := svc.updates
+	for _, partial := range []string{
+		`{"orchestratorAutoClear":{"enabled":true}}`,
+		`{"orchestratorAutoClear":{"enabled":true,"idleMinutes":60}}`,
+		`{"orchestratorAutoClear":{"enabled":true,"idleMinutes":60,"contextTokens":null}}`,
+	} {
+		body, status, _ := doRequest(t, srv, "PUT", "/api/v1/lado/projects/mer/settings", partial)
+		if status != http.StatusBadRequest || ladoErrorCode(t, body) != "LADO_ORCHESTRATOR_AUTO_CLEAR_INVALID" {
+			t.Fatalf("%s: status = %d, body %s", partial, status, body)
+		}
+	}
+	if svc.updates != updates {
+		t.Fatalf("a partial object reached the service: %d calls, want %d", svc.updates, updates)
+	}
+
+	svc.err = apierr.Invalid("LADO_ORCHESTRATOR_AUTO_CLEAR_INVALID", "orchestratorAutoClear needs idleMinutes 5 to 1440", nil)
+	body, status, _ = doRequest(t, srv, "PUT", "/api/v1/lado/projects/mer/settings", `{"orchestratorAutoClear":{"enabled":true,"idleMinutes":4,"contextTokens":80000}}`)
+	if status != http.StatusBadRequest || ladoErrorCode(t, body) != "LADO_ORCHESTRATOR_AUTO_CLEAR_INVALID" {
+		t.Fatalf("out of range: status = %d, body %s", status, body)
+	}
+}
+
 func TestLadoAPI_PutLeavesAMissingLadoModeToTheService(t *testing.T) {
 	svc := &fakeLadoProjectService{}
 	srv := newLadoTestServer(t, httpd.APIDeps{LadoProjects: svc})

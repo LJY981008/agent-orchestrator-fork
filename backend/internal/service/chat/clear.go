@@ -45,27 +45,65 @@ func clearContextProviderItemID(id domain.SessionID, branchID string) string {
 // runs detached from the request, holds new work queued, and never stops the
 // clear: its outcome is reported in the result's Memo.
 func (s *Service) ClearContext(ctx context.Context, id domain.SessionID) (ClearContextResult, error) {
-	_, release, err := s.workingController(ctx, id)
-	if err != nil {
-		return ClearContextResult{}, err
+	return s.clearContext(ctx, id, clearOptions{trigger: clearTriggerUser})
+}
+
+// clearTrigger says who asked for a clear. The boundary row records an
+// automatic one so the timeline can say so (#186).
+type clearTrigger string
+
+const (
+	clearTriggerUser clearTrigger = "user"
+	clearTriggerAuto clearTrigger = "auto"
+)
+
+// clearOptions shapes one clear. The zero value is the manual /clear.
+type clearOptions struct {
+	trigger clearTrigger
+	// abortOnMemoFailure keeps the conversation when the memo was not saved:
+	// the hold is lifted and the held messages go out on the source. The
+	// automatic clear uses it so context is never lost without a memo.
+	abortOnMemoFailure bool
+	// held is the controller the caller already holds: the session's gate is
+	// locked, an operation lease is taken and the memo hold is up. clearContext
+	// takes none of them again and leaves the gate and lease to the caller; the
+	// hold is lifted or handed over here.
+	held *Controller
+}
+
+func (s *Service) clearContext(ctx context.Context, id domain.SessionID, opts clearOptions) (ClearContextResult, error) {
+	var source *Controller
+	held := false
+	if opts.held != nil {
+		source = opts.held
+		held = true
+	} else {
+		_, release, err := s.workingController(ctx, id)
+		if err != nil {
+			return ClearContextResult{}, err
+		}
+		defer release()
+		gate := s.controllerGate(domain.SessionConversationOwner(id))
+		if err := gate.lock(ctx); err != nil {
+			return ClearContextResult{}, err
+		}
+		defer gate.unlock()
+		if _, err := s.requireChatSession(ctx, id); err != nil {
+			return ClearContextResult{}, err
+		}
+		if source, err = s.Controller(id); err != nil {
+			return ClearContextResult{}, err
+		}
 	}
-	defer release()
-	gate := s.controllerGate(domain.SessionConversationOwner(id))
-	if err := gate.lock(ctx); err != nil {
-		return ClearContextResult{}, err
-	}
-	defer gate.unlock()
-	if _, err := s.requireChatSession(ctx, id); err != nil {
-		return ClearContextResult{}, err
-	}
-	source, err := s.Controller(id)
-	if err != nil {
-		return ClearContextResult{}, err
-	}
+	defer func() {
+		if held {
+			source.releaseMemoHold()
+		}
+	}()
 	memo := projectmemo.SkippedOutcome()
 	memoStep := clearMemoStep{}
-	held := false
-	if projectID, ok := s.clearMemoProject(source); ok {
+	projectID, memoProject := s.clearMemoProject(source)
+	if memoProject && !held {
 		before, err := s.store.ConversationForSession(ctx, id)
 		if err != nil {
 			return ClearContextResult{}, errors.Errorf("load conversation before clear: %w", err)
@@ -75,19 +113,26 @@ func (s *Service) ClearContext(ctx context.Context, id domain.SessionID) (ClearC
 				return ClearContextResult{}, err
 			}
 			held = true
-			defer func() {
-				if held {
-					source.releaseMemoHold()
-				}
-			}()
-			// From here the clear finishes or recovers on its own: the memo
-			// step can outlast the caller, and work is already being held.
-			ctx = context.WithoutCancel(ctx)
+		}
+	}
+	if held {
+		// From here the clear finishes or recovers on its own: the memo
+		// step can outlast the caller, and work is already being held.
+		ctx = context.WithoutCancel(ctx)
+		if memoProject {
 			memoStep = s.writeClearMemo(ctx, source, projectID)
 			memo = memoStep.outcome
-			if memo.Status == projectmemo.ClearFailed {
-				s.recordClearMemoFailure(ctx, source, memo)
-			}
+		} else {
+			memo = projectmemo.FailedOutcome(ClearMemoCodeSendFailed, "AO has no project memo for this session.")
+		}
+		if opts.abortOnMemoFailure && memo.Status != projectmemo.ClearSaved {
+			// The deferred release lifts the hold: the source sends the held
+			// messages itself, after an abandoned memo turn if one remains.
+			s.recordAutoClearSkipped(ctx, source, memo, memoStep.abandonedTurnID != "")
+			return ClearContextResult{ActiveBranchID: source.conversation.ActiveBranchID, ClearedAt: s.now(), Memo: memo}, nil
+		}
+		if memo.Status == projectmemo.ClearFailed {
+			s.recordClearMemoFailure(ctx, source, memo)
 		}
 	}
 	sourceBranchID := source.conversation.ActiveBranchID
@@ -220,7 +265,7 @@ func (s *Service) ClearContext(ctx context.Context, id domain.SessionID) (ClearC
 	}
 	// The boundary row is a courtesy for the reader. The agent has already
 	// forgotten, so a failed write must not undo the clear.
-	if err := s.recordClearBoundary(operationCtx, id, source.conversation.ID, branchID, now); err != nil {
+	if err := s.recordClearBoundary(operationCtx, id, source.conversation.ID, branchID, now, opts.trigger); err != nil {
 		s.log.Warn("chat clear: record context boundary", "session", id, "branch", branchID, "error", err)
 	}
 	conversation := source.conversation
@@ -247,11 +292,18 @@ func (s *Service) recordClearBoundary(
 	id domain.SessionID,
 	conversationID, branchID string,
 	now time.Time,
+	trigger clearTrigger,
 ) error {
-	detail, err := json.Marshal(map[string]string{
+	fields := map[string]string{
 		"event":  "context.reset",
 		"reason": ContextResetUserClearReason,
-	})
+	}
+	// The reason stays user_clear: the renderer's divider, the /clear fold and
+	// tests key on it. Only an automatic clear adds its trigger (#186).
+	if trigger == clearTriggerAuto {
+		fields["trigger"] = string(clearTriggerAuto)
+	}
+	detail, err := json.Marshal(fields)
 	if err != nil {
 		return errors.Errorf("encode clear boundary: %w", err)
 	}

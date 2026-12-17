@@ -52,6 +52,11 @@ const (
 // failed memo step.
 const ClearMemoFailedEvent = "project_memo.failed"
 
+// AutoClearSkippedEvent is the detail event of the timeline row that records
+// an automatic clear that did not happen because the memo was not saved
+// (#186). The manual /clear keeps ClearMemoFailedEvent.
+const AutoClearSkippedEvent = "project_memo.auto_clear_skipped"
+
 var projectMemoBlock = regexp.MustCompile(`(?s)<ao-project-memo>(.*?)</ao-project-memo>`)
 
 // clearMemoStep is what the memo step leaves for the clear that follows.
@@ -173,6 +178,34 @@ func (s *Service) recordClearMemoFailure(ctx context.Context, source *Controller
 		ProviderItemID: "ao-project-memo:" + string(source.sessionID) + ":" + s.newID(),
 	}, s.now()); err != nil {
 		s.log.Warn("chat clear: record memo failure", "session", source.sessionID, "error", err)
+	}
+}
+
+// recordAutoClearSkipped leaves a system row when an automatic clear kept the
+// conversation because the memo step failed. waiting says the memo turn did
+// not stop after the interrupt, so the held message runs after it.
+func (s *Service) recordAutoClearSkipped(ctx context.Context, source *Controller, outcome projectmemo.ClearOutcome, waiting bool) {
+	message := outcome.Message
+	if waiting {
+		message = strings.TrimSpace(message + " (the memo turn did not stop; the message waits for it)")
+	}
+	detail, err := json.Marshal(map[string]string{
+		"event": AutoClearSkippedEvent, "code": outcome.Code, "message": message,
+	})
+	if err != nil {
+		return
+	}
+	reportCtx, cancel := context.WithTimeout(ctx, clearMemoReportLimit)
+	defer cancel()
+	if err := s.store.UpsertActivity(reportCtx, source.conversation.ID, "", domain.ConversationActivity{
+		ID:             s.newID(),
+		Kind:           domain.ActivityKindSystem,
+		Status:         domain.ActivityStatusFailed,
+		Summary:        "Auto clear skipped: the project memo was not saved, so the conversation was kept. " + message,
+		Detail:         detail,
+		ProviderItemID: "ao-project-memo:" + string(source.sessionID) + ":" + s.newID(),
+	}, s.now()); err != nil {
+		s.log.Warn("chat auto clear: record skipped clear", "session", source.sessionID, "error", err)
 	}
 }
 

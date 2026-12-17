@@ -93,6 +93,7 @@ const settings: LadoProjectSettings = {
 	overlapIgnore: [],
 	overlapIgnoreIsDefault: true,
 	reviewStart: "with_checks",
+	orchestratorAutoClear: { enabled: true, idleMinutes: 60, contextTokens: 80000 },
 };
 
 beforeEach(() => {

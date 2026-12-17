@@ -237,6 +237,8 @@ import { ChatComposer, type ChatComposerHandle, type ComposerMentionSource, type
 import type { BrowserMentionState } from "./browserMention";
 import type { ComposerMention } from "../../lib/cloud-mentions";
 import { ContextMeter } from "./ContextMeter";
+import { ContextClearButton } from "./ContextClearButton";
+import { useContextClearAction } from "./useContextClearAction";
 import { stagedAttachmentParts, attachmentName } from "./messageAttachments";
 import type { QueuedMessageEditOptions } from "../../types/conversation";
 import { QueuedMessageDock, type QueuedMessage } from "./QueuedMessageDock";
@@ -263,6 +265,7 @@ import {
 	brokenMcpServers,
 	can,
 	isCompaction,
+	isAutoContextClear,
 	isContextClear,
 	isSteer,
 	fullQueuedTurnOrder,
@@ -2117,12 +2120,42 @@ function ChatWorkspaceContent({
 	const stablePendingApproval = useStableValue(pendingApproval);
 	const stablePendingUserInput = useStableValue(pendingUserInput);
 	const hasVisibleItems = snapshot.items.some((item) => !isSilentProviderSwitch(item) && !isStandaloneSessionRename(item));
+	// LADO fork (#186): one clear action for the composer's /clear and the button
+	// beside the meter, so both show the same memo outcome or refusal once.
+	const clearAction = useContextClearAction(onClear, clearing);
+	const runClear = clearAction.run;
+	const resetClear = clearAction.reset;
+	useEffect(() => {
+		resetClear();
+	}, [resetClear, snapshot.sessionId]);
+	// An orchestrator's button, whatever its harness or LADO mode: a manual clear
+	// writes the memo either way (#50). It waits for a running or queued turn.
+	// Queued messages first: their turn is open too, and they are what to wait for.
+	const clearDisabledReason = queuedMessages.length > 0
+		? t("chat.clear.disabledQueued")
+		: durableTurn
+			? t("chat.clear.disabledTurn")
+			: controllerTransitioning || newWorkDisabled
+				? t("chat.clear.disabledBusy")
+				: undefined;
+	const contextClearButton = useMemo(
+		() =>
+			sessionRole === "orchestrator" && onClear ? (
+				<ContextClearButton onRun={() => void runClear()} clearing={Boolean(clearing)} disabledReason={clearDisabledReason} />
+			) : null,
+		[sessionRole, onClear, runClear, clearing, clearDisabledReason],
+	);
 	const composerSettings = useMemo(
 		() =>
 			settingsReady && (onChooseSettings || onChooseConfigOption) ? (
 				<TurnSettingsBar
 					agentSwitch={agentSwitch}
-					beforePicker={agentSwitch ? <ContextMeter usage={stableUsage} compactsAt={compactsAt} onCompact={meterCompact} compactBlockedReason={meterCompactBlocked} /> : undefined}
+					beforePicker={agentSwitch ? (
+						<>
+							<ContextMeter usage={stableUsage} compactsAt={compactsAt} onCompact={meterCompact} compactBlockedReason={meterCompactBlocked} />
+							{contextClearButton}
+						</>
+					) : undefined}
 					afterPicker={connectorsMenu}
 					// While the agent wakes or starts; a chat reads "hibernated" until ready.
 					modelsLoading={settingsLoading}
@@ -2173,6 +2206,7 @@ function ChatWorkspaceContent({
 			stableUsage,
 			meterCompact,
 			meterCompactBlocked,
+			contextClearButton,
 			newWorkDisabled,
 			session?.provisionState,
 			onChooseConfigOption,
@@ -2199,11 +2233,12 @@ function ChatWorkspaceContent({
 			draftSettings ?? (
 				<>
 					{agentSwitch ? null : <ContextMeter usage={stableUsage} compactsAt={compactsAt} onCompact={meterCompact} compactBlockedReason={meterCompactBlocked} />}
+					{agentSwitch ? null : contextClearButton}
 					{/* Shown so the chat reads as itself, but nothing runs its picks until it is restored. */}
 					{terminated && composerSettings ? <div inert className="contents">{composerSettings}</div> : composerSettings}
 				</>
 			),
-		[draftSettings, agentSwitch, stableUsage, compactsAt, meterCompact, meterCompactBlocked, composerSettings, terminated],
+		[draftSettings, agentSwitch, stableUsage, compactsAt, meterCompact, meterCompactBlocked, contextClearButton, composerSettings, terminated],
 	);
 	const composerAddMenuItems = useMemo(
 		() =>
@@ -3009,8 +3044,11 @@ function ChatWorkspaceContent({
 										compactBlocked={Boolean(durableTurn)}
 										// LADO fork (#40): the daemon wakes a hibernated session for a clear,
 										// so only blocked new work hides it.
-										onClear={newWorkDisabled ? undefined : onClear}
+										onClear={newWorkDisabled || !onClear ? undefined : runClear}
 										clearing={clearing}
+										clearMemo={clearAction.memoOutcome}
+										clearError={clearAction.error}
+										onClearNoticeReset={resetClear}
 										// LADO fork (#50): an orchestrator's /clear first has it write the project memo.
 										clearWritesMemo={sessionRole === "orchestrator"}
 										onOpenProjectMemo={onOpenProjectMemo}
@@ -8066,7 +8104,7 @@ const TimelineItem = memo(function TimelineItem({
 	// LADO fork (#40): a `/clear` is a boundary like a compaction: the transcript
 	// above it stays, but the agent starts over from here.
 	if (isContextClear(item)) {
-		return <ContextClearedMarker fold={clearFold} />;
+		return <ContextClearedMarker fold={clearFold} auto={isAutoContextClear(item)} />;
 	}
 	if (isCompaction(item)) {
 		return <CompactionMarker activity={item} />;

@@ -8985,3 +8985,101 @@ describe("activityRevealScrollDelta", () => {
 		expect(activityRevealScrollDelta({ top: 150, bottom: 174, height: 24 }, view, false)).toBe(0);
 	});
 });
+
+// LADO fork (#186): the button beside an orchestrator's context meter runs the
+// same clear as /clear, and an automatic clear names itself on its divider.
+describe("context clear button and automatic clear divider", () => {
+	const BUTTON = "Leave a memo and start a new conversation";
+	const orchestrator = { ...chatSession, id: "ao-demo-orchestrator", kind: "orchestrator" } satisfies WorkspaceSession;
+
+	function clearReset(detail: Record<string, unknown>): ConversationActivity {
+		return {
+			kind: "activity",
+			id: "reset-1",
+			sequence: 2,
+			revision: 0,
+			activityKind: "system",
+			status: "completed",
+			summary: "Context reset",
+			detail: { event: "context.reset", reason: "user_clear", ...detail },
+			createdAt: "2026-12-17T10:00:00Z",
+		};
+	}
+
+	const said: ConversationMessage = {
+		kind: "message",
+		id: "said-1",
+		sequence: 1,
+		revision: 0,
+		role: "assistant",
+		origin: "provider",
+		text: "Earlier work.",
+		streaming: false,
+		createdAt: "2026-12-17T09:00:00Z",
+	};
+
+	afterEach(async () => {
+		await act(() => appI18n.changeLanguage("en"));
+	});
+
+	it("is shown for an orchestrator and not for a worker", () => {
+		const view = render(<ChatWorkspace snapshot={idleSnapshot(chatFixtureEmpty)} session={orchestrator} sessionRole="orchestrator" onClear={vi.fn()} />);
+		expect(screen.getByRole("button", { name: BUTTON })).not.toHaveAttribute("aria-disabled");
+
+		view.rerender(<ChatWorkspace snapshot={idleSnapshot(chatFixtureEmpty)} session={chatSession} sessionRole="worker" onClear={vi.fn()} />);
+		expect(screen.queryByRole("button", { name: BUTTON })).not.toBeInTheDocument();
+	});
+
+	it("waits for a running turn and says so", async () => {
+		const snapshot = idleSnapshot(chatFixtureEmpty);
+		snapshot.turns.push({ id: "turn-running", state: "running", requestedAt: "2026-12-17T10:00:00Z" });
+		const onClear = vi.fn();
+		render(<ChatWorkspace snapshot={snapshot} session={orchestrator} sessionRole="orchestrator" onClear={onClear} />);
+		const button = screen.getByRole("button", { name: BUTTON });
+		expect(button).toHaveAttribute("aria-disabled", "true");
+		await userEvent.hover(button);
+		expect(await screen.findByRole("tooltip")).toHaveTextContent("Wait for the current turn to finish");
+		await userEvent.click(button);
+		expect(onClear).not.toHaveBeenCalled();
+	});
+
+	it("waits for queued messages and says so", async () => {
+		const snapshot = idleSnapshot(chatFixtureEmpty);
+		snapshot.turns.push({ id: "turn-queued", state: "queued", requestedAt: "2026-12-17T10:00:00Z" });
+		snapshot.items.push({ ...humanMessage("Do this next"), id: "queued-1", turnId: "turn-queued" });
+		render(<ChatWorkspace snapshot={snapshot} session={orchestrator} sessionRole="orchestrator" onClear={vi.fn()} />);
+		const button = screen.getByRole("button", { name: BUTTON });
+		expect(button).toHaveAttribute("aria-disabled", "true");
+		await userEvent.hover(button);
+		expect(await screen.findByRole("tooltip")).toHaveTextContent("Wait for the queued messages to be sent");
+	});
+
+	it("shows the daemon's refusal when the clear loses a race", async () => {
+		const onClear = vi.fn().mockRejectedValue({ error: { code: "CHAT_TURN_ACTIVE", message: "A turn started before the clear." } });
+		render(<ChatWorkspace snapshot={idleSnapshot(chatFixtureEmpty)} session={orchestrator} sessionRole="orchestrator" onClear={onClear} />);
+		await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+		expect(onClear).toHaveBeenCalledTimes(1);
+		expect(await screen.findByTestId("clear-error")).toHaveTextContent("A turn started before the clear.");
+	});
+
+	it("shows a memo that was not saved", async () => {
+		const onClear = vi.fn().mockResolvedValue({ memo: { status: "failed", code: "memo_missing", message: "No memo was written." } });
+		render(<ChatWorkspace snapshot={idleSnapshot(chatFixtureEmpty)} session={orchestrator} sessionRole="orchestrator" onClear={onClear} />);
+		await userEvent.click(screen.getByRole("button", { name: BUTTON }));
+		expect(await screen.findByTestId("clear-memo-failed")).toHaveTextContent("the project memo was not saved: No memo was written");
+	});
+
+	it("names an automatic clear on its divider and keeps the manual one", async () => {
+		const view = render(<ChatWorkspace snapshot={{ ...idleSnapshot(chatFixtureEmpty), items: [said, clearReset({ trigger: "auto" })], latestSequence: 2 }} />);
+		expect(screen.getByText("Context cleared automatically (memo left)")).toBeInTheDocument();
+		expect(screen.queryByText("Context cleared")).not.toBeInTheDocument();
+
+		await act(() => appI18n.changeLanguage("ko"));
+		expect(screen.getByText("자동으로 맥락을 비웠습니다(메모 남김)")).toBeInTheDocument();
+		await act(() => appI18n.changeLanguage("en"));
+
+		view.rerender(<ChatWorkspace snapshot={{ ...idleSnapshot(chatFixtureEmpty), items: [said, clearReset({})], latestSequence: 2 }} />);
+		expect(screen.getByText("Context cleared")).toBeInTheDocument();
+		expect(screen.queryByText("Context cleared automatically (memo left)")).not.toBeInTheDocument();
+	});
+});

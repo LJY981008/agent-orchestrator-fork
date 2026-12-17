@@ -31,7 +31,51 @@ type LadoProjectSettings struct {
 	// (#107, docs/LJY-PRD/TDD.md §8.5): with the checks (the default) or
 	// after them. Empty reads as LadoReviewStartWithChecks.
 	ReviewStart LadoReviewStart
-	UpdatedAt   time.Time
+	// OrchestratorAutoClear is when the project's orchestrator chat writes
+	// the project memo and clears itself before a human message (#186).
+	OrchestratorAutoClear LadoOrchestratorAutoClear
+	UpdatedAt             time.Time
+}
+
+// LadoOrchestratorAutoClear says when a LADO-mode project's orchestrator
+// chat clears itself before a human message (#186, docs/LJY-PRD/TDD.md
+// "Orchestrator auto clear"): when it is on, the chat has been idle for
+// longer than IdleMinutes since its last turn and its context holds more
+// than ContextTokens tokens.
+type LadoOrchestratorAutoClear struct {
+	Enabled       bool
+	IdleMinutes   int
+	ContextTokens int64
+}
+
+// The orchestrator auto clear's defaults and ranges; the table's CHECKs
+// match (migrations_lado/0038).
+const (
+	LadoOrchestratorAutoClearDefaultIdleMinutes   = 60
+	LadoOrchestratorAutoClearMinIdleMinutes       = 5
+	LadoOrchestratorAutoClearMaxIdleMinutes       = 1440
+	LadoOrchestratorAutoClearDefaultContextTokens = 80000
+	LadoOrchestratorAutoClearMinContextTokens     = 10000
+	LadoOrchestratorAutoClearMaxContextTokens     = 2000000
+)
+
+// DefaultLadoOrchestratorAutoClear is the setting of a project that has not
+// changed it: on, 60 minutes and 80,000 tokens.
+func DefaultLadoOrchestratorAutoClear() LadoOrchestratorAutoClear {
+	return LadoOrchestratorAutoClear{
+		Enabled:       true,
+		IdleMinutes:   LadoOrchestratorAutoClearDefaultIdleMinutes,
+		ContextTokens: LadoOrchestratorAutoClearDefaultContextTokens,
+	}
+}
+
+// Valid says both limits are inside their ranges. The limits must be valid
+// even while the setting is off, so turning it on keeps a usable value.
+func (a LadoOrchestratorAutoClear) Valid() bool {
+	return a.IdleMinutes >= LadoOrchestratorAutoClearMinIdleMinutes &&
+		a.IdleMinutes <= LadoOrchestratorAutoClearMaxIdleMinutes &&
+		a.ContextTokens >= LadoOrchestratorAutoClearMinContextTokens &&
+		a.ContextTokens <= LadoOrchestratorAutoClearMaxContextTokens
 }
 
 // LadoReviewStart is when LADO starts its AO review round on a PR head

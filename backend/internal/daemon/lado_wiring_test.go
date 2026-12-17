@@ -16,6 +16,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
+	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoproject"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
@@ -32,6 +33,42 @@ type ladoGateSink struct {
 func (s *ladoGateSink) SetWorkGate(gate ports.WorkGate) { s.gate = gate }
 
 func (s *ladoGateSink) SetLadoPrompt(section sessionmanager.LadoPromptSection) { s.prompt = section }
+
+// ladoAutoClearSink is a chat service fake that also takes the auto clear
+// settings reader (#186).
+type ladoAutoClearSink struct {
+	ladoGateSink
+	settings chatsvc.OrchestratorAutoClearSettings
+}
+
+func (s *ladoAutoClearSink) SetOrchestratorAutoClearSettings(reader chatsvc.OrchestratorAutoClearSettings) {
+	s.settings = reader
+}
+
+func TestWireLadoInstallsTheOrchestratorAutoClearSettings(t *testing.T) {
+	ctx := context.Background()
+	store := sqlitetest.MustOpen(t)
+	if err := store.UpsertProject(ctx, domain.ProjectRecord{ID: "mer", Path: "/tmp/mer", RegisteredAt: time.Now().UTC().Truncate(time.Second)}); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	sessions, chat := &ladoGateSink{}, &ladoAutoClearSink{}
+
+	wireLado(store, sessions, chat, nil, nil)
+
+	if chat.gate == nil {
+		t.Fatal("wireLado installed no gate on a chat service that also takes the auto clear settings")
+	}
+	if chat.settings == nil {
+		t.Fatal("wireLado installed no auto clear settings reader")
+	}
+	got, err := chat.settings.LadoProjectSettings(ctx, "mer")
+	if err != nil {
+		t.Fatalf("read settings through the installed reader: %v", err)
+	}
+	if want := domain.DefaultLadoOrchestratorAutoClear(); got.OrchestratorAutoClear != want {
+		t.Fatalf("auto clear through the installed reader = %+v, want the default %+v", got.OrchestratorAutoClear, want)
+	}
+}
 
 // SetWorkGate, SetLadoPrompt, the setup hooks and ResolveDefaultBranch keep
 // wiring_test.go's fake a sessionLifecycle.

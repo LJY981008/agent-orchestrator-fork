@@ -87,6 +87,7 @@ import {
 	updateLadoCheckTimeout,
 	updateLadoDispatchSettings,
 	updateLadoProjectChecks,
+	updateLadoProjectOrchestratorAutoClear,
 	updateLadoProjectOverlap,
 	updateLadoProjectReviewStart,
 	updateLadoProjectSettings,
@@ -96,6 +97,7 @@ import {
 	type LadoDispatchSettingsInput,
 	type LadoKnowledgeGardenSettings,
 	type LadoKnowledgeImportInput,
+	type LadoOrchestratorAutoClear,
 	type LadoProjectOverlapInput,
 	type LadoReviewStart,
 	type LadoWatchSettingsValues,
@@ -236,6 +238,16 @@ export function useUpdateLadoProjectReviewStart(projectId: string) {
 	const queryClient = useQueryClient();
 	return useMutation({
 		mutationFn: (reviewStart: LadoReviewStart) => updateLadoProjectReviewStart(projectId, reviewStart),
+		onSuccess: (settings) => queryClient.setQueryData(ladoProjectSettingsQueryKey(projectId), settings),
+		retry: false,
+	});
+}
+
+/** Changes the project's orchestrator auto clear (#186). */
+export function useUpdateLadoProjectOrchestratorAutoClear(projectId: string) {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (value: LadoOrchestratorAutoClear) => updateLadoProjectOrchestratorAutoClear(projectId, value),
 		onSuccess: (settings) => queryClient.setQueryData(ladoProjectSettingsQueryKey(projectId), settings),
 		retry: false,
 	});
