@@ -74,6 +74,10 @@ type UpdateLadoKnowledgeGardenRequest struct {
 	IndexOverflow    *bool `json:"indexOverflow" nullable:"false"`
 	MaxChanges       *int  `json:"maxChanges" nullable:"false" minimum:"10" maximum:"200"`
 	MinIntervalHours *int  `json:"minIntervalHours" nullable:"false" minimum:"1" maximum:"168"`
+	// StaleRatio and CooldownHours (#188) are optional: a request without
+	// them keeps the stored values.
+	StaleRatio    *int `json:"staleRatio,omitempty" nullable:"false" minimum:"5" maximum:"100"`
+	CooldownHours *int `json:"cooldownHours,omitempty" nullable:"false" minimum:"24" maximum:"720"`
 }
 
 // LadoKnowledgeGardenSettingsResponse is how a project's gardener runs.
@@ -83,14 +87,21 @@ type LadoKnowledgeGardenSettingsResponse struct {
 	// NoteRatio starts a run when the notes reach this percentage of the
 	// 500 note cap.
 	NoteRatio int `json:"noteRatio" minimum:"50" maximum:"100"`
-	// StaleCount starts a run when this many notes need checking.
+	// StaleCount is the fewest notes needing checking that start a run.
 	StaleCount int `json:"staleCount" minimum:"1" maximum:"500"`
-	// IndexOverflow starts a run when the index sessions get is cut.
+	// StaleRatio starts a run when the notes needing checking, outside a
+	// week after their last write or confirm, reach this percentage of the
+	// notes (and StaleCount).
+	StaleRatio int `json:"staleRatio" minimum:"5" maximum:"100"`
+	// IndexOverflow starts a run when the index sessions get leaves notes
+	// out.
 	IndexOverflow bool `json:"indexOverflow"`
 	// MaxChanges caps the notes one run changes.
 	MaxChanges int `json:"maxChanges" minimum:"10" maximum:"200"`
 	// MinIntervalHours keeps a project's runs apart.
 	MinIntervalHours int `json:"minIntervalHours" minimum:"1" maximum:"168"`
+	// CooldownHours holds a trigger a run left unresolved that long.
+	CooldownHours int `json:"cooldownHours" minimum:"24" maximum:"720"`
 }
 
 // LadoKnowledgeArchivedResponse is one archived note.
@@ -149,6 +160,47 @@ type LadoKnowledgeGardenRunResponse struct {
 	Counts LadoKnowledgeGardenCountsResponse `json:"counts"`
 	// HasReport says the run's report is kept.
 	HasReport bool `json:"hasReport"`
+	// Before are the notes when the run was requested, After when it ended;
+	// a run LADO could not measure has none.
+	Before *LadoKnowledgeGardenMeasureResponse `json:"before,omitempty" nullable:"false"`
+	After  *LadoKnowledgeGardenMeasureResponse `json:"after,omitempty" nullable:"false"`
+	// Outcome says whether the run resolved its trigger; a manual run and
+	// one not settled yet have none.
+	Outcome string `json:"outcome,omitempty" enum:"resolved,unresolved"`
+	// OutcomeReason says why an unresolved run left its trigger:
+	// nothing_to_do found no work, no_session ended without a session,
+	// not_reduced did not lower the measure, still_over lowered it but not
+	// below the threshold.
+	OutcomeReason string `json:"outcomeReason,omitempty" enum:"nothing_to_do,no_session,not_reduced,still_over"`
+}
+
+// LadoKnowledgeGardenMeasureResponse is a project's notes as the triggers
+// see them.
+type LadoKnowledgeGardenMeasureResponse struct {
+	// Notes counts every note.
+	Notes int `json:"notes"`
+	// Stale counts the notes needing checking outside a week after their
+	// last write or confirm; zero unless Compared.
+	Stale int `json:"stale"`
+	// Compared says LADO compared the notes with the base branch.
+	Compared bool `json:"compared"`
+	// IndexDropped counts the notes the session index leaves out.
+	IndexDropped int `json:"indexDropped"`
+}
+
+// LadoKnowledgeGardenHoldResponse is a trigger LADO holds after a run left
+// it unresolved: no run starts for it until Until, unless its measure gets
+// worse or its condition goes.
+type LadoKnowledgeGardenHoldResponse struct {
+	Trigger string `json:"trigger" enum:"note_count,stale_count,index_overflow"`
+	// RunID is the run that left the trigger unresolved.
+	RunID string    `json:"runId"`
+	Since time.Time `json:"since"`
+	Until time.Time `json:"until"`
+	// Measure are the notes when the trigger was held.
+	Measure LadoKnowledgeGardenMeasureResponse `json:"measure"`
+	// Reason is the run's outcomeReason.
+	Reason string `json:"reason" enum:"nothing_to_do,no_session,not_reduced,still_over"`
 }
 
 // LadoKnowledgeGardenReportNoteResponse is one note of a run's report: what
@@ -182,6 +234,8 @@ type LadoKnowledgeGardenResponse struct {
 	Runs []LadoKnowledgeGardenRunResponse `json:"runs"`
 	// LastReport is the latest run's report that has one.
 	LastReport *LadoKnowledgeGardenReportResponse `json:"lastReport,omitempty" nullable:"false"`
+	// Holds are the held triggers.
+	Holds []LadoKnowledgeGardenHoldResponse `json:"holds"`
 }
 
 func ladoKnowledgeArchivedResponse(a domain.LadoKnowledgeArchived) LadoKnowledgeArchivedResponse {
@@ -205,9 +259,22 @@ func ladoKnowledgeMergeResponse(res ladoknowledge.MergeResult) LadoKnowledgeMerg
 
 func ladoKnowledgeGardenSettingsResponse(s domain.LadoKnowledgeGardenSettings) LadoKnowledgeGardenSettingsResponse {
 	return LadoKnowledgeGardenSettingsResponse{
-		Enabled: s.Enabled, NoteRatio: s.NoteRatio, StaleCount: s.StaleCount, IndexOverflow: s.IndexOverflow,
-		MaxChanges: s.MaxChanges, MinIntervalHours: s.MinIntervalHours,
+		Enabled: s.Enabled, NoteRatio: s.NoteRatio, StaleCount: s.StaleCount, StaleRatio: s.StaleRatio,
+		IndexOverflow: s.IndexOverflow, MaxChanges: s.MaxChanges, MinIntervalHours: s.MinIntervalHours,
+		CooldownHours: s.CooldownHours,
 	}
+}
+
+func ladoKnowledgeGardenMeasureResponse(m ladoknowledge.GardenMeasure) LadoKnowledgeGardenMeasureResponse {
+	return LadoKnowledgeGardenMeasureResponse{Notes: m.Notes, Stale: m.Stale, Compared: m.Compared, IndexDropped: m.IndexDropped}
+}
+
+func optionalGardenMeasure(m *ladoknowledge.GardenMeasure) *LadoKnowledgeGardenMeasureResponse {
+	if m == nil {
+		return nil
+	}
+	out := ladoKnowledgeGardenMeasureResponse(*m)
+	return &out
 }
 
 // ladoKnowledgeGardenCounts counts a run's changes: a finished run keeps
@@ -233,6 +300,8 @@ func ladoKnowledgeGardenRunResponse(r ladoknowledge.GardenRun) LadoKnowledgeGard
 		StartedAt: optionalTime(r.StartedAt), EndedAt: optionalTime(r.EndedAt),
 		FailureCode: r.FailureCode, FailureDetail: r.FailureDetail,
 		Counts: ladoKnowledgeGardenCounts(r), HasReport: r.HasReport,
+		Before: optionalGardenMeasure(r.Before), After: optionalGardenMeasure(r.After),
+		Outcome: r.Outcome, OutcomeReason: r.OutcomeReason,
 	}
 }
 
@@ -240,6 +309,13 @@ func ladoKnowledgeGardenResponse(v ladoknowledge.GardenView) LadoKnowledgeGarden
 	resp := LadoKnowledgeGardenResponse{
 		Settings: ladoKnowledgeGardenSettingsResponse(v.Settings),
 		Runs:     make([]LadoKnowledgeGardenRunResponse, 0, len(v.Runs)),
+		Holds:    make([]LadoKnowledgeGardenHoldResponse, 0, len(v.Holds)),
+	}
+	for _, h := range v.Holds {
+		resp.Holds = append(resp.Holds, LadoKnowledgeGardenHoldResponse{
+			Trigger: h.Trigger, RunID: h.RunID, Since: h.Since, Until: h.Until,
+			Measure: ladoKnowledgeGardenMeasureResponse(h.Measure), Reason: h.Reason,
+		})
 	}
 	if v.Active != nil {
 		active := ladoKnowledgeGardenRunResponse(*v.Active)
