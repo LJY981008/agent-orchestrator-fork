@@ -16,6 +16,8 @@ const sourceKeys = {
 	task: "lado.stageAgents.source.task",
 	orchestrator: "lado.stageAgents.source.orchestrator",
 	worker: "lado.stageAgents.source.worker",
+	// The boundary review without a value: AO's reviewer picks (#106).
+	reviewer: "lado.stageAgents.source.reviewer",
 } as const satisfies Record<LadoStageSource, MessageKey>;
 
 export function ladoStageLabel(t: TFunction, stage: LadoStage): string {

@@ -3523,6 +3523,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/part-reviews/{reviewId}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit a part reviewer's verdict on its part's range; only the review's running reviewer session may, once */
+        post: operations["submitLadoPartReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/plan-requests/{requestId}/critique": {
         parameters: {
             query?: never;
@@ -3951,41 +3968,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/lado/projects/{projectId}/self-watch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get a project's self-watch settings, what it did in the last 24 hours and its incidents, newest first */
-        get: operations["getLadoSelfWatch"];
-        /** Replace a project's self-watch settings. 400 LADO_SELF_WATCH_INVALID names the field (details.field); 409 LADO_SELF_WATCH_TAKEN when another project has it on (details.projectId) */
-        put: operations["updateLadoSelfWatch"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/lado/projects/{projectId}/self-watch/incidents/{incidentId}/ignore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Ignore a self-watch incident, or take it back: an ignored incident counts occurrences but is never analysed or filed. 404 LADO_SELF_INCIDENT_NOT_FOUND */
-        post: operations["setLadoSelfIncidentIgnored"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/lado/projects/{projectId}/settings": {
         parameters: {
             query?: never;
@@ -4316,23 +4298,6 @@ export interface paths {
         head?: never;
         /** Edit, archive or unarchive a rule, or show what the change reaches with dryRun; the permission ceiling's mode and the protected paths' globs need a human-presence proof */
         patch: operations["updateLadoRule"];
-        trace?: never;
-    };
-    "/api/v1/lado/self-watch/incidents/{incidentId}/report": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Submit an analysis session's report on its incident. 400 LADO_SELF_REPORT_INVALID names the field (details.field); 409 LADO_SELF_ANALYSIS_CLOSED when the session is not the incident's running analysis */
-        post: operations["submitLadoSelfAnalysisReport"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/lado/sessions/{sessionId}/claude-chrome": {
@@ -11620,6 +11585,13 @@ export interface components {
             /** @enum {string} */
             reviewStart: "with_checks" | "after_checks";
         };
+        ControllersLadoSnapshotReviewStageAgentResponse: {
+            effort: string;
+            /** @description The reviewer harness the value names; empty for AO's reviewer default. */
+            harness: string;
+            /** @description Empty for AO's reviewer default, which picks its own model. */
+            model: string;
+        };
         ControllersListKeptArtifactsResponse: {
             sets: components["schemas"]["ControllersKeptArtifactsView"][];
         };
@@ -14004,7 +13976,11 @@ export interface components {
             items: components["schemas"]["LadoSetupItemStateResponse"][];
         };
         LadoEffectiveStagesResponse: {
+            /** @description The boundary review: its own setting for the project's reviewer harness, else no model or effort (source reviewer), so AO's reviewer picks. */
+            boundaryReview: components["schemas"]["LadoStageResolvedResponse"];
             integration: components["schemas"]["LadoStageResolvedResponse"];
+            /** @description The part reviewer: its own setting, else the execution's value. */
+            partReview: components["schemas"]["LadoStageResolvedResponse"];
             resolve: components["schemas"]["LadoStageResolvedResponse"];
         };
         LadoEvidenceCriterionResponse: {
@@ -14179,8 +14155,12 @@ export interface components {
             stages: components["schemas"]["LadoExecutionSnapshotStagesResponse"];
         };
         LadoExecutionSnapshotStagesResponse: {
+            /** @description What the boundary review of the run's integration pull request runs with; empty, as in every snapshot before lado-policy/5, is AO's reviewer default. */
+            boundaryReview: components["schemas"]["ControllersLadoSnapshotReviewStageAgentResponse"];
             /** @description What an integration worker of the run spawns with. */
             integration: components["schemas"]["LadoSnapshotStageAgentResponse"];
+            /** @description What a part reviewer of the run spawns with; a snapshot before lado-policy/5 gives the execution's model. */
+            partReview: components["schemas"]["LadoSnapshotStageAgentResponse"];
             /** @description What a resolve worker of the run spawns with. */
             resolve: components["schemas"]["LadoSnapshotStageAgentResponse"];
         };
@@ -14674,6 +14654,54 @@ export interface components {
              */
             updatedAt?: null | string;
         };
+        LadoPartReviewResponse: {
+            /** @description The reviewer attempt within the round, from 1. */
+            attempt: number;
+            /** @description AO's cost estimate of the reviewer session in nano dollars; omitted when AO priced none of its events. */
+            costNanos?: null | number;
+            /** @description The effort the reviewer ran with; empty for the harness's default. */
+            effort: string;
+            /** @description The reviewer's findings as it submitted them. */
+            findings?: string;
+            harness: string;
+            /**
+             * Format: int64
+             * @description The reviewer session's input, as AO counts it: cache reads and writes included.
+             */
+            inputTokens: number;
+            /** @description The model the reviewer ran with; empty for the harness's default. */
+            model: string;
+            /** Format: int64 */
+            outputTokens: number;
+            /**
+             * Format: date-time
+             * @description When the part worker reported done for this round.
+             */
+            partDoneAt?: null | string;
+            /** @description From the reviewer session's start to its verdict; omitted until the verdict. */
+            reviewMs?: null | number;
+            /** @description The reviewer session; omitted while LADO spawns it. */
+            reviewerSessionId?: string;
+            /** @description The review round, from 1; a round after the first reads only what changed since the round before. */
+            round: number;
+            /**
+             * Format: date-time
+             * @description When the reviewer session was linked.
+             */
+            startedAt?: null | string;
+            /**
+             * @description starting while LADO spawns the reviewer; running once its session is linked; approved or changes_requested once it submitted; handed_off when the integration worker fixes the findings (the part worker ended or the rounds ran out); failed when the reviewer used up its attempts; cancelled when the run ended or a failed attempt gave way to the next.
+             * @enum {string}
+             */
+            state: "starting" | "running" | "approved" | "changes_requested" | "handed_off" | "failed" | "cancelled";
+            /**
+             * Format: date-time
+             * @description When the reviewer submitted its verdict.
+             */
+            submittedAt?: null | string;
+            /** @description From the part's done report to the verdict: how long the part waited for its review; omitted until the verdict. */
+            waitMs?: null | number;
+        };
         LadoPartRunRepoResponse: {
             /** @description The repository's base branch the dispatch resolved. */
             baseBranch?: string;
@@ -15053,7 +15081,7 @@ export interface components {
              * @enum {string}
              */
             globalWarning?: "harness_mismatch" | "model_unavailable";
-            /** @description The harness the project's stage runs: the orchestrator's, else the worker's, for plan, critic and completion; the worker's for execution, integration and resolve. Empty when the project names none. */
+            /** @description The harness the project's stage runs: the orchestrator's, else the worker's, for plan, critic and completion; the worker's for execution, part_review, integration and resolve; the project's reviewer for boundary_review. Empty when the project names none. */
             harness: string;
             /** @description The project's value; omitted without one. */
             project?: components["schemas"]["LadoStageAgentResponse"];
@@ -15065,11 +15093,11 @@ export interface components {
              */
             projectReason?: "harness_mismatch";
             /** @enum {string} */
-            stage: "plan" | "critic" | "execution" | "integration" | "resolve" | "completion";
+            stage: "plan" | "critic" | "execution" | "part_review" | "integration" | "boundary_review" | "resolve" | "completion";
         };
         LadoProjectStageAgentsResponse: {
             projectId: string;
-            /** @description Every stage in order: plan, critic, execution, integration, resolve, completion. */
+            /** @description Every stage in order: plan, critic, execution, part_review, integration, boundary_review, resolve, completion. */
             stages: components["schemas"]["LadoProjectStageAgentResponse"][];
         };
         LadoProjectUsageResponse: {
@@ -15707,99 +15735,6 @@ export interface components {
             problemCode?: "key_home_unknown" | "key_path_relative" | "key_missing" | "key_not_a_file" | "host_key_untrusted" | "key_refused" | "ssh_failed";
             /** @description What git or ssh printed, when there is one to show. */
             problemDetail?: string;
-        };
-        LadoSelfIncidentResponse: {
-            /** @description Sessions the failure touched, at most 20. */
-            affectedSessions: string[];
-            /** @description LADO tasks the failure touched, at most 20. */
-            affectedTasks: string[];
-            analysisAttempts: number;
-            /** @description Why the latest analysis ended without a report, such as timed_out. */
-            analysisFailure?: string;
-            /** @description The incident's latest analysis session. */
-            analysisSessionId?: string;
-            /**
-             * @description Why no plan was requested for the filed task; omitted when one was or none was due.
-             * @enum {string}
-             */
-            autoPlanHeld?: "cap" | "min_count" | "off" | "failed";
-            /** Format: date-time */
-            autoPlanRequestedAt?: string;
-            /** @description Occurrences in all. */
-            count: number;
-            /** @description Occurrences in the current cycle, which the minimum counts compare to. */
-            cycleCount: number;
-            /** @description The open issue the analysis found the incident to repeat. */
-            duplicateOf?: string;
-            /** Format: date-time */
-            firstSeenAt: string;
-            /**
-             * @description Why the incident is held; omitted when it is not.
-             * @enum {string}
-             */
-            held?: "issue_cap" | "analysis_cap" | "create_failed" | "mode_off";
-            /** Format: int64 */
-            id: number;
-            ignored: boolean;
-            /** @description The issue filed for the incident. */
-            issueRef?: string;
-            /** @description What failed: a log message, an HTTP 5xx route, a failure code or a check name. */
-            kind: string;
-            /** Format: date-time */
-            lastSeenAt: string;
-            /** @enum {string} */
-            level: "error" | "warn";
-            /** @description The open task a linked incident joined. */
-            linkedTaskId?: string;
-            /** @description The component or table the failure is in. */
-            location: string;
-            /** @description The issue of an earlier cycle, closed before the failure came back. */
-            previousIssueRef?: string;
-            /** @enum {string} */
-            source: "daemon_log" | "lado_failure" | "ci_flake" | "worker_report" | "automation";
-            /** @enum {string} */
-            state: "collecting" | "queued" | "analyzing" | "analyzed" | "filed" | "linked" | "held";
-            /** @description The LADO task of the filed issue. */
-            taskId?: string;
-            /** @description The analysis judged the failure to come from upstream AO code. */
-            upstreamCandidate: boolean;
-        };
-        LadoSelfWatchResponse: {
-            incidents: components["schemas"]["LadoSelfIncidentResponse"][];
-            /** @description The project's LADO mode; self-watch files issues only while it is on. */
-            ladoMode: boolean;
-            projectId: string;
-            settings: components["schemas"]["LadoSelfWatchSettingsResponse"];
-            /** @description Another project that has self-watch on; omitted when none has. */
-            takenBy?: string;
-            today: components["schemas"]["LadoSelfWatchTodayResponse"];
-        };
-        LadoSelfWatchSettingsResponse: {
-            analysisDailyCap: number;
-            analysisTimeoutMinutes: number;
-            autoPlan: boolean;
-            autoPlanDailyCap: number;
-            dailyIssueCap: number;
-            enabled: boolean;
-            errorMinCount: number;
-            redactTerms: string[];
-            /** @description Canonical id of the repository the issues go to; empty when the project has one repository. */
-            repository: string;
-            sources: ("daemon_log" | "lado_failure" | "ci_flake" | "worker_report" | "automation")[];
-            /**
-             * Format: date-time
-             * @description When the settings were last saved; omitted before they were.
-             */
-            updatedAt?: string;
-            warnMinCount: number;
-        };
-        LadoSelfWatchTodayResponse: {
-            /** @description Analysis sessions started. */
-            analyses: number;
-            /** @description Issues filed. */
-            issues: number;
-            /** @description Automatic plan requests. */
-            plans: number;
         };
         LadoSessionClaudeChromeResponse: {
             /** @enum {string} */
@@ -16607,6 +16542,8 @@ export interface components {
             model: string;
         };
         LadoStageAgentsByStage: {
+            /** @description AO's review of the integration pull request of a run in parts; it runs the project's reviewer harness. Without a value AO's reviewer picks its own model. */
+            boundary_review?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The completion judge, which checks a run's done report against its plan (#122); it runs the plan harness and inherits the critic. */
             completion?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The plan review worker. */
@@ -16615,6 +16552,8 @@ export interface components {
             execution?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The integration worker of a run in parts. */
             integration?: components["schemas"]["LadoStageAgentResponse"];
+            /** @description The read-only reviewer of one part's change in a run in parts; it runs the execution's harness. */
+            part_review?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The plan worker (the designer). */
             plan?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The worker that resolves a base overlap or conflict. */
@@ -16632,10 +16571,10 @@ export interface components {
             /** @description The model LADO passes; empty passes none, so AO picks. */
             model: string;
             /**
-             * @description project or global: that scope's setting; plan_stage, execution_stage or critic_stage: inherited from that stage's final value (critic_stage for the completion judge); task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model.
+             * @description project or global: that scope's setting; plan_stage, execution_stage or critic_stage: inherited from that stage's final value (critic_stage for the completion judge); task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model; reviewer: AO's reviewer default, no model or effort (boundary review).
              * @enum {string}
              */
-            source: "project" | "global" | "plan_stage" | "execution_stage" | "task" | "orchestrator" | "worker" | "critic_stage";
+            source: "project" | "global" | "plan_stage" | "execution_stage" | "task" | "orchestrator" | "worker" | "reviewer" | "critic_stage";
         };
         LadoTaskExecutionResponse: {
             /**
@@ -16716,6 +16655,10 @@ export interface components {
             phase: number;
             /** @description How the part went in each of the run's repositories, in the run's order; one with an empty repo for a run in one repository. */
             repos?: components["schemas"]["LadoTaskPartRepoResponse"][];
+            /** @description The part's last review: its newest round's newest reviewer attempt; omitted while the part had no review, as in a run whose plan does not require one. */
+            review?: components["schemas"]["LadoPartReviewResponse"];
+            /** @description How many review rounds the part's review took so far; 0 without a review. */
+            reviewRounds: number;
             /** @description The part's newest worker session. */
             sessionId?: string;
             /** @description The integration branch's commit the part's branch started from. */
@@ -17152,6 +17095,8 @@ export interface components {
             advancedTip?: string;
             /** @description base_branch: the remote base held the head before any approval. */
             alreadyOnBase?: boolean;
+            /** @description review: the AO review was the boundary review of a parts run, which reads what joins the parts rather than what each part review approved. */
+            boundary?: boolean;
             /** @description base_branch and protection: the base branch. */
             branch?: string;
             /** @description completion: the completion check that decided the item. */
@@ -17208,6 +17153,8 @@ export interface components {
             overlap?: string[];
             /** @description base_branch: how many files changed on the remote base branch overlap the head or the plan. */
             overlapCount?: number;
+            /** @description review: in a parts run whose plan requires review, each part's last part review; omitted for a run without part reviews. */
+            parts?: components["schemas"]["LadoVerifyPartReviewResponse"][];
             /** @description db_changes: the plan's change_kinds names db_schema. */
             planned?: boolean;
             /** @description base_branch: for pr_repo_not_in_workspace, the PR's repository, as provider:[host/]owner/name. */
@@ -17248,10 +17195,10 @@ export interface components {
         };
         LadoVerifyItemResponse: {
             /**
-             * @description Omitted for a plain pass. not_required: the item does not apply to the execution; verifying: LADO could not compute the item yet; worktree_dirty: the worktree is at the head but has uncommitted changes or untracked files before the head's first check command, so the commands wait (details.dirty lists them); worktree_changed: the worktree changed since LADO's last check command on the head; head_unavailable: the head is not in the local repository and LADO could not fetch it; base_deleted: the local base branch that existed at dispatch is gone; base_advanced: the remote base branch moved past the head's merge base without touching its files; base_overlap: it moved with a change to files the head changed or the plan names, so the head must take in the base; pr_repo_not_in_workspace: the PR is open in a repository that is none of the workspace's child repositories, so LADO cannot verify it; base_not_default: the PR's repository is not the issue's and the PR's target or the dispatch's base branch is not that repository's default branch; no_db_changes: the head adds or changes no SQL file the database change settings name; db_change_secrets_missing: a secret the settings name has no stored value, so no SQL could run; db_change_applied_modified: the head changes or deletes a SQL file LADO applied, which LADO never runs again (details.modified lists them); db_change_unplanned: the head has SQL files and the plan's change_kinds lacks db_schema; completion_pending: the worker has not reported done since the newest completion check, or the check waits for or is in its judgement; completion_incomplete: the judge found plan conditions missing; completion_stale: the check passed, but its head is not an ancestor of the PR head; completion_escalated: the checks stopped for a human (details.checkId, details.escalation); completion_released: the run is no longer enforced (the mode was lowered, or enforce restarted after it began), so a gate that did not pass lets it through.
+             * @description Omitted for a plain pass. not_required: the item does not apply to the execution; verifying: LADO could not compute the item yet; worktree_dirty: the worktree is at the head but has uncommitted changes or untracked files before the head's first check command, so the commands wait (details.dirty lists them); worktree_changed: the worktree changed since LADO's last check command on the head; head_unavailable: the head is not in the local repository and LADO could not fetch it; base_deleted: the local base branch that existed at dispatch is gone; base_advanced: the remote base branch moved past the head's merge base without touching its files; base_overlap: it moved with a change to files the head changed or the plan names, so the head must take in the base; pr_repo_not_in_workspace: the PR is open in a repository that is none of the workspace's child repositories, so LADO cannot verify it; base_not_default: the PR's repository is not the issue's and the PR's target or the dispatch's base branch is not that repository's default branch; no_db_changes: the head adds or changes no SQL file the database change settings name; db_change_secrets_missing: a secret the settings name has no stored value, so no SQL could run; db_change_applied_modified: the head changes or deletes a SQL file LADO applied, which LADO never runs again (details.modified lists them); db_change_unplanned: the head has SQL files and the plan's change_kinds lacks db_schema; part_review_unapproved: in a parts run, the boundary review approved but a part merged without its part review's approval (handed_off or failed), so the developer confirms it at integration approval (details.parts lists the parts); completion_pending: the worker has not reported done since the newest completion check, or the check waits for or is in its judgement; completion_incomplete: the judge found plan conditions missing; completion_stale: the check passed, but its head is not an ancestor of the PR head; completion_escalated: the checks stopped for a human (details.checkId, details.escalation); completion_released: the run is no longer enforced (the mode was lowered, or enforce restarted after it began), so a gate that did not pass lets it through.
              * @enum {string}
              */
-            code?: "not_required" | "verifying" | "checks_pending" | "checks_failed" | "none_reported" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "commands_failed" | "command_timed_out" | "worktree_missing" | "no_tests" | "none_configured" | "head_unavailable" | "commit_messages_failed" | "commit_messages_unclear" | "protected_path" | "outside_plan" | "base_moved" | "base_deleted" | "reflog_off" | "already_on_base" | "no_local_branch" | "base_advanced" | "base_overlap" | "pr_repo_not_in_workspace" | "base_not_default" | "unprotected" | "protection_unknown" | "unprotected_gitlab" | "review_pending" | "changes_requested" | "review_inconclusive" | "no_db_changes" | "db_change_secrets_missing" | "db_change_applied_modified" | "db_change_unplanned" | "completion_pending" | "completion_incomplete" | "completion_stale" | "completion_escalated" | "completion_released";
+            code?: "not_required" | "verifying" | "checks_pending" | "checks_failed" | "none_reported" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "commands_failed" | "command_timed_out" | "worktree_missing" | "no_tests" | "none_configured" | "head_unavailable" | "commit_messages_failed" | "commit_messages_unclear" | "protected_path" | "outside_plan" | "base_moved" | "base_deleted" | "reflog_off" | "already_on_base" | "no_local_branch" | "base_advanced" | "base_overlap" | "pr_repo_not_in_workspace" | "base_not_default" | "unprotected" | "protection_unknown" | "unprotected_gitlab" | "review_pending" | "changes_requested" | "review_inconclusive" | "part_review_unapproved" | "no_db_changes" | "db_change_secrets_missing" | "db_change_applied_modified" | "db_change_unplanned" | "completion_pending" | "completion_incomplete" | "completion_stale" | "completion_escalated" | "completion_released";
             details: components["schemas"]["LadoVerifyItemDetailsResponse"];
             /**
              * @description db_changes is optional: only a head in a repository whose production database change settings are on has it, after evidence. completion is optional: only a single or integration run whose session has an enforce completion check has it, last.
@@ -17263,6 +17210,17 @@ export interface components {
              * @enum {string}
              */
             outcome: "pass" | "wait" | "fail" | "confirm" | "info";
+        };
+        LadoVerifyPartReviewResponse: {
+            effort?: string;
+            model?: string;
+            part: string;
+            round: number;
+            /**
+             * @description approved alone counts as the part review's approval; handed_off and failed parts merged without it.
+             * @enum {string}
+             */
+            state: "starting" | "running" | "approved" | "changes_requested" | "handed_off" | "failed" | "cancelled";
         };
         LadoVerifyTextResponse: {
             /** @enum {string} */
@@ -19147,10 +19105,6 @@ export interface components {
         SetLadoLogFingerprintIgnoredRequest: {
             ignored: boolean;
         };
-        SetLadoSelfIncidentIgnoredRequest: {
-            /** @description An ignored incident counts occurrences but is never analysed or filed. */
-            ignored: boolean;
-        };
         SetLadoSetupBindingRequest: {
             /** @description Show the change without making it; needs no presence proof. */
             dryRun?: boolean;
@@ -19659,18 +19613,20 @@ export interface components {
             content: string;
             sessionId: string;
         };
+        SubmitLadoPartReviewRequest: {
+            /** @description The reviewer's findings as it wrote them, at most 64 KiB; changes_requested needs them, approved may leave them empty. */
+            findings: string;
+            /** @description The part reviewer's own session; LADO takes the verdict only from the review's running reviewer session. */
+            sessionId: string;
+            /** @enum {string} */
+            verdict: "approved" | "changes_requested";
+        };
         SubmitLadoPlanRequest: {
             /** @description The whole plan file. */
             content: string;
             /** @description The draft LADO reviews; without it the plan is final and LADO pins it. */
             draft?: boolean;
             /** @description The submitting session; it must be the request's designer. */
-            sessionId: string;
-        };
-        SubmitLadoSelfAnalysisReportRequest: {
-            /** @description The report: front matter (incident, duplicate_of, upstream_candidate) and a body of at most 32 KiB with a non-empty '## 원인 후보' section. */
-            content: string;
-            /** @description The analysis session sending the report; it must be the incident's running analysis. */
             sessionId: string;
         };
         SubmitReviewComment: {
@@ -20052,30 +20008,6 @@ export interface components {
             paths?: components["schemas"]["LadoRulePaths"];
             /** @description Goes into the audit log. */
             reason?: string;
-        };
-        UpdateLadoSelfWatchRequest: {
-            /** @description Analysis sessions started in the last 24 hours at most. */
-            analysisDailyCap: number;
-            /** @description Minutes an analysis session may run before LADO stops it. */
-            analysisTimeoutMinutes: number;
-            /** @description Request a plan for a filed incident's task. */
-            autoPlan: boolean;
-            /** @description Automatic plan requests in the last 24 hours at most. */
-            autoPlanDailyCap: number;
-            /** @description Issues filed in the last 24 hours at most. */
-            dailyIssueCap: number;
-            /** @description Watch LADO's own failures for this project. Only one project can have it on. */
-            enabled: boolean;
-            /** @description Occurrences of an error in a cycle before it is analysed. */
-            errorMinCount: number;
-            /** @description Terms LADO replaces in issues, besides secrets: at most 50, each 2 to 100 characters without control characters. */
-            redactTerms: string[];
-            /** @description Canonical id of the repository the issues go to; empty when the project has one repository. */
-            repository: string;
-            /** @description Where LADO looks for failures; each at most once. */
-            sources: ("daemon_log" | "lado_failure" | "ci_flake" | "worker_report" | "automation")[];
-            /** @description Occurrences of a warning in a cycle before it is analysed. */
-            warnMinCount: number;
         };
         UpdateLadoSetupItemRequest: {
             /** @description The version the edit started from; a newer one refuses the edit. */
@@ -33946,6 +33878,78 @@ export interface operations {
             };
         };
     };
+    submitLadoPartReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LADO part review id: one reviewer attempt of one round of one part. */
+                reviewId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitLadoPartReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoPartReviewResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     submitLadoPlanCritique: {
         parameters: {
             query?: never;
@@ -35678,193 +35682,6 @@ export interface operations {
             };
         };
     };
-    getLadoSelfWatch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Project whose LADO settings are read or changed. */
-                projectId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LadoSelfWatchResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    updateLadoSelfWatch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Project whose LADO settings are read or changed. */
-                projectId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateLadoSelfWatchRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LadoSelfWatchResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    setLadoSelfIncidentIgnored: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Project the incident belongs to. */
-                projectId: string;
-                /** @description Self-watch incident id. */
-                incidentId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetLadoSelfIncidentIgnoredRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LadoSelfIncidentResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
     getLadoProjectSettings: {
         parameters: {
             query?: never;
@@ -37505,78 +37322,6 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-            /** @description Not Implemented */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["APIError"];
-                };
-            };
-        };
-    };
-    submitLadoSelfAnalysisReport: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Self-watch incident id the analysis is for. */
-                incidentId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SubmitLadoSelfAnalysisReportRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LadoSelfIncidentResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
                 headers: {
                     [name: string]: unknown;
                 };

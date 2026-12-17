@@ -30,7 +30,25 @@ func (c *LadoController) getTaskParts(w http.ResponseWriter, r *http.Request) {
 		envelope.WriteError(w, r, err)
 		return
 	}
-	envelope.WriteJSON(w, http.StatusOK, ladoTaskPartsResponse(view))
+	resp := ladoTaskPartsResponse(view)
+	// LADO fork (#106): each part's last review and its rounds.
+	reviews, err := c.partReviewsOf(r.Context(), view.Run.QueueEntryID)
+	if err != nil {
+		envelope.WriteError(w, r, err)
+		return
+	}
+	for i := range resp.Parts {
+		review, ok := reviews[resp.Parts[i].ID]
+		if !ok {
+			continue
+		}
+		if resp.Parts[i].Review, err = c.partReviewResponse(r.Context(), review); err != nil {
+			envelope.WriteError(w, r, err)
+			return
+		}
+		resp.Parts[i].ReviewRounds = review.rounds
+	}
+	envelope.WriteJSON(w, http.StatusOK, resp)
 }
 
 func ladoTaskPartsResponse(view ladoqueue.PartsView) LadoTaskPartsResponse {

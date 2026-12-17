@@ -7,8 +7,9 @@
 // and those of the form lado:plan/<request>/<role>/<attempt> LADO's plan
 // workers', which run read-only (docs/LJY-PRD/TDD.md §5.1), as do LADO's
 // knowledge gardeners, lado:garden/<project>/<run>/<attempt> (#113),
-// LADO's completion judges, lado:judge/<check>/<attempt> (#122), and LADO's
-// self-watch analysts, lado:selfwatch/<project>/<incident>/<attempt> (#170).
+// LADO's completion judges, lado:judge/<check>/<attempt> (#122), LADO's part
+// reviewers, lado:part-review/<review> (#106), and LADO's self-watch
+// analysts, lado:selfwatch/<project>/<incident>/<attempt> (#170).
 package ladogate
 
 import (
@@ -40,6 +41,10 @@ type Grants interface {
 	// id: active only while the dispatcher starts that worker
 	// (docs/LJY-PRD/TDD.md §5.4).
 	LadoPartSpawnGrant(ctx context.Context, clientRequestID string, now time.Time) (domain.LadoDispatchGrant, error)
+	// LadoPartReviewSpawnGrant is the grant of a part reviewer's client
+	// request id: active only while a starting part review row asks for it
+	// (#106, part_reviewer.go).
+	LadoPartReviewSpawnGrant(ctx context.Context, clientRequestID string, now time.Time) (domain.LadoPartReviewGrant, error)
 }
 
 // Policies reads what an execution keeps from its rule snapshot, found
@@ -157,9 +162,18 @@ func (g *Gate) selfAnalystReads() SelfAnalysts {
 // admits; orchestrators still start there, but not from an automation. In every
 // project, and outside them, a LADO client request id needs LADO's grant: the
 // dispatcher takes the session that holds one for its queue entry's worker,
-// and a plan worker's, a knowledge gardener's, a completion judge's or a
-// self-watch analyst's id is granted only while LADO starts that session.
+// and a plan worker's, a knowledge gardener's, a completion judge's, a part
+// reviewer's or a self-watch analyst's id is granted only while LADO starts
+// that session.
 func (g *Gate) AuthorizeSpawn(ctx context.Context, cfg ports.SpawnConfig) error {
+	if reviewer, granted, err := g.partReviewerGranted(ctx, cfg); err != nil {
+		return err
+	} else if reviewer {
+		if !granted {
+			return partReviewerRequired(cfg)
+		}
+		return nil
+	}
 	if judge, granted, err := g.judgeGranted(ctx, cfg); err != nil {
 		return err
 	} else if judge {
@@ -393,8 +407,9 @@ func (g *Gate) judgeGranted(ctx context.Context, cfg ports.SpawnConfig) (bool, b
 const ladoJudgePrefix = "lado:judge/"
 
 // ReadOnlySession reports whether a session must run read-only: a plan
-// worker, a knowledge gardener, a completion judge (#122), a self-watch
-// analyst (#170) or a read-only automation session (#135), not
+// worker, a knowledge gardener, a completion judge (#122), a part reviewer
+// (#106), a self-watch analyst (#170) or a read-only automation session
+// (#135), not
 // a worker automation session (#164). The
 // Chat service then asks the provider for a read-only sandbox, which Codex
 // enforces. A session that cannot be read is not one.
@@ -484,8 +499,8 @@ func (g *Gate) AuthorizeRestore(ctx context.Context, target domain.SessionID) er
 // queue entry, and what it keeps from the entry's rule snapshot. The session's
 // client request id finds the entry, so this holds from the spawn on, before
 // the dispatcher links the execution. A plan worker, a knowledge gardener, a
-// completion judge and a self-watch analyst (#170) count as one with the
-// rules' permission ceiling (#171), a read-only
+// completion judge, a part reviewer (#106) and a self-watch analyst (#170)
+// count as one with the rules' permission ceiling (#171), a read-only
 // automation session with the ceiling auto, and a worker automation session
 // (#164) with the rules' permission ceiling.
 func (g *Gate) execution(ctx context.Context, target domain.SessionID) (domain.LadoEntryPolicy, bool, error) {

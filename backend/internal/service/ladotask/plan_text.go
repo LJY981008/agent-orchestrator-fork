@@ -364,9 +364,10 @@ func (p PromptSource) OrchestratorSection(ctx context.Context, projectID domain.
 // names. Every rebuild of the worker's instructions reads it from that stored
 // snapshot, never from the rules as they are now. A plan worker gets what
 // LADO asks of its role and the role's instructions as the rules are now, and
-// a knowledge gardener its instructions (plan_text_garden.go), a completion
-// judge its instructions (plan_text_judge.go, #122), and a read-only
-// automation session of a project in LADO mode its instructions
+// a knowledge gardener its instructions (plan_text_garden.go), a part
+// reviewer its read-only instructions (plan_text_part_review.go, #106), a
+// completion judge its instructions (plan_text_judge.go, #122), and a
+// read-only automation session of a project in LADO mode its instructions
 // (plan_text_automation.go, #135). It is "" for any other session and for a
 // snapshot without rules text.
 func (p PromptSource) WorkerSection(ctx context.Context, sessionID domain.SessionID) (string, error) {
@@ -385,6 +386,9 @@ func (p PromptSource) WorkerSection(ctx context.Context, sessionID domain.Sessio
 	}
 	if project, incident, _, ok := domain.ParseLadoSelfAnalystClientRequestID(rec.ClientRequestID); ok { // LADO fork (#170)
 		return selfAnalystSection(project, incident), nil
+	}
+	if id, ok := domain.ParseLadoPartReviewerClientRequestID(rec.ClientRequestID); ok { // LADO fork (#106)
+		return partReviewerSection(id), nil
 	}
 	if check, _, ok := domain.ParseLadoJudgeClientRequestID(rec.ClientRequestID); ok {
 		return judgeSection(check), nil

@@ -641,6 +641,36 @@ func (f *fakeStore) LatestSessionReport(context.Context, domain.SessionID) (doma
 	return "", "", false, nil
 }
 
+// The fake keeps no part reviews: the part review tests run on the real
+// store (part_review_test.go).
+func (f *fakeStore) CreateLadoPartReview(context.Context, domain.LadoPartReview, *domain.LadoAuditEvent) error {
+	return nil
+}
+
+func (f *fakeStore) LinkLadoPartReviewSession(context.Context, domain.LadoPartReviewID, domain.SessionID, time.Time) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeStore) SetLadoPartReviewState(context.Context, domain.LadoPartReviewID, []domain.LadoPartReviewState, domain.LadoPartReviewState, string, string, time.Time) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeStore) MarkLadoPartReviewFixRequested(context.Context, domain.LadoPartReviewID, time.Time) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeStore) LadoPartReview(context.Context, domain.LadoPartReviewID) (domain.LadoPartReview, bool, error) {
+	return domain.LadoPartReview{}, false, nil
+}
+
+func (f *fakeStore) LadoPartReviews(context.Context, domain.LadoQueueEntryID) ([]domain.LadoPartReview, error) {
+	return nil, nil
+}
+
+func (f *fakeStore) LatestSessionReportAt(context.Context, domain.SessionID) (domain.ReportState, string, time.Time, bool, error) {
+	return "", "", time.Time{}, false, nil
+}
+
 // SetLadoQueueWaiting writes what the store's statement does: the reason of
 // the open entries without a lease whose project's mode suits it, where it
 // differs.

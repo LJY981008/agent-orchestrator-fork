@@ -101,6 +101,68 @@ describe("LadoStageAgentsCard", () => {
 		for (const stage of ["Execution worker", "Integration worker", "Resolve worker"]) {
 			expect(within(execution).getByText(stage)).toBeInTheDocument();
 		}
+		// The part review and the boundary review (#106) sit in the execution card, in the daemon's order.
+		expect(within(execution).getAllByTestId(/^lado-stage-row-/).map((row) => row.dataset.testid)).toEqual([
+			"lado-stage-row-execution",
+			"lado-stage-row-part_review",
+			"lado-stage-row-integration",
+			"lado-stage-row-boundary_review",
+			"lado-stage-row-resolve",
+		]);
+		expect(within(plan).queryByText("Part review")).not.toBeInTheDocument();
+		expect(within(rowOf("part_review")).getByText("Part review")).toBeInTheDocument();
+		expect(within(rowOf("boundary_review")).getByText("Boundary review")).toBeInTheDocument();
+		expect(rowOf("part_review")).toHaveTextContent("Unset, it runs the execution stage's value.");
+		expect(rowOf("boundary_review")).toHaveTextContent("Unset, AO's reviewer picks its own model and effort.");
+	});
+
+	it("saves the review stages' global values with the rest of the scope (#106)", async () => {
+		const user = userEvent.setup();
+		vi.mocked(stageAgents.fetchLadoStageAgents).mockResolvedValue(
+			global({
+				execution: { harness: "claude-code", model: "claude-opus-5-5", effort: "" },
+				boundary_review: { harness: "codex", model: "gpt-6", effort: "high" },
+			}),
+		);
+		vi.mocked(stageAgents.updateLadoStageAgents).mockImplementation(async (stages) => global(stages));
+		renderCard();
+
+		await screen.findByTestId("lado-stage-row-part_review");
+		await waitFor(() => expect(modelOf("Boundary review")).toHaveTextContent("GPT-6"));
+		expect(screen.getByRole("button", { name: "Boundary review harness" })).toHaveTextContent("Codex");
+		await waitFor(() => expect(modelOf("Part review")).toBeEnabled());
+		await user.click(modelOf("Part review"));
+		await user.click(await screen.findByRole("menuitem", { name: /Fable 5\.2/ }));
+		await waitFor(() =>
+			expect(stageAgents.updateLadoStageAgents).toHaveBeenCalledWith({
+				execution: { harness: "claude-code", model: "claude-opus-5-5", effort: "" },
+				part_review: { harness: "claude-code", model: "claude-fable-5-2", effort: "" },
+				boundary_review: { harness: "codex", model: "gpt-6", effort: "high" },
+			}),
+		);
+	});
+
+	it("names AO's reviewer default for a project's boundary review without a value (#106)", async () => {
+		vi.mocked(stageAgents.fetchLadoProjectStageAgents).mockResolvedValue(
+			projectView({
+				execution: { effective: { harness: "claude-code", model: "claude-opus-5-5", effort: "", source: "worker" } },
+				part_review: { effective: { harness: "claude-code", model: "claude-opus-5-5", effort: "", source: "execution_stage" } },
+				// The boundary review runs the project's reviewer harness.
+				boundary_review: { harness: "codex", effective: { harness: "codex", model: "", effort: "", source: "reviewer" } },
+			}),
+		);
+		renderCard("demo");
+
+		await screen.findByTestId("lado-stage-row-boundary_review");
+		expect(within(rowOf("part_review")).getByTestId("lado-stage-effective")).toHaveTextContent(
+			"Runs with claude-opus-5-5 · AO default · the execution stage's value",
+		);
+		const boundary = within(rowOf("boundary_review")).getByTestId("lado-stage-effective");
+		expect(boundary).toHaveTextContent("Runs with the AO reviewer default");
+		expect(boundary).toHaveAttribute("data-source", "reviewer");
+		// The model list is the reviewer harness's.
+		await waitFor(() => expect(modelOf("Boundary review")).toBeEnabled());
+		expect(modelOf("Boundary review")).toHaveTextContent("Follow default");
 	});
 
 	it("puts the completion judge in its own card, inheriting the review, and names the critic stage as a source", async () => {

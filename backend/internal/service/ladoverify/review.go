@@ -24,8 +24,10 @@ import (
 // Reviews is AO's review service as LADO uses it.
 type Reviews interface {
 	// Trigger starts a review of the worker's PR at its head and returns the
-	// ids of the runs it created. An empty harness leaves the reviewer to AO.
-	Trigger(ctx context.Context, worker domain.SessionID, prURL string, harness domain.ReviewerHarness) ([]string, error)
+	// ids of the runs it created. An empty harness leaves the reviewer to AO,
+	// and an empty config its model and effort (#106: the boundary review's
+	// stage model).
+	Trigger(ctx context.Context, worker domain.SessionID, prURL string, harness domain.ReviewerHarness, config domain.AgentConfig) ([]string, error)
 	// Runs returns the worker's review runs, from any source.
 	Runs(ctx context.Context, worker domain.SessionID) ([]domain.ReviewRun, error)
 	// Cancel cancels the worker's running review.
@@ -51,14 +53,22 @@ type ReviewInput struct {
 	// LadoReviewStartWithChecks.
 	Start domain.LadoReviewStart
 	Now   time.Time
+	// Parts are each part's last part review of a parts run's integration
+	// execution (#106, LastPartReviews); empty for any other execution and
+	// for a parts run started before part reviews. Boundary is then the
+	// boundary_review stage's choice (BoundaryReviewer).
+	Parts    []domain.LadoPartReview
+	Boundary BoundaryAgent
 }
 
 // ReviewAction is what the loop does for the review: start a round with
-// Harness, AO's choice when empty, or cancel the stalled LADO run
-// CancelRunID. The zero action does nothing.
+// Harness, AO's choice when empty, and Config, AO's model and effort when
+// empty, or cancel the stalled LADO run CancelRunID. The zero action does
+// nothing.
 type ReviewAction struct {
 	Trigger     bool
 	Harness     domain.ReviewerHarness
+	Config      domain.AgentConfig
 	CancelRunID string
 }
 
@@ -106,6 +116,14 @@ func ReviewReady(items []domain.LadoVerifyItem, start domain.LadoReviewStart) bo
 // round when AO knows it; AO chooses otherwise, and the details note an
 // unknown one. The details count the rounds and name the deciding run, its
 // verdict and its reviewer, or else the reviewer LADO asks for.
+//
+// With part reviews (#106) the AO review is the boundary review: the item
+// waits as review_pending while a part's review has not settled, and an
+// approval passes only when every part's review approved too; else the
+// developer confirms part_review_unapproved. The details then list the
+// part reviews and say the review is the boundary review, a round starts
+// with the boundary_review stage's model (boundaryConfig), and the note
+// says when that model was skipped.
 func EvaluateReview(in ReviewInput) (domain.LadoVerifyItem, ReviewAction, error) {
 	if !in.Required {
 		item, err := domain.NewLadoVerifyItem(domain.LadoVerifyReview, domain.LadoVerifyInfo, domain.LadoCodeNotRequired, nil)
@@ -116,12 +134,30 @@ func EvaluateReview(in ReviewInput) (domain.LadoVerifyItem, ReviewAction, error)
 	}
 	harness, note := planReviewer(in.Reviewer)
 	details := domain.LadoReviewDetails{Rounds: reviewRoundsUsed(in.Rounds, in.Runs, in.HeadSHA, in.Start), Harness: string(harness), Note: note}
+	parts := len(in.Parts) > 0
+	var config domain.AgentConfig
+	partsSettled, partsApproved := true, true
+	if parts {
+		details.Parts, details.Boundary = partReviewSummaries(in.Parts), true
+		var skipped bool
+		if config, skipped = boundaryConfig(harness, in.Boundary); skipped {
+			details.Note = joinNote(details.Note, boundaryModelSkipped)
+		}
+		partsSettled, partsApproved = partReviewsSettled(in.Parts)
+	}
 	answer := func(outcome domain.LadoVerifyOutcome, code string, action ReviewAction) (domain.LadoVerifyItem, ReviewAction, error) {
 		item, err := domain.NewLadoVerifyItem(domain.LadoVerifyReview, outcome, code, details)
 		if err != nil {
 			return domain.LadoVerifyItem{}, ReviewAction{}, err
 		}
 		return item, action, nil
+	}
+
+	if !partsSettled {
+		// The integration starts once every part merged, and a part merges
+		// once its review settled; a part review that has not settled is
+		// one a later attempt still runs.
+		return answer(domain.LadoVerifyWait, domain.LadoCodeReviewPending, ReviewAction{})
 	}
 
 	var decided *domain.ReviewRun
@@ -144,6 +180,9 @@ func EvaluateReview(in ReviewInput) (domain.LadoVerifyItem, ReviewAction, error)
 	if decided != nil {
 		details.RunID, details.Verdict, details.Harness = decided.ID, string(decided.Verdict), string(decided.Harness)
 		if decided.Verdict == domain.VerdictApproved {
+			if !partsApproved {
+				return answer(domain.LadoVerifyConfirm, domain.LadoCodePartReviewUnapproved, ReviewAction{})
+			}
 			return answer(domain.LadoVerifyPass, "", ReviewAction{})
 		}
 		return answer(domain.LadoVerifyFail, domain.LadoCodeChangesRequested, ReviewAction{})
@@ -158,7 +197,7 @@ func EvaluateReview(in ReviewInput) (domain.LadoVerifyItem, ReviewAction, error)
 	case len(running) > 0:
 		return answer(domain.LadoVerifyWait, domain.LadoCodeReviewPending, ReviewAction{CancelRunID: stalledRound(in.Rounds, running, in.Now)})
 	case details.Rounds < domain.LadoReviewRoundCap && reviewRoundsStarted(in.Rounds) < domain.LadoReviewRoundLimit:
-		return answer(domain.LadoVerifyWait, domain.LadoCodeReviewPending, ReviewAction{Trigger: true, Harness: harness})
+		return answer(domain.LadoVerifyWait, domain.LadoCodeReviewPending, ReviewAction{Trigger: true, Harness: harness, Config: config})
 	default:
 		return answer(domain.LadoVerifyConfirm, domain.LadoCodeReviewInconclusive, ReviewAction{})
 	}

@@ -114,7 +114,7 @@ function rules(snapshotSha256: string, fields: Partial<lado.LadoEffective> = {})
 	return {
 		projectId: "demo",
 		taskId: "lado-task-1",
-		agent: { harness: "claude-code", model: "", effort: "", source: "project", stages: { integration: { harness: "claude-code", model: "", effort: "", source: "execution_stage" }, resolve: { harness: "claude-code", model: "", effort: "", source: "execution_stage" } } },
+		agent: { harness: "claude-code", model: "", effort: "", source: "project", stages: { integration: { harness: "claude-code", model: "", effort: "", source: "execution_stage" }, resolve: { harness: "claude-code", model: "", effort: "", source: "execution_stage" }, partReview: { harness: "claude-code", model: "", effort: "", source: "execution_stage" }, boundaryReview: { harness: "", model: "", effort: "", source: "reviewer" } } },
 		permissionCeiling: "auto",
 		permissionMode: "accept-edits",
 		rules: [],
@@ -1064,8 +1064,8 @@ test("a task whose part waits on an account limit offers to release it", async (
 	vi.mocked(lado.fetchLadoTaskParts).mockResolvedValue({
 		branch: "lado/c14c6be2/integration",
 		parts: [
-			{ id: "api", title: "API", phase: 1, steps: [1], affectedPaths: ["api/**"], dependsOn: [], state: "running", attempts: 1, sessionId: "demo-8", mergeAttempts: 0, updatedAt: "2026-10-20T10:10:00Z" },
-			{ id: "web", title: "Page", phase: 1, steps: [2], affectedPaths: ["web/**"], dependsOn: [], state: "waiting", waitingReason: "account_limited", waitingDetail: "2026-10-20T19:00:00Z", attempts: 0, mergeAttempts: 0, updatedAt: "2026-10-20T10:10:00Z" },
+			{ id: "api", title: "API", phase: 1, steps: [1], affectedPaths: ["api/**"], dependsOn: [], state: "running", attempts: 1, sessionId: "demo-8", mergeAttempts: 0, reviewRounds: 0, updatedAt: "2026-10-20T10:10:00Z" },
+			{ id: "web", title: "Page", phase: 1, steps: [2], affectedPaths: ["web/**"], dependsOn: [], state: "waiting", waitingReason: "account_limited", waitingDetail: "2026-10-20T19:00:00Z", attempts: 0, mergeAttempts: 0, reviewRounds: 0, updatedAt: "2026-10-20T10:10:00Z" },
 		],
 	});
 	vi.mocked(lado.fetchLadoAccountLimits).mockResolvedValue([{

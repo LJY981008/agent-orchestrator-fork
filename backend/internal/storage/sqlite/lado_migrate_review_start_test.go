@@ -24,7 +24,8 @@ func TestLadoMigrate0029ReviewStart(t *testing.T) {
 	if got, want := appliedVersion(t, db, ladoVersionTable), latestLadoMigration(t); got != want || got < 29 {
 		t.Fatalf("%s = %d, want %d", ladoVersionTable, got, want)
 	}
-	if got := tableColumns(t, db, "lado_execution_reviews"); !slices.Equal(got, []string{
+	// A later migration adds columns after these (#106: verdict_seen_at).
+	if got := tableColumns(t, db, "lado_execution_reviews"); len(got) < 7 || !slices.Equal(got[:7], []string{
 		"review_run_id", "execution_session_id", "head_sha", "round", "created_at", "cancelled_at", "pr_url",
 	}) {
 		t.Fatalf("lado_execution_reviews columns = %v", got)

@@ -121,7 +121,7 @@ func ladoPlanSubmission(command string) bool {
 
 // ladoQuotedHereDocument reports whether command is one command whose first
 // line matches head, ending in a single-quoted here-document delimiter (head's
-// second group), and whose delimiter line comes once, last. A carriage return
+// last group), and whose delimiter line comes once, last. A carriage return
 // is refused: the shell would not end the here-document at "EOF\r".
 func ladoQuotedHereDocument(command string, head *regexp.Regexp) bool {
 	if strings.ContainsRune(command, '\r') {
@@ -132,12 +132,16 @@ func ladoQuotedHereDocument(command string, head *regexp.Regexp) bool {
 		return false
 	}
 	match := head.FindStringSubmatch(lines[0])
-	if len(match) < 3 || lines[len(lines)-1] != match[2] {
+	if len(match) < 2 {
+		return false
+	}
+	delimiter := match[len(match)-1]
+	if delimiter == "" || lines[len(lines)-1] != delimiter {
 		return false
 	}
 	// The shell ends the here-document at the first line equal to its
 	// delimiter; anything after it would run as a command.
-	return !slices.Contains(lines[1:len(lines)-1], match[2])
+	return !slices.Contains(lines[1:len(lines)-1], delimiter)
 }
 
 // ladoPlanReadCommand reports whether words are a read-only git or gh command.
@@ -246,7 +250,9 @@ func shellPipeline(command string) ([][]string, bool) {
 // automation's is refused every call, so no other mark widens a judge. A
 // read-only automation session (#135), marked as a plan worker too, gets
 // ladoReadOnlyAutomationToolDecision and its own refusal; it is checked
-// before the gardener's mark, so no other mark widens it. A knowledge
+// before the gardener's mark, so no other mark widens it. A part reviewer
+// (#106), marked as a plan worker too, gets ladoPartReviewerToolDecision and
+// its own refusal; it comes next, before the gardener's mark. A knowledge
 // gardener, marked as a plan worker too, gets ladoGardenerToolDecision and
 // its own refusal instead. A self-watch analyst (#170), marked as a plan
 // worker too, gets ladoSelfAnalystToolDecision and its own refusal, after the
@@ -267,6 +273,9 @@ func answerLadoPlanWorker(out io.Writer, event string, payload []byte) (bool, er
 	case ladoReadOnlyAutomationSession():
 		allow = ladoReadOnlyAutomationToolDecision(payload)
 		denyMessage, allowReason = ladoReadOnlyAutomationDenyMessage(), "LADO read-only automation: allowed call"
+	case ladoPartReviewerSession():
+		allow = ladoPartReviewerToolDecision(payload)
+		denyMessage, allowReason = ladoPartReviewerDenyMessage, "LADO part reviewer: read-only call"
 	case ladoGardenerSession():
 		allow = ladoGardenerToolDecision(payload)
 		denyMessage, allowReason = ladoGardenerDenyMessage, "LADO knowledge gardener: read-only call"

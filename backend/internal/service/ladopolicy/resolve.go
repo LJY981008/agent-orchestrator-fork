@@ -38,15 +38,17 @@ type AgentChoice struct {
 	// Source is AgentFromTask, AgentFromProject, AgentFromGlobal,
 	// AgentFromWorker, or empty when nobody chose an agent.
 	Source string
-	// Stages are the integration and resolve workers' final values, the
-	// zero value before WithStages.
+	// Stages are the final values of the part reviewer, integration,
+	// boundary review and resolve workers, the zero value before
+	// WithStages.
 	Stages AgentStages
 }
 
 // AgentStages are the final values of the stages that follow an execution.
-// It is comparable.
+// BoundaryReview has no model without a setting (domain.LadoStageFromReviewer),
+// so AO's reviewer picks. It is comparable.
 type AgentStages struct {
-	Integration, Resolve domain.LadoStageResolved
+	PartReview, Integration, BoundaryReview, Resolve domain.LadoStageResolved
 }
 
 // ChooseAgent returns the agent that runs the task: the task's own choice,
@@ -71,11 +73,13 @@ func ChooseAgent(task domain.LadoTask, project domain.ProjectRecord) AgentChoice
 // WithStages applies the project's and the global stage settings to a's
 // execution (domain.ResolveLadoStageAgents): the task's own model comes
 // first, then the execution setting for a's harness, then a's model with
-// its effort; integration and resolve take their own setting, else the
-// execution's final value. A task that chose its agent but no model takes a
-// setting, and keeps AgentFromTask without one. Without a harness nothing
-// applies.
-func (a AgentChoice) WithStages(project, global domain.LadoStageAgents) AgentChoice {
+// its effort; the part review, integration and resolve take their own
+// setting, else the execution's final value. The boundary review takes its
+// own setting for reviewer, the harness AO's reviewer runs
+// (domain.LadoBoundaryReviewHarness), else nothing. A task that chose its
+// agent but no model takes a setting, and keeps AgentFromTask without one.
+// Without a harness nothing applies.
+func (a AgentChoice) WithStages(project, global domain.LadoStageAgents, reviewer domain.AgentHarness) AgentChoice {
 	if a.Harness == "" {
 		return a
 	}
@@ -87,12 +91,14 @@ func (a AgentChoice) WithStages(project, global domain.LadoStageAgents) AgentCho
 		ExecutionModel:   a.Model,
 		ExecutionEffort:  a.Effort,
 		TaskModel:        fromTask && a.Model != "",
+		ReviewerHarness:  reviewer,
 	})
 	a.Model, a.Effort, a.Source = r.Execution.Model, r.Execution.Effort, string(r.Execution.Source)
 	if fromTask && r.Execution.Source == domain.LadoStageFromWorker {
 		a.Source = AgentFromTask
 	}
-	a.Stages = AgentStages{Integration: r.Integration, Resolve: r.Resolve}
+	a.Stages = AgentStages{PartReview: r.PartReview, Integration: r.Integration, BoundaryReview: r.BoundaryReview,
+		Resolve: r.Resolve}
 	return a
 }
 

@@ -390,7 +390,7 @@ func TestTickTriggersReviewWhenReady(t *testing.T) {
 
 	f.tick()
 	triggers := f.reviews.triggered()
-	if len(triggers) != 1 || triggers[0] != (verifyTrigger{one.SessionID, one.PR.URL, domain.ReviewerCodex}) {
+	if len(triggers) != 1 || triggers[0] != (verifyTrigger{worker: one.SessionID, prURL: one.PR.URL, harness: domain.ReviewerCodex}) {
 		t.Fatalf("triggers = %+v, want one for %s with codex", triggers, one.SessionID)
 	}
 	rounds := f.store.roundsOf(one.SessionID)
@@ -995,6 +995,9 @@ type verifyStore struct {
 	itemFails      []domain.LadoVerifyItemFail
 	itemFailWrites int
 	itemFailErr    error
+	// partReviews are the part review rows of parts runs, by queue entry
+	// (#106, boundary_test.go), in part, round and attempt order.
+	partReviews map[domain.LadoQueueEntryID][]domain.LadoPartReview
 }
 
 // OpenLadoVerifyItemFail stores f unless its execution, head and kind have
@@ -1361,6 +1364,26 @@ func (s *verifyStore) AddLadoExecutionReview(_ context.Context, r domain.LadoExe
 	}
 	s.reviews = append(s.reviews, r)
 	return nil
+}
+
+func (s *verifyStore) MarkLadoExecutionReviewVerdictSeen(_ context.Context, runID string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.reviews {
+		if s.reviews[i].ReviewRunID == runID {
+			if s.reviews[i].VerdictSeenAt.IsZero() {
+				s.reviews[i].VerdictSeenAt = at
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("no review round of run %s", runID)
+}
+
+func (s *verifyStore) LadoPartReviews(_ context.Context, entry domain.LadoQueueEntryID) ([]domain.LadoPartReview, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.partReviews[entry]), nil
 }
 
 func (s *verifyStore) MarkLadoExecutionReviewCancelled(_ context.Context, runID string, at time.Time) error {
@@ -2090,6 +2113,7 @@ type verifyTrigger struct {
 	worker  domain.SessionID
 	prURL   string
 	harness domain.ReviewerHarness
+	config  domain.AgentConfig
 }
 
 func (r *verifyReviews) setRuns(worker domain.SessionID, runs ...domain.ReviewRun) {
@@ -2113,10 +2137,10 @@ func (r *verifyReviews) cancelled() []domain.SessionID {
 	return slices.Clone(r.cancels)
 }
 
-func (r *verifyReviews) Trigger(_ context.Context, worker domain.SessionID, prURL string, harness domain.ReviewerHarness) ([]string, error) {
+func (r *verifyReviews) Trigger(_ context.Context, worker domain.SessionID, prURL string, harness domain.ReviewerHarness, config domain.AgentConfig) ([]string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.triggers = append(r.triggers, verifyTrigger{worker: worker, prURL: prURL, harness: harness})
+	r.triggers = append(r.triggers, verifyTrigger{worker: worker, prURL: prURL, harness: harness, config: config})
 	return []string{fmt.Sprintf("review-run-%d", len(r.triggers))}, nil
 }
 

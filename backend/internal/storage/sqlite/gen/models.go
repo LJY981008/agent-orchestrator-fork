@@ -853,6 +853,7 @@ type LadoExecutionReview struct {
 	CreatedAt          time.Time
 	CancelledAt        sql.NullTime
 	PRURL              string
+	VerdictSeenAt      sql.NullTime
 }
 
 type LadoExecutionTiming struct {
@@ -1016,6 +1017,31 @@ type LadoPRResolf struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	PRURL              string
+}
+
+type LadoPartReview struct {
+	ID                string
+	QueueEntryID      string
+	TaskID            string
+	PartID            string
+	Round             int64
+	Attempt           int64
+	State             string
+	PartSessionID     string
+	RangesJson        string
+	ReviewerSessionID string
+	SpawnRequest      string
+	SpawnExpiresAt    sql.NullTime
+	Harness           string
+	Model             string
+	Effort            string
+	Findings          string
+	ErrorMessage      string
+	PartDoneAt        time.Time
+	StartedAt         sql.NullTime
+	SubmittedAt       sql.NullTime
+	FixRequestedAt    sql.NullTime
+	UpdatedAt         time.Time
 }
 
 type LadoPartRun struct {
@@ -1320,64 +1346,6 @@ type LadoRuleVersion struct {
 	Sha256          string
 	Actor           string
 	CreatedAt       time.Time
-}
-
-type LadoSelfIncident struct {
-	ID                      int64
-	ProjectID               string
-	Fingerprint             string
-	Source                  string
-	Level                   string
-	Kind                    string
-	Location                string
-	SamplesJson             string
-	Count                   int64
-	CycleCount              int64
-	FirstSeenAt             time.Time
-	LastSeenAt              time.Time
-	CycleStartedAt          time.Time
-	SessionsJson            string
-	TasksJson               string
-	State                   string
-	Held                    string
-	HeldAt                  sql.NullTime
-	AnalysisAttempts        int64
-	AnalysisSessionID       string
-	AnalysisStartedAt       sql.NullTime
-	AnalysisFinishedAt      sql.NullTime
-	DuplicateCandidatesJson string
-	Analysis                string
-	DuplicateOf             string
-	UpstreamCandidate       int64
-	AnalysisFailure         string
-	TaskID                  sql.NullString
-	IssueRef                string
-	PreviousIssueRef        string
-	LinkedTaskID            sql.NullString
-	IssueCreatedAt          sql.NullTime
-	AutoPlanRequestedAt     sql.NullTime
-	AutoPlanHeld            string
-	Ignored                 int64
-	IgnoredAt               sql.NullTime
-	CreatedAt               time.Time
-	UpdatedAt               time.Time
-}
-
-type LadoSelfWatchSetting struct {
-	ProjectID              string
-	Enabled                int64
-	SourcesJson            string
-	Repository             string
-	ErrorMinCount          int64
-	WarnMinCount           int64
-	DailyIssueCap          int64
-	AutoPlan               int64
-	AutoPlanDailyCap       int64
-	AnalysisDailyCap       int64
-	AnalysisTimeoutMinutes int64
-	RedactTermsJson        string
-	CursorsJson            string
-	UpdatedAt              time.Time
 }
 
 type LadoSessionMetric struct {

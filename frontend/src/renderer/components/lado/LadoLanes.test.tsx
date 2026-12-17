@@ -642,7 +642,7 @@ test("a parts run stays in Queued whatever run came before it, and a started wor
 
 /** A part as the parts API sends it; waiting unless said otherwise. */
 function part(id: string, fields: Partial<lado.LadoTaskPart> = {}): lado.LadoTaskPart {
-	return { id, title: id.toUpperCase(), phase: 1, steps: [1], affectedPaths: [`${id}/**`], dependsOn: [], state: "waiting", attempts: 0, mergeAttempts: 0, updatedAt: "2026-10-19T10:00:00Z", ...fields };
+	return { id, title: id.toUpperCase(), phase: 1, steps: [1], affectedPaths: [`${id}/**`], dependsOn: [], state: "waiting", attempts: 0, mergeAttempts: 0, reviewRounds: 0, updatedAt: "2026-10-19T10:00:00Z", ...fields };
 }
 
 const partsTask: lado.LadoTask = {

@@ -232,6 +232,7 @@ func TestStageSettingsAfterApprovalWithTheRules(t *testing.T) {
 			wantStages := ladopolicy.SnapshotStages{
 				Integration: ladopolicy.SnapshotStageAgent{Model: "sonnet", Effort: "low"},
 				Resolve:     ladopolicy.SnapshotStageAgent{Model: "opus", Effort: "high"},
+				PartReview:  ladopolicy.SnapshotStageAgent{Model: "opus", Effort: "high"},
 			}
 			if !reflect.DeepEqual(content.Stages, wantStages) {
 				t.Fatalf("approved stages %+v, want %+v", content.Stages, wantStages)

@@ -10283,6 +10283,66 @@ paths:
         at, and a slug notes/ holds is refused
       tags:
       - lado
+  /api/v1/lado/part-reviews/{reviewId}/submit:
+    post:
+      operationId: submitLadoPartReview
+      parameters:
+      - description: 'LADO part review id: one reviewer attempt of one round of one
+          part.'
+        in: path
+        name: reviewId
+        required: true
+        schema:
+          description: 'LADO part review id: one reviewer attempt of one round of
+            one part.'
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitLadoPartReviewRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoPartReviewResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Submit a part reviewer's verdict on its part's range; only the review's
+        running reviewer session may, once
+      tags:
+      - lado
   /api/v1/lado/plan-requests/{requestId}/critique:
     post:
       operationId: submitLadoPlanCritique
@@ -11731,165 +11791,6 @@ paths:
         of parts runs'
       tags:
       - lado
-  /api/v1/lado/projects/{projectId}/self-watch:
-    get:
-      operationId: getLadoSelfWatch
-      parameters:
-      - description: Project whose LADO settings are read or changed.
-        in: path
-        name: projectId
-        required: true
-        schema:
-          description: Project whose LADO settings are read or changed.
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LadoSelfWatchResponse'
-          description: OK
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Found
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Internal Server Error
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Get a project's self-watch settings, what it did in the last 24 hours
-        and its incidents, newest first
-      tags:
-      - lado
-    put:
-      operationId: updateLadoSelfWatch
-      parameters:
-      - description: Project whose LADO settings are read or changed.
-        in: path
-        name: projectId
-        required: true
-        schema:
-          description: Project whose LADO settings are read or changed.
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateLadoSelfWatchRequest'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LadoSelfWatchResponse'
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Bad Request
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Found
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Conflict
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Internal Server Error
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Replace a project's self-watch settings. 400 LADO_SELF_WATCH_INVALID
-        names the field (details.field); 409 LADO_SELF_WATCH_TAKEN when another project
-        has it on (details.projectId)
-      tags:
-      - lado
-  /api/v1/lado/projects/{projectId}/self-watch/incidents/{incidentId}/ignore:
-    post:
-      operationId: setLadoSelfIncidentIgnored
-      parameters:
-      - description: Project the incident belongs to.
-        in: path
-        name: projectId
-        required: true
-        schema:
-          description: Project the incident belongs to.
-          type: string
-      - description: Self-watch incident id.
-        in: path
-        name: incidentId
-        required: true
-        schema:
-          description: Self-watch incident id.
-          format: int64
-          minimum: 1
-          type: integer
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SetLadoSelfIncidentIgnoredRequest'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LadoSelfIncidentResponse'
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Bad Request
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Found
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Internal Server Error
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: 'Ignore a self-watch incident, or take it back: an ignored incident
-        counts occurrences but is never analysed or filed. 404 LADO_SELF_INCIDENT_NOT_FOUND'
-      tags:
-      - lado
   /api/v1/lado/projects/{projectId}/settings:
     get:
       operationId: getLadoProjectSettings
@@ -13237,67 +13138,6 @@ paths:
       summary: Edit, archive or unarchive a rule, or show what the change reaches
         with dryRun; the permission ceiling's mode and the protected paths' globs
         need a human-presence proof
-      tags:
-      - lado
-  /api/v1/lado/self-watch/incidents/{incidentId}/report:
-    post:
-      operationId: submitLadoSelfAnalysisReport
-      parameters:
-      - description: Self-watch incident id the analysis is for.
-        in: path
-        name: incidentId
-        required: true
-        schema:
-          description: Self-watch incident id the analysis is for.
-          format: int64
-          minimum: 1
-          type: integer
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SubmitLadoSelfAnalysisReportRequest'
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LadoSelfIncidentResponse'
-          description: OK
-        "400":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Bad Request
-        "404":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Found
-        "409":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Conflict
-        "500":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Internal Server Error
-        "501":
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/APIError'
-          description: Not Implemented
-      summary: Submit an analysis session's report on its incident. 400 LADO_SELF_REPORT_INVALID
-        names the field (details.field); 409 LADO_SELF_ANALYSIS_CLOSED when the session
-        is not the incident's running analysis
       tags:
       - lado
   /api/v1/lado/sessions/{sessionId}/claude-chrome:
@@ -35085,6 +34925,22 @@ components:
       - medianMs
       - maxMs
       type: object
+    ControllersLadoSnapshotReviewStageAgentResponse:
+      properties:
+        effort:
+          type: string
+        harness:
+          description: The reviewer harness the value names; empty for AO's reviewer
+            default.
+          type: string
+        model:
+          description: Empty for AO's reviewer default, which picks its own model.
+          type: string
+      required:
+      - harness
+      - model
+      - effort
+      type: object
     ControllersListKeptArtifactsResponse:
       properties:
         sets:
@@ -40931,12 +40787,23 @@ components:
       type: object
     LadoEffectiveStagesResponse:
       properties:
+        boundaryReview:
+          $ref: '#/components/schemas/LadoStageResolvedResponse'
+          description: 'The boundary review: its own setting for the project''s reviewer
+            harness, else no model or effort (source reviewer), so AO''s reviewer
+            picks.'
         integration:
           $ref: '#/components/schemas/LadoStageResolvedResponse'
+        partReview:
+          $ref: '#/components/schemas/LadoStageResolvedResponse'
+          description: 'The part reviewer: its own setting, else the execution''s
+            value.'
         resolve:
           $ref: '#/components/schemas/LadoStageResolvedResponse'
       required:
+      - partReview
       - integration
+      - boundaryReview
       - resolve
       type: object
     LadoEvidenceCriterionResponse:
@@ -41356,14 +41223,25 @@ components:
       type: object
     LadoExecutionSnapshotStagesResponse:
       properties:
+        boundaryReview:
+          $ref: '#/components/schemas/ControllersLadoSnapshotReviewStageAgentResponse'
+          description: What the boundary review of the run's integration pull request
+            runs with; empty, as in every snapshot before lado-policy/5, is AO's reviewer
+            default.
         integration:
           $ref: '#/components/schemas/LadoSnapshotStageAgentResponse'
           description: What an integration worker of the run spawns with.
+        partReview:
+          $ref: '#/components/schemas/LadoSnapshotStageAgentResponse'
+          description: What a part reviewer of the run spawns with; a snapshot before
+            lado-policy/5 gives the execution's model.
         resolve:
           $ref: '#/components/schemas/LadoSnapshotStageAgentResponse'
           description: What a resolve worker of the run spawns with.
       required:
+      - partReview
       - integration
+      - boundaryReview
       - resolve
       type: object
     LadoExecutionTaskResponse:
@@ -42619,6 +42497,98 @@ components:
       - disconnectAlertMinutes
       - sources
       type: object
+    LadoPartReviewResponse:
+      properties:
+        attempt:
+          description: The reviewer attempt within the round, from 1.
+          type: integer
+        costNanos:
+          description: AO's cost estimate of the reviewer session in nano dollars;
+            omitted when AO priced none of its events.
+          type:
+          - "null"
+          - integer
+        effort:
+          description: The effort the reviewer ran with; empty for the harness's default.
+          type: string
+        findings:
+          description: The reviewer's findings as it submitted them.
+          type: string
+        harness:
+          type: string
+        inputTokens:
+          description: 'The reviewer session''s input, as AO counts it: cache reads
+            and writes included.'
+          format: int64
+          type: integer
+        model:
+          description: The model the reviewer ran with; empty for the harness's default.
+          type: string
+        outputTokens:
+          format: int64
+          type: integer
+        partDoneAt:
+          description: When the part worker reported done for this round.
+          format: date-time
+          type:
+          - "null"
+          - string
+        reviewMs:
+          description: From the reviewer session's start to its verdict; omitted until
+            the verdict.
+          type:
+          - "null"
+          - integer
+        reviewerSessionId:
+          description: The reviewer session; omitted while LADO spawns it.
+          type: string
+        round:
+          description: The review round, from 1; a round after the first reads only
+            what changed since the round before.
+          type: integer
+        startedAt:
+          description: When the reviewer session was linked.
+          format: date-time
+          type:
+          - "null"
+          - string
+        state:
+          description: starting while LADO spawns the reviewer; running once its session
+            is linked; approved or changes_requested once it submitted; handed_off
+            when the integration worker fixes the findings (the part worker ended
+            or the rounds ran out); failed when the reviewer used up its attempts;
+            cancelled when the run ended or a failed attempt gave way to the next.
+          enum:
+          - starting
+          - running
+          - approved
+          - changes_requested
+          - handed_off
+          - failed
+          - cancelled
+          type: string
+        submittedAt:
+          description: When the reviewer submitted its verdict.
+          format: date-time
+          type:
+          - "null"
+          - string
+        waitMs:
+          description: 'From the part''s done report to the verdict: how long the
+            part waited for its review; omitted until the verdict.'
+          type:
+          - "null"
+          - integer
+      required:
+      - state
+      - round
+      - attempt
+      - harness
+      - model
+      - effort
+      - inputTokens
+      - outputTokens
+      type: object
     LadoPartRunRepoResponse:
       properties:
         baseBranch:
@@ -43499,7 +43469,8 @@ components:
         harness:
           description: 'The harness the project''s stage runs: the orchestrator''s,
             else the worker''s, for plan, critic and completion; the worker''s for
-            execution, integration and resolve. Empty when the project names none.'
+            execution, part_review, integration and resolve; the project''s reviewer
+            for boundary_review. Empty when the project names none.'
           type: string
         project:
           $ref: '#/components/schemas/LadoStageAgentResponse'
@@ -43518,7 +43489,9 @@ components:
           - plan
           - critic
           - execution
+          - part_review
           - integration
+          - boundary_review
           - resolve
           - completion
           type: string
@@ -43534,8 +43507,8 @@ components:
         projectId:
           type: string
         stages:
-          description: 'Every stage in order: plan, critic, execution, integration,
-            resolve, completion.'
+          description: 'Every stage in order: plan, critic, execution, part_review,
+            integration, boundary_review, resolve, completion.'
           items:
             $ref: '#/components/schemas/LadoProjectStageAgentResponse'
           type: array
@@ -45003,244 +44976,6 @@ components:
           type: string
       required:
       - ok
-      type: object
-    LadoSelfIncidentResponse:
-      properties:
-        affectedSessions:
-          description: Sessions the failure touched, at most 20.
-          items:
-            type: string
-          type: array
-        affectedTasks:
-          description: LADO tasks the failure touched, at most 20.
-          items:
-            type: string
-          type: array
-        analysisAttempts:
-          minimum: 0
-          type: integer
-        analysisFailure:
-          description: Why the latest analysis ended without a report, such as timed_out.
-          type: string
-        analysisSessionId:
-          description: The incident's latest analysis session.
-          type: string
-        autoPlanHeld:
-          description: Why no plan was requested for the filed task; omitted when
-            one was or none was due.
-          enum:
-          - cap
-          - min_count
-          - "off"
-          - failed
-          type: string
-        autoPlanRequestedAt:
-          format: date-time
-          type: string
-        count:
-          description: Occurrences in all.
-          minimum: 0
-          type: integer
-        cycleCount:
-          description: Occurrences in the current cycle, which the minimum counts
-            compare to.
-          minimum: 0
-          type: integer
-        duplicateOf:
-          description: The open issue the analysis found the incident to repeat.
-          type: string
-        firstSeenAt:
-          format: date-time
-          type: string
-        held:
-          description: Why the incident is held; omitted when it is not.
-          enum:
-          - issue_cap
-          - analysis_cap
-          - create_failed
-          - mode_off
-          type: string
-        id:
-          format: int64
-          minimum: 1
-          type: integer
-        ignored:
-          type: boolean
-        issueRef:
-          description: The issue filed for the incident.
-          type: string
-        kind:
-          description: 'What failed: a log message, an HTTP 5xx route, a failure code
-            or a check name.'
-          type: string
-        lastSeenAt:
-          format: date-time
-          type: string
-        level:
-          enum:
-          - error
-          - warn
-          type: string
-        linkedTaskId:
-          description: The open task a linked incident joined.
-          type: string
-        location:
-          description: The component or table the failure is in.
-          type: string
-        previousIssueRef:
-          description: The issue of an earlier cycle, closed before the failure came
-            back.
-          type: string
-        source:
-          enum:
-          - daemon_log
-          - lado_failure
-          - ci_flake
-          - worker_report
-          - automation
-          type: string
-        state:
-          enum:
-          - collecting
-          - queued
-          - analyzing
-          - analyzed
-          - filed
-          - linked
-          - held
-          type: string
-        taskId:
-          description: The LADO task of the filed issue.
-          type: string
-        upstreamCandidate:
-          description: The analysis judged the failure to come from upstream AO code.
-          type: boolean
-      required:
-      - id
-      - source
-      - level
-      - kind
-      - location
-      - count
-      - cycleCount
-      - firstSeenAt
-      - lastSeenAt
-      - state
-      - analysisAttempts
-      - upstreamCandidate
-      - ignored
-      - affectedSessions
-      - affectedTasks
-      type: object
-    LadoSelfWatchResponse:
-      properties:
-        incidents:
-          items:
-            $ref: '#/components/schemas/LadoSelfIncidentResponse'
-          type: array
-        ladoMode:
-          description: The project's LADO mode; self-watch files issues only while
-            it is on.
-          type: boolean
-        projectId:
-          type: string
-        settings:
-          $ref: '#/components/schemas/LadoSelfWatchSettingsResponse'
-        takenBy:
-          description: Another project that has self-watch on; omitted when none has.
-          type: string
-        today:
-          $ref: '#/components/schemas/LadoSelfWatchTodayResponse'
-      required:
-      - projectId
-      - ladoMode
-      - settings
-      - today
-      - incidents
-      type: object
-    LadoSelfWatchSettingsResponse:
-      properties:
-        analysisDailyCap:
-          maximum: 20
-          minimum: 1
-          type: integer
-        analysisTimeoutMinutes:
-          maximum: 120
-          minimum: 5
-          type: integer
-        autoPlan:
-          type: boolean
-        autoPlanDailyCap:
-          maximum: 20
-          minimum: 1
-          type: integer
-        dailyIssueCap:
-          maximum: 20
-          minimum: 1
-          type: integer
-        enabled:
-          type: boolean
-        errorMinCount:
-          maximum: 1000
-          minimum: 1
-          type: integer
-        redactTerms:
-          items:
-            type: string
-          type: array
-        repository:
-          description: Canonical id of the repository the issues go to; empty when
-            the project has one repository.
-          type: string
-        sources:
-          items:
-            enum:
-            - daemon_log
-            - lado_failure
-            - ci_flake
-            - worker_report
-            - automation
-            type: string
-          type: array
-        updatedAt:
-          description: When the settings were last saved; omitted before they were.
-          format: date-time
-          type: string
-        warnMinCount:
-          maximum: 10000
-          minimum: 1
-          type: integer
-      required:
-      - enabled
-      - sources
-      - repository
-      - errorMinCount
-      - warnMinCount
-      - dailyIssueCap
-      - autoPlan
-      - autoPlanDailyCap
-      - analysisDailyCap
-      - analysisTimeoutMinutes
-      - redactTerms
-      type: object
-    LadoSelfWatchTodayResponse:
-      properties:
-        analyses:
-          description: Analysis sessions started.
-          minimum: 0
-          type: integer
-        issues:
-          description: Issues filed.
-          minimum: 0
-          type: integer
-        plans:
-          description: Automatic plan requests.
-          minimum: 0
-          type: integer
-      required:
-      - issues
-      - plans
-      - analyses
       type: object
     LadoSessionClaudeChromeResponse:
       properties:
@@ -47334,6 +47069,11 @@ components:
       type: object
     LadoStageAgentsByStage:
       properties:
+        boundary_review:
+          $ref: '#/components/schemas/LadoStageAgentResponse'
+          description: AO's review of the integration pull request of a run in parts;
+            it runs the project's reviewer harness. Without a value AO's reviewer
+            picks its own model.
         completion:
           $ref: '#/components/schemas/LadoStageAgentResponse'
           description: The completion judge, which checks a run's done report against
@@ -47348,6 +47088,10 @@ components:
         integration:
           $ref: '#/components/schemas/LadoStageAgentResponse'
           description: The integration worker of a run in parts.
+        part_review:
+          $ref: '#/components/schemas/LadoStageAgentResponse'
+          description: The read-only reviewer of one part's change in a run in parts;
+            it runs the execution's harness.
         plan:
           $ref: '#/components/schemas/LadoStageAgentResponse'
           description: The plan worker (the designer).
@@ -47382,7 +47126,8 @@ components:
             or critic_stage: inherited from that stage''s final value (critic_stage
             for the completion judge); task: the task''s own model; orchestrator:
             the project orchestrator''s model and effort; worker: the project worker''s
-            model.'
+            model; reviewer: AO''s reviewer default, no model or effort (boundary
+            review).'
           enum:
           - project
           - global
@@ -47391,6 +47136,7 @@ components:
           - task
           - orchestrator
           - worker
+          - reviewer
           - critic_stage
           type: string
       required:
@@ -47579,6 +47325,15 @@ components:
           items:
             $ref: '#/components/schemas/LadoTaskPartRepoResponse'
           type: array
+        review:
+          $ref: '#/components/schemas/LadoPartReviewResponse'
+          description: 'The part''s last review: its newest round''s newest reviewer
+            attempt; omitted while the part had no review, as in a run whose plan
+            does not require one.'
+        reviewRounds:
+          description: How many review rounds the part's review took so far; 0 without
+            a review.
+          type: integer
         sessionId:
           description: The part's newest worker session.
           type: string
@@ -47649,6 +47404,7 @@ components:
       - attempts
       - mergeAttempts
       - updatedAt
+      - reviewRounds
       type: object
     LadoTaskPartsResponse:
       properties:
@@ -48685,6 +48441,10 @@ components:
         alreadyOnBase:
           description: 'base_branch: the remote base held the head before any approval.'
           type: boolean
+        boundary:
+          description: 'review: the AO review was the boundary review of a parts run,
+            which reads what joins the parts rather than what each part review approved.'
+          type: boolean
         branch:
           description: 'base_branch and protection: the base branch.'
           type: string
@@ -48815,6 +48575,12 @@ components:
           description: 'base_branch: how many files changed on the remote base branch
             overlap the head or the plan.'
           type: integer
+        parts:
+          description: 'review: in a parts run whose plan requires review, each part''s
+            last part review; omitted for a run without part reviews.'
+          items:
+            $ref: '#/components/schemas/LadoVerifyPartReviewResponse'
+          type: array
         planned:
           description: 'db_changes: the plan''s change_kinds names db_schema.'
           type: boolean
@@ -48912,7 +48678,10 @@ components:
             a secret the settings name has no stored value, so no SQL could run; db_change_applied_modified:
             the head changes or deletes a SQL file LADO applied, which LADO never
             runs again (details.modified lists them); db_change_unplanned: the head
-            has SQL files and the plan''s change_kinds lacks db_schema; completion_pending:
+            has SQL files and the plan''s change_kinds lacks db_schema; part_review_unapproved:
+            in a parts run, the boundary review approved but a part merged without
+            its part review''s approval (handed_off or failed), so the developer confirms
+            it at integration approval (details.parts lists the parts); completion_pending:
             the worker has not reported done since the newest completion check, or
             the check waits for or is in its judgement; completion_incomplete: the
             judge found plan conditions missing; completion_stale: the check passed,
@@ -48956,6 +48725,7 @@ components:
           - review_pending
           - changes_requested
           - review_inconclusive
+          - part_review_unapproved
           - no_db_changes
           - db_change_secrets_missing
           - db_change_applied_modified
@@ -48998,6 +48768,33 @@ components:
       - kind
       - outcome
       - details
+      type: object
+    LadoVerifyPartReviewResponse:
+      properties:
+        effort:
+          type: string
+        model:
+          type: string
+        part:
+          type: string
+        round:
+          type: integer
+        state:
+          description: approved alone counts as the part review's approval; handed_off
+            and failed parts merged without it.
+          enum:
+          - starting
+          - running
+          - approved
+          - changes_requested
+          - handed_off
+          - failed
+          - cancelled
+          type: string
+      required:
+      - part
+      - round
+      - state
       type: object
     LadoVerifyTextResponse:
       properties:
@@ -53765,15 +53562,6 @@ components:
       required:
       - ignored
       type: object
-    SetLadoSelfIncidentIgnoredRequest:
-      properties:
-        ignored:
-          description: An ignored incident counts occurrences but is never analysed
-            or filed.
-          type: boolean
-      required:
-      - ignored
-      type: object
     SetLadoSetupBindingRequest:
       properties:
         dryRun:
@@ -55085,6 +54873,26 @@ components:
       - sessionId
       - content
       type: object
+    SubmitLadoPartReviewRequest:
+      properties:
+        findings:
+          description: The reviewer's findings as it wrote them, at most 64 KiB; changes_requested
+            needs them, approved may leave them empty.
+          type: string
+        sessionId:
+          description: The part reviewer's own session; LADO takes the verdict only
+            from the review's running reviewer session.
+          type: string
+        verdict:
+          enum:
+          - approved
+          - changes_requested
+          type: string
+      required:
+      - sessionId
+      - verdict
+      - findings
+      type: object
     SubmitLadoPlanRequest:
       properties:
         content:
@@ -55096,20 +54904,6 @@ components:
           type: boolean
         sessionId:
           description: The submitting session; it must be the request's designer.
-          type: string
-      required:
-      - sessionId
-      - content
-      type: object
-    SubmitLadoSelfAnalysisReportRequest:
-      properties:
-        content:
-          description: 'The report: front matter (incident, duplicate_of, upstream_candidate)
-            and a body of at most 32 KiB with a non-empty ''## 원인 후보'' section.'
-          type: string
-        sessionId:
-          description: The analysis session sending the report; it must be the incident's
-            running analysis.
           type: string
       required:
       - sessionId
@@ -56187,79 +55981,6 @@ components:
           type: string
       required:
       - baseVersion
-      type: object
-    UpdateLadoSelfWatchRequest:
-      properties:
-        analysisDailyCap:
-          description: Analysis sessions started in the last 24 hours at most.
-          maximum: 20
-          minimum: 1
-          type: integer
-        analysisTimeoutMinutes:
-          description: Minutes an analysis session may run before LADO stops it.
-          maximum: 120
-          minimum: 5
-          type: integer
-        autoPlan:
-          description: Request a plan for a filed incident's task.
-          type: boolean
-        autoPlanDailyCap:
-          description: Automatic plan requests in the last 24 hours at most.
-          maximum: 20
-          minimum: 1
-          type: integer
-        dailyIssueCap:
-          description: Issues filed in the last 24 hours at most.
-          maximum: 20
-          minimum: 1
-          type: integer
-        enabled:
-          description: Watch LADO's own failures for this project. Only one project
-            can have it on.
-          type: boolean
-        errorMinCount:
-          description: Occurrences of an error in a cycle before it is analysed.
-          maximum: 1000
-          minimum: 1
-          type: integer
-        redactTerms:
-          description: 'Terms LADO replaces in issues, besides secrets: at most 50,
-            each 2 to 100 characters without control characters.'
-          items:
-            type: string
-          type: array
-        repository:
-          description: Canonical id of the repository the issues go to; empty when
-            the project has one repository.
-          type: string
-        sources:
-          description: Where LADO looks for failures; each at most once.
-          items:
-            enum:
-            - daemon_log
-            - lado_failure
-            - ci_flake
-            - worker_report
-            - automation
-            type: string
-          type: array
-        warnMinCount:
-          description: Occurrences of a warning in a cycle before it is analysed.
-          maximum: 10000
-          minimum: 1
-          type: integer
-      required:
-      - enabled
-      - sources
-      - repository
-      - errorMinCount
-      - warnMinCount
-      - dailyIssueCap
-      - autoPlan
-      - autoPlanDailyCap
-      - analysisDailyCap
-      - analysisTimeoutMinutes
-      - redactTerms
       type: object
     UpdateLadoSetupItemRequest:
       properties:

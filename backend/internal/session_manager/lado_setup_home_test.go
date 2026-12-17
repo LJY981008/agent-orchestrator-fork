@@ -234,6 +234,51 @@ func TestLadoReadOnlySessionsAreMarked(t *testing.T) {
 	}
 }
 
+// A part reviewer's launch is marked as a read-only session and as a part
+// reviewer, on Claude Code and in the Chat base environment Codex and the
+// Chat driver read, and drops a gardener mark it inherited; every other
+// session, read-only or not, drops a part reviewer mark it inherited (#106).
+func TestLadoPartReviewersAreMarked(t *testing.T) {
+	ctx := context.Background()
+	claude := claudeagent.New()
+	st := newFakeStore()
+	st.sessions["review-1"] = domain.SessionRecord{ID: "review-1", ProjectID: "mer", ClientRequestID: domain.LadoPartReviewerClientRequestID("lado-part-review-1")}
+	st.sessions["garden-1"] = domain.SessionRecord{ID: "garden-1", ProjectID: "mer", ClientRequestID: domain.LadoGardenerClientRequestID("mer", "run-1", 2)}
+	st.sessions["plan-1"] = domain.SessionRecord{ID: "plan-1", ProjectID: "mer", ClientRequestID: domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleCritic, 1)}
+	st.sessions["s-1"] = domain.SessionRecord{ID: "s-1", ProjectID: "mer", ClientRequestID: "lado:lado-queue-1/1"}
+	st.sessions["fake-1"] = domain.SessionRecord{ID: "fake-1", ProjectID: "mer", ClientRequestID: "lado:part-review/a/b"}
+	m := New(Deps{Store: st, Agents: testAgentRegistry{domain.HarnessClaudeCode: claude, domain.HarnessCodex: fakeAgent{}}})
+	m.SetLadoSetupHome(&fakeLadoHome{home: t.TempDir()})
+	// plan worker, gardener, part reviewer
+	want := map[domain.SessionID][3]string{
+		"review-1": {"1", "", "1"},
+		"garden-1": {"1", "1", ""},
+		"plan-1":   {"1", "", ""},
+		"s-1":      {"", "", ""},
+		"fake-1":   {"", "", ""},
+	}
+	for id, marks := range want {
+		inherited := map[string]string{"PATH": "/bin", domain.LadoPartReviewerEnv: "1"}
+		if id == "review-1" {
+			inherited = map[string]string{"PATH": "/bin", domain.LadoKnowledgeGardenerEnv: "1"}
+		}
+		claudeEnv := maps.Clone(inherited)
+		if err := m.applyLadoSetupHome(ctx, claude, id, claudeEnv); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		chatEnv := maps.Clone(inherited)
+		if _, err := m.chatMCPServers(ctx, st.sessions[id], domain.HarnessCodex, "", chatEnv); err != nil {
+			t.Fatalf("%s: chat servers: %v", id, err)
+		}
+		for name, env := range map[string]map[string]string{"claude": claudeEnv, "chat": chatEnv} {
+			got := [3]string{env[domain.LadoPlanWorkerEnv], env[domain.LadoKnowledgeGardenerEnv], env[domain.LadoPartReviewerEnv]}
+			if got != marks {
+				t.Errorf("%s %s: plan worker, gardener, part reviewer marks = %q, want %q", id, name, got, marks)
+			}
+		}
+	}
+}
+
 // A self-watch analyst's launch is marked as a read-only session and as an
 // analyst, and loses an inherited gardener mark, on Claude Code, on Codex and
 // in the Chat base environment. A plan worker, a gardener, a judge and every

@@ -71,7 +71,7 @@ function effective(fields: Partial<lado.LadoEffective> = {}): lado.LadoEffective
 	return {
 		projectId: "demo",
 		taskId: "lado-task-1",
-		agent: { harness: "codex", model: "", effort: "", source: "task", stages: { integration: { harness: "codex", model: "", effort: "", source: "execution_stage" }, resolve: { harness: "codex", model: "", effort: "", source: "execution_stage" } } },
+		agent: { harness: "codex", model: "", effort: "", source: "task", stages: { integration: { harness: "codex", model: "", effort: "", source: "execution_stage" }, resolve: { harness: "codex", model: "", effort: "", source: "execution_stage" }, partReview: { harness: "codex", model: "", effort: "", source: "execution_stage" }, boundaryReview: { harness: "", model: "", effort: "", source: "reviewer" } } },
 		permissionCeiling: "auto",
 		permissionMode: "auto",
 		rules: [planApproval, ceiling, korean, review],
@@ -145,6 +145,8 @@ describe("LadoTaskRules", () => {
 					stages: {
 						integration: { harness: "claude-code", model: "claude-fable-5-2", effort: "", source: "project" },
 						resolve: { harness: "claude-code", model: "claude-opus-5-5", effort: "high", source: "execution_stage" },
+						partReview: { harness: "claude-code", model: "claude-opus-5-5", effort: "high", source: "execution_stage" },
+						boundaryReview: { harness: "", model: "", effort: "", source: "reviewer" },
 					},
 				},
 			}),
@@ -175,7 +177,7 @@ describe("LadoTaskRules", () => {
 	it("shows the problems that block the run", async () => {
 		vi.mocked(lado.fetchLadoEffective).mockResolvedValue(
 			effective({
-				agent: { harness: "", model: "", effort: "", source: "", stages: { integration: { harness: "", model: "", effort: "", source: "execution_stage" }, resolve: { harness: "", model: "", effort: "", source: "execution_stage" } } },
+				agent: { harness: "", model: "", effort: "", source: "", stages: { integration: { harness: "", model: "", effort: "", source: "execution_stage" }, resolve: { harness: "", model: "", effort: "", source: "execution_stage" }, partReview: { harness: "", model: "", effort: "", source: "execution_stage" }, boundaryReview: { harness: "", model: "", effort: "", source: "reviewer" } } },
 				blocking: true,
 				problems: [
 					{ code: "LADO_AGENT_NOT_CHOSEN", severity: "blocking", rules: [], details: {} },
@@ -412,7 +414,7 @@ describe("LadoTaskRules", () => {
 		const problem = { code: "LADO_AGENT_CAPABILITY_UNSUPPORTED", severity: "blocking" as const, rules: [], details: { agent: "cursor", capability: "prompt" } };
 		vi.mocked(lado.fetchLadoEffective).mockResolvedValue(
 			effective({
-				agent: { harness: "cursor", model: "", effort: "", source: "task", stages: { integration: { harness: "cursor", model: "", effort: "", source: "execution_stage" }, resolve: { harness: "cursor", model: "", effort: "", source: "execution_stage" } } },
+				agent: { harness: "cursor", model: "", effort: "", source: "task", stages: { integration: { harness: "cursor", model: "", effort: "", source: "execution_stage" }, resolve: { harness: "cursor", model: "", effort: "", source: "execution_stage" }, partReview: { harness: "cursor", model: "", effort: "", source: "execution_stage" }, boundaryReview: { harness: "", model: "", effort: "", source: "reviewer" } } },
 				blocking: true,
 				problems: [problem],
 				approved: { ...effective().approved!, blocking: true },

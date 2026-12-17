@@ -54,7 +54,21 @@ type fakeGrants struct {
 	leases map[domain.LadoQueueEntryID]fakeLease
 	// parts are the parts run starts in progress, by client request id.
 	parts map[string]fakeLease
-	err   error
+	// reviews are the starting part review rows, by client request id
+	// (#106).
+	reviews map[string]fakeLease
+	err     error
+}
+
+func (f fakeGrants) LadoPartReviewSpawnGrant(_ context.Context, request string, now time.Time) (domain.LadoPartReviewGrant, error) {
+	if f.err != nil {
+		return domain.LadoPartReviewGrant{}, f.err
+	}
+	lease, ok := f.reviews[request]
+	if !ok || !now.Before(lease.leaseUntil) {
+		return domain.LadoPartReviewGrant{}, nil
+	}
+	return domain.LadoPartReviewGrant{Active: true, ProjectID: lease.project, Hash: lease.hash}, nil
 }
 
 func (f fakeGrants) LadoPartSpawnGrant(_ context.Context, request string, now time.Time) (domain.LadoDispatchGrant, error) {

@@ -143,6 +143,12 @@ type partRun struct {
 	// only for a run in several (multi).
 	repos     []domain.LadoPartRunRepo
 	partRepos map[string][]domain.LadoTaskPartRepo
+	// reviews are the run's part review rows (#106, part_review.go), and
+	// settings, tight and now the pass's, for starting reviewers.
+	reviews  []domain.LadoPartReview
+	settings domain.LadoDispatchSettings
+	tight    bool
+	now      time.Time
 	// checkedHeads are, by part id, the branch tips the passing completion
 	// check of a part that is done in this pass read (#122): its merge
 	// takes only those.
@@ -165,6 +171,11 @@ func (s *Service) advanceRun(ctx context.Context, active domain.LadoActivePartRu
 	}
 	if reason := unwanted(task, active.Entry.PlanApprovalID); reason != "" {
 		// The pass that stops unwanted runs (stopUnwanted) stops its workers.
+		// The part reviewers are no executions: they stop here, before the
+		// run ends and leaves the passes (#106).
+		if err := s.stopRunReviews(ctx, active.Entry.ID, reason); err != nil {
+			return err
+		}
 		_, err := s.deps.Store.EndLadoPartRun(ctx, active.Entry.ID, reason == stopApprovalSuperseded, s.deps.Clock().UTC())
 		return err
 	}
@@ -181,7 +192,12 @@ func (s *Service) advanceRun(ctx context.Context, active domain.LadoActivePartRu
 	if err != nil {
 		return err
 	}
-	r := &partRun{run: active.Run, entry: active.Entry, task: task, parts: parts, execs: map[domain.SessionID]domain.LadoExecution{}, holds: holds}
+	reviews, err := s.deps.Store.LadoPartReviews(ctx, active.Entry.ID)
+	if err != nil {
+		return err
+	}
+	r := &partRun{run: active.Run, entry: active.Entry, task: task, parts: parts, execs: map[domain.SessionID]domain.LadoExecution{}, holds: holds,
+		reviews: reviews, settings: settings, tight: tight, now: now}
 	if err := s.loadRepos(ctx, r); err != nil {
 		return err
 	}
@@ -204,16 +220,46 @@ func (s *Service) followPart(ctx context.Context, r *partRun, i int) error {
 	part := &r.parts[i]
 	switch part.State {
 	case domain.LadoPartRunning:
-		done, note, ended, err := s.workerOutcome(ctx, r, part.SessionID)
+		// A part whose reviewer asked for changes runs again while its
+		// worker fixes them: only a done report after the request counts
+		// (part_review.go).
+		last, reviewed := r.lastReview(*part)
+		fixing := reviewed && last.State == domain.LadoPartReviewChanges && !last.FixRequestedAt.IsZero()
+		var since time.Time
+		if fixing {
+			since = last.FixRequestedAt
+		}
+		done, note, ended, err := s.workerOutcomeSince(ctx, r, part.SessionID, since)
 		if err != nil || (!done && !ended) {
 			return err
+		}
+		if fixing {
+			if done {
+				// The done report after the findings gets its completion
+				// check too (#122): an enforced part waits for it, and a
+				// worker that ended while it found conditions missing hands
+				// the findings on as one that ended without done.
+				gate, err := s.partCompletion(ctx, r, i)
+				switch {
+				case err != nil:
+					return err
+				case gate.failed != "":
+					done = false
+				case gate.hold:
+					return s.holdPart(ctx, r, i, gate)
+				default:
+					s.passedCompletion(ctx, r, i, gate)
+				}
+			}
+			return s.fixOutcome(ctx, r, i, last, done, note)
 		}
 		if !done {
 			return s.partAttemptFailed(ctx, r, i, "the part's worker ended without reporting done")
 		}
 		// #122: the done report's completion check is recorded while the
 		// worker's folder still exists, and an enforced part waits, its
-		// worker kept, until the check passes (completion.go).
+		// worker kept, until the check passes (completion.go). Only then
+		// does its part review start (#106, part_review.go).
 		gate, err := s.partCompletion(ctx, r, i)
 		switch {
 		case err != nil:
@@ -223,27 +269,10 @@ func (s *Service) followPart(ctx context.Context, r *partRun, i int) error {
 		case gate.hold:
 			return s.holdPart(ctx, r, i, gate)
 		}
-		if gate.released && (part.WaitingReason == domain.LadoWaitingCompletionCheck || part.WaitingReason == domain.LadoWaitingCompletionEscalated) {
-			s.deps.Log.Info("LADO released a part its completion check held: the run is no longer enforced", "task", r.task.ID, "part", part.PartID)
-			s.appendAudit(ctx, completionAudit(s.deps.Clock(), domain.LadoCompletionAuditReleased, gate.check, map[string]any{
-				"task": r.task.ID, "session": part.SessionID, "part": part.PartID,
-			}))
-		}
-		s.stopFinished(ctx, r.task.ID, part.SessionID)
-		next := *part
-		next.State, next.Summary, next.WaitingReason, next.WaitingDetail = domain.LadoPartDone, note, "", ""
-		if err := s.writePart(ctx, part, next); err != nil {
-			return err
-		}
-		if gate.heads != nil {
-			if r.checkedHeads == nil {
-				r.checkedHeads = map[string]map[string]string{}
-			}
-			r.checkedHeads[part.PartID] = gate.heads
-		}
-		return s.mergeDone(ctx, r, i)
+		s.passedCompletion(ctx, r, i, gate)
+		return s.partDone(ctx, r, i, note)
 	case domain.LadoPartDone:
-		return s.mergeDone(ctx, r, i)
+		return s.reviewDone(ctx, r, i)
 	case domain.LadoPartMerging:
 		return s.finishMerge(ctx, r, i)
 	case domain.LadoPartConflict:
@@ -261,6 +290,25 @@ func (s *Service) followPart(ctx context.Context, r *partRun, i int) error {
 		return s.fastForward(ctx, r, i, note)
 	}
 	return nil
+}
+
+// passedCompletion notes a done part's completion gate that let it on
+// (#122): a release of a part the gate held is logged and audited, and the
+// tips a passing check read are the only ones its merge takes.
+func (s *Service) passedCompletion(ctx context.Context, r *partRun, i int, gate partGate) {
+	part := r.parts[i]
+	if gate.released && (part.WaitingReason == domain.LadoWaitingCompletionCheck || part.WaitingReason == domain.LadoWaitingCompletionEscalated) {
+		s.deps.Log.Info("LADO released a part its completion check held: the run is no longer enforced", "task", r.task.ID, "part", part.PartID)
+		s.appendAudit(ctx, completionAudit(s.deps.Clock(), domain.LadoCompletionAuditReleased, gate.check, map[string]any{
+			"task": r.task.ID, "session": part.SessionID, "part": part.PartID,
+		}))
+	}
+	if gate.heads != nil {
+		if r.checkedHeads == nil {
+			r.checkedHeads = map[string]map[string]string{}
+		}
+		r.checkedHeads[part.PartID] = gate.heads
+	}
 }
 
 // workerOutcome reads whether a worker reported done, with its note, and
@@ -590,6 +638,10 @@ func (s *Service) failRun(ctx context.Context, r *partRun, partID, message strin
 			}
 		}
 	}
+	// The run starts no worker any more, so no reviewer reads on (#106).
+	if err := s.stopRunReviews(ctx, r.entry.ID, "the parts run failed"); err != nil {
+		s.deps.Log.Warn("LADO could not stop every part reviewer of a failed parts run", "task", r.task.ID, "err", err)
+	}
 	text := "part " + partID + ": " + message
 	failed, err := s.deps.Store.FailLadoPartRun(ctx, r.entry.ID, text, s.audit("part.failed", r.entry.ID, map[string]any{"task": r.task.ID, "part": partID, "reason": message}))
 	if err != nil {
@@ -896,7 +948,7 @@ func (s *Service) startIntegration(ctx context.Context, r *partRun, settings dom
 	}
 	r.run.IntegrationAttempts = attempt
 	req := domain.LadoRunRequest{Entry: r.entry.ID, Role: domain.LadoRoleIntegration, Attempt: attempt}
-	prompt := integrationPrompt(r.task, in, checks, r.run, r.parts, r.repos, s.runKnowledge(ctx, r), s.integrationVerifySkills(ctx, r.repos)) +
+	prompt := integrationPrompt(r.task, in, checks, r.run, r.parts, r.repos, s.runKnowledge(ctx, r), s.integrationVerifySkills(ctx, r.repos), r.reviewHandoffs()) +
 		s.completionPrompt(ctx, planOf(in), domain.LadoRoleIntegration, "", r.multi()) // #122
 	started, err := s.startRunWorker(ctx, r, req, in, r.run.Branch, r.run.HeadSHA, nil, prompt, settings, nil, "")
 	if started {

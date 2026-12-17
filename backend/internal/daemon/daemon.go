@@ -1707,6 +1707,9 @@ func Run(buildVersion string) (retErr error) {
 		LadoWorkspaceAssets:      wireLadoWorkspaceAssets(store), // LADO fork: the asset folder list (issue #137)
 		// LADO fork: an automation's access and extra allowances (issue #135).
 		LadoAutomations: wireLadoAutomations(store, log),
+		// LADO fork: part reviewers' verdicts and the parts' reviews (issue #106).
+		LadoPartReviewSubmitter: ladoQueue,
+		LadoPartReviews:         store,
 	})
 	if err != nil {
 		stop()
