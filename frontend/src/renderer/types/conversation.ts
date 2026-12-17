@@ -795,6 +795,15 @@ export function isContextClear(item: ConversationItem): boolean {
 }
 
 /**
+ * LADO fork (#186): whether a `/clear` boundary is one the daemon made on its
+ * own, before a message to an idle orchestrator whose context was large. Its
+ * detail carries trigger "auto"; a typed or pressed clear carries none.
+ */
+export function isAutoContextClear(item: ConversationItem): boolean {
+	return isContextClear(item) && item.kind === "activity" && (item.detail as { trigger?: unknown } | undefined)?.trigger === "auto";
+}
+
+/**
  * Whether a timeline item is a steer: the user's own words, delivered into a turn
  * that was already running.
  *

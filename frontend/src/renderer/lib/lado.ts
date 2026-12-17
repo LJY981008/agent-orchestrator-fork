@@ -330,6 +330,24 @@ export async function updateLadoProjectReviewStart(projectId: string, reviewStar
 	return putLadoProjectSettings(projectId, { reviewStart }, "Could not change the project's LADO settings");
 }
 
+/**
+ * When a LADO-mode Claude orchestrator chat clears itself before a human
+ * message (#186): on or off, how long it must have been idle, in minutes,
+ * and how many context tokens it must hold.
+ */
+export type LadoOrchestratorAutoClear = LadoProjectSettings["orchestratorAutoClear"];
+
+/** The ranges the daemon accepts for the orchestrator auto clear (#186). */
+export const ladoOrchestratorAutoClearRange = {
+	idleMinutes: { min: 5, max: 1440 },
+	contextTokens: { min: 10_000, max: 2_000_000 },
+} as const;
+
+/** Changes the project's orchestrator auto clear (#186); it needs no confirmation. */
+export async function updateLadoProjectOrchestratorAutoClear(projectId: string, orchestratorAutoClear: LadoOrchestratorAutoClear): Promise<LadoProjectSettings> {
+	return putLadoProjectSettings(projectId, { orchestratorAutoClear }, "Could not change the project's LADO settings");
+}
+
 /** Whether a task waits for another's overlapping run, and the globs whose overlap does not count. */
 export type LadoProjectOverlapInput = { overlapWait?: boolean; overlapIgnore?: string[]; overlapIgnoreDefaults?: boolean };
 

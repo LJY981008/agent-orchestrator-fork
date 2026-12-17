@@ -26,6 +26,7 @@ import { LadoLogWatchCard } from "./LadoLogWatchCard";
 import { LadoProjectChecksCard } from "./LadoProjectChecksCard";
 import { LadoProjectKnowledgeCard } from "./LadoProjectKnowledgeCard";
 import { LadoProjectOverlapCard } from "./LadoProjectOverlapCard";
+import { LadoProjectOrchestratorAutoClearCard } from "./LadoProjectOrchestratorAutoClearCard";
 import { LadoProjectReviewStartCard } from "./LadoProjectReviewStartCard";
 import { LadoProjectProtectionCard } from "./LadoProjectProtectionCard";
 import { LadoReviewMetricsCard } from "./LadoReviewMetricsCard";
@@ -124,6 +125,7 @@ export function LadoProjectSection({ projectId }: { projectId: string }) {
 			<LadoProjectOverlapCard projectId={projectId} settings={data} />
 			<LadoProjectChecksCard projectId={projectId} settings={data} />
 			<LadoProjectReviewStartCard projectId={projectId} settings={data} />
+			<LadoProjectOrchestratorAutoClearCard projectId={projectId} settings={data} />
 			<LadoProjectProtectionCard projectId={projectId} />
 			<LadoVerifySkillCard projectId={projectId} />
 			<LadoStageAgentsCard projectId={projectId} />
