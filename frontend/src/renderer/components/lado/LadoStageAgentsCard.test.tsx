@@ -183,6 +183,41 @@ describe("LadoStageAgentsCard", () => {
 		expect(rowOf("completion")).toHaveTextContent("the plan review's value");
 	});
 
+	it("puts the knowledge gardener in its own card, inheriting the plan stage, and saves it with the rest (#188)", async () => {
+		const user = userEvent.setup();
+		vi.mocked(stageAgents.fetchLadoStageAgents).mockResolvedValue(global({ plan: { harness: "claude-code", model: "claude-opus-5-5", effort: "" } }));
+		vi.mocked(stageAgents.updateLadoStageAgents).mockImplementation(async (stages) => global(stages));
+		renderCard();
+
+		const garden = await screen.findByTestId("lado-stage-agents-garden");
+		expect(within(garden).getByText("Knowledge gardener")).toBeInTheDocument();
+		expect(within(garden).getByTestId("lado-stage-agents-garden-note")).toHaveTextContent("a change applies from the next gardener run");
+		expect(within(garden).getAllByTestId(/^lado-stage-row-/).map((row) => row.dataset.testid)).toEqual(["lado-stage-row-garden"]);
+		// The gardener is no plan, execution or judge stage.
+		for (const card of ["plan", "execution", "judge"]) {
+			expect(within(screen.getByTestId(`lado-stage-agents-${card}`)).queryByText("Knowledge gardener")).not.toBeInTheDocument();
+		}
+		expect(rowOf("garden")).toHaveTextContent("Unset, it runs the plan stage's value.");
+
+		await waitFor(() => expect(modelOf("Knowledge gardener")).toBeEnabled());
+		await user.click(modelOf("Knowledge gardener"));
+		await user.click(await screen.findByRole("menuitem", { name: /Fable 5\.2/ }));
+		await waitFor(() =>
+			expect(stageAgents.updateLadoStageAgents).toHaveBeenCalledWith({
+				plan: { harness: "claude-code", model: "claude-opus-5-5", effort: "" },
+				garden: { harness: "claude-code", model: "claude-fable-5-2", effort: "" },
+			}),
+		);
+		cleanup();
+
+		vi.mocked(stageAgents.fetchLadoProjectStageAgents).mockResolvedValue(
+			projectView({ garden: { effective: { harness: "claude-code", model: "claude-opus-5-5", effort: "high", source: "plan_stage" } } }),
+		);
+		renderCard("demo");
+		await screen.findByTestId("lado-stage-row-garden");
+		expect(rowOf("garden")).toHaveTextContent("the plan stage's value");
+	});
+
 	it("shows an unset stage as following the default, with what it inherits, and its effort off", async () => {
 		vi.mocked(stageAgents.fetchLadoStageAgents).mockResolvedValue(global({}));
 		renderCard();

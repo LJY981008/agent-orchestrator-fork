@@ -2,10 +2,12 @@
 // docs/LJY-PRD/adr/0010-project-knowledge-store.md). When the notes reach
 // one of the thresholds and there is something to tidy, LADO starts one
 // read-only session that confirms, fixes, merges and archives notes, at most
-// "changes per run" of them. The card edits the six settings in a draft that
-// Save sends in one PUT, shows the active run (and why it waits) and the last
-// finished one with what it changed, lists the last report's notes with what
-// LADO recorded and the session's reason, and asks for a run now.
+// "changes per run" of them. The card edits the eight settings in a draft that
+// Save sends in one PUT, shows the conditions LADO holds after a run left them
+// unresolved (#188: which, until when and why), the active run (and why it
+// waits) and the last finished one with what it changed, lists the last
+// report's notes with what LADO recorded and the session's reason, and asks
+// for a run now.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoProjectSettings, useRequestLadoKnowledgeGardenRun, useUpdateLadoKnowledgeGarden } from "../../hooks/useLado";
@@ -14,6 +16,8 @@ import {
 	LADO_KNOWLEDGE_MAX_NOTES,
 	type LadoKnowledgeGarden as Garden,
 	type LadoKnowledgeGardenAction,
+	type LadoKnowledgeGardenHold,
+	type LadoKnowledgeGardenHoldReason,
 	type LadoKnowledgeGardenReport,
 	type LadoKnowledgeGardenRun,
 	type LadoKnowledgeGardenRunState,
@@ -28,14 +32,16 @@ import { SettingsSection } from "../settings/SettingsSection";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 
-type NumberSetting = "noteRatio" | "staleCount" | "maxChanges" | "minIntervalHours";
+type NumberSetting = "noteRatio" | "staleCount" | "staleRatio" | "maxChanges" | "minIntervalHours" | "cooldownHours";
 
 /** The choices each number offers, inside the daemon's bounds; a value saved outside them still shows as itself. */
 const choices: Record<NumberSetting, readonly number[]> = {
 	noteRatio: [50, 60, 70, 80, 90, 100],
 	staleCount: [5, 10, 20, 30, 50, 100, 200, 500],
+	staleRatio: [5, 10, 20, 30, 50],
 	maxChanges: [10, 20, 30, 50, 100, 150, 200],
 	minIntervalHours: [1, 6, 12, 24, 48, 72, 168],
+	cooldownHours: [24, 72, 168, 336, 720],
 };
 
 const triggerKeys: Record<LadoKnowledgeGardenTrigger, MessageKey> = {
@@ -71,6 +77,14 @@ const waitingKeys: Partial<Record<string, MessageKey>> = {
 	gardener_busy: "lado.knowledge.garden.waiting.gardener_busy",
 };
 
+// Why a run left its condition unresolved (#188, ladoknowledge garden_hold.go).
+const holdReasonKeys: Record<LadoKnowledgeGardenHoldReason, MessageKey> = {
+	nothing_to_do: "lado.knowledge.garden.hold.reason.nothing_to_do",
+	no_session: "lado.knowledge.garden.hold.reason.no_session",
+	not_reduced: "lado.knowledge.garden.hold.reason.not_reduced",
+	still_over: "lado.knowledge.garden.hold.reason.still_over",
+};
+
 // Why the loop ended a run (ladotask garden.go).
 const failureKeys: Partial<Record<string, MessageKey>> = {
 	spawn_failed: "lado.knowledge.garden.failure.spawn_failed",
@@ -87,9 +101,11 @@ function sameSettings(a: LadoKnowledgeGardenSettings, b: LadoKnowledgeGardenSett
 		a.enabled === b.enabled &&
 		a.noteRatio === b.noteRatio &&
 		a.staleCount === b.staleCount &&
+		a.staleRatio === b.staleRatio &&
 		a.indexOverflow === b.indexOverflow &&
 		a.maxChanges === b.maxChanges &&
-		a.minIntervalHours === b.minIntervalHours
+		a.minIntervalHours === b.minIntervalHours &&
+		a.cooldownHours === b.cooldownHours
 	);
 }
 
@@ -147,6 +163,7 @@ export function LadoKnowledgeGarden({ projectId, garden }: { projectId: string; 
 					{request.isError ? ladoErrorText(t, request.error) : t("lado.knowledge.garden.nothingToDo")}
 				</p>
 			) : null}
+			{garden.holds.length > 0 ? <HoldsRow holds={garden.holds} /> : null}
 			{active ? <RunRow label={t("lado.knowledge.garden.active")} run={active} testId="lado-knowledge-garden-active" /> : null}
 			{last ? (
 				<RunRow label={t("lado.knowledge.garden.last")} run={last} testId="lado-knowledge-garden-last" />
@@ -226,6 +243,13 @@ function GardenSettingsForm({ projectId, saved }: { projectId: string; saved: La
 				(count) => t("lado.knowledge.garden.notesAtLeast", { count }),
 				off,
 			)}
+			{numberRow(
+				"staleRatio",
+				t("lado.knowledge.garden.staleRatio"),
+				t("lado.knowledge.garden.staleRatioHint"),
+				(percent) => t("lado.knowledge.garden.percentOfNotes", { percent }),
+				off,
+			)}
 			<SettingsRow label={t("lado.knowledge.garden.indexOverflow")} description={t("lado.knowledge.garden.indexOverflowHint")}>
 				<Switch
 					aria-label={t("lado.knowledge.garden.indexOverflow")}
@@ -247,6 +271,16 @@ function GardenSettingsForm({ projectId, saved }: { projectId: string; saved: La
 				(count) => t("lado.knowledge.garden.hours", { count }),
 				off,
 			)}
+			{numberRow(
+				"cooldownHours",
+				t("lado.knowledge.garden.cooldown"),
+				t("lado.knowledge.garden.cooldownHint"),
+				(hours) =>
+					hours % 24 === 0
+						? t("lado.knowledge.garden.days", { count: hours / 24 })
+						: t("lado.knowledge.garden.hours", { count: hours }),
+				off,
+			)}
 			<div className="settings-content-row flex flex-col gap-1.5">
 				<div className="flex items-center justify-end gap-3">
 					{dirty ? <span className="text-caption leading-4 text-settings-muted">{t("lado.knowledge.garden.unsaved")}</span> : null}
@@ -261,6 +295,32 @@ function GardenSettingsForm({ projectId, saved }: { projectId: string; saved: La
 				) : null}
 			</div>
 		</>
+	);
+}
+
+/** The conditions LADO holds (#188): each with until when and why, then how a hold ends. */
+function HoldsRow({ holds }: { holds: readonly LadoKnowledgeGardenHold[] }) {
+	const { t, i18n } = useTranslation();
+	const time = (iso: string) => new Date(iso).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" });
+	return (
+		<SettingsRow
+			data-testid="lado-knowledge-garden-holds"
+			label={t("lado.knowledge.garden.hold.title")}
+			description={
+				<>
+					{holds.map((hold) => (
+						<span key={hold.trigger} className="block" data-testid="lado-knowledge-garden-hold" data-trigger={hold.trigger}>
+							{t(triggerKeys[hold.trigger])}
+							{" · "}
+							<span className="tabular-nums">{t("lado.knowledge.garden.hold.until", { time: time(hold.until) })}</span>
+							{" · "}
+							{t(holdReasonKeys[hold.reason])}
+						</span>
+					))}
+					<span className="block">{t("lado.knowledge.garden.hold.hint")}</span>
+				</>
+			}
+		/>
 	);
 }
 

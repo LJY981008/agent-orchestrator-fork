@@ -149,6 +149,9 @@ export type LadoKnowledgeGardenCounts = LadoKnowledgeGardenRun["counts"];
 export type LadoKnowledgeGardenReport = components["schemas"]["LadoKnowledgeGardenReportResponse"];
 export type LadoKnowledgeGardenReportNote = LadoKnowledgeGardenReport["notes"][number];
 export type LadoKnowledgeGardenAction = LadoKnowledgeGardenReportNote["action"];
+/** A condition LADO holds after a run left it unresolved (#188): no run starts for it until the hold ends, unless it gets worse. */
+export type LadoKnowledgeGardenHold = LadoKnowledgeGarden["holds"][number];
+export type LadoKnowledgeGardenHoldReason = LadoKnowledgeGardenHold["reason"];
 
 /** The protected rule whose globs keep workers away from protected paths. */
 export const LADO_PROTECTED_PATHS_RULE_ID = "paths.protected";
@@ -924,7 +927,7 @@ export async function restoreLadoKnowledgeArchive(projectId: string, slug: strin
 	return data;
 }
 
-/** Saves the knowledge gardener's settings, all six at once; answers them as the daemon keeps them. */
+/** Saves the knowledge gardener's settings, all eight at once; answers them as the daemon keeps them. */
 export async function updateLadoKnowledgeGarden(projectId: string, settings: LadoKnowledgeGardenSettings): Promise<LadoKnowledgeGardenSettings> {
 	const { data, error } = await apiClient.PUT("/api/v1/lado/projects/{projectId}/knowledge/garden", {
 		params: { path: { projectId } },
@@ -932,9 +935,11 @@ export async function updateLadoKnowledgeGarden(projectId: string, settings: Lad
 			enabled: settings.enabled,
 			noteRatio: settings.noteRatio,
 			staleCount: settings.staleCount,
+			staleRatio: settings.staleRatio,
 			indexOverflow: settings.indexOverflow,
 			maxChanges: settings.maxChanges,
 			minIntervalHours: settings.minIntervalHours,
+			cooldownHours: settings.cooldownHours,
 		},
 	});
 	if (error) throw ladoError(error, "Could not save the tidying settings");

@@ -1,6 +1,6 @@
 // LADO fork: the model and effort of each LADO stage's workers (issue #103),
 // the global defaults in Settings → Runs and a project's overrides in
-// Project settings → LADO. Three cards: the plan worker and its review run
+// Project settings → LADO. Four cards: the plan worker and its review run
 // before an approval, so a change there touches no approval and applies from
 // the next plan request; the execution worker, its part reviewer, the
 // integration worker, the boundary review of its pull request (#106) and the
@@ -8,7 +8,10 @@
 // approved, waiting tasks back for review (a global one in every project),
 // while a run already started keeps its approved models; the completion
 // judge (issue #122) runs the plan harness, inherits the review's value and
-// is fixed by no approval, so a change applies from the next judge. A stage
+// is fixed by no approval, so a change applies from the next judge; the
+// knowledge gardener (issue #188) runs the plan harness, inherits the plan
+// stage's value and is fixed by no approval either, so a change applies from
+// the next gardener run. A stage
 // without a value follows what it inherits, and the project card names what
 // its workers run with now and where that comes from. A value is a model,
 // with an effort only next to a model; an empty effort leaves the choice to
@@ -25,6 +28,7 @@ import { agentModelDisplayLabel, claudeChoiceModel } from "../../lib/agent-model
 import { ladoErrorText } from "../../lib/lado-errors";
 import {
 	LADO_EXECUTION_STAGES,
+	LADO_GARDEN_STAGES,
 	LADO_JUDGE_STAGES,
 	LADO_PLAN_STAGES,
 	LADO_STAGE_HARNESSES,
@@ -59,9 +63,10 @@ const inheritKeys = {
 	boundary_review: "lado.stageAgents.inherit.boundaryReview",
 	resolve: "lado.stageAgents.inherit.resolve",
 	completion: "lado.stageAgents.inherit.completion",
+	garden: "lado.stageAgents.inherit.garden",
 } as const satisfies Record<LadoStage, string>;
 
-/** The three cards. Without a project they edit the global values. */
+/** The four cards. Without a project they edit the global values. */
 export function LadoStageAgentsCard({ projectId }: { projectId?: string }) {
 	return projectId ? <ProjectStageAgents projectId={projectId} /> : <GlobalStageAgents />;
 }
@@ -216,6 +221,18 @@ function StageAgentsCards({
 				}
 			>
 				{LADO_JUDGE_STAGES.map(row)}
+			</SettingsSection>
+			<SettingsSection
+				title={t("lado.stageAgents.gardenTitle")}
+				grouped
+				testId="lado-stage-agents-garden"
+				toolbar={
+					<p className="px-(--settings-row-inset) pb-(--size-settings-section-inner-gap) text-control leading-4 text-settings-muted" data-testid="lado-stage-agents-garden-note">
+						{t("lado.stageAgents.gardenNote")}
+					</p>
+				}
+			>
+				{LADO_GARDEN_STAGES.map(row)}
 			</SettingsSection>
 		</>
 	);
