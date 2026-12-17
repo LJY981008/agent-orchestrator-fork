@@ -35210,6 +35210,55 @@ components:
         deleteArtifacts:
           type: boolean
       type: object
+    ControllersLadoKnowledgeGardenHoldResponse:
+      properties:
+        measure:
+          $ref: '#/components/schemas/ControllersLadoKnowledgeGardenMeasureResponse'
+        reason:
+          enum:
+          - nothing_to_do
+          - no_session
+          - not_reduced
+          - still_over
+          type: string
+        runId:
+          type: string
+        since:
+          format: date-time
+          type: string
+        trigger:
+          enum:
+          - note_count
+          - stale_count
+          - index_overflow
+          type: string
+        until:
+          format: date-time
+          type: string
+      required:
+      - trigger
+      - runId
+      - since
+      - until
+      - measure
+      - reason
+      type: object
+    ControllersLadoKnowledgeGardenMeasureResponse:
+      properties:
+        compared:
+          type: boolean
+        indexDropped:
+          type: integer
+        notes:
+          type: integer
+        stale:
+          type: integer
+      required:
+      - notes
+      - stale
+      - compared
+      - indexDropped
+      type: object
     ControllersLadoReviewStartGapResponse:
       properties:
         count:
@@ -42175,6 +42224,10 @@ components:
       properties:
         active:
           $ref: '#/components/schemas/LadoKnowledgeGardenRunResponse'
+        holds:
+          items:
+            $ref: '#/components/schemas/ControllersLadoKnowledgeGardenHoldResponse'
+          type: array
         lastReport:
           $ref: '#/components/schemas/LadoKnowledgeGardenReportResponse'
         runs:
@@ -42186,11 +42239,16 @@ components:
       required:
       - settings
       - runs
+      - holds
       type: object
     LadoKnowledgeGardenRunResponse:
       properties:
+        after:
+          $ref: '#/components/schemas/ControllersLadoKnowledgeGardenMeasureResponse'
         attempts:
           type: integer
+        before:
+          $ref: '#/components/schemas/ControllersLadoKnowledgeGardenMeasureResponse'
         counts:
           $ref: '#/components/schemas/LadoKnowledgeGardenCountsResponse'
         endedAt:
@@ -42206,6 +42264,18 @@ components:
           type: string
         maxChanges:
           type: integer
+        outcome:
+          enum:
+          - resolved
+          - unresolved
+          type: string
+        outcomeReason:
+          enum:
+          - nothing_to_do
+          - no_session
+          - not_reduced
+          - still_over
+          type: string
         requestedAt:
           format: date-time
           type: string
@@ -42243,6 +42313,10 @@ components:
       type: object
     LadoKnowledgeGardenSettingsResponse:
       properties:
+        cooldownHours:
+          maximum: 720
+          minimum: 24
+          type: integer
         enabled:
           type: boolean
         indexOverflow:
@@ -42263,13 +42337,19 @@ components:
           maximum: 500
           minimum: 1
           type: integer
+        staleRatio:
+          maximum: 100
+          minimum: 5
+          type: integer
       required:
       - enabled
       - noteRatio
       - staleCount
+      - staleRatio
       - indexOverflow
       - maxChanges
       - minIntervalHours
+      - cooldownHours
       type: object
     LadoKnowledgeImportResponse:
       properties:
@@ -43878,8 +43958,8 @@ components:
           type: string
         harness:
           description: 'The harness the project''s stage runs: the orchestrator''s,
-            else the worker''s, for plan, critic and completion; the worker''s for
-            execution, part_review, integration and resolve; the project''s reviewer
+            else the worker''s, for plan, critic, completion and garden; the worker''s
+            for execution, part_review, integration and resolve; the project''s reviewer
             for boundary_review. Empty when the project names none.'
           type: string
         project:
@@ -43904,6 +43984,7 @@ components:
           - boundary_review
           - resolve
           - completion
+          - garden
           type: string
       required:
       - stage
@@ -43918,7 +43999,7 @@ components:
           type: string
         stages:
           description: 'Every stage in order: plan, critic, execution, part_review,
-            integration, boundary_review, resolve, completion.'
+            integration, boundary_review, resolve, completion, garden.'
           items:
             $ref: '#/components/schemas/LadoProjectStageAgentResponse'
           type: array
@@ -47832,6 +47913,10 @@ components:
           $ref: '#/components/schemas/LadoStageAgentResponse'
           description: 'The execution worker: a single execution, a part or a part
             merge.'
+        garden:
+          $ref: '#/components/schemas/LadoStageAgentResponse'
+          description: The project's knowledge gardener (#188), which belongs to no
+            task; it runs the plan harness and inherits the plan stage.
         integration:
           $ref: '#/components/schemas/LadoStageAgentResponse'
           description: The integration worker of a run in parts.
@@ -47870,11 +47955,11 @@ components:
           type: string
         source:
           description: 'project or global: that scope''s setting; plan_stage, execution_stage
-            or critic_stage: inherited from that stage''s final value (critic_stage
-            for the completion judge); task: the task''s own model; orchestrator:
-            the project orchestrator''s model and effort; worker: the project worker''s
-            model; reviewer: AO''s reviewer default, no model or effort (boundary
-            review).'
+            or critic_stage: inherited from that stage''s final value (plan_stage
+            for the critic and the gardener, critic_stage for the completion judge);
+            task: the task''s own model; orchestrator: the project orchestrator''s
+            model and effort; worker: the project worker''s model; reviewer: AO''s
+            reviewer default, no model or effort (boundary review).'
           enum:
           - project
           - global
@@ -56484,6 +56569,10 @@ components:
       type: object
     UpdateLadoKnowledgeGardenRequest:
       properties:
+        cooldownHours:
+          maximum: 720
+          minimum: 24
+          type: integer
         enabled:
           type: boolean
         indexOverflow:
@@ -56503,6 +56592,10 @@ components:
         staleCount:
           maximum: 500
           minimum: 1
+          type: integer
+        staleRatio:
+          maximum: 100
+          minimum: 5
           type: integer
       required:
       - enabled
