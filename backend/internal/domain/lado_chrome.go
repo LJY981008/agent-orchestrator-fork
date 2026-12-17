@@ -80,14 +80,14 @@ const (
 type LadoChromeHostState string
 
 const (
-	// LadoChromeHostOK: the manifest's path is a regular file.
+	// LadoChromeHostOK means the manifest's path is a regular file.
 	LadoChromeHostOK LadoChromeHostState = "ok"
-	// LadoChromeHostTargetMissing: the manifest's path does not exist.
+	// LadoChromeHostTargetMissing means the manifest's path does not exist.
 	LadoChromeHostTargetMissing LadoChromeHostState = "target_missing"
-	// LadoChromeHostManifestMissing: a registry value names a manifest file
+	// LadoChromeHostManifestMissing means a registry value names a manifest file
 	// that does not exist (Windows).
 	LadoChromeHostManifestMissing LadoChromeHostState = "manifest_missing"
-	// LadoChromeHostUnreadable: the manifest could not be read, is not JSON
+	// LadoChromeHostUnreadable means the manifest could not be read, is not JSON
 	// or has no path.
 	LadoChromeHostUnreadable LadoChromeHostState = "unreadable"
 )
