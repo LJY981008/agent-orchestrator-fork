@@ -644,3 +644,35 @@ func TestLadoEvidenceDetailsRunKeepsOldHashes(t *testing.T) {
 		t.Fatal("LadoVerifySkillPaths returned a shared slice")
 	}
 }
+
+func TestLadoCommitMessagesRuleOperationDetails(t *testing.T) {
+	// Empty Observed and BlockLimit stay out of the JSON, so every record
+	// written before #124 keeps its hash.
+	const wantSHA = "13c8fd899ec18cbd14d62756d40f53903f73fa31b95f1112bb01e905b76f12d3"
+	if got := ladoVerifySHA(t, fixedLadoVerification(t, fixedLadoVerifyDetails())); got != wantSHA {
+		t.Fatalf("SHA256 of the fixed record = %s, want %s", got, wantSHA)
+	}
+	commits := []domain.LadoVerifyCommit{{SHA: "b", Subject: "add feature", Result: "not_korean"}}
+	observed, err := domain.NewLadoVerifyItem(domain.LadoVerifyCommitMessages, domain.LadoVerifyInfo, domain.LadoCodeRuleObserved,
+		domain.LadoCommitMessagesDetails{Commits: commits, Observed: domain.LadoCodeCommitMessagesFailed})
+	want := `{"commits":[{"sha":"b","subject":"add feature","result":"not_korean"}],"prTitle":{"text":"","result":""},"observed":"commit_messages_failed"}`
+	if err != nil || string(observed.Details) != want {
+		t.Fatalf("observed details = %s (%v), want %s", observed.Details, err, want)
+	}
+	limited, err := domain.NewLadoVerifyItem(domain.LadoVerifyCommitMessages, domain.LadoVerifyConfirm, domain.LadoCodeRuleBlockLimit,
+		domain.LadoCommitMessagesDetails{Commits: commits, BlockLimit: domain.LadoRuleBlockLimit})
+	want = `{"commits":[{"sha":"b","subject":"add feature","result":"not_korean"}],"prTitle":{"text":"","result":""},"blockLimit":2}`
+	if err != nil || string(limited.Details) != want {
+		t.Fatalf("block limit details = %s (%v), want %s", limited.Details, err, want)
+	}
+	if domain.LadoCodeRuleObserved != "rule_observed" || domain.LadoCodeRuleBlockLimit != "rule_block_limit" {
+		t.Fatal("the rule operation codes changed; the renderer names them")
+	}
+	v := ladoVerifyItems("pass:", "info:rule_observed", "confirm:rule_block_limit")
+	if outcome, _ := v.Overall(); outcome != domain.LadoVerifyConfirm {
+		t.Fatalf("Overall with an observed item and a block limit item = %s, want confirm", outcome)
+	}
+	if outcome, _ := ladoVerifyItems("pass:", "info:rule_observed").Overall(); outcome != domain.LadoVerifyPass {
+		t.Fatalf("Overall with an observed item = %s, want pass", outcome)
+	}
+}

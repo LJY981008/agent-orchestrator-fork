@@ -113,6 +113,15 @@ const (
 	// commit_messages
 	LadoCodeCommitMessagesFailed  = "commit_messages_failed"  // fail
 	LadoCodeCommitMessagesUnclear = "commit_messages_unclear" // confirm
+	// LadoCodeRuleObserved means an observe rule's validator would have
+	// failed or asked to confirm the item (#124): the item blocks nothing,
+	// and its details name the code it would have had (Observed).
+	LadoCodeRuleObserved = "rule_observed" // info
+	// LadoCodeRuleBlockLimit means an unprotected enforce rule blocked
+	// LadoRuleBlockLimit earlier heads of the same execution's PR after a
+	// fix request, so LADO stops asking the worker and hands the item to the
+	// developer (#124); its details carry the limit (BlockLimit).
+	LadoCodeRuleBlockLimit = "rule_block_limit" // confirm
 
 	// paths
 	LadoCodeProtectedPath = "protected_path" // fail
@@ -367,6 +376,14 @@ type LadoCommitMessagesDetails struct {
 	// Commits (issue #136). It is nil, and out of the JSON, for a PR it did
 	// not touch, so such a record keeps its hash.
 	Upstream *LadoCommitUpstream `json:"upstream,omitempty"`
+	// Observed is the code an observe rule's item would have had, as
+	// commit_messages_failed, when the item is rule_observed (#124). Empty,
+	// and out of the JSON, otherwise.
+	Observed string `json:"observed,omitempty"`
+	// BlockLimit is LadoRuleBlockLimit when the item is rule_block_limit
+	// (#124), zero and out of the JSON otherwise. It is the constant, never
+	// the count of blocked heads, so the hash does not move with each push.
+	BlockLimit int `json:"blockLimit,omitempty"`
 }
 
 // LadoCommitUpstream is how the upstream ref shaped the commits of

@@ -214,3 +214,113 @@ func TestDefaultLadoCommitLocaleConfig(t *testing.T) {
 		t.Fatalf("editing the returned config changed the next call: %v", got)
 	}
 }
+
+func TestLadoRuleOperationKeepsOldHashes(t *testing.T) {
+	validator := domain.LadoRuleContent{
+		Name:        "Commit messages in Korean",
+		Category:    "git",
+		Instruction: "Write commit messages in Korean.",
+		Enforcement: []domain.LadoEnforcement{domain.LadoEnforcementPrompt, domain.LadoEnforcementValidator},
+		Config:      json.RawMessage(`{"language":"ko"}`),
+	}
+	// The canonical JSON of the content before #124 added Operation.
+	const old = `{"name":"Commit messages in Korean","category":"git","instruction":"Write commit messages in Korean.","enforcement":["prompt","validator"],"config":{"language":"ko"},"conflictsWith":[]}`
+	sum := sha256.Sum256([]byte(old))
+	oldSHA := hex.EncodeToString(sum[:])
+	for _, op := range []domain.LadoRuleOperation{"", domain.LadoRuleEnforce, "bogus"} {
+		c := validator
+		c.Operation = op
+		if got := string(c.CanonicalJSON()); got != old {
+			t.Fatalf("operation %q: CanonicalJSON = %s, want %s", op, got, old)
+		}
+		if c.SHA256() != oldSHA {
+			t.Fatalf("operation %q changed the hash", op)
+		}
+		if c.Normalize().Operation != "" {
+			t.Fatalf("operation %q normalized to %q, want empty", op, c.Normalize().Operation)
+		}
+	}
+	observe := validator
+	observe.Operation = domain.LadoRuleObserve
+	if got, want := string(observe.CanonicalJSON()), old[:len(old)-1]+`,"operation":"observe"}`; got != want {
+		t.Fatalf("observe CanonicalJSON = %s, want %s", got, want)
+	}
+	if observe.SHA256() == oldSHA {
+		t.Fatal("observe kept the enforce hash")
+	}
+
+	// A rule without a mechanical enforcement, or a plan role's rule, has no
+	// operation: observe normalizes away.
+	for name, enforcement := range map[string][]domain.LadoEnforcement{
+		"prompt":                {domain.LadoEnforcementPrompt},
+		"plan role":             {domain.LadoEnforcementPlanRole},
+		"plan role + validator": {domain.LadoEnforcementPlanRole, domain.LadoEnforcementValidator},
+		"none":                  nil,
+	} {
+		c := domain.LadoRuleContent{Name: "Rule", Enforcement: enforcement, Operation: domain.LadoRuleObserve}
+		if got := c.Normalize().Operation; got != "" {
+			t.Errorf("%s: observe normalized to %q, want empty", name, got)
+		}
+		plain := c
+		plain.Operation = ""
+		if c.SHA256() != plain.SHA256() {
+			t.Errorf("%s: observe changed the hash of a rule without an operation", name)
+		}
+	}
+}
+
+func TestLadoRuleOperationApplies(t *testing.T) {
+	const (
+		prompt       = domain.LadoEnforcementPrompt
+		validator    = domain.LadoEnforcementValidator
+		toolPolicy   = domain.LadoEnforcementToolPolicy
+		workflowGate = domain.LadoEnforcementWorkflowGate
+		planRole     = domain.LadoEnforcementPlanRole
+	)
+	for _, tc := range []struct {
+		name        string
+		enforcement []domain.LadoEnforcement
+		protected   bool
+		want        bool
+	}{
+		{"validator", []domain.LadoEnforcement{prompt, validator}, false, true},
+		{"tool policy", []domain.LadoEnforcement{toolPolicy}, false, true},
+		{"workflow gate", []domain.LadoEnforcement{workflowGate}, false, true},
+		{"protected gate", []domain.LadoEnforcement{workflowGate}, true, false},
+		{"protected validator", []domain.LadoEnforcement{validator}, true, false},
+		{"prompt only", []domain.LadoEnforcement{prompt}, false, false},
+		{"plan role", []domain.LadoEnforcement{planRole}, false, false},
+		{"plan role with validator", []domain.LadoEnforcement{planRole, validator}, false, false},
+		{"none", nil, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := domain.LadoRuleContent{Name: "Rule", Enforcement: tc.enforcement}
+			if got := c.OperationApplies(tc.protected); got != tc.want {
+				t.Fatalf("OperationApplies(%v) = %v, want %v", tc.protected, got, tc.want)
+			}
+		})
+	}
+
+	c := domain.LadoRuleContent{Enforcement: []domain.LadoEnforcement{validator}}
+	if got := c.EffectiveOperation(); got != domain.LadoRuleEnforce {
+		t.Fatalf("empty EffectiveOperation = %q, want enforce", got)
+	}
+	c.Operation = domain.LadoRuleObserve
+	if got := c.EffectiveOperation(); got != domain.LadoRuleObserve {
+		t.Fatalf("observe EffectiveOperation = %q, want observe", got)
+	}
+	c.Operation = "bogus"
+	if got := c.EffectiveOperation(); got != domain.LadoRuleEnforce {
+		t.Fatalf("unknown EffectiveOperation = %q, want enforce", got)
+	}
+	if !domain.ValidLadoRuleOperation(domain.LadoRuleObserve) || !domain.ValidLadoRuleOperation(domain.LadoRuleEnforce) ||
+		domain.ValidLadoRuleOperation("") || domain.ValidLadoRuleOperation("off") {
+		t.Fatal("ValidLadoRuleOperation accepts the wrong modes")
+	}
+	if domain.LadoRuleBlockLimit != 2 || domain.LadoRuleOperationInvalidCode != "LADO_RULE_OPERATION_INVALID" {
+		t.Fatal("the block limit or the API code changed; the plan's contract names them")
+	}
+	if !errors.Is(errors.Join(domain.ErrLadoRuleOperationInvalid), domain.ErrLadoRuleOperationInvalid) {
+		t.Fatal("ErrLadoRuleOperationInvalid is not a sentinel")
+	}
+}
