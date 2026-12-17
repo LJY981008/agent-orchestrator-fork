@@ -11,10 +11,13 @@ type LadoAskListResponse struct {
 	LadoMode  bool   `json:"ladoMode" description:"False for a project without LADO mode; its list is empty."`
 	// Workers are the project's LADO workers whose questions the list
 	// gathers, oldest first.
-	Workers  []LadoAskWorkerResponse `json:"workers" description:"The project's LADO execution, part, merge and integration workers seen in the last seven days, oldest first."`
-	Open     []LadoAskResponse       `json:"open" description:"The questions the developer can answer, oldest first."`
-	Gone     []LadoAskResponse       `json:"gone" description:"The open questions of workers that ended, oldest first: they take no answer, only a move to resolved."`
-	Resolved []LadoAskClosedResponse `json:"resolved" description:"The Ask list's recent answers and resolves and the questions answered by a relay or a developer chat message in the last seven days, newest first."`
+	Workers []LadoAskWorkerResponse `json:"workers" description:"The project's LADO execution, part, merge and integration workers seen in the last seven days, oldest first."`
+	Open    []LadoAskResponse       `json:"open" description:"The questions the developer can answer, oldest first."`
+	Gone    []LadoAskResponse       `json:"gone" description:"The open questions of workers that ended, oldest first: they take no answer, only a move to resolved."`
+	// NonBlocking are the questions workers added to their done reports
+	// (#191).
+	NonBlocking []LadoAskResponse       `json:"nonBlocking" description:"The questions LADO workers added to their done reports, oldest first: the work went on, they wait for an answer, which goes to the project's orchestrator, or a move to resolved. They are never gone."`
+	Resolved    []LadoAskClosedResponse `json:"resolved" description:"The Ask list's recent answers and resolves and the questions answered by a relay or a developer chat message in the last seven days, newest first."`
 }
 
 // LadoAskWorkerResponse is one LADO worker of a project's Ask list.
@@ -33,8 +36,8 @@ type LadoAskWorkerResponse struct {
 
 // LadoAskResponse is one open question of a LADO worker.
 type LadoAskResponse struct {
-	Key          string    `json:"key" description:"Names the question within its session: ni:<hash> for a needs-input note, chat:<requestId> for a chat request."`
-	Kind         string    `json:"kind" enum:"needs_input,chat_approval,chat_input"`
+	Key          string    `json:"key" description:"Names the question within its session: ni:<hash> for a needs-input note, chat:<requestId> for a chat request, rq:<question id> for a question of a done report."`
+	Kind         string    `json:"kind" enum:"needs_input,chat_approval,chat_input,report_question"`
 	ProjectID    string    `json:"projectId"`
 	SessionID    string    `json:"sessionId"`
 	TaskID       string    `json:"taskId"`
@@ -54,7 +57,7 @@ type LadoAskResponse struct {
 type LadoAskClosedResponse struct {
 	SessionID string    `json:"sessionId"`
 	Key       string    `json:"key"`
-	Kind      string    `json:"kind,omitempty" enum:"needs_input,chat_approval,chat_input"`
+	Kind      string    `json:"kind,omitempty" enum:"needs_input,chat_approval,chat_input,report_question"`
 	TaskID    string    `json:"taskId"`
 	Issue     int       `json:"issue"`
 	Question  string    `json:"question"`
@@ -75,6 +78,8 @@ type LadoAskCountsResponse struct {
 type LadoAskProjectCountResponse struct {
 	ProjectID string `json:"projectId"`
 	Open      int    `json:"open" description:"Open questions, those of ended workers included until they are moved to resolved."`
+	// NonBlocking is counted apart from Open (#191).
+	NonBlocking int `json:"nonBlocking" description:"Questions of done reports waiting for an answer, apart from open: the work does not wait for them."`
 }
 
 // AnswerLadoAskRequest answers one open question. The field that answers
@@ -84,7 +89,7 @@ type AnswerLadoAskRequest struct {
 	ProjectID  string         `json:"projectId"`
 	SessionID  string         `json:"sessionId"`
 	Key        string         `json:"key"`
-	Text       string         `json:"text,omitempty" description:"A needs_input answer, 1 to 4000 characters; it reaches the worker as a message the developer wrote."`
+	Text       string         `json:"text,omitempty" description:"A needs_input or report_question answer, 1 to 4000 characters. A needs_input answer reaches the worker as a message the developer wrote; a report_question answer goes to the project's orchestrator as a LADO notice and the worker is not woken."`
 	DecisionID string         `json:"decisionId,omitempty" description:"A chat approval's answer: one of the decisions its activity offers."`
 	Action     string         `json:"action,omitempty" enum:"accept,decline,cancel" description:"A chat input request's answer."`
 	Content    map[string]any `json:"content,omitempty" description:"The form content of a chat input request answered with accept."`

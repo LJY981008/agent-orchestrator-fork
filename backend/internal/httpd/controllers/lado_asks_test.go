@@ -69,6 +69,8 @@ func TestLadoAPI_ListProjectAsks(t *testing.T) {
 		},
 		Gone: []domain.LadoAsk{{Key: "ni:fedcba9876543210", Kind: domain.LadoAskNeedsInput, ProjectID: "proj", SessionID: "w-2",
 			Question: "Still there?", RepeatCount: 1, FirstAskedAt: at, LastAskedAt: at, Gone: true}},
+		NonBlocking: []domain.LadoAsk{{Key: "rq:lado-report-question-1", Kind: domain.LadoAskReportQuestion, ProjectID: "proj", SessionID: "w-3",
+			TaskID: "lado-task-1", Issue: 191, Question: "Keep port 3001?\n  or 3002", RepeatCount: 1, FirstAskedAt: at, LastAskedAt: at}},
 		Resolved: []ladoask.Closed{
 			{SessionID: "w-1", Key: "ni:1", Kind: domain.LadoAskNeedsInput, Issue: 129, Question: "Q1", Outcome: domain.LadoAskAnswered, Answer: "A1", At: at},
 			{SessionID: "w-1", Key: "ni:2", Question: "Q2", By: domain.LadoAskClosedByRelay, At: at},
@@ -99,6 +101,8 @@ func TestLadoAPI_ListProjectAsks(t *testing.T) {
 		},
 		Gone: []controllers.LadoAskResponse{{Key: "ni:fedcba9876543210", Kind: "needs_input", ProjectID: "proj", SessionID: "w-2",
 			Question: "Still there?", RepeatCount: 1, FirstAskedAt: utc, LastAskedAt: utc, Gone: true}},
+		NonBlocking: []controllers.LadoAskResponse{{Key: "rq:lado-report-question-1", Kind: "report_question", ProjectID: "proj", SessionID: "w-3",
+			TaskID: "lado-task-1", Issue: 191, Question: "Keep port 3001?\n  or 3002", RepeatCount: 1, FirstAskedAt: utc, LastAskedAt: utc}},
 		Resolved: []controllers.LadoAskClosedResponse{
 			{SessionID: "w-1", Key: "ni:1", Kind: "needs_input", Issue: 129, Question: "Q1", Outcome: "answered", Answer: "A1", At: utc},
 			{SessionID: "w-1", Key: "ni:2", Question: "Q2", By: "relay", At: utc},
@@ -112,20 +116,20 @@ func TestLadoAPI_ListProjectAsks(t *testing.T) {
 	svc.view = ladoask.View{ProjectID: "plain"}
 	body, status, _ = doRequest(t, srv, "GET", "/api/v1/lado/projects/plain/asks", "")
 	if status != http.StatusOK || !strings.Contains(string(body), `"workers":[]`) || !strings.Contains(string(body), `"open":[]`) ||
-		!strings.Contains(string(body), `"gone":[]`) || !strings.Contains(string(body), `"resolved":[]`) || !strings.Contains(string(body), `"ladoMode":false`) {
+		!strings.Contains(string(body), `"gone":[]`) || !strings.Contains(string(body), `"nonBlocking":[]`) || !strings.Contains(string(body), `"resolved":[]`) || !strings.Contains(string(body), `"ladoMode":false`) {
 		t.Fatalf("GET = %d %s", status, body)
 	}
 }
 
 func TestLadoAPI_AskCounts(t *testing.T) {
-	svc := &fakeLadoAsks{counts: []ladoask.ProjectCount{{ProjectID: "a", Open: 2}, {ProjectID: "b", Open: 0}}}
+	svc := &fakeLadoAsks{counts: []ladoask.ProjectCount{{ProjectID: "a", Open: 2, NonBlocking: 3}, {ProjectID: "b", Open: 0}}}
 	srv := newLadoTestServer(t, httpd.APIDeps{LadoAsk: svc})
 	body, status, _ := doRequest(t, srv, "GET", "/api/v1/lado/asks/counts", "")
 	if status != http.StatusOK {
 		t.Fatalf("GET = %d %s", status, body)
 	}
 	got := decodeLadoJSON[controllers.LadoAskCountsResponse](t, body)
-	want := controllers.LadoAskCountsResponse{Projects: []controllers.LadoAskProjectCountResponse{{ProjectID: "a", Open: 2}, {ProjectID: "b", Open: 0}}}
+	want := controllers.LadoAskCountsResponse{Projects: []controllers.LadoAskProjectCountResponse{{ProjectID: "a", Open: 2, NonBlocking: 3}, {ProjectID: "b", Open: 0}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("counts = %+v", got)
 	}
