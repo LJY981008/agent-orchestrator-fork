@@ -1938,45 +1938,16 @@ async function approveBundle(
 	}
 	const waits = ladoBundleWaits(bundle.items, bundle.after.map((task) => task.taskId), request.items, request.dropWaits);
 	const t = await translator(deps);
-	const label = bundleTaskLabels(bundle);
-	const order = subjects
-		.map((subject, i) => ({ ...subject, waits: waits[i] ?? [] }))
-		.sort((a, b) => a.choice.stage - b.choice.stage || a.item.position - b.item.position);
-	const sections: string[] = [];
-	if (bundle.supersededCount > 0) sections.push(t("lado.presence.bundle.superseded", { count: bundle.supersededCount }));
-	for (const one of order) {
-		sections.push(
-			[
-				t("lado.presence.bundle.item", {
-					stage: one.choice.stage,
-					issue: one.plan.issue,
-					task: one.plan.title,
-					revision: one.plan.revision,
-					risk: one.item.risk || "—",
-					sha: one.plan.sha256.slice(0, 12),
-				}),
-				one.waits.length > 0
-					? t("lado.presence.bundle.waits", { tasks: one.waits.map(label).join(", ") })
-					: t("lado.presence.bundle.noWaits"),
-				...(one.item.issueChanged ? [t("lado.presence.bundle.issueChanged")] : []),
-			].join("\n"),
-		);
-	}
-	if (request.dropWaits.length > 0) sections.push(t("lado.presence.bundle.released", { tasks: request.dropWaits.map(label).join(", ") }));
-	// One line for the rules when every task reads the same snapshot, as they
-	// do within one project; one per hash otherwise.
-	const rules = [...new Map(subjects.map((subject) => [subject.rules.sha256, subject.rules])).values()];
-	sections.push(
-		rules
-			.flatMap((one) => [
-				t("lado.presence.approveRules", { on: one.on, ceiling: t(MODE_KEYS[one.ceiling]), sha: one.sha256.slice(0, 12) }),
-				...(one.blocking > 0 ? [t("lado.presence.approveRulesBlocking", { blocking: one.blocking })] : []),
-			])
-			.join("\n"),
-	);
-	sections.push(t("lado.presence.bundle.footer"));
+	const chosen = subjects.map((subject, i) => ({
+		item: subject.item,
+		stage: subject.choice.stage,
+		sha256: subject.plan.sha256,
+		rules: subject.rules,
+		waits: waits[i] ?? [],
+	}));
+	const detail = bundleConfirmDetail(t, bundle, chosen, request.dropWaits);
 	const count = subjects.length;
-	if (!(await confirm(deps, t, t("lado.presence.bundle.title", { count }), sections.join("\n\n"), t("lado.presence.bundle.approve", { count })))) {
+	if (!(await confirm(deps, t, t("lado.presence.bundle.title", { count }), detail, t("lado.presence.bundle.approve", { count })))) {
 		return { status: "cancelled" };
 	}
 
@@ -2077,6 +2048,235 @@ function bundleTaskLabels(bundle: BundleSubject): (taskId: string) => string {
 	const issues = new Map<string, string>();
 	for (const task of [...bundle.after, ...bundle.items]) if (task.issue) issues.set(task.taskId, task.issue);
 	return (taskId) => issues.get(taskId) ?? oneLine(taskId);
+}
+
+// The bundle confirmation's summary (#177). Electron's GTK message box grows
+// with its detail and does not scroll, so the detail stays short enough for
+// the buttons to stay on screen: lines are filled to BUNDLE_LINE_COLUMNS,
+// and the tests count the rows with the same width. What the approval signs
+// is shortened but never cut: every item with its stage and plan hash, the
+// rules hash of every item, every released wait, and every task the rules
+// block. Titles, revisions and whole hashes stay on the chat card.
+export const BUNDLE_LINE_COLUMNS = 50;
+// More stage groups than this are packed several to a line.
+const MAX_BUNDLE_STAGE_LINES = 8;
+// The derived lists (changed issues, high risks) name this many tasks.
+const MAX_BUNDLE_LIST_LABELS = 3;
+const BUNDLE_SHA_CHARS = 8;
+const BUNDLE_MAIN_RULES_SHA_CHARS = 12;
+const BUNDLE_LINE_INDENT = "  ";
+const ISSUE_REF = /^(.+)#(\d+)$/;
+
+// An item the developer approves, at the stage they chose, with the hashes
+// main read from the daemon and its waits from ladoBundleWaits.
+type BundleConfirmItem = { item: BundleItem; stage: number; sha256: string; rules: RulesSubject; waits: string[] };
+
+// The columns a line takes in a message box: CJK and Hangul take two.
+export function displayColumns(value: string): number {
+	let columns = 0;
+	for (const char of value) {
+		const code = char.codePointAt(0) ?? 0;
+		const wide =
+			(code >= 0x1100 && code <= 0x115f) ||
+			(code >= 0x2e80 && code <= 0xa4cf) ||
+			(code >= 0xac00 && code <= 0xd7a3) ||
+			(code >= 0xf900 && code <= 0xfaff) ||
+			(code >= 0xfe30 && code <= 0xfe4f) ||
+			(code >= 0xff00 && code <= 0xff60) ||
+			(code >= 0xffe0 && code <= 0xffe6);
+		columns += wide ? 2 : 1;
+	}
+	return columns;
+}
+
+// Fragments joined by separator after head on the first line, breaking at a
+// fragment's edge before a line would pass BUNDLE_LINE_COLUMNS. A fragment
+// wider than that takes a line of its own; none is cut.
+function fillLine(head: string, fragments: readonly string[], separator: string, indent: string): string {
+	const lines: string[] = [];
+	const between = displayColumns(separator);
+	// A line that breaks ends in the separator's mark (a comma), so a
+	// fragment fits only with room for that mark after it.
+	const mark = separator.trimEnd();
+	const after = (i: number) => (i < fragments.length - 1 ? displayColumns(mark) : 0);
+	let line = "";
+	let width = displayColumns(head.slice(head.lastIndexOf("\n") + 1));
+	for (const [i, fragment] of fragments.entries()) {
+		const columns = displayColumns(fragment);
+		if (line === "") {
+			line = fragment;
+			width += columns;
+		} else if (width + between + columns + after(i) <= BUNDLE_LINE_COLUMNS) {
+			line += separator + fragment;
+			width += between + columns;
+		} else {
+			lines.push(line + mark);
+			line = indent + fragment;
+			width = displayColumns(line);
+		}
+	}
+	lines.push(line);
+	return lines.join("\n");
+}
+
+// A line whose {{items}} come last, filled from the head the key renders.
+function filled(
+	t: Translate,
+	key: PresenceMessageKey,
+	vars: Record<string, string | number>,
+	fragments: readonly string[],
+	separator: string,
+	indent = BUNDLE_LINE_INDENT,
+): string {
+	const head = t(key, { ...vars, items: "" });
+	return t(key, { ...vars, items: fillLine(head, fragments, separator, indent) });
+}
+
+// Short issue labels when every issue of the bundle is <prefix>#<n>: "#12"
+// under one prefix, "back#12" when each prefix ends in its own name. The
+// prefixes are then named once; otherwise each label is the whole ref.
+function bundleShortLabels(bundle: BundleSubject): { label: (taskId: string) => string; prefixes: string[] } {
+	const full = bundleTaskLabels(bundle);
+	const tasks = [...bundle.after, ...bundle.items].filter((task) => task.issue !== "");
+	const refs = tasks.map((task) => ISSUE_REF.exec(task.issue));
+	if (refs.length === 0 || refs.some((ref) => ref === null)) return { label: full, prefixes: [] };
+	const prefixes = [...new Set(refs.map((ref) => (ref as RegExpExecArray)[1]))];
+	const names = prefixes.map((prefix) => prefix.split(/[/:]/).pop() ?? "");
+	const named = prefixes.length > 1;
+	if (named && (names.some((name) => name === "") || new Set(names).size !== names.length)) return { label: full, prefixes: [] };
+	const short = new Map<string, string>();
+	tasks.forEach((task, i) => {
+		const ref = refs[i] as RegExpExecArray;
+		short.set(task.taskId, `${named ? names[prefixes.indexOf(ref[1])] : ""}#${ref[2]}`);
+	});
+	return { label: (taskId) => short.get(taskId) ?? full(taskId), prefixes };
+}
+
+// The first few labels of a list and how many more there are.
+function someLabels(t: Translate, labels: readonly string[]): string {
+	const shown = labels.slice(0, MAX_BUNDLE_LIST_LABELS).join(", ");
+	return labels.length > MAX_BUNDLE_LIST_LABELS ? `${shown} ${t("lado.presence.bundle.more", { count: labels.length - MAX_BUNDLE_LIST_LABELS })}` : shown;
+}
+
+function bundleConfirmDetail(
+	t: Translate,
+	bundle: BundleSubject,
+	approved: readonly BundleConfirmItem[],
+	dropWaits: readonly string[],
+): string {
+	const { label, prefixes } = bundleShortLabels(bundle);
+	const order = [...approved].sort((a, b) => a.stage - b.stage || a.item.position - b.item.position);
+	const dropped = new Set(dropWaits);
+	const sections: string[] = [];
+	if (bundle.supersededCount > 0) sections.push(t("lado.presence.bundle.superseded", { count: bundle.supersededCount }));
+
+	// The rules snapshot most items read is named once; an item reading
+	// another snapshot carries its hash after a slash.
+	const rulesCount = new Map<string, number>();
+	for (const one of order) rulesCount.set(one.rules.sha256, (rulesCount.get(one.rules.sha256) ?? 0) + 1);
+	let mainRules = order[0].rules;
+	for (const one of order) if ((rulesCount.get(one.rules.sha256) ?? 0) > (rulesCount.get(mainRules.sha256) ?? 0)) mainRules = one.rules;
+
+	// The stages, each item with its plan hash.
+	const fragment = (one: BundleConfirmItem) =>
+		`${label(one.item.taskId)} ${one.sha256.slice(0, BUNDLE_SHA_CHARS)}` +
+		(one.rules.sha256 === mainRules.sha256 ? "" : `/${one.rules.sha256.slice(0, BUNDLE_SHA_CHARS)}`);
+	const stages = new Map<number, BundleConfirmItem[]>();
+	for (const one of order) stages.set(one.stage, [...(stages.get(one.stage) ?? []), one]);
+	const stageLines: string[] = [];
+	if (prefixes.length > 0) {
+		stageLines.push(filled(t, "lado.presence.bundle.issuePrefix", {}, prefixes, ", "));
+	}
+	if (stages.size <= MAX_BUNDLE_STAGE_LINES) {
+		for (const [stage, items] of stages) {
+			stageLines.push(filled(t, "lado.presence.bundle.stage", { stage, count: items.length }, items.map(fragment), ", "));
+		}
+	} else {
+		const packed = [...stages].map(([stage, items]) => t("lado.presence.bundle.stagePacked", { stage, items: items.map(fragment).join(", ") }));
+		stageLines.push(fillLine("", packed, " · ", ""));
+	}
+	sections.push(stageLines.join("\n"));
+
+	// The waits by the stage rule the footer states, then the facts.
+	const facts: string[] = [];
+	const outside = [...new Set(bundle.after.map((task) => task.taskId))].filter((task) => task !== "" && !dropped.has(task));
+	if (outside.length > 0) facts.push(filled(t, "lado.presence.bundle.waitsOutside", {}, outside.map(label), ", "));
+	const approvedRevisions = new Set(order.map((one) => one.item.revisionId));
+	const lastStage = Math.max(...order.map((one) => one.stage));
+	const leftOut = bundle.items
+		.filter((item) => !approvedRevisions.has(item.revisionId) && item.taskId !== "" && !dropped.has(item.taskId) && item.stage < lastStage)
+		.sort((a, b) => a.stage - b.stage || a.position - b.position);
+	if (leftOut.length > 0) {
+		const byStage = new Map<number, string[]>();
+		for (const item of leftOut) byStage.set(item.stage, [...(byStage.get(item.stage) ?? []), label(item.taskId)]);
+		const groups = [...byStage].map(([stage, labels]) => t("lado.presence.bundle.stage", { stage, count: labels.length, items: labels.join(", ") }));
+		facts.push(filled(t, "lado.presence.bundle.waitsLeftOut", {}, groups, " · "));
+	}
+	if (dropWaits.length > 0) {
+		const head = t("lado.presence.bundle.released", { tasks: "" });
+		facts.push(t("lado.presence.bundle.released", { tasks: fillLine(head, dropWaits.map(label), ", ", BUNDLE_LINE_INDENT) }));
+	}
+	// An item whose waits the rule above does not give (a task twice in the
+	// bundle, an item waiting for itself) gets its own line, so the summary
+	// never says other than ladoBundleWaits.
+	const everyStage = [
+		...order.map((one) => ({ taskId: one.item.taskId, stage: one.stage })),
+		...bundle.items.filter((item) => !approvedRevisions.has(item.revisionId)).map((item) => ({ taskId: item.taskId, stage: item.stage })),
+	];
+	for (const one of order) {
+		const ruled = new Set([...outside, ...everyStage.filter((other) => other.stage < one.stage && other.taskId !== "").map((other) => other.taskId)]);
+		for (const task of dropped) ruled.delete(task);
+		const actual = new Set(one.waits);
+		if (ruled.size !== actual.size || [...ruled].some((task) => !actual.has(task))) {
+			facts.push(
+				filled(t, "lado.presence.bundle.waitsItem", { task: label(one.item.taskId) }, one.waits.length > 0 ? one.waits.map(label) : ["—"], ", "),
+			);
+		}
+	}
+	const changed = order.filter((one) => one.item.issueChanged).map((one) => label(one.item.taskId));
+	if (changed.length > 0) facts.push(t("lado.presence.bundle.issuesChanged", { count: changed.length, tasks: someLabels(t, changed) }));
+	const risks = new Map<string, string[]>();
+	for (const one of order) {
+		const risk = one.item.risk || "—";
+		risks.set(risk, [...(risks.get(risk) ?? []), label(one.item.taskId)]);
+	}
+	const known = ["high", "medium", "low"];
+	const riskOrder = [...known.filter((risk) => risks.has(risk)), ...[...risks.keys()].filter((risk) => !known.includes(risk)).sort()];
+	const riskParts = riskOrder.map((risk) => {
+		const labels = risks.get(risk) ?? [];
+		return risk === "high" ? `${risk}: ${labels.length} (${someLabels(t, labels)})` : `${risk}: ${labels.length}`;
+	});
+	facts.push(filled(t, "lado.presence.bundle.risks", {}, riskParts, " · "));
+	sections.push(facts.join("\n"));
+
+	// The rules: the main snapshot, the others in one line, and every task
+	// its rules block.
+	const rulesLines = [
+		t("lado.presence.bundle.rulesMain", {
+			sha: mainRules.sha256.slice(0, BUNDLE_MAIN_RULES_SHA_CHARS),
+			count: rulesCount.get(mainRules.sha256) ?? 0,
+			on: mainRules.on,
+			ceiling: t(MODE_KEYS[mainRules.ceiling]),
+		}),
+	];
+	const others = [...new Map(order.filter((one) => one.rules.sha256 !== mainRules.sha256).map((one) => [one.rules.sha256, one.rules])).values()];
+	if (others.length > 0) {
+		const low = Math.min(...others.map((one) => one.on));
+		const high = Math.max(...others.map((one) => one.on));
+		rulesLines.push(
+			t("lado.presence.bundle.rulesOther", {
+				count: others.length,
+				on: low === high ? String(low) : `${low}–${high}`,
+				ceilings: [...new Set(others.map((one) => t(MODE_KEYS[one.ceiling])))].join(", "),
+			}),
+		);
+	}
+	const blocked = order.filter((one) => one.rules.blocking > 0).map((one) => `${label(one.item.taskId)} (${one.rules.blocking})`);
+	if (blocked.length > 0) rulesLines.push(filled(t, "lado.presence.bundle.rulesBlocking", {}, blocked, ", "));
+	sections.push(rulesLines.join("\n"));
+
+	sections.push(t("lado.presence.bundle.footer"));
+	return sections.join("\n\n");
 }
 
 // A request carrying a fresh proof. Signed after the confirmation, which can
