@@ -23,6 +23,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladolanguage"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladosetup"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoverify"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/ladoblob"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
@@ -145,7 +146,12 @@ func wireLadoSetup(cfg config.Config, store *sqlite.Store, blobs *ladoblob.Store
 		if reviewers == nil {
 			reviewers = reviewcore.SetLadoSystemSection
 		}
-		reviewers(ladoReviewerSection(setup.ReviewerSection, language, log))
+		// The boundary review's section (#106) reads only the store, so it
+		// does not wait for the verification loop.
+		boundary := func(ctx context.Context, worker domain.SessionID) (string, error) {
+			return ladoverify.BoundaryReviewerSection(ctx, store, worker)
+		}
+		reviewers(ladoReviewerSection(setup.ReviewerSection, boundary, language, log))
 	}
 	if deps.agents != nil {
 		installLadoCodexOverrides(deps.agents, store, setup, log)
@@ -171,24 +177,35 @@ func ladoResponseLanguage(cfg config.Config, log *slog.Logger) ladolanguage.File
 	return ladolanguage.File{StateDir: dir, Log: log}
 }
 
-// ladoReviewerSection is the setup's reviewer section followed by the
+// ladoReviewerSection is the setup's reviewer section, then the boundary
+// review's section of a parts run's integration worker (#106), then the
 // response language section (#116). A reviewer gets the language section
-// even when the setup has no section for it, or cannot build one: that
-// error is logged at Warn, so a reviewer never starts without the language
-// rule.
-func ladoReviewerSection(section reviewcore.LadoSystemSection, language ladoLanguageReader, log *slog.Logger) reviewcore.LadoSystemSection {
+// even when the setup or the boundary has no section for it, or cannot
+// build one: such an error is logged at Warn and leaves that section out,
+// so a reviewer never starts without the language rule.
+func ladoReviewerSection(section reviewcore.LadoSystemSection, boundary func(ctx context.Context, worker domain.SessionID) (string, error),
+	language ladoLanguageReader, log *slog.Logger,
+) reviewcore.LadoSystemSection {
 	return func(ctx context.Context, worker domain.SessionID, harness domain.AgentHarness) (string, error) {
-		lang := ladotask.ResponseLanguageSection(language.ResponseLanguage(ctx))
+		var parts []string
 		text, err := section(ctx, worker, harness)
 		if err != nil {
-			log.Warn("LADO could not add the developer's instructions to a reviewer's system prompt; the reviewer gets only the response language",
+			log.Warn("LADO could not add the developer's instructions to a reviewer's system prompt; the reviewer starts without them",
 				"worker", worker, "harness", harness, "err", err)
-			return lang, nil
+		} else if text = strings.TrimSpace(text); text != "" {
+			parts = append(parts, text)
 		}
-		if text = strings.TrimSpace(text); text == "" {
-			return lang, nil
+		if boundary != nil {
+			text, err := boundary(ctx, worker)
+			if err != nil {
+				log.Warn("LADO could not add the boundary review's section to a reviewer's system prompt; the reviewer starts without it",
+					"worker", worker, "harness", harness, "err", err)
+			} else if text = strings.TrimSpace(text); text != "" {
+				parts = append(parts, text)
+			}
 		}
-		return text + "\n\n" + lang, nil
+		parts = append(parts, ladotask.ResponseLanguageSection(language.ResponseLanguage(ctx)))
+		return strings.Join(parts, "\n\n"), nil
 	}
 }
 
