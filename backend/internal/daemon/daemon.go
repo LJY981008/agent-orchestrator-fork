@@ -1025,7 +1025,8 @@ func Run(buildVersion string) (retErr error) {
 			reportCoordinator.Wake()
 		}
 	},
-		Questions: ladoAsk, // LADO fork (#191): a done report's non-blocking questions
+		Questions: ladoAsk,             // LADO fork (#191): a done report's non-blocking questions
+		CheckNote: ladoAsk.CheckReport, // LADO fork (#192): a needs-input question's shape
 	})
 	reportCoordinator = reportsvc.NewCoordinator(reportsvc.CoordinatorDeps{
 		Store:    store,

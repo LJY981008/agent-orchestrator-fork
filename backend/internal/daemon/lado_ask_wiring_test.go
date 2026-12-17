@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -274,5 +276,61 @@ func TestLadoAskReportQuestionWiring(t *testing.T) {
 	}
 	if !strings.HasPrefix(text, domain.LadoNoticePrefix) || !strings.Contains(text, "> "+question) || !strings.Contains(text, "> Yes, for one release.") {
 		t.Fatalf("notice = %q", text)
+	}
+}
+
+// TestLadoAskQuestionCheckWiring (#192): through the CheckNote hook the
+// daemon wires, the needs-input report of an execution worker in a LADO mode
+// project must be one question, or it is refused and not stored; a worker of
+// a project without LADO mode is not checked.
+func TestLadoAskQuestionCheckWiring(t *testing.T) {
+	ctx := context.Background()
+	f := newLadoAskFixture(t)
+	exec := f.session(t, "lado-proj", domain.KindWorker, domain.LadoClientRequestID("lado-entry-1", 1))
+	plainExec := f.session(t, "plain-proj", domain.KindWorker, domain.LadoClientRequestID("lado-entry-2", 1))
+	ask := wireLadoAsk(f.store, &fakeLadoAskSessionManager{}, nil, ladoResponseLanguage(config.Config{}, slog.New(slog.DiscardHandler)), slog.New(slog.DiscardHandler))
+	reports := reportsvc.New(reportsvc.Deps{Store: f.store, Questions: ask, CheckNote: ask.CheckReport})
+
+	const statement = "Tests pass. (A) merge (B) wait"
+	_, err := reports.Create(ctx, reportsvc.CreateInput{SessionID: exec, State: domain.ReportNeedsInput, Note: statement})
+	var typed *apierr.Error
+	if !errors.As(err, &typed) || typed.Code != domain.LadoAskQuestionFormatCode || typed.Kind != apierr.KindInvalid ||
+		!strings.Contains(typed.Message, "ao report --stuck") {
+		t.Fatalf("statement = %v", err)
+	}
+	if _, err := reports.Create(ctx, reportsvc.CreateInput{SessionID: exec, State: domain.ReportNeedsInput, Note: "Merge now?\nOptions: merge / wait"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reports.Create(ctx, reportsvc.CreateInput{SessionID: plainExec, State: domain.ReportNeedsInput, Note: statement}); err != nil {
+		t.Fatalf("plain project = %v", err)
+	}
+	notes := map[domain.SessionID][]string{}
+	rows, err := f.raw.Query(`SELECT session_id, note FROM reports`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id domain.SessionID
+		var n string
+		if err := rows.Scan(&id, &n); err != nil {
+			t.Fatal(err)
+		}
+		notes[id] = append(notes[id], n)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 2 || !slices.Equal(notes[exec], []string{"Merge now?\nOptions: merge / wait"}) || !slices.Equal(notes[plainExec], []string{statement}) {
+		t.Fatalf("stored notes = %q", notes)
+	}
+
+	// The daemon passes the hook to the report service it builds.
+	src, err := os.ReadFile("daemon.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "CheckNote: ladoAsk.CheckReport") {
+		t.Fatal("daemon.go does not wire ladoAsk.CheckReport into the report service")
 	}
 }
