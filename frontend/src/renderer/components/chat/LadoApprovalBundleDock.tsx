@@ -157,6 +157,12 @@ export function LadoApprovalBundleDock({ sessionId }: { sessionId: string }) {
 							</div>
 							<div className="flex flex-wrap items-center gap-x-2 gap-y-1 pl-6 text-xs text-muted-foreground">
 								<span>{t("lado.bundle.revision", { revision: item.revisionNumber })}</span>
+								{/* The desktop confirmation names a plan by its sha's first 8 characters (#177). */}
+								{item.sha256 ? (
+									<span data-lado-bundle-sha className="font-mono" title={item.sha256}>
+										{t("lado.bundle.sha", { sha: item.sha256.slice(0, 12) })}
+									</span>
+								) : null}
 								{item.risk ? <Badge variant={item.risk === "high" ? "warning" : "neutral"}>{t("lado.bundle.risk", { risk: item.risk })}</Badge> : null}
 								{item.parts > 0 ? <span>{t("lado.bundle.parts", { count: item.parts })}</span> : null}
 								{item.issueChanged ? <Badge variant="warning">{t("lado.bundle.issueChanged")}</Badge> : null}

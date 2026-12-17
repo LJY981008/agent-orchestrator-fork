@@ -25,6 +25,7 @@ import {
 	type LadoPresenceAdoptSetupResult,
 	type LadoPresenceApplyDbChangesResult,
 	type LadoPresenceApproval,
+	type LadoCeilingMode,
 	type LadoPresenceApproveBundleResult,
 	type LadoPresenceApproveResult,
 	type LadoPresenceAutomationAccess,
@@ -54,6 +55,8 @@ import {
 } from "../shared/lado-presence";
 import { APP_LOCALES, type AppLocale } from "../shared/ui-locale";
 import {
+	BUNDLE_LINE_COLUMNS,
+	displayColumns,
 	LADO_PRESENCE_HEADER,
 	ladoPresenceKey,
 	registerLadoPresenceIpc,
@@ -4431,11 +4434,14 @@ describe("approveBundle", () => {
 		expect(options.message).toBe("Approve the plans of this bundle (1)?");
 		expect(options.buttons).toEqual(["Cancel", "Approve (1)"]);
 		const text = detail(dialog);
-		expect(text).toContain("Stage 2 · github:acme/demo#13 Second\nrevision 1, risk low, sha256 222222222222");
-		expect(text).toContain("Starts only after these merge: github:acme/demo#9, github:acme/demo#12");
-		expect(text).toContain("The issue changed since this plan");
+		expect(text).toContain("Issues: github:acme/demo\nStage 2 (1): #13 22222222");
+		// The stage rule: the after task, and the stage 1 task left out.
+		expect(text).toContain("Must merge first (outside the bundle): #9");
+		expect(text).toContain("Left out, still waited for: Stage 1 (1): #12");
+		expect(text).not.toContain("waits for:");
+		expect(text).toContain("Issue changed since the plan: 1 — #13 (back to review at start)");
 		expect(text).toContain("replaced earlier proposals of the orchestrator: 1.");
-		expect(text).toContain(`rules sha256 ${POLICY_SHA.slice(0, 12)}`);
+		expect(text).toContain(`Rules sha256 ${POLICY_SHA.slice(0, 12)} (tasks: 1)`);
 		const post = calls[calls.length - 1];
 		expect(new URL(post.url).pathname).toBe("/api/v1/lado/approval-bundles/lado-bundle-1/approve");
 		expectSigned(
@@ -4456,10 +4462,12 @@ describe("approveBundle", () => {
 			dropWaits: ["lado-task-9"],
 		});
 		const text = detail(dialog);
-		expect(text).toContain("Waits you release: github:acme/demo#9");
+		expect(text).toContain("Waits you release: #9");
 		// Both at stage 1, with the after task released: neither waits.
-		expect(text.match(/Waits for no other task\./g)).toHaveLength(2);
-		expect(text).toContain("Stage 1 · github:acme/demo#13 Second");
+		expect(text).not.toContain("Must merge first");
+		expect(text).not.toContain("Left out");
+		expect(text).not.toContain("waits for:");
+		expect(text).toContain("Stage 1 (2): #12 aaaaaaaa, #13 22222222");
 		expectSigned(
 			calls[calls.length - 1],
 			"POST",
@@ -4480,6 +4488,258 @@ describe("approveBundle", () => {
 		await expect(
 			approveBundle({ bundleId: "lado-bundle-1", items: [{ revisionId: "lado-plan-2", stage: 2 }], dropWaits: [] }),
 		).resolves.toMatchObject({ status: "error", code: "LADO_BUNDLE_WAIT_CYCLE", details: { cycle: ["lado-task-2", "lado-task-9", "lado-task-2"] } });
+	});
+
+	it("names a short issue prefix for each repository of a bundle", async () => {
+		const { approveBundle, dialog } = bundleSetup({
+			bundle: () => {
+				const bundle = bundleResponse();
+				return json(200, {
+					...bundle,
+					after: [{ ...bundle.after[0], issue: "gitlab:git.example.com/shop/back#9" }],
+					items: [
+						{ ...bundle.items[0], issue: "gitlab:git.example.com/shop/back#12" },
+						{ ...bundle.items[1], issue: "gitlab:git.example.com/shop/front#13" },
+					],
+				});
+			},
+		});
+		await approveBundle({
+			bundleId: "lado-bundle-1",
+			items: [
+				{ revisionId: "lado-plan-1", stage: 1 },
+				{ revisionId: "lado-plan-2", stage: 2 },
+			],
+			dropWaits: [],
+		});
+		const text = detail(dialog);
+		expect(text).toContain("Issues: gitlab:git.example.com/shop/back,\n  gitlab:git.example.com/shop/front\n");
+		expect(text).toContain("Stage 1 (1): back#12 aaaaaaaa\nStage 2 (1): front#13 22222222");
+		expect(text).toContain("Must merge first (outside the bundle): back#9");
+	});
+
+	it("gives an item whose waits the stage rule does not state a line of its own", async () => {
+		// The after task is the stage 1 item's own task: it does not wait for
+		// itself, which the stage rule alone would not say.
+		const { approveBundle, dialog } = bundleSetup({
+			bundle: () => json(200, bundleResponse({ after: [{ taskId: "lado-task-1", issue: "github:acme/demo#12", title: "First", state: "planned" }] })),
+		});
+		await approveBundle({
+			bundleId: "lado-bundle-1",
+			items: [
+				{ revisionId: "lado-plan-1", stage: 1 },
+				{ revisionId: "lado-plan-2", stage: 2 },
+			],
+			dropWaits: [],
+		});
+		const text = detail(dialog);
+		expect(text).toContain("#12 waits for: —");
+		expect(text).not.toContain("#13 waits for:");
+	});
+
+	// #177: the GTK message box grows with its detail and does not scroll,
+	// so 20 items must leave the buttons on screen in every language. A line
+	// takes ceil(columns / BUNDLE_LINE_COLUMNS) rows, CJK and Hangul two
+	// columns a character.
+	describe("the confirmation of 20 items", () => {
+		const REPO = "github:LJY981008/agent-orchestrator-fork";
+		type ScaleItem = {
+			stage: number;
+			approve?: boolean;
+			risk?: string;
+			issueChanged?: boolean;
+			rules?: number;
+			on?: number;
+			ceiling?: LadoCeilingMode;
+			blocking?: number;
+		};
+		type Scale = { items: ScaleItem[]; after: number; dropAfter: number[]; dropItems?: boolean };
+		const taskOf = (i: number) => `lado-task-s${i}`;
+		const afterOf = (j: number) => `lado-task-a${j}`;
+		const shaOf = (i: number) => (0x1000 + i).toString(16).padStart(8, "0").repeat(8);
+		const rulesShaOf = (k: number) => (0xabc000 + k).toString(16).padStart(8, "0").repeat(8);
+		// Items are #120…#139, after tasks #100…#119.
+		const labelOf = (i: number) => `#${120 + i}`;
+		const afterLabelOf = (j: number) => `#${100 + j}`;
+		const rows = (text: string) =>
+			text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(displayColumns(line) / BUNDLE_LINE_COLUMNS)), 0);
+		const render = (template: string, vars: Record<string, string | number>) =>
+			template.replace(/\{\{(\w+)\}\}/g, (match, name: string) => String(vars[name] ?? match));
+		// A line that starts with head and the lines continuing it.
+		const block = (text: string, head: string) => {
+			const lines = text.split("\n");
+			const at = lines.findIndex((line) => line.startsWith(head));
+			if (at < 0) return "";
+			const out = [lines[at]];
+			for (let i = at + 1; i < lines.length && lines[i].startsWith("  "); i++) out.push(lines[i]);
+			return out.join("\n");
+		};
+		const labels = (text: string) => (text.match(/#\d+/g) ?? []).sort();
+
+		function scaleSetup(scale: Scale, locale: AppLocale) {
+			type Handler = (event: unknown, input?: unknown) => Promise<unknown>;
+			const handlers = new Map<string, Handler>();
+			const shell = { id: 1 } as unknown as WebContents;
+			const items = scale.items.map((item, i) => ({
+				position: i,
+				stage: item.stage,
+				taskId: taskOf(i),
+				issue: `${REPO}#${120 + i}`,
+				title: `A task title that is long enough to matter ${i}`,
+				taskState: "planned",
+				revisionId: `lado-plan-s${i}`,
+				revisionNumber: 1 + (i % 4),
+				sha256: shaOf(i),
+				risk: item.risk ?? "low",
+				parts: 0,
+				issueChanged: item.issueChanged ?? false,
+				current: true,
+				approvable: true,
+			}));
+			const after = Array.from({ length: scale.after }, (_, j) => ({ taskId: afterOf(j), issue: `${REPO}#${100 + j}`, title: `After ${j}`, state: "running" }));
+			const bundle = bundleResponse({ after, items, supersededCount: 1 });
+			const calls: { url: string; init: RequestInit }[] = [];
+			const fetch = vi.fn(async (url: string, init: RequestInit) => {
+				calls.push({ url, init });
+				const parsed = new URL(url);
+				const { pathname } = parsed;
+				if (pathname === "/api/v1/lado/approval-bundles/lado-bundle-1") return json(200, bundle);
+				const plan = /^\/api\/v1\/lado\/plans\/lado-plan-s(\d+)$/.exec(pathname);
+				if (plan) {
+					const i = Number(plan[1]);
+					const base = planResponse();
+					return json(200, {
+						...base,
+						revision: { ...base.revision, id: `lado-plan-s${i}`, sha256: shaOf(i), taskId: taskOf(i) },
+						task: { ...base.task, id: taskOf(i) },
+					});
+				}
+				if (pathname === "/api/v1/lado/effective") {
+					const taskId = parsed.searchParams.get("taskId") ?? "";
+					const item = scale.items[Number(taskId.replace("lado-task-s", ""))];
+					const on = item.on ?? 12;
+					return json(
+						200,
+						effectiveResponse({
+							taskId,
+							snapshotSha256: rulesShaOf(item.rules ?? 0),
+							permissionCeiling: item.ceiling ?? "bypass-permissions",
+							rules: Array.from({ length: on }, (_, k) => effectiveRule(`rule.${k}`, true)),
+							problems: Array.from({ length: item.blocking ?? 0 }, () => ({ code: "LADO_RULES_CONFLICT", severity: "blocking", rules: [], details: {} })),
+						}),
+					);
+				}
+				if (pathname === "/api/v1/lado/approval-bundles/lado-bundle-1/approve") {
+					return json(200, { bundle: { ...bundle, state: "approved" }, approvals: [] });
+				}
+				return json(404, { code: "NOT_FOUND", message: pathname });
+			});
+			const dialog = { showMessageBox: vi.fn(async (..._args: unknown[]) => ({ response: 1, checkboxChecked: false })) };
+			registerLadoPresenceIpc({
+				ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler) } as unknown as LadoPresenceDeps["ipcMain"],
+				dialog: dialog as unknown as LadoPresenceDeps["dialog"],
+				fetch,
+				token: () => "desktop-token",
+				daemonBaseUrl: () => BASE,
+				parentWindow: () => null,
+				locale: () => locale,
+				isTrustedSender: (sender) => sender === shell,
+				now: () => 1_792_399_940_000,
+				randomBytes: (size) => new Uint8Array(size),
+			});
+			const handler = handlers.get(LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL);
+			if (!handler) throw new Error("the bundle channel is not registered");
+			const approved = scale.items.flatMap((item, i) => (item.approve === false ? [] : [i]));
+			const dropWaits = [...scale.dropAfter.map(afterOf), ...(scale.dropItems ? scale.items.map((_, i) => taskOf(i)) : [])];
+			const request = {
+				bundleId: "lado-bundle-1",
+				items: approved.map((i) => ({ revisionId: `lado-plan-s${i}`, stage: scale.items[i].stage })),
+				dropWaits,
+			};
+			return { run: () => handler({ sender: shell }, request) as Promise<LadoPresenceApproveBundleResult>, dialog, calls, approved, dropWaits };
+		}
+
+		// Everything the approval signs is in the detail, and every task its
+		// rules block.
+		async function check(scale: Scale, budget: number) {
+			const locales = Object.keys(trayCatalogs) as AppLocale[];
+			expect(locales).toHaveLength(10);
+			for (const locale of locales) {
+				const catalog = trayCatalogs[locale];
+				const { run, dialog, calls, approved, dropWaits } = scaleSetup(scale, locale);
+				await expect(run()).resolves.toMatchObject({ status: "approved" });
+				const text = detail(dialog as never);
+				expect(rows(text), `${locale}\n${text}`).toBeLessThanOrEqual(budget);
+				const signed = JSON.parse(String(calls[calls.length - 1].init.body)) as { items: { revisionId: string; policySha256: string }[] };
+				expect(signed.items).toHaveLength(approved.length);
+				// The main snapshot is the hash most items read.
+				const counts = new Map<string, number>();
+				for (const item of signed.items) counts.set(item.policySha256, (counts.get(item.policySha256) ?? 0) + 1);
+				const main = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+				expect(text, locale).toContain(`sha256 ${main.slice(0, 12)}`);
+				const stages = new Map<number, number[]>();
+				for (const i of approved) {
+					const one = signed.items.find((item) => item.revisionId === `lado-plan-s${i}`);
+					const policy = one?.policySha256 ?? "";
+					const fragment = `${labelOf(i)} ${shaOf(i).slice(0, 8)}` + (policy === main ? "" : `/${policy.slice(0, 8)}`);
+					expect(text, `${locale} ${fragment}`).toContain(fragment);
+					stages.set(scale.items[i].stage, [...(stages.get(scale.items[i].stage) ?? []), i]);
+				}
+				// Each item under its own stage.
+				for (const [stage, items] of stages) {
+					const want = items.map(labelOf).sort();
+					if (stages.size <= 8) {
+						const head = render(catalog["lado.presence.bundle.stage"], { stage, count: items.length, items: "" });
+						expect(labels(block(text, head)), `${locale} stage ${stage}`).toEqual(want);
+					} else {
+						const fragments = items.map((i) => `${labelOf(i)} ${shaOf(i).slice(0, 8)}`).join(", ");
+						expect(text, `${locale} stage ${stage}`).toContain(render(catalog["lado.presence.bundle.stagePacked"], { stage, items: fragments }));
+					}
+				}
+				if (dropWaits.length > 0) {
+					const head = render(catalog["lado.presence.bundle.released"], { tasks: "" });
+					const want = dropWaits.map((task) => (task.startsWith("lado-task-a") ? afterLabelOf(Number(task.slice(11))) : labelOf(Number(task.slice(11))))).sort();
+					expect(labels(block(text, head)), locale).toEqual(want);
+				}
+				const blocked = approved.filter((i) => (scale.items[i].blocking ?? 0) > 0);
+				if (blocked.length > 0) {
+					const lines = block(text, render(catalog["lado.presence.bundle.rulesBlocking"], { items: "" }));
+					for (const i of blocked) expect(lines, locale).toContain(`${labelOf(i)} (${scale.items[i].blocking})`);
+					expect(labels(lines), locale).toEqual(blocked.map(labelOf).sort());
+				}
+			}
+		}
+
+		it("keeps 20 items in 3 stages within 32 rows", async () => {
+			const risks = ["high", "medium", "low", "high", "medium", "low", "", "medium", "high", "low", "medium", "low", "high", "medium", "low", "", "medium", "low", "high", "low"];
+			const items: ScaleItem[] = Array.from({ length: 20 }, (_, i) => ({
+				stage: i < 7 ? 1 : i < 14 ? 2 : 3,
+				approve: i !== 3 && i !== 9,
+				risk: risks[i],
+				issueChanged: [1, 5, 11, 15, 18].includes(i),
+				blocking: i === 0 || i === 16 ? 2 : 0,
+			}));
+			await check({ items, after: 3, dropAfter: [1] }, 32);
+		});
+
+		it("keeps 20 items in 20 stages within 32 rows", async () => {
+			const items: ScaleItem[] = Array.from({ length: 20 }, (_, i) => ({ stage: i + 1, risk: i % 3 === 0 ? "high" : "low" }));
+			await check({ items, after: 2, dropAfter: [] }, 32);
+		});
+
+		it("keeps the worst bundle within 44 rows: 20 rules snapshots, every one blocking, and 40 released waits", async () => {
+			const modes: LadoCeilingMode[] = ["accept-edits", "auto", "bypass-permissions"];
+			const items: ScaleItem[] = Array.from({ length: 20 }, (_, i) => ({
+				stage: i < 7 ? 1 : i < 14 ? 2 : 3,
+				risk: i % 4 === 0 ? "high" : i % 4 === 1 ? "medium" : "low",
+				issueChanged: i % 4 === 2,
+				rules: i,
+				on: 3 + i,
+				ceiling: modes[i % 3],
+				blocking: 1 + (i % 3),
+			}));
+			await check({ items, after: 20, dropAfter: Array.from({ length: 20 }, (_, j) => j), dropItems: true }, 44);
+		});
 	});
 });
 
