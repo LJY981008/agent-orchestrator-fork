@@ -1,0 +1,278 @@
+[
+  {
+    "name": "claude bash with description",
+    "summary": "git status --short",
+    "detail": {
+      "protocol": "acp",
+      "toolKind": "execute",
+      "subjectKind": "command",
+      "toolName": "Bash",
+      "input": {
+        "command": "git status --short",
+        "description": "작업 트리 변경 확인"
+      }
+    },
+    "want": {
+      "source": "purpose",
+      "kind": "command",
+      "target": "git",
+      "purpose": "작업 트리 변경 확인"
+    },
+    "original": "git status --short"
+  },
+  {
+    "name": "claude bash pipeline with env, sudo, url and four programs",
+    "summary": "FOO=1 sudo env BAR=2 /usr/bin/curl -s ...",
+    "detail": {
+      "protocol": "acp",
+      "toolKind": "execute",
+      "toolName": "Bash",
+      "input": {
+        "command": "FOO=1 sudo env BAR=2 /usr/bin/curl -s \"https://gitlab.example.com/api/v4/projects?per_page=5\" | jq '.[]' && grep -v draft out.txt; sort -u out.txt\nsort out.txt || wc -l out.txt"
+      }
+    },
+    "want": {
+      "source": "derived",
+      "kind": "command",
+      "target": "curl, jq, grep +2 · gitlab.example.com",
+      "purpose": ""
+    },
+    "original": "FOO=1 sudo env BAR=2 /usr/bin/curl -s \"https://gitlab.example.com/api/v4/projects?per_page=5\" | jq '.[]' && grep -v draft out.txt; sort -u out.txt\nsort out.txt || wc -l out.txt"
+  },
+  {
+    "name": "claude bash with a truncated input falls back to the summary",
+    "summary": "python3 scripts/build.py --all",
+    "detail": {
+      "protocol": "acp",
+      "toolKind": "execute",
+      "toolName": "Bash",
+      "input": {
+        "truncated": true,
+        "bytes": 40213,
+        "note": "payload exceeded the daemon's tool payload cap and was not stored"
+      }
+    },
+    "want": {
+      "source": "derived",
+      "kind": "command",
+      "target": "python3",
+      "purpose": ""
+    },
+    "original": "python3 scripts/build.py --all"
+  },
+  {
+    "name": "codex command with reason",
+    "summary": "Run npm test",
+    "detail": {
+      "method": "item/commandExecution/requestApproval",
+      "command": "npm test",
+      "rawCommand": "/bin/zsh -lc 'npm test'",
+      "cwd": "/work/demo",
+      "itemId": "item-1",
+      "reason": "Run the unit tests before the commit"
+    },
+    "want": {
+      "source": "reason",
+      "kind": "command",
+      "target": "npm",
+      "purpose": "Run the unit tests before the commit"
+    },
+    "original": "/bin/zsh -lc 'npm test'"
+  },
+  {
+    "name": "codex command without reason",
+    "summary": "Run npm run lint",
+    "detail": {
+      "method": "item/commandExecution/requestApproval",
+      "command": "npm run lint",
+      "rawCommand": "/bin/bash -lc 'npm run lint'",
+      "cwd": "/work/demo",
+      "itemId": "item-2"
+    },
+    "want": {
+      "source": "derived",
+      "kind": "command",
+      "target": "npm",
+      "purpose": ""
+    },
+    "original": "/bin/bash -lc 'npm run lint'"
+  },
+  {
+    "name": "codex file change without reason has no target",
+    "summary": "Apply file changes",
+    "detail": {
+      "method": "item/fileChange/requestApproval",
+      "itemId": "item-3"
+    },
+    "want": {
+      "source": "",
+      "kind": "edit",
+      "target": "",
+      "purpose": ""
+    },
+    "original": "Apply file changes"
+  },
+  {
+    "name": "codex permission approval is other",
+    "summary": "Approval required",
+    "detail": {
+      "method": "item/permissions/requestApproval",
+      "itemId": "item-4"
+    },
+    "want": {
+      "source": "",
+      "kind": "other",
+      "target": "",
+      "purpose": ""
+    },
+    "original": "Approval required"
+  },
+  {
+    "name": "command only in the detail",
+    "summary": "Run ls",
+    "detail": {
+      "command": "ls -la /tmp"
+    },
+    "want": {
+      "source": "derived",
+      "kind": "command",
+      "target": "ls",
+      "purpose": ""
+    },
+    "original": "ls -la /tmp"
+  },
+  {
+    "name": "claude edit file path",
+    "summary": "Edit `backend/internal/domain/lado_ask.go`",
+    "detail": {
+      "protocol": "acp",
+      "toolKind": "edit",
+      "subjectKind": "file_change",
+      "toolName": "Edit",
+      "input": {
+        "file_path": "/work/demo/backend/internal/domain/lado_ask.go",
+        "old_string": "a",
+        "new_string": "b"
+      }
+    },
+    "want": {
+      "source": "derived",
+      "kind": "edit",
+      "target": "/work/demo/backend/internal/domain/lado_ask.go",
+      "purpose": ""
+    },
+    "original": "Edit `backend/internal/domain/lado_ask.go`"
+  },
+  {
+    "name": "claude webfetch url host",
+    "summary": "Fetch https://docs.example.com/guide?x=1",
+    "detail": {
+      "protocol": "acp",
+      "toolKind": "fetch",
+      "toolName": "WebFetch",
+      "input": {
+        "url": "https://docs.example.com/guide?x=1",
+        "prompt": "Summarize the install steps"
+      }
+    },
+    "want": {
+      "source": "derived",
+      "kind": "fetch",
+      "target": "docs.example.com",
+      "purpose": ""
+    },
+    "original": "Fetch https://docs.example.com/guide?x=1"
+  },
+  {
+    "name": "mcp tool with query",
+    "summary": "mcp__claude-in-chrome__find",
+    "detail": {
+      "protocol": "acp",
+      "toolKind": "other",
+      "toolName": "mcp__claude-in-chrome__find",
+      "input": {
+        "query": "login button",
+        "tabId": 3
+      }
+    },
+    "want": {
+      "source": "derived",
+      "kind": "mcp",
+      "target": "claude-in-chrome/find — login button",
+      "purpose": ""
+    },
+    "original": "mcp__claude-in-chrome__find"
+  },
+  {
+    "name": "mcp tool with a long text argument",
+    "summary": "mcp__claude-in-chrome__find",
+    "detail": {
+      "protocol": "acp",
+      "toolKind": "other",
+      "providerToolName": "mcp__claude-in-chrome__find",
+      "input": {
+        "text": "Find the button that opens the merge request settings dialog in the left side panel of the page\nsecond line",
+        "tabId": 3
+      }
+    },
+    "want": {
+      "source": "derived",
+      "kind": "mcp",
+      "target": "claude-in-chrome/find — Find the button that opens the merge request settings dialo…",
+      "purpose": ""
+    },
+    "original": "mcp__claude-in-chrome__find"
+  },
+  {
+    "name": "no detail",
+    "summary": "Permission required",
+    "detail": null,
+    "want": {
+      "source": "",
+      "kind": "other",
+      "target": "",
+      "purpose": ""
+    },
+    "original": "Permission required"
+  },
+  {
+    "name": "description over 120 characters",
+    "summary": "glab ci view",
+    "detail": {
+      "protocol": "acp",
+      "toolKind": "execute",
+      "toolName": "Bash",
+      "input": {
+        "command": "glab ci view",
+        "description": "파이프라인 실패 원인 확인: 모든 열린 MR 의 실패한 작업 로그를 내려받아 실패한 테스트 이름을 모은다 모든 열린 MR 의 실패한 작업 로그를 내려받아 실패한 테스트 이름을 모은다 모든 열린 MR 의 실패한 작업 로그를 내려받아 실패한 테스트 이름을 모은다"
+      }
+    },
+    "want": {
+      "source": "purpose",
+      "kind": "command",
+      "target": "glab",
+      "purpose": "파이프라인 실패 원인 확인: 모든 열린 MR 의 실패한 작업 로그를 내려받아 실패한 테스트 이름을 모은다 모든 열린 MR 의 실패한 작업 로그를 내려받아 실패한 테스트 이름을 모은다 모든 열린 MR 의 실패한 작업…"
+    },
+    "original": "glab ci view"
+  },
+  {
+    "name": "multi-line description keeps the first line",
+    "summary": "curl -s https://ci.example.com/jobs/7/log",
+    "detail": {
+      "protocol": "acp",
+      "toolKind": "execute",
+      "toolName": "Bash",
+      "input": {
+        "command": "curl -s https://ci.example.com/jobs/7/log",
+        "description": "  실패한 작업 로그 확인  \n재현 결과는 보관한다"
+      }
+    },
+    "want": {
+      "source": "purpose",
+      "kind": "command",
+      "target": "curl · ci.example.com",
+      "purpose": "실패한 작업 로그 확인"
+    },
+    "original": "curl -s https://ci.example.com/jobs/7/log"
+  }
+]
