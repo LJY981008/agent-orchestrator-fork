@@ -32,7 +32,7 @@ const (
 	// gardenGroupMaxNotes caps the notes one group lists.
 	gardenGroupMaxNotes = 30
 	// gardenDroppedMaxNotes caps the notes left out of the session index the
-	// work list names (#188).
+	// work list names (#188); the cap cuts the ones that matter most.
 	gardenDroppedMaxNotes = 40
 )
 
@@ -54,8 +54,8 @@ type gardenSurvey struct {
 	// domain.LadoGardenRecheckGrace: their sources may have changed again,
 	// but the gardener does not check them again yet (#188).
 	recent map[string]bool
-	// dropped are the notes the session index leaves out, in the order it
-	// leaves them out (domain.LadoKnowledgePromptIndex.Dropped).
+	// dropped are the notes the session index leaves out, highest priority
+	// first (domain.LadoKnowledgePromptIndex.Dropped).
 	dropped []string
 }
 
@@ -199,7 +199,7 @@ func renderGardenWorklist(sv gardenSurvey) string {
 	}
 
 	if len(sv.dropped) > 0 {
-		lines := []worklistLine{
+		head := []worklistLine{
 			{text: "### Notes the session index leaves out"},
 			{text: fmt.Sprintf("The session index holds at most %d KiB. LADO already shortened every title and then left titles out, "+
 				"and it still leaves %d of %d notes out of every session's first message. Shortening titles more does not help: "+
@@ -207,14 +207,7 @@ func renderGardenWorklist(sv gardenSurvey) string {
 				"These are the notes it leaves out, the least likely to matter first:",
 				domain.LadoKnowledgePromptIndexMaxBytes>>10, len(sv.dropped), len(sv.notes), len(sv.dropped))},
 		}
-		for i, slug := range sv.dropped {
-			if i == gardenDroppedMaxNotes {
-				lines = append(lines, worklistLine{text: fmt.Sprintf("- … and %d more", len(sv.dropped)-i)})
-				break
-			}
-			lines = append(lines, noteLine("", slug, ""))
-		}
-		sections = append(sections, lines)
+		sections = append(sections, slices.Concat(head, droppedLines(sv.dropped, func(slug string) worklistLine { return noteLine("", slug, "") })))
 	}
 
 	if groups := overlapGroups(sv); len(groups) > 0 {
@@ -252,6 +245,22 @@ func renderGardenWorklist(sv gardenSurvey) string {
 		all = append(all, sec...)
 	}
 	return cutWorklist(all)
+}
+
+// droppedLines names the notes the session index leaves out, the least likely
+// to matter first, as the work list's section says: dropped is highest
+// priority first, so it is walked from the end, and past
+// gardenDroppedMaxNotes the notes that matter most are only counted (#188).
+func droppedLines(dropped []string, line func(string) worklistLine) []worklistLine {
+	var out []worklistLine
+	for i := len(dropped) - 1; i >= 0; i-- {
+		if len(out) == gardenDroppedMaxNotes {
+			out = append(out, worklistLine{text: fmt.Sprintf("- … and %d more", i+1)})
+			break
+		}
+		out = append(out, line(dropped[i]))
+	}
+	return out
 }
 
 // groupLines lists a group's notes, at most gardenGroupMaxNotes.

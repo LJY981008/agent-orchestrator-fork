@@ -777,6 +777,19 @@ func TestGardenIndexOverflowHold(t *testing.T) {
 		!strings.Contains(list, "merge or archive about 3 notes") || !strings.Contains(list, "Shortening titles more does not help") {
 		t.Fatalf("work list = %q, %v", list, err)
 	}
+	// The section names the notes the least likely to matter first: the last
+	// of the index's order first.
+	p, err := e.svc.project(bg, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sv, err := e.svc.survey(bg, p)
+	if err != nil || len(sv.dropped) != 3 {
+		t.Fatalf("dropped = %v, %v", sv.dropped, err)
+	}
+	if last, first := strings.Index(list, "[["+sv.dropped[2]+"]]"), strings.Index(list, "[["+sv.dropped[0]+"]]"); last < 0 || first < 0 || last > first {
+		t.Fatalf("work list names %v out of order: %q", sv.dropped, list)
+	}
 	run, sess := e.startRunFor(GardenTriggerIndexOverflow)
 	if run.Before == nil || run.Before.IndexDropped != 3 || !run.Before.Compared {
 		t.Fatalf("run = %+v", run)
@@ -1061,5 +1074,29 @@ func TestGardenReadsOldFile(t *testing.T) {
 	}
 	if r := e.garden().Runs[0]; r.Outcome != domain.LadoGardenOutcomeResolved || r.After == nil {
 		t.Fatalf("run = %+v", r)
+	}
+}
+
+// droppedLines names the notes the session index leaves out from the end of
+// its order, so the cap counts the notes that matter most instead of naming
+// them (#188).
+func TestGardenDroppedLinesLeastLikelyFirst(t *testing.T) {
+	var dropped []string
+	for i := range gardenDroppedMaxNotes + 5 {
+		dropped = append(dropped, fmt.Sprintf("n%02d", i))
+	}
+	got := droppedLines(dropped, func(slug string) worklistLine { return worklistLine{text: slug, note: true} })
+	if len(got) != gardenDroppedMaxNotes+1 {
+		t.Fatalf("lines = %d, want %d", len(got), gardenDroppedMaxNotes+1)
+	}
+	if got[0].text != "n44" || got[gardenDroppedMaxNotes-1].text != "n05" {
+		t.Fatalf("first = %q, last named = %q; want n44 and n05", got[0].text, got[gardenDroppedMaxNotes-1].text)
+	}
+	if tail := got[gardenDroppedMaxNotes]; tail.note || tail.text != "- … and 5 more" {
+		t.Fatalf("tail = %+v", tail)
+	}
+	if short := droppedLines(dropped[:2], func(slug string) worklistLine { return worklistLine{text: slug} }); len(short) != 2 ||
+		short[0].text != "n01" || short[1].text != "n00" {
+		t.Fatalf("short = %+v", short)
 	}
 }
