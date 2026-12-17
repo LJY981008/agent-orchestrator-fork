@@ -1304,7 +1304,7 @@ func reviewThreadResolveInstructions(prNumber int) string {
 		"Called without IDs the command resolves every unresolved thread, so list only the thread IDs you addressed. "+
 		"Do not resolve a thread you decided not to address; report why with `ao report --checkpoint --note \"<thread id>: <reason>\"`. "+
 		"If the command fails (for example because AO tracks the same number in more than one repository), do not try another tool to resolve the thread; "+
-		"report it with `ao report --needs-input --note \"<PR URL> <thread id...>: <error>\"`.", number)
+		"report it with `ao report --stuck --note \"<PR URL> <thread id...>: <error>\"`.", number)
 }
 
 func newestCommentTime(comments []ports.PRCommentObservation) time.Time {
