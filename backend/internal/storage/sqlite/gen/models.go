@@ -1197,15 +1197,18 @@ type LadoPresenceProof struct {
 }
 
 type LadoProjectSetting struct {
-	ProjectID           string
-	LadoMode            int64
-	UpdatedAt           time.Time
-	MaxConcurrent       int64
-	CheckCommands       string
-	CheckTimeoutMinutes int64
-	OverlapWait         int64
-	OverlapIgnoreJson   sql.NullString
-	ReviewStart         string
+	ProjectID                          string
+	LadoMode                           int64
+	UpdatedAt                          time.Time
+	MaxConcurrent                      int64
+	CheckCommands                      string
+	CheckTimeoutMinutes                int64
+	OverlapWait                        int64
+	OverlapIgnoreJson                  sql.NullString
+	ReviewStart                        string
+	OrchestratorAutoClear              int64
+	OrchestratorAutoClearIdleMinutes   int64
+	OrchestratorAutoClearContextTokens int64
 }
 
 type LadoQueueEntry struct {

@@ -42779,6 +42779,28 @@ components:
       - disconnectAlertMinutes
       - sources
       type: object
+    LadoOrchestratorAutoClearBody:
+      properties:
+        contextTokens:
+          description: How many context tokens the chat must hold; 80000 by default.
+          format: int64
+          maximum: 2e+06
+          minimum: 10000
+          type: integer
+        enabled:
+          description: Whether the orchestrator chat clears itself; on by default.
+          type: boolean
+        idleMinutes:
+          description: How long the chat must have been idle since its last turn,
+            in minutes; 60 by default.
+          maximum: 1440
+          minimum: 5
+          type: integer
+      required:
+      - enabled
+      - idleMinutes
+      - contextTokens
+      type: object
     LadoPartReviewResponse:
       properties:
         attempt:
@@ -43691,6 +43713,10 @@ components:
           description: How many tasks run at once in the project, 1 to 8; a task split
             into parts counts once.
           type: integer
+        orchestratorAutoClear:
+          $ref: '#/components/schemas/LadoOrchestratorAutoClearBody'
+          description: When the project's orchestrator chat writes the project memo
+            and clears itself before a human message (#186).
         overlapIgnore:
           description: The globs whose overlap does not hold work back, between tasks
             and between a task's parts.
@@ -43726,6 +43752,7 @@ components:
       - overlapIgnore
       - overlapIgnoreIsDefault
       - reviewStart
+      - orchestratorAutoClear
       type: object
     LadoProjectStageAgentResponse:
       properties:
@@ -56531,6 +56558,12 @@ components:
           type:
           - "null"
           - integer
+        orchestratorAutoClear:
+          $ref: '#/components/schemas/LadoOrchestratorAutoClearBody'
+          description: When the project's orchestrator chat writes the project memo
+            and clears itself before a human message; all three fields are required.
+            Limits out of range refuse with LADO_ORCHESTRATOR_AUTO_CLEAR_INVALID.
+            It changes without a presence proof.
         overlapIgnore:
           description: Replace the globs whose overlap does not hold work back; an
             invalid glob refuses with LADO_OVERLAP_IGNORE_INVALID. It changes without
