@@ -37,7 +37,8 @@ var ladoAutomationEnvKeys = []string{
 // writes files, and its extra allowances as JSON ("[]" for none). A worker one
 // (#164) gets domain.LadoWorkerAutomationEnv alone, for the hook's guard
 // against exporting code and moving other sessions, and loses every read-only
-// mark. Either loses a gardener mark it inherited. Any other session loses
+// mark. Either loses a gardener mark and a self-watch analyst mark (#170) it
+// inherited. Any other session loses
 // the automation marks, so none passes from a base environment. Without a
 // gate it does nothing. When the gate cannot tell whether the session is an
 // automation session it returns the error, and the caller fails the launch: a
@@ -61,6 +62,7 @@ func (m *Manager) markLadoAutomationEnv(ctx context.Context, rec domain.SessionR
 		return nil
 	}
 	deleteProtectedEnv(env, domain.LadoKnowledgeGardenerEnv, envKeysCaseInsensitive)
+	deleteProtectedEnv(env, domain.LadoSelfAnalystEnv, envKeysCaseInsensitive) // #170: no analyst's report command
 	if access == domain.LadoAutomationWorker {
 		for _, key := range []string{
 			domain.LadoPlanWorkerEnv, domain.LadoReadOnlyAutomationEnv, domain.LadoAutomationArtifactDirEnv, domain.LadoAutomationAllowancesEnv,

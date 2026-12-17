@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -597,5 +598,148 @@ func TestAuthorizeSpawnGrantsTheResolveStartInProgress(t *testing.T) {
 		worker(granted, "hash-2"),
 	} {
 		requireRefusal(t, gate.AuthorizeSpawn(context.Background(), cfg), "LADO_TASK_REQUIRED")
+	}
+}
+
+// fakeSelfAnalysts grants the analysis attempts it holds, by
+// project/incident/attempt (#170).
+type fakeSelfAnalysts struct {
+	granted map[string]bool
+	err     error
+	asked   *[]string
+}
+
+func (f fakeSelfAnalysts) SelfAnalysisGranted(_ context.Context, project domain.ProjectID, id domain.LadoSelfIncidentID, attempt int) (bool, error) {
+	key := string(project) + "/" + id.String() + "/" + strconv.Itoa(attempt)
+	if f.asked != nil {
+		*f.asked = append(*f.asked, key)
+	}
+	if f.err != nil {
+		return false, f.err
+	}
+	return f.granted[key], nil
+}
+
+func selfAnalystSpawn(project domain.ProjectID, id domain.LadoSelfIncidentID, attempt int) ports.SpawnConfig {
+	crid := domain.LadoSelfAnalystClientRequestID(project, id, attempt)
+	return ports.SpawnConfig{ProjectID: project, Kind: domain.KindWorker, ClientRequestID: crid, ClientRequestHash: domain.LadoSelfAnalystHash(crid)}
+}
+
+// A self-watch analyst's client request id is LADO's (#170): it starts a
+// worker only while the self-watch analysis loop starts that very attempt of
+// the incident, in LADO mode or not, and never otherwise. An id that only
+// starts with lado:selfwatch/ is refused as an analyst's too.
+func TestAuthorizeSpawnGrantsSelfAnalystsOnlyToLADO(t *testing.T) {
+	ctx := context.Background()
+	grants := fakeSelfAnalysts{granted: map[string]bool{"lado/7/1": true, "plain/9/2": true}}
+	gate := func(analysts ladogate.SelfAnalysts) *ladogate.Gate {
+		g := ladogate.New(ladoProject(), fakeSessions{}, fakeGrants{}, fakePolicies{}, fakeExecutions{})
+		if analysts != nil {
+			g.SetSelfAnalysts(analysts)
+		}
+		return g
+	}
+	var asked []string
+	withAsk := grants
+	withAsk.asked = &asked
+	if err := gate(withAsk).AuthorizeSpawn(ctx, selfAnalystSpawn("lado", 7, 1)); err != nil {
+		t.Fatalf("the analyst LADO starts = %v", err)
+	}
+	if len(asked) != 1 || asked[0] != "lado/7/1" {
+		t.Fatalf("asked %v, want lado/7/1", asked)
+	}
+	if err := gate(grants).AuthorizeSpawn(ctx, selfAnalystSpawn("plain", 9, 2)); err != nil {
+		t.Fatalf("an analyst outside LADO mode = %v", err)
+	}
+
+	wrongHash := selfAnalystSpawn("lado", 7, 1)
+	wrongHash.ClientRequestHash = "x"
+	gardenerHash := selfAnalystSpawn("lado", 7, 1)
+	gardenerHash.ClientRequestHash = domain.LadoGardenerHash(gardenerHash.ClientRequestID)
+	orchestrator := selfAnalystSpawn("lado", 7, 1)
+	orchestrator.Kind = domain.KindOrchestrator
+	otherProject := selfAnalystSpawn("lado", 7, 1)
+	otherProject.ProjectID = "plain"
+	noProject := selfAnalystSpawn("lado", 7, 1)
+	noProject.ProjectID = ""
+	malformed := func(id string) ports.SpawnConfig {
+		return ports.SpawnConfig{ProjectID: "lado", Kind: domain.KindWorker, ClientRequestID: id, ClientRequestHash: domain.LadoSelfAnalystHash(id)}
+	}
+	refused := map[string]struct {
+		gate *ladogate.Gate
+		cfg  ports.SpawnConfig
+	}{
+		"no analysis reads":    {gate(nil), selfAnalystSpawn("lado", 7, 1)},
+		"no grant":             {gate(grants), selfAnalystSpawn("lado", 8, 1)},
+		"another attempt":      {gate(grants), selfAnalystSpawn("lado", 7, 2)},
+		"wrong hash":           {gate(grants), wrongHash},
+		"gardener hash":        {gate(grants), gardenerHash},
+		"orchestrator kind":    {gate(grants), orchestrator},
+		"another project":      {gate(grants), otherProject},
+		"no project":           {gate(grants), noProject},
+		"missing attempt":      {gate(grants), malformed("lado:selfwatch/lado/7")},
+		"leading zero":         {gate(grants), malformed("lado:selfwatch/lado/07/1")},
+		"zero attempt":         {gate(grants), malformed("lado:selfwatch/lado/7/0")},
+		"prefix alone":         {gate(grants), malformed("lado:selfwatch/")},
+		"extra path segment":   {gate(grants), malformed("lado:selfwatch/lado/7/1/x")},
+		"non-numeric incident": {gate(grants), malformed("lado:selfwatch/lado/x/1")},
+	}
+	for name, tc := range refused {
+		var apiErr *apierr.Error
+		if err := tc.gate.AuthorizeSpawn(ctx, tc.cfg); !errors.As(err, &apiErr) || apiErr.Code != "LADO_SELF_ANALYST_REQUIRED" {
+			t.Errorf("%s = %v, want LADO_SELF_ANALYST_REQUIRED", name, err)
+		}
+	}
+	readErr := errors.New("disk")
+	if err := gate(fakeSelfAnalysts{err: readErr}).AuthorizeSpawn(ctx, selfAnalystSpawn("lado", 7, 1)); !errors.Is(err, readErr) {
+		t.Fatalf("a failed read = %v, want it refused with the error", err)
+	}
+	// An analyst's id is no dispatch run and no Ask worker.
+	id := domain.LadoSelfAnalystClientRequestID("lado", 7, 1)
+	if _, ok := domain.ParseLadoRunClientRequestID(id); ok {
+		t.Fatalf("%s reads as a dispatch run", id)
+	}
+	if domain.IsLadoAskWorkerClientRequestID(id) {
+		t.Fatalf("%s reads as an Ask worker", id)
+	}
+}
+
+// A self-watch analyst runs read-only in the rules' ceiling at most (#170,
+// #171), as a gardener does: execution() gives it the ceiling, its turns and
+// config cannot ask for more, it keeps its agent and interface, and without
+// the ceiling it gets the lowest one.
+func TestSelfAnalystsStayAtTheRulesCeilingAndReadOnly(t *testing.T) {
+	ctx := context.Background()
+	sessions := fakeSessions{records: map[domain.SessionID]domain.SessionRecord{
+		"self-1": {ID: "self-1", ProjectID: "lado", Kind: domain.KindWorker, ClientRequestID: domain.LadoSelfAnalystClientRequestID("lado", 7, 1)},
+		"fake-1": {ID: "fake-1", ProjectID: "lado", Kind: domain.KindWorker, ClientRequestID: "lado:selfwatch/lado/7"},
+	}}
+	g := ladogate.New(ladoProject(), sessions, fakeGrants{}, fakePolicies{}, fakeExecutions{})
+	g.SetCeilings(fakeCeilings{ceiling: domain.PermissionModeAuto})
+	if !g.ReadOnlySession(ctx, "self-1") {
+		t.Fatal("an analyst is not read-only")
+	}
+	if g.ReadOnlySession(ctx, "fake-1") {
+		t.Fatal("a malformed analyst id is read-only")
+	}
+	turn, err := g.ClampTurnSettings(ctx, "self-1", ports.ChatTurnSettings{Approval: domain.PermissionModeBypassPermissions})
+	if err != nil || turn.Approval != domain.PermissionModeAuto {
+		t.Fatalf("an analyst's bypass turn under an auto ceiling = %+v, %v; want auto", turn, err)
+	}
+	var apiErr *apierr.Error
+	if err := g.AuthorizeConfigMode(ctx, "self-1", domain.PermissionModeBypassPermissions); !errors.As(err, &apiErr) || apiErr.Code != "LADO_APPROVAL_ABOVE_CEILING" {
+		t.Fatalf("switching an analyst to bypass = %v", err)
+	}
+	if err := g.AuthorizeExecutionChange(ctx, "self-1"); !errors.As(err, &apiErr) || apiErr.Code != "LADO_EXECUTION_FIXED" {
+		t.Fatalf("switching an analyst's agent = %v", err)
+	}
+
+	g.SetCeilings(fakeCeilings{ceiling: domain.PermissionModeBypassPermissions})
+	if turn, err := g.ClampTurnSettings(ctx, "self-1", ports.ChatTurnSettings{Approval: domain.PermissionModeBypassPermissions}); err != nil || turn.Approval != domain.PermissionModeBypassPermissions {
+		t.Fatalf("an analyst's bypass turn under a bypass ceiling = %+v, %v; want it kept", turn, err)
+	}
+	g.SetCeilings(fakeCeilings{err: errors.New("rules unreadable")})
+	if turn, err := g.ClampTurnSettings(ctx, "self-1", ports.ChatTurnSettings{Approval: domain.PermissionModeAuto}); err != nil || turn.Approval != domain.LadoCeilingModes[0] {
+		t.Fatalf("an analyst's auto turn without the ceiling = %+v, %v; want %s", turn, err, domain.LadoCeilingModes[0])
 	}
 }
