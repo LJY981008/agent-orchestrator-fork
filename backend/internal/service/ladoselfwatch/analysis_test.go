@@ -176,6 +176,32 @@ func TestAnalysisBeginAfterALostSessionCountsTheFailedAttempt(t *testing.T) {
 	}
 }
 
+func TestAnalysisPromptAfterALostStartRecordsTheCandidatesOnTheNewAttempt(t *testing.T) {
+	h := fileNewHarness(t)
+	ctx := context.Background()
+	const taskRef = "github:example-owner/lado-fork#7"
+	h.store.putTask(domain.LadoTask{ID: "open-task", ProjectID: fileSelfProject, IssueRef: taskRef, Issue: domain.LadoObservedIssue{State: domain.IssueOpen}})
+	// The first attempt began but its session never started.
+	inc := analysisQueued(1, fileSelfProject)
+	inc.State, inc.AnalysisAttempts = domain.LadoSelfIncidentAnalyzing, 1
+	h.store.put(inc)
+
+	prompt, err := h.svc.SelfAnalysisPrompt(ctx, 1)
+	if err != nil {
+		t.Fatalf("SelfAnalysisPrompt: %v", err)
+	}
+	if !strings.Contains(prompt, taskRef) {
+		t.Fatalf("prompt lacks %q:\n%s", taskRef, prompt)
+	}
+	attempt, err := h.svc.BeginSelfAnalysis(ctx, 1)
+	if err != nil || attempt != 2 {
+		t.Fatalf("BeginSelfAnalysis = %d, %v, want 2", attempt, err)
+	}
+	if got := h.store.incident(t, 1).DuplicateCandidates; !slices.Equal(got, []domain.IssueID{taskRef}) {
+		t.Fatalf("candidates of attempt 2 = %v, want [%s]", got, taskRef)
+	}
+}
+
 func TestAnalysisStartRecordsTheSessionAndGrantsOnlyBefore(t *testing.T) {
 	h := fileNewHarness(t)
 	ctx := context.Background()

@@ -283,8 +283,11 @@ func (s *Service) SelfAnalysisPrompt(ctx context.Context, id domain.LadoSelfInci
 	if refs == nil {
 		refs = []domain.IssueID{}
 	}
-	if inc.State == domain.LadoSelfIncidentAnalyzing {
-		// An attempt already runs: record the candidates on it now.
+	if inc.State == domain.LadoSelfIncidentAnalyzing && inc.AnalysisSessionID != "" {
+		// An attempt already runs in its session: record the candidates on
+		// it now. An analyzing incident without a session is a lost start:
+		// BeginSelfAnalysis ends it and begins a new attempt, which takes
+		// the candidates kept below.
 		if err := s.deps.Store.SetLadoSelfDuplicateCandidates(ctx, id, inc.AnalysisAttempts, refs); err != nil {
 			return "", errors.Errorf("lado self-watch: record the duplicate candidates of incident %d: %w", int64(id), err)
 		}
