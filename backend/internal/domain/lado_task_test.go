@@ -847,3 +847,82 @@ func TestLadoTaskPlanExpectedIssueSHA256(t *testing.T) {
 		})
 	}
 }
+
+// TestLadoExecutionReleasesSlot pins when an execution waits only for a
+// person and so leaves its task slot (#190): a live, resting single or
+// integration worker that reported done while its PR waits for the
+// integration approval or its approved head waits to merge.
+func TestLadoExecutionReleasesSlot(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	openPR := domain.LadoExecutionPR{URL: "https://github.com/acme/demo/pull/8", Number: 8, HeadSHA: head, TargetBranch: "main"}
+	pending := func() domain.LadoExecution {
+		return domain.LadoExecution{
+			Role:             domain.LadoRoleSingle,
+			IntegrationGated: true,
+			WorkerDone:       true,
+			SessionActivity:  domain.ActivityIdle,
+			PR:               openPR,
+			Verification:     domain.LadoExecutionVerification{HeadSHA: head, Outcome: domain.LadoVerifyPass},
+		}
+	}
+	waits := func(reason string) func(*domain.LadoExecution) {
+		return func(e *domain.LadoExecution) {
+			e.Verification.Outcome, e.Verification.Reason = domain.LadoVerifyWait, reason
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*domain.LadoExecution)
+		want bool
+	}{
+		{"verified, idle", func(*domain.LadoExecution) {}, true},
+		{"needs confirming", func(e *domain.LadoExecution) { e.Verification.Outcome = domain.LadoVerifyConfirm }, true},
+		{"waiting for input", func(e *domain.LadoExecution) { e.SessionActivity = domain.ActivityWaitingInput }, true},
+		{"integration worker", func(e *domain.LadoExecution) { e.Role = domain.LadoRoleIntegration }, true},
+		{"approved head waits to merge", func(e *domain.LadoExecution) {
+			e.Integration = domain.LadoExecutionIntegration{HeadApproved: true, StatusState: domain.LadoIntegrationStatusPosted}
+		}, true},
+		{"approved head, status not posted", func(e *domain.LadoExecution) {
+			e.Integration = domain.LadoExecutionIntegration{HeadApproved: true, StatusState: domain.LadoIntegrationStatusFailed}
+		}, true},
+		{"active", func(e *domain.LadoExecution) { e.SessionActivity = domain.ActivityActive }, false},
+		{"blocked", func(e *domain.LadoExecution) { e.SessionActivity = domain.ActivityBlocked }, false},
+		{"exited", func(e *domain.LadoExecution) { e.SessionActivity = domain.ActivityExited }, false},
+		{"activity unknown", func(e *domain.LadoExecution) { e.SessionActivity = "" }, false},
+		{"not done", func(e *domain.LadoExecution) { e.WorkerDone = false }, false},
+		{"verifying", func(e *domain.LadoExecution) { e.Verification = domain.LadoExecutionVerification{} }, false},
+		{"checks pending", waits(domain.LadoCodeChecksPending), false},
+		{"completion pending", waits(domain.LadoCodeCompletionPending), false},
+		{"checks failed", func(e *domain.LadoExecution) {
+			e.Verification.Outcome, e.Verification.Reason = domain.LadoVerifyFail, domain.LadoCodeChecksFailed
+		}, false},
+		{"merge conflict", func(e *domain.LadoExecution) { e.PR.Mergeability = domain.MergeConflicting }, false},
+		{"resolving", func(e *domain.LadoExecution) {
+			e.Resolve = domain.LadoExecutionResolve{State: domain.LadoResolveResolving, PRURL: openPR.URL}
+		}, false},
+		{"base overlap", func(e *domain.LadoExecution) { e.Verification.BaseOverlap = true }, false},
+		{"conflict unresolved", func(e *domain.LadoExecution) {
+			e.PR.Mergeability = domain.MergeConflicting
+			e.Resolve = domain.LadoExecutionResolve{State: domain.LadoResolveNeedsHuman, PRURL: openPR.URL}
+		}, false},
+		{"PR missing", func(e *domain.LadoExecution) {
+			e.Role = domain.LadoRoleIntegration
+			e.PRRepos, e.PRReposFirm = []string{"back", "front"}, true
+			e.PRs = []domain.LadoExecutionTrackedPR{{PR: openPR, Repo: "back", Verification: e.Verification}}
+		}, false},
+		{"part worker", func(e *domain.LadoExecution) { e.Role = domain.LadoRolePart }, false},
+		{"merge worker", func(e *domain.LadoExecution) { e.Role = domain.LadoRoleMerge }, false},
+		{"session ended", func(e *domain.LadoExecution) { e.SessionTerminated = true }, false},
+		{"no PR", func(e *domain.LadoExecution) { e.PR = domain.LadoExecutionPR{} }, false},
+		{"merged", func(e *domain.LadoExecution) { e.PR.Merged = true }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := pending()
+			tc.edit(&e)
+			if got := e.ReleasesSlot(); got != tc.want {
+				state, reason := e.State()
+				t.Fatalf("ReleasesSlot() = %v, want %v (state %s %q)", got, tc.want, state, reason)
+			}
+		})
+	}
+}

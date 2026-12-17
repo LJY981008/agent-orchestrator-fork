@@ -132,8 +132,8 @@ func (s *Store) fillLadoQueueFacts(ctx context.Context, tasks []domain.LadoTask)
 }
 
 // fillLadoExecutionFacts sets each execution's PRs, whether its worker
-// reported done, the verification facts of each PR's head and its PR's
-// resolve. Every read that gives an execution to a task's state goes through
+// reported done, the verification facts of each PR's head, its session's
+// activity and its PR's resolve. Every read that gives an execution to a task's state goes through
 // it, so the state is the same in task lists, one task and the execution
 // view.
 func (s *Store) fillLadoExecutionFacts(ctx context.Context, executions []domain.LadoExecution) error {
@@ -143,8 +143,36 @@ func (s *Store) fillLadoExecutionFacts(ctx context.Context, executions []domain.
 	if err := s.fillLadoVerification(ctx, executions); err != nil {
 		return err
 	}
+	if err := s.fillLadoSessionActivities(ctx, executions); err != nil {
+		return err
+	}
 	_, err := s.fillLadoResolves(ctx, executions)
 	return err
+}
+
+// fillLadoSessionActivities sets each execution's SessionActivity, the
+// activity AO last recorded for its session; empty for a session AO no
+// longer has.
+func (s *Store) fillLadoSessionActivities(ctx context.Context, executions []domain.LadoExecution) error {
+	if len(executions) == 0 {
+		return nil
+	}
+	ids := make([]domain.SessionID, 0, len(executions))
+	for _, execution := range executions {
+		ids = append(ids, execution.SessionID)
+	}
+	rows, err := s.qr.ListLadoSessionActivities(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("read LADO session activities: %w", err)
+	}
+	activity := make(map[domain.SessionID]domain.ActivityState, len(rows))
+	for _, row := range rows {
+		activity[row.ID] = row.ActivityState
+	}
+	for i := range executions {
+		executions[i].SessionActivity = activity[executions[i].SessionID]
+	}
+	return nil
 }
 
 // fillLadoExecutionPRs sets each execution's PRs as readLadoExecutionPRs

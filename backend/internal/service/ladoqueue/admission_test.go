@@ -341,3 +341,122 @@ func TestLeaseStartsAtTheClaim(t *testing.T) {
 		t.Fatalf("entry-2's lease ran to %s while its worker started, want %s: the claim's time and a lease", leaseAtSecondSpawn, want)
 	}
 }
+
+// personsTurnRun is task-20's live run in proj-1, its paths those of rev-20,
+// with an execution whose worker reported done and whose verified PR waits
+// for a person's integration approval, its session idle (#190).
+func personsTurnRun() fakeRun {
+	head := strings.Repeat("a", 40)
+	return fakeRun{
+		task: domain.LadoLiveRunTask{TaskID: "task-20", ProjectID: "proj-1", IssueRef: "github:acme/app#20", PlanRevisionID: "rev-20"},
+		exec: domain.LadoExecution{
+			SessionID: "sess-20", TaskID: "task-20", Role: domain.LadoRoleSingle, IntegrationGated: true,
+			WorkerDone: true, SessionActivity: domain.ActivityIdle,
+			PR:           domain.LadoExecutionPR{URL: "https://github.com/acme/app/pull/20", Number: 20, HeadSHA: head, TargetBranch: "main"},
+			Verification: domain.LadoExecutionVerification{HeadSHA: head, Outcome: domain.LadoVerifyPass},
+		},
+	}
+}
+
+// #190: a run that waits only for a person's integration approval leaves its
+// task slot, so the next entry starts in the same pass. Once that run works
+// again it takes its slot again: the tasks then run over the cap, and no
+// entry is claimed until they are under it.
+func TestAPersonsTurnLeavesItsTaskSlot(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		maxConcurrent int
+		waiting       string
+	}{
+		{"the global cap", 1, domain.LadoWaitingSlotGlobal},
+		{"the project cap", 4, domain.LadoWaitingSlotProject},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.store.settings.MaxConcurrent = tc.maxConcurrent
+			f.store.caps["proj-1"] = 1
+			f.tasks.input.PlanText = pathsPlan("backend/**")
+			f.tasks.revisionPaths = map[domain.LadoPlanRevisionID][]string{"rev-20": {"frontend/**"}}
+			a := personsTurnRun()
+			a.exec.SessionActivity = domain.ActivityActive
+			f.store.runs = []fakeRun{a}
+			f.store.add(testEntry("entry-1", t0.Add(-10*time.Minute)))
+
+			// A works on its PR: B waits for its slot.
+			f.tick(t, t0)
+			if e := f.store.entry("entry-1"); e.WaitingReason != tc.waiting || e.LeaseToken != "" || e.AttemptCount != 0 || len(f.sessions.spawned()) != 0 {
+				t.Fatalf("entry-1 = %+v, want it waiting for %s unclaimed", e, tc.waiting)
+			}
+
+			// A's worker rests on a verified PR: B starts in the next pass.
+			f.store.mu.Lock()
+			f.store.runs[0].exec.SessionActivity = domain.ActivityIdle
+			f.store.mu.Unlock()
+			f.tick(t, t0.Add(15*time.Second))
+			if spawned := f.sessions.spawned(); len(spawned) != 1 || spawned[0].ClientRequestID != "lado:entry-1/1" {
+				t.Fatalf("spawned %+v, want B's worker", spawned)
+			}
+			if e := f.store.entry("entry-1"); e.DispatchedSessionID == "" {
+				t.Fatalf("entry-1 = %+v, want it dispatched", e)
+			}
+
+			// A works again, say on a review comment: it counts again, so the
+			// tasks run over the cap and C waits, unclaimed.
+			f.store.mu.Lock()
+			f.store.runs[0].exec.SessionActivity = domain.ActivityActive
+			f.store.mu.Unlock()
+			c := testEntry("entry-2", t0.Add(time.Minute))
+			c.TaskID = "task-3"
+			f.store.add(c)
+			f.tick(t, t0.Add(30*time.Second))
+			load, err := f.store.LadoRunLoad(context.Background(), t0.Add(30*time.Second))
+			if err != nil || load.TaskCount() != 2 || len(load.Released) != 0 {
+				t.Fatalf("load = %+v (%v), want A and B taking task slots", load, err)
+			}
+			if e := f.store.entry("entry-2"); e.WaitingReason != tc.waiting || e.LeaseToken != "" || e.AttemptCount != 0 || e.DispatchedSessionID != "" {
+				t.Fatalf("entry-2 = %+v, want it waiting for %s unclaimed", e, tc.waiting)
+			}
+			if n := len(f.sessions.spawned()); n != 1 {
+				t.Fatalf("spawned %d workers, want B's alone", n)
+			}
+		})
+	}
+}
+
+// A run that left its task slot still holds its paths: an entry whose paths
+// overlap them waits for it, though a task slot is free.
+func TestAPersonsTurnStillHoldsItsPaths(t *testing.T) {
+	f := newFixture(t)
+	f.store.settings.MaxConcurrent = 1
+	f.store.caps["proj-1"] = 1
+	f.tasks.input.PlanText = pathsPlan("backend/**")
+	f.tasks.revisionPaths = map[domain.LadoPlanRevisionID][]string{"rev-20": {"backend/internal/x.go"}}
+	f.store.runs = []fakeRun{personsTurnRun()}
+	f.store.add(testEntry("entry-1", t0.Add(-time.Minute)))
+	f.tick(t, t0)
+	if e := f.store.entry("entry-1"); e.WaitingReason != domain.LadoWaitingPathsOverlap || e.WaitingDetail != "github:acme/app#20" ||
+		e.AttemptCount != 0 || len(f.sessions.spawned()) != 0 {
+		t.Fatalf("entry-1 = %+v, spawns %d; want it waiting for #20's paths", e, len(f.sessions.spawned()))
+	}
+}
+
+// A run that left its task slot still takes its worker slot: its session
+// runs, and worker caps, parts and resolve workers count it as before.
+func TestAPersonsTurnStillTakesAWorkerSlot(t *testing.T) {
+	f := newFixture(t)
+	f.store.settings.MaxConcurrent = 4
+	f.store.settings.MaxWorkers = 1
+	f.store.caps["proj-1"] = 4
+	f.tasks.input.PlanText = pathsPlan("backend/**")
+	f.tasks.revisionPaths = map[domain.LadoPlanRevisionID][]string{"rev-20": {"frontend/**"}}
+	f.store.runs = []fakeRun{personsTurnRun()}
+	f.store.add(testEntry("entry-1", t0.Add(-time.Minute)))
+	f.tick(t, t0)
+	if e := f.store.entry("entry-1"); e.WaitingReason != domain.LadoWaitingSlotWorkers || e.LeaseToken != "" || len(f.sessions.spawned()) != 0 {
+		t.Fatalf("entry-1 = %+v, want it waiting for a worker slot", e)
+	}
+	load, err := f.store.LadoRunLoad(context.Background(), t0)
+	if err != nil || load.Workers != 1 || load.TaskCount() != 0 || len(load.Released) != 1 {
+		t.Fatalf("load = %+v (%v), want A's worker counted and its task released", load, err)
+	}
+}

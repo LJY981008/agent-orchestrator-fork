@@ -213,6 +213,50 @@ SELECT
     + (SELECT COUNT(*) FROM lado_pr_resolves r
         WHERE r.spawn_request <> '' AND r.spawn_expires_at > sqlc.arg(now)) AS live;
 
+-- name: ListLadoSlotReleaseCandidates :many
+-- Live single and integration executions whose task may leave its task slot
+-- (issue #190): the session rests (idle or waiting for input), the task has
+-- no active lease and no parts run before dispatch, and every other live
+-- execution of the task is a resting single or integration worker too. The
+-- store decides the rest from each execution's facts
+-- (LadoExecution.ReleasesSlot), with the whole row so that its PR
+-- repositories count as the task view counts them.
+SELECT sqlc.embed(e),
+    NOT EXISTS (
+        SELECT 1 FROM sessions s WHERE s.id = e.session_id AND s.is_terminated = 0
+    ) AS session_terminated
+FROM lado_executions e
+JOIN sessions live ON live.id = e.session_id
+WHERE live.is_terminated = 0
+  AND live.activity_state IN ('idle', 'waiting_input')
+  AND e.role IN ('', 'integration')
+  AND NOT EXISTS (
+        SELECT 1 FROM lado_queue_entries lq
+        WHERE lq.task_id = e.task_id
+          AND lq.lease_token IS NOT NULL AND lq.lease_expires_at > sqlc.arg(now)
+    )
+  AND NOT EXISTS (
+        SELECT 1 FROM lado_part_runs pr
+        JOIN lado_queue_entries pq ON pq.id = pr.queue_entry_id
+        WHERE pr.task_id = e.task_id
+          AND pq.dispatched_session_id IS NULL AND pq.failed_at IS NULL
+          AND pq.superseded_at IS NULL AND pq.cancelled_at IS NULL
+    )
+  AND NOT EXISTS (
+        SELECT 1 FROM lado_executions o
+        JOIN sessions os ON os.id = o.session_id
+        WHERE o.task_id = e.task_id AND o.session_id <> e.session_id
+          AND os.is_terminated = 0
+          AND (o.role NOT IN ('', 'integration') OR os.activity_state NOT IN ('idle', 'waiting_input'))
+    )
+ORDER BY e.task_id, e.started_at, e.session_id;
+
+-- name: ListLadoSessionActivities :many
+-- The activity AO last recorded for each given session.
+SELECT sessions.id, sessions.activity_state
+FROM sessions
+WHERE sessions.id IN (sqlc.slice('session_ids'));
+
 -- name: GetLadoPartSpawnGrant :one
 -- The entry whose current parts run spawn is the client request id, with
 -- the dispatch hash its approval gives.

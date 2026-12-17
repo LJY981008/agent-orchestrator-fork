@@ -7939,6 +7939,7 @@
 	"lado.task.state.validating": "Wird validiert",
 	"lado.task.state.integrationPending": "Integration ausstehend",
 	"lado.task.state.integrating": "Wird integriert",
+	"lado.task.slotReleased": "Belegt keinen Ausführungsplatz",
 	"lado.reason.verifying": "LADO prüft den Head des Pull Requests",
 	"lado.reason.checks_pending": "Wartet auf erforderliche Checks",
 	"lado.reason.checks_failed": "Ein erforderlicher Check ist fehlgeschlagen",

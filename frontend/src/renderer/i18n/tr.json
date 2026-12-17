@@ -7919,6 +7919,7 @@
 	"lado.task.state.validating": "Doğrulanıyor",
 	"lado.task.state.integrationPending": "Bütünleştirme bekliyor",
 	"lado.task.state.integrating": "Bütünleştiriliyor",
+	"lado.task.slotReleased": "Çalıştırma yuvası kullanmıyor",
 	"lado.reason.verifying": "LADO çekme isteğinin head'ini doğruluyor",
 	"lado.reason.checks_pending": "Gerekli denetimler bekleniyor",
 	"lado.reason.checks_failed": "Gerekli bir denetim başarısız oldu",

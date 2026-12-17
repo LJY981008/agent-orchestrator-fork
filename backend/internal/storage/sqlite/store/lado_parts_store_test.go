@@ -3,6 +3,8 @@ package store_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -181,5 +183,140 @@ func TestLadoPartRunsFailAndEnd(t *testing.T) {
 	task, _, _ := s.LadoTask(ctx, "lado-task-1")
 	if task.StateAt(now) != domain.LadoTaskFailed || task.Queue.ErrorMessage != "part a: gave up" {
 		t.Fatalf("failed task = %s, %q", task.StateAt(now), task.Queue.ErrorMessage)
+	}
+}
+
+// ladoRunLoadIDs lists the tasks of a load's Tasks and Released, each once.
+func ladoRunLoadIDs(tasks []domain.LadoLiveRunTask) []domain.LadoTaskID {
+	var ids []domain.LadoTaskID
+	for _, task := range tasks {
+		if !slices.Contains(ids, task.TaskID) {
+			ids = append(ids, task.TaskID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// A task whose every live execution waits only for a person leaves its task
+// slot (#190): its single worker reported done, rests, and its PR's head
+// passed verification. Its session still counts as a worker and its paths
+// still hold overlapping tasks. An active lease, a parts run before dispatch,
+// a live resolve worker, another execution at work or a repository still
+// without its PR keeps the slot; and the slot counts again once the worker
+// works.
+func TestLadoRunLoadReleasesTasksThatWaitForAPerson(t *testing.T) {
+	s, raw := openLadoMultiRepoStore(t)
+	ctx := context.Background()
+	at := ladoVerifyAt
+	now := at.Add(time.Hour)
+	head := strings.Repeat("c", 40)
+	exec := func(session domain.SessionID) domain.LadoExecution {
+		return mustReadLadoExecution(t, s, session)
+	}
+	// Test sessions start active.
+	setActivity := func(session domain.SessionID, state domain.ActivityState) {
+		t.Helper()
+		mustExecRaw(t, raw, `UPDATE sessions SET activity_state = ? WHERE id = ?`, string(state), string(session))
+	}
+	// waitForPerson opens PR #number of the execution's session, passes its
+	// head, reports done and rests.
+	waitForPerson := func(e domain.LadoExecution, number int) {
+		pr := mustWriteLadoHeadPR(t, s, e.SessionID, number, domain.PRStateOpen, head, at)
+		mustUpsertLadoVerification(t, s, ladoVerification(t, e.SessionID, pr.URL, head, at))
+		mustLadoDoneReport(t, s, e, fmt.Sprintf("report-%d", number), at)
+		setActivity(e.SessionID, domain.ActivityIdle)
+	}
+
+	// Task 1 waits for a person; tasks 2, 4 and 5 would, but keep their slot.
+	released := mustLadoExecution(t, s, "1", at, false)
+	waitForPerson(released, 1)
+	leased := mustLadoExecution(t, s, "2", at, false)
+	waitForPerson(leased, 2)
+	mustExecRaw(t, raw, `UPDATE lado_queue_entries SET lease_token = 'held', lease_expires_at = ? WHERE id = ?`, now.Add(time.Minute), string(leased.QueueEntryID))
+	resolving := mustLadoExecution(t, s, "4", at, false)
+	waitForPerson(resolving, 4)
+	resolver := mustLadoSession(t, s, "mer", false)
+	insertLadoExecution(t, raw, domain.LadoExecution{SessionID: resolver.ID, QueueEntryID: resolving.QueueEntryID, Attempt: 1, Role: domain.LadoRoleMerge, StartedAt: at})
+	setActivity(resolver.ID, domain.ActivityIdle)
+	busy := mustLadoExecution(t, s, "5", at, false)
+	waitForPerson(busy, 5)
+
+	// Task 3 has a parts run before dispatch next to a waiting worker.
+	parts := mustQueuedLadoTask(t, s, "3", "mer", ladoQueueAt)
+	entry := mustClaimLadoQueue(t, s, at, 1, ladoTokens("parts"), parts)[0]
+	if err := s.StartLadoPartRun(ctx, entry.LeaseToken, domain.LadoPartRun{
+		QueueEntryID: parts, TaskID: entry.TaskID, ProjectID: "mer", PlanRevisionID: "lado-plan-3", RepoDir: "/repo",
+		Branch: "lado/x/integration", BaseSHA: head, HeadSHA: head, StartedAt: at,
+	}, []domain.LadoTaskPart{{PartID: "a"}}, ladoPartsEvent("parts.started")); err != nil {
+		t.Fatalf("start the parts run: %v", err)
+	}
+	partsWorker := mustLadoSession(t, s, "mer", false)
+	insertLadoExecution(t, raw, domain.LadoExecution{SessionID: partsWorker.ID, QueueEntryID: parts, Attempt: 1, StartedAt: at})
+	waitForPerson(exec(partsWorker.ID), 3)
+
+	// Task 5 is approved again, and the new entry's worker works.
+	rev, ok, err := s.LadoPlanRevision(ctx, busy.PlanRevisionID)
+	if err != nil || !ok {
+		t.Fatalf("read the plan of task 5 = (%v, %v)", ok, err)
+	}
+	again := mustQueueLadoPlan(t, s, "lado-approval-5b", rev, at)
+	worker := mustLadoSession(t, s, "mer", false)
+	insertLadoExecution(t, raw, domain.LadoExecution{SessionID: worker.ID, QueueEntryID: ladoQueueEntryFor(again.ID), Attempt: 1, StartedAt: at})
+	setActivity(worker.ID, domain.ActivityActive)
+
+	// Task 6's integration worker opened the PR of one of its two
+	// repositories.
+	missing := mustQueuedLadoTask(t, s, "6", "mer", ladoQueueAt)
+	integrator := mustLadoSession(t, s, "mer", false)
+	insertLadoExecution(t, raw, domain.LadoExecution{SessionID: integrator.ID, QueueEntryID: missing, Attempt: 1, Role: domain.LadoRoleIntegration,
+		PRRepos: []string{"back", "front"}, PRReposFirm: true, StartedAt: at})
+	backURL := mustWriteLadoRepoPR(t, s, integrator.ID, "back", 61, domain.PRStateOpen, head, domain.MergeMergeable, at)
+	mustTrackLadoPR(t, s, integrator.ID, backURL, "back", 0, true)
+	mustUpsertLadoVerification(t, s, ladoVerification(t, integrator.ID, backURL, head, at))
+	mustLadoDoneReport(t, s, exec(integrator.ID), "report-6", at)
+	setActivity(integrator.ID, domain.ActivityWaitingInput)
+	if state, reason := exec(integrator.ID).State(); state != domain.LadoTaskValidating || reason != domain.LadoValidatingPRMissing {
+		t.Fatalf("task 6 = %s %q, want validating pr_missing", state, reason)
+	}
+
+	load, err := s.LadoRunLoad(ctx, now)
+	if err != nil {
+		t.Fatalf("LadoRunLoad: %v", err)
+	}
+	if got, want := ladoRunLoadIDs(load.Released), []domain.LadoTaskID{"lado-task-1"}; !slices.Equal(got, want) {
+		t.Fatalf("released = %v, want %v", got, want)
+	}
+	if got, want := ladoRunLoadIDs(load.Tasks), []domain.LadoTaskID{"lado-task-2", "lado-task-3", "lado-task-4", "lado-task-5", "lado-task-6"}; !slices.Equal(got, want) {
+		t.Fatalf("tasks = %v, want %v", got, want)
+	}
+	if load.Runs("lado-task-1") || load.TaskCount() != 5 {
+		t.Fatalf("load = %+v, want task 1 out of the slots", load)
+	}
+	// Eight live sessions and the active lease of task 2.
+	if load.Workers != 9 {
+		t.Fatalf("workers = %d, want 9: the released worker still counts", load.Workers)
+	}
+	if !exec(released.SessionID).ReleasesSlot() {
+		t.Fatal("the execution view does not say task 1 left its slot")
+	}
+	holders, err := s.LadoOverlapHolders(ctx, now)
+	if err != nil || !slices.Contains(ladoRunLoadIDs(holders), "lado-task-1") {
+		t.Fatalf("overlap holders = %v, %v; want task 1 still holding its paths", ladoRunLoadIDs(holders), err)
+	}
+
+	// Task 6 opens its second PR and leaves its slot too.
+	frontHead := strings.Repeat("d", 40)
+	frontURL := mustWriteLadoRepoPR(t, s, integrator.ID, "front", 62, domain.PRStateOpen, frontHead, domain.MergeMergeable, at)
+	mustTrackLadoPR(t, s, integrator.ID, frontURL, "front", 1, true)
+	mustUpsertLadoVerification(t, s, ladoVerification(t, integrator.ID, frontURL, frontHead, at))
+	if load, _ := s.LadoRunLoad(ctx, now); !slices.Equal(ladoRunLoadIDs(load.Released), []domain.LadoTaskID{"lado-task-1", "lado-task-6"}) {
+		t.Fatalf("released = %v, want tasks 1 and 6", ladoRunLoadIDs(load.Released))
+	}
+
+	// Task 1's worker works again on a review comment: it counts again.
+	setActivity(released.SessionID, domain.ActivityActive)
+	if load, _ := s.LadoRunLoad(ctx, now); load.Runs("lado-task-1") == false || slices.Contains(ladoRunLoadIDs(load.Released), "lado-task-1") {
+		t.Fatalf("load = %+v, want task 1 back in its slot", load)
 	}
 }

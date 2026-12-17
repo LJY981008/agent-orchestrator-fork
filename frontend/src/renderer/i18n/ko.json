@@ -7939,6 +7939,7 @@
 	"lado.task.state.validating": "검증 중",
 	"lado.task.state.integrationPending": "통합 대기",
 	"lado.task.state.integrating": "통합 중",
+	"lado.task.slotReleased": "실행 칸을 쓰지 않음",
 	"lado.reason.verifying": "LADO가 풀 리퀘스트 head를 검증하는 중",
 	"lado.reason.checks_pending": "필수 검사를 기다리는 중",
 	"lado.reason.checks_failed": "필수 검사가 실패함",

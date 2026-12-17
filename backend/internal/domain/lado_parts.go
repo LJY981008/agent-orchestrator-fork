@@ -1015,10 +1015,14 @@ type LadoLiveRunTask struct {
 }
 
 // LadoRunLoad is what runs at once: the tasks that take task slots and how
-// many LADO workers take worker slots.
+// many LADO workers take worker slots. Released are the tasks that run but
+// left their task slot because every live execution of theirs waits only for
+// a person (LadoExecution.ReleasesSlot, #190); their sessions still count in
+// Workers, and TasksByProject, TaskCount and Runs see Tasks only.
 type LadoRunLoad struct {
-	Tasks   []LadoLiveRunTask
-	Workers int
+	Tasks    []LadoLiveRunTask
+	Released []LadoLiveRunTask
+	Workers  int
 }
 
 // TasksByProject counts the running tasks of each project.

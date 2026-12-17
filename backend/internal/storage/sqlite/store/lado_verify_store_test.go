@@ -931,11 +931,17 @@ func TestListLadoExecutionsToVerify(t *testing.T) {
 			t.Fatalf("%s: ListLadoExecutionsToVerify(%d) = %+v, want %+v", step, limit, got, want)
 		}
 		for i := range want {
-			if !reflect.DeepEqual(got[i], want[i]) {
-				t.Fatalf("%s: execution %d = %+v, want %+v", step, i, got[i], want[i])
+			// The list does not read session activity, which the loop does
+			// not use.
+			wanted := want[i]
+			wanted.SessionActivity = ""
+			if !reflect.DeepEqual(got[i], wanted) {
+				t.Fatalf("%s: execution %d = %+v, want %+v", step, i, got[i], wanted)
 			}
-			// The loop sees each execution as the execution view reads it.
+			// The loop sees each execution as the execution view reads it,
+			// apart from that activity.
 			view, _, err := s.LadoExecution(ctx, got[i].SessionID)
+			view.SessionActivity = ""
 			if err != nil || !reflect.DeepEqual(view, got[i]) {
 				t.Fatalf("%s: LadoExecution %s = %+v (%v), want %+v", step, got[i].SessionID, view, err, got[i])
 			}

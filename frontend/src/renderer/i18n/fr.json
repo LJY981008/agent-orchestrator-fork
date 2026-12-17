@@ -8179,6 +8179,7 @@
 	"lado.task.state.validating": "Validation en cours",
 	"lado.task.state.integrationPending": "Intégration en attente",
 	"lado.task.state.integrating": "Intégration en cours",
+	"lado.task.slotReleased": "N’occupe pas d’emplacement d’exécution",
 	"lado.reason.verifying": "LADO vérifie le head de la pull request",
 	"lado.reason.checks_pending": "En attente des vérifications requises",
 	"lado.reason.checks_failed": "Une vérification requise a échoué",

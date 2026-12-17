@@ -10,6 +10,8 @@ import (
 	"database/sql"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
 
 const bumpLadoPartRunIntegrationAttempts = `-- name: BumpLadoPartRunIntegrationAttempts :execrows
@@ -527,6 +529,146 @@ func (q *Queries) ListLadoPartSpawnRequests(ctx context.Context) ([]LadoQueueEnt
 			&i.PartSpawnRequest,
 			&i.PartSpawnExpiresAt,
 			&i.WaitingDetail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLadoSessionActivities = `-- name: ListLadoSessionActivities :many
+SELECT sessions.id, sessions.activity_state
+FROM sessions
+WHERE sessions.id IN (/*SLICE:session_ids*/?)
+`
+
+type ListLadoSessionActivitiesRow struct {
+	ID            domain.SessionID
+	ActivityState domain.ActivityState
+}
+
+// The activity AO last recorded for each given session.
+func (q *Queries) ListLadoSessionActivities(ctx context.Context, sessionIds []domain.SessionID) ([]ListLadoSessionActivitiesRow, error) {
+	query := listLadoSessionActivities
+	var queryParams []interface{}
+	if len(sessionIds) > 0 {
+		for _, v := range sessionIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:session_ids*/?", strings.Repeat(",?", len(sessionIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:session_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLadoSessionActivitiesRow{}
+	for rows.Next() {
+		var i ListLadoSessionActivitiesRow
+		if err := rows.Scan(&i.ID, &i.ActivityState); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLadoSlotReleaseCandidates = `-- name: ListLadoSlotReleaseCandidates :many
+SELECT e.session_id, e.task_id, e.queue_entry_id, e.plan_revision_id, e.plan_approval_id, e.policy_snapshot_id, e.attempt, e.plan_base_sha, e.dispatch_base_sha, e.base_commits_ahead, e.started_at, e.deadline_at, e.timed_out_at, e.base_branch, e.base_remote, e.dispatch_local_base_sha, e.integration_gated, e.settled_at, e.settled_pr_url, e.settled_pr_state, e.role, e.part_id, e.branch, e.start_sha, e.pr_repos_json, e.pr_repos_firm,
+    NOT EXISTS (
+        SELECT 1 FROM sessions s WHERE s.id = e.session_id AND s.is_terminated = 0
+    ) AS session_terminated
+FROM lado_executions e
+JOIN sessions live ON live.id = e.session_id
+WHERE live.is_terminated = 0
+  AND live.activity_state IN ('idle', 'waiting_input')
+  AND e.role IN ('', 'integration')
+  AND NOT EXISTS (
+        SELECT 1 FROM lado_queue_entries lq
+        WHERE lq.task_id = e.task_id
+          AND lq.lease_token IS NOT NULL AND lq.lease_expires_at > ?1
+    )
+  AND NOT EXISTS (
+        SELECT 1 FROM lado_part_runs pr
+        JOIN lado_queue_entries pq ON pq.id = pr.queue_entry_id
+        WHERE pr.task_id = e.task_id
+          AND pq.dispatched_session_id IS NULL AND pq.failed_at IS NULL
+          AND pq.superseded_at IS NULL AND pq.cancelled_at IS NULL
+    )
+  AND NOT EXISTS (
+        SELECT 1 FROM lado_executions o
+        JOIN sessions os ON os.id = o.session_id
+        WHERE o.task_id = e.task_id AND o.session_id <> e.session_id
+          AND os.is_terminated = 0
+          AND (o.role NOT IN ('', 'integration') OR os.activity_state NOT IN ('idle', 'waiting_input'))
+    )
+ORDER BY e.task_id, e.started_at, e.session_id
+`
+
+type ListLadoSlotReleaseCandidatesRow struct {
+	LadoExecution     LadoExecution
+	SessionTerminated bool
+}
+
+// Live single and integration executions whose task may leave its task slot
+// (issue #190): the session rests (idle or waiting for input), the task has
+// no active lease and no parts run before dispatch, and every other live
+// execution of the task is a resting single or integration worker too. The
+// store decides the rest from each execution's facts
+// (LadoExecution.ReleasesSlot), with the whole row so that its PR
+// repositories count as the task view counts them.
+func (q *Queries) ListLadoSlotReleaseCandidates(ctx context.Context, now sql.NullTime) ([]ListLadoSlotReleaseCandidatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLadoSlotReleaseCandidates, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLadoSlotReleaseCandidatesRow{}
+	for rows.Next() {
+		var i ListLadoSlotReleaseCandidatesRow
+		if err := rows.Scan(
+			&i.LadoExecution.SessionID,
+			&i.LadoExecution.TaskID,
+			&i.LadoExecution.QueueEntryID,
+			&i.LadoExecution.PlanRevisionID,
+			&i.LadoExecution.PlanApprovalID,
+			&i.LadoExecution.PolicySnapshotID,
+			&i.LadoExecution.Attempt,
+			&i.LadoExecution.PlanBaseSha,
+			&i.LadoExecution.DispatchBaseSha,
+			&i.LadoExecution.BaseCommitsAhead,
+			&i.LadoExecution.StartedAt,
+			&i.LadoExecution.DeadlineAt,
+			&i.LadoExecution.TimedOutAt,
+			&i.LadoExecution.BaseBranch,
+			&i.LadoExecution.BaseRemote,
+			&i.LadoExecution.DispatchLocalBaseSha,
+			&i.LadoExecution.IntegrationGated,
+			&i.LadoExecution.SettledAt,
+			&i.LadoExecution.SettledPRURL,
+			&i.LadoExecution.SettledPRState,
+			&i.LadoExecution.Role,
+			&i.LadoExecution.PartID,
+			&i.LadoExecution.Branch,
+			&i.LadoExecution.StartSha,
+			&i.LadoExecution.PRReposJson,
+			&i.LadoExecution.PRReposFirm,
+			&i.SessionTerminated,
 		); err != nil {
 			return nil, err
 		}
