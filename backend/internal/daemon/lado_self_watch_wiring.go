@@ -47,15 +47,15 @@ type ladoSelfWatch struct {
 // ladoselfwatch.SelfLogAttr, so self-watch's own warnings make no
 // incidents. The daemon installs the service in the task service and the
 // worker gate, then starts it once workers may spawn.
-func wireLadoSelfWatch(cfg config.Config, store *sqlite.Store, tasks *ladotask.Service, tap *ladoselfwatch.Tap, log *slog.Logger) *ladoSelfWatch {
-	log = log.With(ladoselfwatch.SelfLogAttr)
-	language := ladoResponseLanguage(cfg, log)
+func wireLadoSelfWatch(cfg config.Config, store *sqlite.Store, tasks *ladotask.Service, tap *ladoselfwatch.Tap, logger *slog.Logger) *ladoSelfWatch {
+	logger = logger.With(ladoselfwatch.SelfLogAttr)
+	language := ladoResponseLanguage(cfg, logger)
 	collector := ladoselfwatch.NewCollector(ladoselfwatch.CollectDeps{
 		Store:    store,
 		Notices:  store,
 		Language: language,
 		Tap:      tap,
-		Log:      log,
+		Log:      logger,
 	})
 	service := ladoselfwatch.New(ladoselfwatch.Deps{
 		Store:     store,
@@ -66,7 +66,7 @@ func wireLadoSelfWatch(cfg config.Config, store *sqlite.Store, tasks *ladotask.S
 		Repos:     tasks,
 		Language:  language,
 		Collector: collector,
-		Log:       log,
+		Log:       logger,
 	})
 	return &ladoSelfWatch{collector: collector, service: service}
 }

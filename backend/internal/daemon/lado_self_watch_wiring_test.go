@@ -37,7 +37,7 @@ func (b *syncBuffer) String() string {
 
 // ladoSelfWatchWiringStore opens a store with one LADO project, "mer",
 // whose self-watch is saved with enabled.
-func ladoSelfWatchWiringStore(t *testing.T, ctx context.Context, enabled bool) *sqlite.Store {
+func ladoSelfWatchWiringStore(ctx context.Context, t *testing.T, enabled bool) *sqlite.Store {
 	t.Helper()
 	store := sqlitetest.MustOpen(t)
 	at := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
@@ -61,7 +61,7 @@ func ladoSelfWatchWiringStore(t *testing.T, ctx context.Context, enabled bool) *
 // over the daemon's handler, then the daemon's logger wrapped. It returns
 // the daemon's wrapped logger, the Tap, the self-watch and the restore
 // func.
-func ladoSelfWatchWired(t *testing.T, ctx context.Context, store *sqlite.Store, out *syncBuffer) (*slog.Logger, *ladoselfwatch.Tap, *ladoSelfWatch, func()) {
+func ladoSelfWatchWired(ctx context.Context, t *testing.T, store *sqlite.Store, out *syncBuffer) (*slog.Logger, *ladoselfwatch.Tap, *ladoSelfWatch, func()) {
 	t.Helper()
 	useLadoStoredTokens(t, nil)
 	cfg := config.Config{DataDir: t.TempDir(), StateDir: t.TempDir()}
@@ -94,11 +94,11 @@ func ladoSelfIncidentsByKind(t *testing.T, store *sqlite.Store) map[string]domai
 func TestWireLadoSelfWatchCountsTheDaemonAndDefaultLoggers(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	store := ladoSelfWatchWiringStore(t, ctx, true)
+	store := ladoSelfWatchWiringStore(ctx, t, true)
 	prevDefault := slog.Default()
 	prevWriter := log.Writer()
 	out := &syncBuffer{}
-	daemonLog, tap, watch, restore := ladoSelfWatchWired(t, ctx, store, out)
+	daemonLog, tap, watch, restore := ladoSelfWatchWired(ctx, t, store, out)
 	defer restore()
 	watch.Start(ctx)
 
@@ -172,8 +172,8 @@ func TestWireLadoSelfWatchCountsTheDaemonAndDefaultLoggers(t *testing.T) {
 func TestWireLadoSelfWatchOffWritesNoIncident(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	store := ladoSelfWatchWiringStore(t, ctx, false)
-	daemonLog, _, watch, restore := ladoSelfWatchWired(t, ctx, store, &syncBuffer{})
+	store := ladoSelfWatchWiringStore(ctx, t, false)
+	daemonLog, _, watch, restore := ladoSelfWatchWired(ctx, t, store, &syncBuffer{})
 	defer restore()
 	watch.Start(ctx)
 
