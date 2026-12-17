@@ -6,8 +6,9 @@
 // and effort of each stage's workers over the global defaults (issue #103),
 // and the worker watch with its overrides of the global defaults (issue #42), and the
 // project's knowledge folder (issue #24), the production log watch
-// (issue #87), the upstream sync (issue #136), the production database
-// changes (issue #97), and the review and verification metrics (issue #126).
+// (issue #87), LADO's watch of its own failures (issue #170), the upstream
+// sync (issue #136), the production database changes (issue #97), and the
+// review and verification metrics (issue #126).
 // The daemon refuses turning the mode on while tracker intake is on; turning
 // it off asks the desktop app to confirm, and a cancelled confirmation leaves
 // it on. The cap saves at once, also while the mode is off.
@@ -28,6 +29,7 @@ import { LadoProjectOverlapCard } from "./LadoProjectOverlapCard";
 import { LadoProjectReviewStartCard } from "./LadoProjectReviewStartCard";
 import { LadoProjectProtectionCard } from "./LadoProjectProtectionCard";
 import { LadoReviewMetricsCard } from "./LadoReviewMetricsCard";
+import { LadoSelfWatchCard } from "./LadoSelfWatchCard";
 import { LadoStageAgentsCard } from "./LadoStageAgentsCard";
 import { LadoUpstreamSyncCard } from "./LadoUpstreamSyncCard";
 import { LadoVerifySkillCard } from "./LadoVerifySkillCard";
@@ -128,6 +130,7 @@ export function LadoProjectSection({ projectId }: { projectId: string }) {
 			<LadoWatchSettingsCard projectId={projectId} />
 			<LadoProjectKnowledgeCard projectId={projectId} />
 			<LadoLogWatchCard projectId={projectId} />
+			<LadoSelfWatchCard projectId={projectId} />
 			<LadoUpstreamSyncCard projectId={projectId} />
 			<LadoDBChangeSettingsCard projectId={projectId} />
 			<LadoReviewMetricsCard projectId={projectId} />
