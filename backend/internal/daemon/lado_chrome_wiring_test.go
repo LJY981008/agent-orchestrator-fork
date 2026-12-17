@@ -6,6 +6,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladosetup"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/sqlitetest"
 )
@@ -18,13 +19,17 @@ func (s *chromeHookSessions) SetLadoClaudeChrome(chrome sessionmanager.LadoClaud
 	s.chrome = chrome
 }
 
-func TestWireLadoClaudeChromeInstallsTheLaunchSource(t *testing.T) {
-	cfg := config.Config{DataDir: t.TempDir()}
+func TestWireLadoChromeInstallsTheLaunchSourceAndHomesRoot(t *testing.T) {
+	cfg := config.Config{DataDir: t.TempDir(), StateDir: t.TempDir()}
 	store := sqlitetest.MustOpenAt(t, t.TempDir())
 	sessions := &chromeHookSessions{}
 	chrome := wireLadoClaudeChrome(cfg, store, sessions, slog.New(slog.DiscardHandler))
 	if sessions.chrome == nil || sessions.chrome != chrome {
 		t.Fatalf("session manager hook = %v, want the Chrome service", sessions.chrome)
+	}
+	// The native host diagnosis names homes under the setup's homes (#185).
+	if got, want := chrome.HomesRoot(), ladosetup.HomesRoot(cfg.StateDir); got != want {
+		t.Fatalf("HomesRoot = %q, want %q", got, want)
 	}
 	rec := domain.SessionRecord{ID: "s-1", Mode: domain.SessionModeChat}
 	if value, ok := sessions.chrome.LaunchEnv(rec, domain.HarnessClaudeCode); value != "1" || !ok {

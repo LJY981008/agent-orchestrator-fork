@@ -100,12 +100,12 @@ var (
 	treeFolderName = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// homesRoot holds the session config homes, a folder per session.
-func homesRoot(stateDir string) string { return filepath.Join(stateDir, "lado", "homes") }
+// HomesRoot holds the session config homes, a folder per session.
+func HomesRoot(stateDir string) string { return filepath.Join(stateDir, "lado", "homes") }
 
 // homeDir is a session's Claude Code config home.
 func homeDir(stateDir string, id domain.SessionID) string {
-	return filepath.Join(homesRoot(stateDir), string(id), "claude")
+	return filepath.Join(HomesRoot(stateDir), string(id), "claude")
 }
 
 // treesRoot holds the trees of folder items, a folder per tree sha256.
@@ -273,7 +273,7 @@ func (s *Service) homeBase(env map[string]string) (homeBase, bool, error) {
 			s.deps.Log.Warn("LADO gives no config home to a Claude Code session whose CLAUDE_CONFIG_DIR is relative")
 			return homeBase{}, false, nil
 		}
-		if s.deps.StateDir != "" && within(homesRoot(s.deps.StateDir), dir) {
+		if s.deps.StateDir != "" && within(HomesRoot(s.deps.StateDir), dir) {
 			return homeBase{}, false, nil
 		}
 		secure, set := s.envValue(env, envClaudeSecureStorage)
@@ -1160,13 +1160,15 @@ func writeHomeRecord(p string, r *homeRecord) error {
 // os.RemoveAll removes a home's links without following them, so what they
 // point at stays. A home prepared within homeGrace stays even when its
 // session reads as ended, since a restore builds the home before it marks
-// the session live again. The daemon calls it when it starts and after
-// scans.
+// the session live again. A home that holds a path Deps.KeepHomePaths names,
+// such as the script a Claude in Chrome native host manifest points at
+// (#185), stays as it is, rescue included, until no such path is in it. The
+// daemon calls it when it starts and after scans.
 func (s *Service) CleanupHomes(ctx context.Context) error {
 	if s.deps.StateDir == "" {
 		return nil
 	}
-	root := homesRoot(s.deps.StateDir)
+	root := HomesRoot(s.deps.StateDir)
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -1187,6 +1189,10 @@ func (s *Service) CleanupHomes(ctx context.Context) error {
 			live[rec.ID] = true
 		}
 	}
+	var keep []string
+	if s.deps.KeepHomePaths != nil {
+		keep = s.deps.KeepHomePaths(ctx)
+	}
 	// Rescue writes to the managed folder, as changes do.
 	if err := s.lockWrite(ctx); err != nil {
 		return err
@@ -1201,6 +1207,10 @@ func (s *Service) CleanupHomes(ctx context.Context) error {
 		if live[id] || now.Sub(s.homesPrepared[id]) < homeGrace {
 			continue
 		}
+		if holdsAny(filepath.Join(root, d.Name()), keep) {
+			s.deps.Log.Info("LADO keeps the config home of an ended session: a Claude in Chrome native host manifest points into it", "session", id)
+			continue
+		}
 		if err := s.rescueHome(ctx, id, filepath.Join(root, d.Name())); err != nil {
 			s.deps.Log.Warn("LADO keeps the config home of an ended session: it could not rescue what the session made there", "session", id, "err", err)
 			errs = append(errs, err)
@@ -1213,6 +1223,16 @@ func (s *Service) CleanupHomes(ctx context.Context) error {
 		delete(s.homesPrepared, id)
 	}
 	return errors.Join(errs...)
+}
+
+// holdsAny reports whether one of paths is dir or inside it.
+func holdsAny(dir string, paths []string) bool {
+	for _, p := range paths {
+		if p != "" && within(dir, filepath.Clean(p)) {
+			return true
+		}
+	}
+	return false
 }
 
 // verifyHome builds a config home for the computer's own login in a folder

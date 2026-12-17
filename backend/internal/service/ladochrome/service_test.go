@@ -2,9 +2,12 @@ package ladochrome_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -65,6 +68,7 @@ func newChromeService(t *testing.T) (*ladochrome.Service, *chromeStore, string) 
 	}
 	svc := ladochrome.New(ladochrome.Options{
 		DataDir: dataDir, Store: st, Now: func() time.Time { return chromeNow },
+		NativeHostLocations: func() []ladochrome.NativeHostLocation { return nil },
 	})
 	return svc, st, dataDir
 }
@@ -323,5 +327,194 @@ func TestSessionChromeReportsLaunchValueThenSetting(t *testing.T) {
 	var apiErr *apierr.Error
 	if !errors.As(err, &apiErr) || apiErr.Kind != apierr.KindNotFound {
 		t.Fatalf("missing session = %v, want not found", err)
+	}
+}
+
+// writeManifest writes a native host manifest whose path is target and
+// dates it in the past, so a test can tell whether reading changed it.
+func writeManifest(t *testing.T, p, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := chromeNow.Add(-48 * time.Hour)
+	if err := os.Chtimes(p, old, old); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func manifestFor(target string) string {
+	return `{"name":"com.anthropic.claude_code_browser_extension","type":"stdio","path":` + jsonString(target) + `}`
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+func writeTarget(t *testing.T, p string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("#!/bin/sh\nexec claude --chrome-native-host\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type fileStamp struct {
+	data string
+	mod  time.Time
+}
+
+func stampOf(t *testing.T, p string) fileStamp {
+	t.Helper()
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fileStamp{string(data), info.ModTime()}
+}
+
+// TestNativeHostsReportEachManifestsState is #185: every manifest found is
+// one entry whose state says whether the browser can start its target, the
+// session home it points into is named, and reading changes no manifest.
+func TestNativeHostsReportEachManifestsState(t *testing.T) {
+	root := t.TempDir()
+	homes := filepath.Join(root, "state", "lado", "homes")
+	nmh := func(browser, file string) string {
+		return filepath.Join(root, "config", browser, "NativeMessagingHosts", file)
+	}
+	const code = "com.anthropic.claude_code_browser_extension.json"
+	const desktop = "com.anthropic.claude_browser_extension.json"
+
+	live := filepath.Join(homes, "egm-1", "claude", "chrome", "chrome-native-host")
+	writeTarget(t, live)
+	gone := filepath.Join(homes, "ended-1", "claude", "chrome", "chrome-native-host")
+	outside := filepath.Join(root, "bin", "native-host")
+	writeTarget(t, outside)
+	// A Windows registry value may name a manifest inside a session home.
+	winManifest := filepath.Join(homes, "win-1", "claude", "chrome", code)
+
+	writeManifest(t, nmh("chrome", code), manifestFor(live))
+	writeManifest(t, nmh("edge", code), manifestFor(gone))
+	writeManifest(t, nmh("chromium", code), `{"path":`)
+	writeManifest(t, nmh("brave", code), `{"name":"x","path":"  "}`)
+	writeManifest(t, nmh("chrome", desktop), manifestFor(outside))
+	writeManifest(t, winManifest, manifestFor(outside))
+	manifests := []string{nmh("chrome", code), nmh("edge", code), nmh("chromium", code), nmh("brave", code), nmh("chrome", desktop), winManifest}
+	before := map[string]fileStamp{}
+	for _, p := range manifests {
+		before[p] = stampOf(t, p)
+	}
+
+	locs := []ladochrome.NativeHostLocation{
+		{Browser: "Google Chrome", Host: domain.LadoChromeHostClaudeCode, ManifestPath: nmh("chrome", code)},
+		{Browser: "Microsoft Edge", Host: domain.LadoChromeHostClaudeCode, ManifestPath: nmh("edge", code)},
+		{Browser: "Chromium", Host: domain.LadoChromeHostClaudeCode, ManifestPath: nmh("chromium", code)},
+		{Browser: "Brave", Host: domain.LadoChromeHostClaudeCode, ManifestPath: nmh("brave", code)},
+		{Browser: "Vivaldi", Host: domain.LadoChromeHostClaudeCode, ManifestPath: nmh("vivaldi", code)},
+		{Browser: "Opera", Host: domain.LadoChromeHostClaudeCode, ManifestPath: nmh("opera", code), FromRegistry: true},
+		{Browser: "Google Chrome", Host: domain.LadoChromeHostClaudeDesktop, ManifestPath: nmh("chrome", desktop)},
+		{Browser: "Chromium", Host: domain.LadoChromeHostClaudeCode, ManifestPath: winManifest, FromRegistry: true},
+	}
+	svc := ladochrome.New(ladochrome.Options{
+		DataDir: t.TempDir(), HomesRoot: homes,
+		NativeHostLocations: func() []ladochrome.NativeHostLocation { return locs },
+	})
+	if svc.HomesRoot() != homes {
+		t.Fatalf("HomesRoot = %q, want %q", svc.HomesRoot(), homes)
+	}
+	got, err := svc.NativeHosts(context.Background())
+	if err != nil {
+		t.Fatalf("NativeHosts: %v", err)
+	}
+	want := []domain.LadoChromeNativeHost{
+		{Browser: "Google Chrome", Host: domain.LadoChromeHostClaudeCode, ManifestPath: nmh("chrome", code), TargetPath: live, State: domain.LadoChromeHostOK, HomeSessionID: "egm-1"},
+		{Browser: "Microsoft Edge", Host: domain.LadoChromeHostClaudeCode, ManifestPath: nmh("edge", code), TargetPath: gone, State: domain.LadoChromeHostTargetMissing, HomeSessionID: "ended-1"},
+		{Browser: "Chromium", Host: domain.LadoChromeHostClaudeCode, ManifestPath: nmh("chromium", code), State: domain.LadoChromeHostUnreadable},
+		{Browser: "Brave", Host: domain.LadoChromeHostClaudeCode, ManifestPath: nmh("brave", code), State: domain.LadoChromeHostUnreadable},
+		// A folder manifest that is gone is left out; a registry value whose
+		// manifest is gone is not.
+		{Browser: "Opera", Host: domain.LadoChromeHostClaudeCode, ManifestPath: nmh("opera", code), State: domain.LadoChromeHostManifestMissing},
+		{Browser: "Google Chrome", Host: domain.LadoChromeHostClaudeDesktop, ManifestPath: nmh("chrome", desktop), TargetPath: outside, State: domain.LadoChromeHostOK},
+		{Browser: "Chromium", Host: domain.LadoChromeHostClaudeCode, ManifestPath: winManifest, TargetPath: outside, State: domain.LadoChromeHostOK, HomeSessionID: "win-1"},
+	}
+	if !slices.Equal(got.Hosts, want) {
+		t.Fatalf("hosts =\n%+v\nwant\n%+v", got.Hosts, want)
+	}
+	if !got.Broken || !got.DesktopHostFound {
+		t.Fatalf("broken = %v, desktopHostFound = %v; want both true", got.Broken, got.DesktopHostFound)
+	}
+	paths := ladochrome.ReferencedPaths(got)
+	for _, p := range []string{live, gone, winManifest, nmh("chrome", code)} {
+		if !slices.Contains(paths, p) {
+			t.Fatalf("ReferencedPaths = %v, missing %s", paths, p)
+		}
+	}
+	if slices.Contains(paths, "") {
+		t.Fatalf("ReferencedPaths = %v has an empty path", paths)
+	}
+	for _, p := range manifests {
+		if after := stampOf(t, p); after != before[p] {
+			t.Fatalf("reading changed %s: %+v -> %+v", p, before[p], after)
+		}
+	}
+
+	// Only healthy Claude Code hosts and no Desktop host: nothing to show.
+	healthy := ladochrome.ReadNativeHosts(locs[:1], homes)
+	if healthy.Broken || healthy.DesktopHostFound || len(healthy.Hosts) != 1 {
+		t.Fatalf("healthy = %+v", healthy)
+	}
+	empty := ladochrome.ReadNativeHosts(nil, "")
+	if empty.Hosts == nil || empty.Broken || empty.DesktopHostFound {
+		t.Fatalf("no locations = %+v, want an empty list", empty)
+	}
+	if ladochrome.ReadNativeHosts(locs[:1], "").Hosts[0].HomeSessionID != "" {
+		t.Fatal("a home session was named without a homes root")
+	}
+}
+
+// TestDefaultNativeHostLocationsReadsBothConfigRoots: on Linux the daemon
+// reads ~/.config and a different $XDG_CONFIG_HOME, and a manifest both
+// name is listed once.
+func TestDefaultNativeHostLocationsReadsBothConfigRoots(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the config roots are Linux's")
+	}
+	home := t.TempDir()
+	xdg := filepath.Join(home, "xdg")
+	t.Setenv("HOME", home)
+	const code = "com.anthropic.claude_code_browser_extension.json"
+	inHome := filepath.Join(home, ".config", "google-chrome", "NativeMessagingHosts", code)
+	inXDG := filepath.Join(xdg, "microsoft-edge", "NativeMessagingHosts", code)
+	writeManifest(t, inHome, manifestFor("/nowhere"))
+	writeManifest(t, inXDG, manifestFor("/nowhere"))
+
+	manifestsOf := func() []string {
+		var out []string
+		for _, loc := range ladochrome.DefaultNativeHostLocations() {
+			out = append(out, loc.ManifestPath)
+		}
+		return out
+	}
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	if got := manifestsOf(); !slices.Equal(got, []string{inHome, inXDG}) {
+		t.Fatalf("two roots = %v", got)
+	}
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config")+"/")
+	if got := manifestsOf(); !slices.Equal(got, []string{inHome}) {
+		t.Fatalf("the same root twice = %v, want one entry", got)
+	}
+	t.Setenv("XDG_CONFIG_HOME", "")
+	if got := manifestsOf(); !slices.Equal(got, []string{inHome}) {
+		t.Fatalf("no XDG_CONFIG_HOME = %v", got)
 	}
 }
