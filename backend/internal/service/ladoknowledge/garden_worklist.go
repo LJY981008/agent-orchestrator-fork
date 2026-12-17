@@ -1,11 +1,14 @@
 package ladoknowledge
 
 // The knowledge gardener's work list (issue #113): the notes a run looks at,
-// in four groups, within gardenWorklistMaxBytes. Where LADO compares the
-// notes with the base branch it lists the notes needing checking and those
-// whose sources the base branch no longer has; everywhere it lists notes on
-// the same sources and notes of the same slug prefix (a part's area map
-// notes). An empty list means there is nothing to do and no session starts.
+// in up to five groups, within gardenWorklistMaxBytes. Where LADO compares
+// the notes with the base branch it lists the notes needing checking and
+// those whose sources the base branch no longer has, leaving out the notes
+// written or confirmed within domain.LadoGardenRecheckGrace (#188); when the
+// session index leaves notes out it lists them (#188); everywhere it lists
+// notes on the same sources and notes of the same slug prefix (a part's area
+// map notes). An empty list means there is nothing to do and no session
+// starts.
 
 import (
 	"context"
@@ -28,6 +31,9 @@ const (
 	gardenPrefixGroupMin = 3
 	// gardenGroupMaxNotes caps the notes one group lists.
 	gardenGroupMaxNotes = 30
+	// gardenDroppedMaxNotes caps the notes left out of the session index the
+	// work list names (#188).
+	gardenDroppedMaxNotes = 40
 )
 
 // gardenSurvey is a project's notes as the gardener looks at them.
@@ -43,19 +49,35 @@ type gardenSurvey struct {
 	fresh    map[string]noteFreshness
 	compared bool
 	// count is every note, readable or not, as the note cap counts them.
-	count     int
-	truncated bool
+	count int
+	// recent are the notes LADO wrote or confirmed within
+	// domain.LadoGardenRecheckGrace: their sources may have changed again,
+	// but the gardener does not check them again yet (#188).
+	recent map[string]bool
+	// dropped are the notes the session index leaves out, in the order it
+	// leaves them out (domain.LadoKnowledgePromptIndex.Dropped).
+	dropped []string
 }
 
-// stale counts the notes needing checking.
+// staleDue reports whether a note needs checking and is out of the grace.
+func (sv gardenSurvey) staleDue(e domain.LadoKnowledgeEntry) bool {
+	return e.State == domain.LadoKnowledgeStale && !sv.recent[e.Slug]
+}
+
+// stale counts the notes needing checking outside the grace.
 func (sv gardenSurvey) stale() int {
 	n := 0
 	for _, e := range sv.notes {
-		if e.State == domain.LadoKnowledgeStale {
+		if sv.staleDue(e) {
 			n++
 		}
 	}
 	return n
+}
+
+// measure is the survey as a gardener run records it.
+func (sv gardenSurvey) measure() GardenMeasure {
+	return GardenMeasure{Notes: sv.count, Stale: sv.stale(), Compared: sv.compared, IndexDropped: len(sv.dropped)}
 }
 
 // survey reads a project's notes, compares them with the base branch and
@@ -95,7 +117,14 @@ func (s *Service) survey(ctx context.Context, p domain.ProjectRecord) (gardenSur
 			sv.notes[i].State = sv.fresh[sv.notes[i].Slug].State
 		}
 	}
-	_, sv.truncated = domain.RenderLadoKnowledgePromptIndex(sv.notes)
+	since := s.now().Add(-domain.LadoGardenRecheckGrace)
+	sv.recent = map[string]bool{}
+	for _, e := range sv.notes {
+		if e.UpdatedAt.After(since) {
+			sv.recent[e.Slug] = true
+		}
+	}
+	sv.dropped = domain.LadoKnowledgePromptIndexOf(sv.notes).Dropped
 	return sv, nil
 }
 
@@ -148,7 +177,7 @@ func renderGardenWorklist(sv gardenSurvey) string {
 		var stale, missing []worklistLine
 		for _, e := range sv.notes {
 			f := sv.fresh[e.Slug]
-			if f.State != domain.LadoKnowledgeStale {
+			if f.State != domain.LadoKnowledgeStale || sv.recent[e.Slug] {
 				continue
 			}
 			if len(f.Missing) > 0 {
@@ -167,6 +196,25 @@ func renderGardenWorklist(sv gardenSurvey) string {
 		if len(missing) > 0 {
 			sections = append(sections, append([]worklistLine{{text: "### Notes whose sources the base branch no longer has"}}, missing...))
 		}
+	}
+
+	if len(sv.dropped) > 0 {
+		lines := []worklistLine{
+			{text: "### Notes the session index leaves out"},
+			{text: fmt.Sprintf("The session index holds at most %d KiB. LADO already shortened every title and then left titles out, "+
+				"and it still leaves %d of %d notes out of every session's first message. Shortening titles more does not help: "+
+				"merge or archive about %d notes (overlapping or outdated ones first) so the index holds every note. "+
+				"These are the notes it leaves out, the least likely to matter first:",
+				domain.LadoKnowledgePromptIndexMaxBytes>>10, len(sv.dropped), len(sv.notes), len(sv.dropped))},
+		}
+		for i, slug := range sv.dropped {
+			if i == gardenDroppedMaxNotes {
+				lines = append(lines, worklistLine{text: fmt.Sprintf("- … and %d more", len(sv.dropped)-i)})
+				break
+			}
+			lines = append(lines, noteLine("", slug, ""))
+		}
+		sections = append(sections, lines)
 	}
 
 	if groups := overlapGroups(sv); len(groups) > 0 {
