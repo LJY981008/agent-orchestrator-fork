@@ -520,6 +520,8 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 
 83행은 #170(PR #199)이 더했다. 다음 동기화에서 `daemon/daemon.go` 를 upstream 쪽으로 고르면 `newDaemonLogger` 바로 뒤의 Tap·기본 로거 설치(`installLadoSelfWatchDefault`)와 `log` 감싸기가 빠져, 자가 개선이 켜져도 데몬 로그를 하나도 세지 못한다(오류도 나지 않는다). 기본 로거 설치는 `log` 를 감싸기 전에 와야 한 레코드가 Tap 을 한 번만 지난다. `wireLado` 는 게이트도 돌려주는 `wireLadoGate` 가 됐다. 이 행으로 본다. 위 두 요약의 행 수에는 들지 않는다.
 
+84행은 #190(PR #202)이 더했다. 공유 파일은 i18n 10개 로케일의 `lado.task.slotReleased` 키 하나뿐이다(`lado.task.state.integrating` 바로 뒤). 다음 동기화에서 i18n 충돌 덩어리를 upstream 쪽으로 고를 때 이 키가 남았는지 본다. 칸 놓기 판정 자체(`domain/lado_queue.go`·`lado_parts.go`, `store/lado_parts_store.go`, `queries/lado_parts.sql`)는 모두 LADO 전용 파일이다. 위 두 요약의 행 수에는 들지 않는다.
+
 ### 결과 값과 나빠짐
 
 - 결과 값: `통과`, `실패(환경: <원인>)`, `실패`, `확인함(<캡처 파일>)`, `대체(<이전 동작 → 새 동작, 확인 값>)`, `병합 뒤 카나리 확인(C<n>)`, `해당 없음(<이유>)`.
