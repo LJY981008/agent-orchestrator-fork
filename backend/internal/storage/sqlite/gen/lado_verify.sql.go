@@ -122,7 +122,7 @@ func (q *Queries) GetLadoCheckRun(ctx context.Context, id string) (LadoCheckRun,
 }
 
 const getLadoExecutionReview = `-- name: GetLadoExecutionReview :one
-SELECT review_run_id, execution_session_id, head_sha, round, created_at, cancelled_at, pr_url
+SELECT review_run_id, execution_session_id, head_sha, round, created_at, cancelled_at, pr_url, verdict_seen_at
 FROM lado_execution_reviews
 WHERE review_run_id = ?
 `
@@ -138,6 +138,7 @@ func (q *Queries) GetLadoExecutionReview(ctx context.Context, reviewRunID string
 		&i.CreatedAt,
 		&i.CancelledAt,
 		&i.PRURL,
+		&i.VerdictSeenAt,
 	)
 	return i, err
 }
@@ -515,7 +516,7 @@ func (q *Queries) ListLadoExecutionPRs(ctx context.Context, sessionIds []domain.
 }
 
 const listLadoExecutionReviews = `-- name: ListLadoExecutionReviews :many
-SELECT review_run_id, execution_session_id, head_sha, round, created_at, cancelled_at, pr_url
+SELECT review_run_id, execution_session_id, head_sha, round, created_at, cancelled_at, pr_url, verdict_seen_at
 FROM lado_execution_reviews
 WHERE execution_session_id = ?
 ORDER BY round, created_at, review_run_id
@@ -538,6 +539,7 @@ func (q *Queries) ListLadoExecutionReviews(ctx context.Context, executionSession
 			&i.CreatedAt,
 			&i.CancelledAt,
 			&i.PRURL,
+			&i.VerdictSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1148,6 +1150,27 @@ type MarkLadoExecutionReviewCancelledParams struct {
 
 func (q *Queries) MarkLadoExecutionReviewCancelled(ctx context.Context, arg MarkLadoExecutionReviewCancelledParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markLadoExecutionReviewCancelled, arg.CancelledAt, arg.ReviewRunID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const markLadoExecutionReviewVerdictSeen = `-- name: MarkLadoExecutionReviewVerdictSeen :execrows
+UPDATE lado_execution_reviews
+SET verdict_seen_at = ?1
+WHERE lado_execution_reviews.review_run_id = ?2
+  AND lado_execution_reviews.verdict_seen_at IS NULL
+`
+
+type MarkLadoExecutionReviewVerdictSeenParams struct {
+	VerdictSeenAt sql.NullTime
+	ReviewRunID   string
+}
+
+// Records once when LADO first read the verdict of a review run.
+func (q *Queries) MarkLadoExecutionReviewVerdictSeen(ctx context.Context, arg MarkLadoExecutionReviewVerdictSeenParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markLadoExecutionReviewVerdictSeen, arg.VerdictSeenAt, arg.ReviewRunID)
 	if err != nil {
 		return 0, err
 	}

@@ -853,6 +853,7 @@ type LadoExecutionReview struct {
 	CreatedAt          time.Time
 	CancelledAt        sql.NullTime
 	PRURL              string
+	VerdictSeenAt      sql.NullTime
 }
 
 type LadoExecutionTiming struct {
@@ -1016,6 +1017,31 @@ type LadoPRResolf struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	PRURL              string
+}
+
+type LadoPartReview struct {
+	ID                string
+	QueueEntryID      string
+	TaskID            string
+	PartID            string
+	Round             int64
+	Attempt           int64
+	State             string
+	PartSessionID     string
+	RangesJson        string
+	ReviewerSessionID string
+	SpawnRequest      string
+	SpawnExpiresAt    sql.NullTime
+	Harness           string
+	Model             string
+	Effort            string
+	Findings          string
+	ErrorMessage      string
+	PartDoneAt        time.Time
+	StartedAt         sql.NullTime
+	SubmittedAt       sql.NullTime
+	FixRequestedAt    sql.NullTime
+	UpdatedAt         time.Time
 }
 
 type LadoPartRun struct {
