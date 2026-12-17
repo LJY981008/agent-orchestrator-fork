@@ -3,7 +3,8 @@
 // ids shown are kept in a ring in localStorage, which every window of the app
 // shares, so a replayed event, the seen UPDATE, a reload or a second window
 // shows nothing again. A click on one opens the alert's task view on its
-// Usage tab; AO's own notification listener ignores ids it does not know, so
+// Usage tab, or on its Completion tab for a completion check that stopped for
+// the developer (issue #122); AO's own notification listener ignores ids it does not know, so
 // LADO listens for its prefix on its own (main.ts and NotificationCenter stay
 // as upstream has them).
 import { appI18n } from "../i18n/instance";
@@ -25,8 +26,16 @@ export const LADO_ALERT_FRESH_MS = 15 * 60_000;
 /** A new alert as its INSERT event names it. */
 export type LadoAlertEvent = { alertId: number; projectId: string; taskId: string };
 
+/** The task view tabs a request may open. */
+export type LadoTaskOpenTab = "usage" | "completion";
+
 /** Where a shown alert leads; the ring keeps it so a click after a reload still opens its task. */
-type ShownAlert = { id: number; projectId: string; taskId: string };
+type ShownAlert = { id: number; projectId: string; taskId: string; tab?: LadoTaskOpenTab };
+
+/** The tab an alert's notification opens: the checks for a completion escalation, else the usage. */
+export function ladoAlertTab(alert: Pick<LadoAlert, "kind">): LadoTaskOpenTab {
+	return alert.kind === "completion_escalated" ? "completion" : "usage";
+}
 
 function storage(): Storage | undefined {
 	try {
@@ -48,7 +57,8 @@ function readRing(): ShownAlert[] {
 				entry !== null &&
 				typeof (entry as ShownAlert).id === "number" &&
 				typeof (entry as ShownAlert).projectId === "string" &&
-				typeof (entry as ShownAlert).taskId === "string",
+				typeof (entry as ShownAlert).taskId === "string" &&
+				((entry as ShownAlert).tab === undefined || (entry as ShownAlert).tab === "usage" || (entry as ShownAlert).tab === "completion"),
 		);
 	} catch {
 		return [];
@@ -124,7 +134,7 @@ export async function showLadoAlertNotifications(events: readonly LadoAlertEvent
 		for (const alert of [...alerts].reverse()) {
 			if (!group.ids.has(alert.id) || alert.seenAt) continue;
 			if (deps.now() - Date.parse(alert.createdAt) > LADO_ALERT_FRESH_MS) continue;
-			if (!claimLadoAlert({ id: alert.id, projectId: alert.projectId, taskId: alert.taskId })) continue;
+			if (!claimLadoAlert({ id: alert.id, projectId: alert.projectId, taskId: alert.taskId, tab: ladoAlertTab(alert) })) continue;
 			const locale = appI18n.language;
 			const issue = issueText(alert.issueRef);
 			void deps.show({
@@ -138,7 +148,7 @@ export async function showLadoAlertNotifications(events: readonly LadoAlertEvent
 }
 
 /** The task a click asks to open, until the board of its project takes it. */
-export type LadoTaskOpenRequest = { projectId: string; taskId: string; tab: "usage" };
+export type LadoTaskOpenRequest = { projectId: string; taskId: string; tab: LadoTaskOpenTab };
 
 let openRequest: LadoTaskOpenRequest | null = null;
 const openListeners = new Set<() => void>();
@@ -171,7 +181,7 @@ function showProjectBoard(projectId: string): void {
 
 /**
  * Listens for clicks on LADO's notifications and opens the alert's task on
- * its Usage tab. Other ids are AO's own and left to its listener.
+ * the tab its kind leads to. Other ids are AO's own and left to its listener.
  */
 export function listenLadoAlertClicks(navigate: (projectId: string) => void = showProjectBoard): () => void {
 	return aoBridge.notifications.onClick((id) => {
@@ -179,7 +189,7 @@ export function listenLadoAlertClicks(navigate: (projectId: string) => void = sh
 		const alertId = Number(id.slice(LADO_ALERT_NOTIFICATION_PREFIX.length));
 		const shown = readRing().find((entry) => entry.id === alertId);
 		if (!shown) return;
-		requestLadoTaskOpen({ projectId: shown.projectId, taskId: shown.taskId, tab: "usage" });
+		requestLadoTaskOpen({ projectId: shown.projectId, taskId: shown.taskId, tab: shown.tab ?? "usage" });
 		navigate(shown.projectId);
 	});
 }

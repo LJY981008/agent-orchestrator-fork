@@ -172,6 +172,11 @@ func (p PromptSource) DBChangeSection(ctx context.Context, kind domain.SessionKi
 			// A part reviewer checks the part's SQL files and writes none (#106).
 			return renderDBChangeSection(dbChangePartReviewer, enabled)
 		}
+		if found && domain.IsLadoJudgeClientRequestID(rec.ClientRequestID) {
+			// A completion judge changes no code and applies no SQL; it
+			// judges the plan's conditions as written (#122).
+			return ""
+		}
 		if _, planRole, _, ok := domain.ParseLadoPlanWorkerClientRequestID(rec.ClientRequestID); found && ok {
 			role = dbChangeDesigner
 			if planRole == domain.LadoPlanRoleCritic {

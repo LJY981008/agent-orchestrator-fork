@@ -297,6 +297,11 @@ func (p PromptSource) ReferencesSection(ctx context.Context, kind domain.Session
 				// The knowledge gardener reads notes, not the project's experts.
 				return ""
 			}
+			if found && domain.IsLadoJudgeClientRequestID(rec.ClientRequestID) {
+				// A completion judge reads the recorded head, not the
+				// project's experts, whose skills tell how to change it.
+				return ""
+			}
 			role = referenceImplementer
 			if found && domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {
 				role = referencePartReviewer

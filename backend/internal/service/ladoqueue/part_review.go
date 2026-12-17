@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -124,11 +125,11 @@ func (s *Service) reviewRequired(ctx context.Context, r *partRun) (bool, error) 
 	return plan.ReviewRequired && len(plan.Parts) > 0, nil
 }
 
-// partTips reads part's branch tip in each repository of the run as ranges
+// partReviewRanges reads part's branch tip in each repository of the run as ranges
 // from bases, which name each repository's base by its folder; a repository
 // bases does not name starts at the part's start there. gone reports a
 // repository whose branch is gone.
-func (s *Service) partTips(ctx context.Context, r *partRun, i int, bases []domain.LadoPartReviewRange) ([]domain.LadoPartReviewRange, bool, error) {
+func (s *Service) partReviewRanges(ctx context.Context, r *partRun, i int, bases []domain.LadoPartReviewRange) ([]domain.LadoPartReviewRange, bool, error) {
 	part := r.parts[i]
 	baseOf := func(repo, start string) string {
 		for _, b := range bases {
@@ -154,6 +155,24 @@ func (s *Service) partTips(ctx context.Context, r *partRun, i int, bases []domai
 		ranges = append(ranges, domain.LadoPartReviewRange{Repo: repo.Relative, BaseSHA: baseOf(repo.Relative, r.partRepo(part.PartID, k).StartSHA), HeadSHA: tip})
 	}
 	return ranges, false, nil
+}
+
+// checkedRanges ends each range at the tip the part's passing completion
+// check read in this pass (#122), so the reviewer reads what the check
+// passed; a commit after it is a newer tip the approved round reviews next.
+// Without checked heads the ranges stay as they are.
+func checkedRanges(ranges []domain.LadoPartReviewRange, heads map[string]string) []domain.LadoPartReviewRange {
+	if len(heads) == 0 {
+		return ranges
+	}
+	out := make([]domain.LadoPartReviewRange, len(ranges))
+	for k, rg := range ranges {
+		if head := heads[strings.Trim(rg.Repo, "/")]; head != "" {
+			rg.HeadSHA = head
+		}
+		out[k] = rg
+	}
+	return out
 }
 
 // headsOf turns the ranges a review read into the bases of the next round.
@@ -183,7 +202,7 @@ func (s *Service) partDone(ctx context.Context, r *partRun, i int, note string) 
 	var ranges []domain.LadoPartReviewRange
 	if review {
 		var gone bool
-		if ranges, gone, err = s.partTips(ctx, r, i, nil); err != nil {
+		if ranges, gone, err = s.partReviewRanges(ctx, r, i, nil); err != nil {
 			return err
 		}
 		review = !gone && !emptyRanges(ranges)
@@ -217,7 +236,7 @@ func (s *Service) reviewDone(ctx context.Context, r *partRun, i int) error {
 		var ranges []domain.LadoPartReviewRange
 		if review {
 			var gone bool
-			if ranges, gone, err = s.partTips(ctx, r, i, nil); err != nil {
+			if ranges, gone, err = s.partReviewRanges(ctx, r, i, nil); err != nil {
 				return err
 			}
 			review = !gone && !emptyRanges(ranges)
@@ -261,6 +280,7 @@ func (s *Service) reviewDone(ctx context.Context, r *partRun, i int) error {
 // launch holds, memory or disk keep back waits, with the reason on the part.
 func (s *Service) startReview(ctx context.Context, r *partRun, i, round, attempt int, ranges []domain.LadoPartReviewRange, partDoneAt time.Time) error {
 	part := &r.parts[i]
+	ranges = checkedRanges(ranges, r.checkedHeads[part.PartID])
 	in, err := s.input(ctx, r)
 	if err != nil {
 		return err
@@ -486,7 +506,7 @@ func (s *Service) reviewAttemptFailed(ctx context.Context, r *partRun, i int, ro
 func (s *Service) reviewApproved(ctx context.Context, r *partRun, i int, row domain.LadoPartReview) error {
 	s.stopReviewer(ctx, r, row)
 	s.stopPartWorker(ctx, r, r.parts[i])
-	ranges, gone, err := s.partTips(ctx, r, i, headsOf(row.Ranges))
+	ranges, gone, err := s.partReviewRanges(ctx, r, i, headsOf(row.Ranges))
 	if err != nil {
 		return err
 	}
@@ -598,7 +618,7 @@ func (s *Service) fixOutcome(ctx context.Context, r *partRun, i int, row domain.
 		}
 		return s.mergeDone(ctx, r, i)
 	}
-	ranges, gone, err := s.partTips(ctx, r, i, headsOf(row.Ranges))
+	ranges, gone, err := s.partReviewRanges(ctx, r, i, headsOf(row.Ranges))
 	if err != nil {
 		return err
 	}

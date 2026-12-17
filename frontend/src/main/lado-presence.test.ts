@@ -3,6 +3,7 @@ import type { BaseWindow, MessageBoxOptions, WebContents } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
 import {
+	LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL,
 	LADO_PRESENCE_ADOPT_SETUP_CHANNEL,
 	LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL,
@@ -11,6 +12,7 @@ import {
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
+	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
 	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
@@ -19,6 +21,7 @@ import {
 	LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL,
 	LADO_PRESENCE_SET_LADO_MODE_CHANNEL,
 	LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL,
+	type LadoPresenceAcceptCompletionResult,
 	type LadoPresenceAdoptSetupResult,
 	type LadoPresenceApplyDbChangesResult,
 	type LadoPresenceApproval,
@@ -29,6 +32,9 @@ import {
 	type LadoPresenceAutomationAllowancesResult,
 	type LadoPresenceChecksResult,
 	type LadoPresenceClaudeChromeResult,
+	type LadoPresenceCompletionCheck,
+	type LadoPresenceCompletionSettings,
+	type LadoPresenceCompletionSettingsResult,
 	type LadoPresenceDbChangeRun,
 	type LadoPresenceDbChangeSettings,
 	type LadoPresenceDbChangesResult,
@@ -609,7 +615,33 @@ type Routes = {
 	automationAccess?: Route;
 	automationAllowances?: Route;
 	automationAccessPut?: Route;
+	completionChecks?: Route;
+	completionAccept?: Route;
+	completionSettings?: Route;
+	completionSettingsPut?: Route;
 };
+
+// A completion check as the task's checks list it (#122).
+function completionCheckView(overrides: Partial<LadoPresenceCompletionCheck> & Record<string, unknown> = {}): LadoPresenceCompletionCheck {
+	return {
+		id: "lado-completion-1",
+		taskId: "lado-task-1",
+		mode: "enforce",
+		state: "incomplete",
+		role: "single",
+		missing: [
+			{ id: "S3", reason: "The settings card was not added." },
+			{ id: "T2", reason: "The done note shows no vitest run." },
+		],
+		escalation: "",
+		heads: { "": HEAD },
+		...overrides,
+	} as LadoPresenceCompletionCheck;
+}
+
+function completionSettingsView(overrides: Partial<LadoPresenceCompletionSettings> = {}): LadoPresenceCompletionSettings {
+	return { mode: "observe", parts: false, maxChecks: 5, modeSince: "2026-12-01T00:00:00Z", ...overrides };
+}
 
 // The daemon's access view of an automation (#135).
 function automationView(overrides: Partial<LadoPresenceAutomationAccess> = {}): LadoPresenceAutomationAccess {
@@ -653,6 +685,18 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			if (routes.automationAllowances) return routes.automationAllowances();
 			const sent = JSON.parse(String(init.body)) as Pick<LadoPresenceAutomationAccess, "allowances">;
 			return json(200, automationView({ allowances: sent.allowances, allowancesSha256: "e".repeat(64) }));
+		}
+		if (pathname === "/api/v1/lado/completion-settings") {
+			if (init.method === "GET") return routes.completionSettings ? routes.completionSettings() : json(200, completionSettingsView());
+			if (routes.completionSettingsPut) return routes.completionSettingsPut();
+			const sent = JSON.parse(String(init.body)) as Omit<LadoPresenceCompletionSettings, "modeSince">;
+			return json(200, completionSettingsView({ ...sent, modeSince: "2026-12-16T00:00:00Z" }));
+		}
+		if (init.method === "GET" && pathname.endsWith("/completion-checks")) {
+			return routes.completionChecks ? routes.completionChecks() : json(200, { checks: [completionCheckView({ id: "lado-completion-0", state: "complete", missing: [] }), completionCheckView()] });
+		}
+		if (pathname.startsWith("/api/v1/lado/completion-checks/")) {
+			return routes.completionAccept ? routes.completionAccept() : json(200, completionCheckView({ state: "accepted" }));
 		}
 		if (pathname.endsWith("/db-changes/apply")) return routes.dbApply ? routes.dbApply() : json(200, dbRun({ state: "queued" }));
 		if (pathname.endsWith("/db-changes")) return routes.dbChanges ? routes.dbChanges() : json(200, dbExecution());
@@ -734,6 +778,8 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 	const dbApplyHandler = handlers.get(LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL);
 	const allowancesHandler = handlers.get(LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL);
 	const accessHandler = handlers.get(LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL);
+	const acceptCompletionHandler = handlers.get(LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL);
+	const completionSettingsHandler = handlers.get(LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL);
 	if (
 		!approveHandler ||
 		!changeRuleHandler ||
@@ -747,7 +793,9 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 		!dbChangesHandler ||
 		!dbApplyHandler ||
 		!allowancesHandler ||
-		!accessHandler
+		!accessHandler ||
+		!acceptCompletionHandler ||
+		!completionSettingsHandler
 	) {
 		throw new Error("a presence channel is not registered");
 	}
@@ -778,6 +826,10 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			allowancesHandler({ sender }, input) as Promise<LadoPresenceAutomationAllowancesResult>,
 		changeAccess: (input: unknown, sender: unknown = shell) =>
 			accessHandler({ sender }, input) as Promise<LadoPresenceAutomationAccessResult>,
+		acceptCompletion: (input: unknown, sender: unknown = shell) =>
+			acceptCompletionHandler({ sender }, input) as Promise<LadoPresenceAcceptCompletionResult>,
+		changeCompletionSettings: (input: unknown, sender: unknown = shell) =>
+			completionSettingsHandler({ sender }, input) as Promise<LadoPresenceCompletionSettingsResult>,
 		calls,
 		dialog,
 		fetch,
@@ -3964,6 +4016,252 @@ describe("raising an automation's access to worker", () => {
 				buttons: [catalog["lado.presence.cancel"], catalog["lado.presence.automationAccess.confirm"]],
 			});
 			expect(dialogOptions(dialog).detail, locale).toContain(catalog["lado.presence.automationAccess.warning"]);
+		}
+	});
+});
+
+// LADO fork: accepting a session's work without a passed completion check (#122).
+describe("accepting a session's work without a passed completion check", () => {
+	const checksPath = "/api/v1/lado/tasks/lado-task-1/completion-checks";
+	const acceptPath = "/api/v1/lado/completion-checks/lado-completion-1/accept";
+	const request = { taskId: "lado-task-1", checkId: "lado-completion-1" };
+
+	it("reads the check from the task's checks, names what is missing, then signs the accept route", async () => {
+		const { acceptCompletion, calls, dialog, window } = setup();
+		// The renderer cannot add anything to the request.
+		const result = await acceptCompletion({ ...request, state: "complete", headers: { [LADO_PRESENCE_HEADER]: "v1.forged" } });
+
+		expect(result).toEqual({ status: "accepted", check: completionCheckView({ state: "accepted" }) });
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({
+				type: "question",
+				message: "Accept this work without passing the completion check?",
+				buttons: ["Cancel", "Accept"],
+				defaultId: 0,
+				cancelId: 0,
+			}),
+		);
+		expect(dialogOptions(dialog).detail).toBe(
+			[
+				"Task ID: lado-task-1",
+				"",
+				"The judge found conditions missing:",
+				"S3: The settings card was not added.",
+				"T2: The done note shows no vitest run.",
+				"",
+				trayCatalogs.en["lado.presence.completionAccept.warning"],
+			].join("\n"),
+		);
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["GET", `${BASE}${checksPath}`],
+			["POST", `${BASE}${acceptPath}`],
+		]);
+		expectSigned(calls[1]!, "POST", "{}");
+	});
+
+	it("names the part and why LADO stopped for an escalated check, and counts the missing it does not show", async () => {
+		const missing = Array.from({ length: 12 }, (_, i) => ({ id: `S${i + 1}`, reason: `step ${i + 1}\u202e missing` }));
+		const escalated = completionCheckView({ state: "escalated", escalation: "same_reason", role: "part", partId: "front", missing });
+		const { acceptCompletion, dialog } = setup({}, {
+			completionChecks: () => json(200, { checks: [escalated] }),
+			completionAccept: () => json(200, { ...escalated, state: "accepted" }),
+		});
+		await expect(acceptCompletion(request)).resolves.toMatchObject({ status: "accepted", check: { state: "accepted", partId: "front" } });
+		const detail = dialogOptions(dialog).detail ?? "";
+		expect(detail.startsWith("Task ID: lado-task-1\nPart: front\n\nLADO stopped for you: the same conditions were missing several times in a row.\n\n")).toBe(true);
+		expect(detail).toContain("S10: step 10 missing");
+		expect(detail).not.toContain("S11:");
+		expect(detail).toContain("…and 2 more");
+		// The judge's text cannot reorder the dialog.
+		expect(detail).not.toContain("\u202e");
+
+		const judgeFailed = completionCheckView({ state: "escalated", escalation: "judge_failed", missing: [] });
+		const failed = setup({}, { completionChecks: () => json(200, { checks: [judgeFailed] }) });
+		await failed.acceptCompletion(request);
+		const failedDetail = dialogOptions(failed.dialog).detail ?? "";
+		expect(failedDetail).toContain("LADO stopped for you: the judge could not finish.");
+		expect(failedDetail).not.toContain("The judge found conditions missing:");
+	});
+
+	it("sends nothing when the human cancels", async () => {
+		const { acceptCompletion, calls, dialog } = setup();
+		dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(acceptCompletion(request)).resolves.toEqual({ status: "cancelled" });
+		expect(calls.map(({ init }) => init.method)).toEqual(["GET"]);
+	});
+
+	it("refuses an untrusted sender and bad ids before reading anything", async () => {
+		for (const [input, sender, code] of [
+			[request, { id: 99 }, "LADO_PRESENCE_UNTRUSTED_SENDER"],
+			[{ checkId: "lado-completion-1" }, undefined, "LADO_TASK_ID_INVALID"],
+			[{ taskId: "../lado-task-1", checkId: "lado-completion-1" }, undefined, "LADO_TASK_ID_INVALID"],
+			[{ taskId: "lado-task-1" }, undefined, "LADO_COMPLETION_CHECK_ID_INVALID"],
+			[{ taskId: "lado-task-1", checkId: "lado-completion-1/accept" }, undefined, "LADO_COMPLETION_CHECK_ID_INVALID"],
+			[{ taskId: "lado-task-1", checkId: ".hidden" }, undefined, "LADO_COMPLETION_CHECK_ID_INVALID"],
+		] as const) {
+			const { acceptCompletion, fetch, dialog } = setup();
+			await expect(acceptCompletion(input, sender ?? undefined), code).resolves.toMatchObject({ status: "error", code });
+			expect(fetch, code).not.toHaveBeenCalled();
+			expect(dialog.showMessageBox, code).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not ask about a check the daemon would refuse or cannot be read", async () => {
+		for (const [checks, code] of [
+			[[completionCheckView({ id: "lado-completion-2" })], "LADO_COMPLETION_CHECK_NOT_FOUND"],
+			[[completionCheckView({ mode: "observe" })], "LADO_COMPLETION_ACCEPT_REFUSED"],
+			[[completionCheckView({ state: "complete", missing: [] })], "LADO_COMPLETION_ACCEPT_REFUSED"],
+			[[completionCheckView({ state: "judging", missing: [] })], "LADO_COMPLETION_ACCEPT_REFUSED"],
+			[[completionCheckView({ state: "accepted" })], "LADO_COMPLETION_ACCEPT_REFUSED"],
+			[[completionCheckView({ taskId: "lado-task-2" })], "LADO_PRESENCE_ANSWER_UNREADABLE"],
+			[[completionCheckView({ missing: [{ id: "S1" }] as unknown as LadoPresenceCompletionCheck["missing"] })], "LADO_PRESENCE_ANSWER_UNREADABLE"],
+			[[completionCheckView({ escalation: "tired" as LadoPresenceCompletionCheck["escalation"] })], "LADO_PRESENCE_ANSWER_UNREADABLE"],
+			[undefined, "LADO_PRESENCE_ANSWER_UNREADABLE"],
+		] as const) {
+			const { acceptCompletion, calls, dialog } = setup({}, { completionChecks: () => json(200, { checks }) });
+			await expect(acceptCompletion(request), code).resolves.toMatchObject({ status: "error", code });
+			expect(dialog.showMessageBox, code).not.toHaveBeenCalled();
+			expect(calls.map(({ init }) => init.method), code).toEqual(["GET"]);
+		}
+	});
+
+	it("returns the daemon's refusal and an unreadable answer", async () => {
+		const refusal = { error: "forbidden", code: "LADO_COMPLETION_ACCEPT_REFUSED", message: "The check is no longer escalated." };
+		const refused = setup({}, { completionAccept: () => json(409, refusal) });
+		await expect(refused.acceptCompletion(request)).resolves.toEqual({ status: "error", code: refusal.code, message: refusal.message });
+
+		const unreadable = setup({}, { completionAccept: () => json(200, { id: "lado-completion-9" }) });
+		await expect(unreadable.acceptCompletion(request)).resolves.toMatchObject({ code: "LADO_PRESENCE_ANSWER_UNREADABLE" });
+	});
+
+	it("words the confirmation from main's catalog in every language", async () => {
+		for (const locale of APP_LOCALES) {
+			const { acceptCompletion, dialog } = setup({ locale: () => locale });
+			await acceptCompletion(request);
+			const catalog = trayCatalogs[locale];
+			expect(dialogOptions(dialog), locale).toMatchObject({
+				message: catalog["lado.presence.completionAccept.title"],
+				buttons: [catalog["lado.presence.cancel"], catalog["lado.presence.completionAccept.confirm"]],
+			});
+			expect(dialogOptions(dialog).detail, locale).toContain(catalog["lado.presence.completionAccept.warning"]);
+			if (locale !== "en") expect(catalog["lado.presence.completionAccept.title"], locale).not.toBe(trayCatalogs.en["lado.presence.completionAccept.title"]);
+		}
+	});
+});
+
+// LADO fork: changing the completion settings (#122).
+describe("changing the completion settings", () => {
+	const settingsPath = "/api/v1/lado/completion-settings";
+
+	it("names each change and what enforce does to running work, then signs exactly the three settings", async () => {
+		const { changeCompletionSettings, calls, dialog, window } = setup();
+		// The renderer cannot set modeSince or add fields.
+		const result = await changeCompletionSettings({ mode: "enforce", parts: true, maxChecks: 7, modeSince: "2020-01-01T00:00:00Z", extra: 1 });
+
+		expect(result).toEqual({
+			status: "changed",
+			settings: { mode: "enforce", parts: true, maxChecks: 7, modeSince: "2026-12-16T00:00:00Z" },
+		});
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({ type: "question", message: "Change the completion check settings?", buttons: ["Cancel", "Change"] }),
+		);
+		const en = trayCatalogs.en;
+		expect(dialogOptions(dialog).detail).toBe(
+			[
+				["Mode: Observe → Enforce", en["lado.presence.completionSettings.partsOn"], "Checks before LADO stops for you: 5 → 7"].join("\n"),
+				en["lado.presence.completionSettings.enforceNote"],
+				en["lado.presence.completionSettings.detail"],
+			].join("\n\n"),
+		);
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["GET", `${BASE}${settingsPath}`],
+			["PUT", `${BASE}${settingsPath}`],
+		]);
+		expectSigned(calls[1]!, "PUT", JSON.stringify({ mode: "enforce", parts: true, maxChecks: 7 }));
+	});
+
+	it("needs the human for every change, also one that only tightens or only lowers", async () => {
+		const en = trayCatalogs.en;
+		for (const [current, next, lines] of [
+			[{ mode: "enforce" }, { mode: "observe", parts: false, maxChecks: 5 }, ["Mode: Enforce → Observe", en["lado.presence.completionSettings.releaseNote"]]],
+			[{ mode: "enforce" }, { mode: "off", parts: false, maxChecks: 5 }, ["Mode: Enforce → Off", en["lado.presence.completionSettings.releaseNote"], en["lado.presence.completionSettings.offNote"]]],
+			[{ mode: "off" }, { mode: "observe", parts: false, maxChecks: 5 }, ["Mode: Off → Observe", en["lado.presence.completionSettings.observeNote"]]],
+			[{ parts: true }, { mode: "observe", parts: false, maxChecks: 5 }, [en["lado.presence.completionSettings.partsOff"]]],
+			[{ maxChecks: 5 }, { mode: "observe", parts: false, maxChecks: 1 }, ["Checks before LADO stops for you: 5 → 1"]],
+		] as const) {
+			const { changeCompletionSettings, calls, dialog } = setup({}, { completionSettings: () => json(200, completionSettingsView(current)) });
+			await expect(changeCompletionSettings(next), JSON.stringify(next)).resolves.toMatchObject({ status: "changed", settings: next });
+			expect(dialogOptions(dialog).detail, JSON.stringify(next)).toBe([...lines, en["lado.presence.completionSettings.detail"]].join("\n\n"));
+			expectSigned(calls[1]!, "PUT", JSON.stringify(next));
+		}
+	});
+
+	it("sends nothing when nothing changes or the human cancels", async () => {
+		const same = setup();
+		await expect(same.changeCompletionSettings({ mode: "observe", parts: false, maxChecks: 5 })).resolves.toEqual({
+			status: "changed",
+			settings: completionSettingsView(),
+		});
+		expect(same.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(same.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+
+		const cancelled = setup();
+		cancelled.dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(cancelled.changeCompletionSettings({ mode: "enforce", parts: false, maxChecks: 5 })).resolves.toEqual({ status: "cancelled" });
+		expect(cancelled.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+	});
+
+	it("refuses an untrusted sender and invalid settings before reading anything", async () => {
+		for (const [input, sender, code] of [
+			[{ mode: "enforce", parts: false, maxChecks: 5 }, { id: 99 }, "LADO_PRESENCE_UNTRUSTED_SENDER"],
+			[{ mode: "strict", parts: false, maxChecks: 5 }, undefined, "LADO_COMPLETION_SETTINGS_INVALID"],
+			[{ mode: "enforce", parts: "yes", maxChecks: 5 }, undefined, "LADO_COMPLETION_SETTINGS_INVALID"],
+			[{ mode: "enforce", parts: false, maxChecks: 0 }, undefined, "LADO_COMPLETION_SETTINGS_INVALID"],
+			[{ mode: "enforce", parts: false, maxChecks: 11 }, undefined, "LADO_COMPLETION_SETTINGS_INVALID"],
+			[{ mode: "enforce", parts: false, maxChecks: 2.5 }, undefined, "LADO_COMPLETION_SETTINGS_INVALID"],
+			[{ mode: "enforce", parts: false }, undefined, "LADO_COMPLETION_SETTINGS_INVALID"],
+		] as const) {
+			const { changeCompletionSettings, fetch, dialog } = setup();
+			await expect(changeCompletionSettings(input, sender ?? undefined), code).resolves.toMatchObject({ status: "error", code });
+			expect(fetch, code).not.toHaveBeenCalled();
+			expect(dialog.showMessageBox, code).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not ask when the daemon's settings cannot be read, and returns its refusals", async () => {
+		const unreadable = setup({}, { completionSettings: () => json(200, { ...completionSettingsView(), mode: "strict" }) });
+		await expect(unreadable.changeCompletionSettings({ mode: "enforce", parts: false, maxChecks: 5 })).resolves.toMatchObject({
+			code: "LADO_PRESENCE_ANSWER_UNREADABLE",
+		});
+		expect(unreadable.dialog.showMessageBox).not.toHaveBeenCalled();
+
+		const refusal = { error: "forbidden", code: "LADO_PRESENCE_REPLAYED", message: "The presence proof was already used." };
+		const refused = setup({}, { completionSettingsPut: () => json(403, refusal) });
+		await expect(refused.changeCompletionSettings({ mode: "enforce", parts: false, maxChecks: 5 })).resolves.toEqual({
+			status: "error",
+			code: refusal.code,
+			message: refusal.message,
+		});
+	});
+
+	it("words the confirmation from main's catalog in every language", async () => {
+		for (const locale of APP_LOCALES) {
+			const { changeCompletionSettings, dialog } = setup({ locale: () => locale });
+			await changeCompletionSettings({ mode: "enforce", parts: false, maxChecks: 5 });
+			const catalog = trayCatalogs[locale];
+			expect(dialogOptions(dialog), locale).toMatchObject({
+				message: catalog["lado.presence.completionSettings.title"],
+				buttons: [catalog["lado.presence.cancel"], catalog["lado.presence.completionSettings.confirm"]],
+			});
+			const detail = dialogOptions(dialog).detail ?? "";
+			expect(detail, locale).toContain(
+				catalog["lado.presence.completionSettings.mode"]
+					.replace("{{from}}", catalog["lado.presence.completionSettings.modeObserve"])
+					.replace("{{to}}", catalog["lado.presence.completionSettings.modeEnforce"]),
+			);
+			expect(detail, locale).toContain(catalog["lado.presence.completionSettings.enforceNote"]);
 		}
 	});
 });

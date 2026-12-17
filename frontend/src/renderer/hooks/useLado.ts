@@ -3,7 +3,8 @@
 // protection, project knowledge, the dispatch settings, and the worker watch:
 // usage, alerts and their settings, the production log watch (issue #87),
 // production database changes (issue #97), and how an automation runs in a
-// LADO mode project (issue #135) and the reports that closed its runs (#164).
+// LADO mode project (issue #135) and the reports that closed its runs (#164),
+// and the completion check's settings, stats and a task's checks (#122).
 // Rule changes
 // that can reach approved tasks go through useLadoRuleChange (lib/lado-rules.ts).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -145,6 +146,23 @@ import {
 	updateLadoStageAgents,
 	type LadoStageAgentsByStage,
 } from "../lib/lado-stage-agents";
+import {
+	acceptLadoCompletionCheck,
+	fetchLadoCompletionSettings,
+	fetchLadoCompletionStats,
+	fetchLadoTaskCompletionChecks,
+	LADO_COMPLETION_OPEN_STATES,
+	LADO_COMPLETION_REFRESH_MS,
+	ladoCompletionQueryRoot,
+	ladoCompletionSettingsQueryKey,
+	ladoCompletionStatsQueryKey,
+	ladoTaskCompletionChecksQueryKey,
+	rateLadoCompletionCheck,
+	updateLadoCompletionSettings,
+	type LadoCompletionCheck,
+	type LadoCompletionRating,
+	type LadoCompletionSettingsInput,
+} from "../lib/lado-completion";
 import { sessionScmSummaryQueryKey } from "./useSessionScmSummary";
 import { workspaceQueryKeyForHost } from "./useWorkspaceQuery";
 
@@ -1085,6 +1103,90 @@ export function useLadoAutomationRunReports(automationId: string | undefined, en
 		queryFn: () => fetchLadoAutomationRunReports(automationId ?? ""),
 		enabled: Boolean(automationId) && enabled,
 		refetchInterval: 15_000,
+		retry: false,
+	});
+}
+
+/** The completion check settings (#122). */
+export function useLadoCompletionSettings(enabled = true) {
+	return useQuery({
+		queryKey: ladoCompletionSettingsQueryKey,
+		queryFn: fetchLadoCompletionSettings,
+		enabled,
+		retry: false,
+	});
+}
+
+/**
+ * Changes the completion settings, which the desktop app confirms. Resolves
+ * to null when the developer cancelled. The settings and the stats read
+ * again either way: a mode change moves the period the stats count.
+ */
+export function useUpdateLadoCompletionSettings() {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (input: LadoCompletionSettingsInput) => updateLadoCompletionSettings(input),
+		onSettled: () => queryClient.invalidateQueries({ queryKey: ladoCompletionQueryRoot }),
+		retry: false,
+	});
+}
+
+/** The stats of the checks since the mode last changed; they read again with the settings. */
+export function useLadoCompletionStats(enabled = true) {
+	return useQuery({
+		queryKey: ladoCompletionStatsQueryKey,
+		queryFn: fetchLadoCompletionStats,
+		enabled,
+		refetchOnMount: "always",
+		retry: false,
+	});
+}
+
+/**
+ * A task's completion checks. They read again on the task's events and, while
+ * a check waits for or is in its judgement, every 15 seconds.
+ */
+export function useLadoTaskCompletionChecks(taskId: string, enabled = true) {
+	return useQuery({
+		queryKey: ladoTaskCompletionChecksQueryKey(taskId),
+		queryFn: () => fetchLadoTaskCompletionChecks(taskId),
+		enabled: enabled && Boolean(taskId),
+		refetchOnMount: "always",
+		refetchInterval: (query) =>
+			(query.state.data ?? []).some((check) => LADO_COMPLETION_OPEN_STATES.includes(check.state)) ? LADO_COMPLETION_REFRESH_MS : false,
+		retry: false,
+	});
+}
+
+/**
+ * Accepts a session's work without a passed check, which the desktop app
+ * confirms; resolves to false when the developer cancelled. The task's views
+ * and the runs' verification read again either way.
+ */
+export function useAcceptLadoCompletionCheck(taskId: string) {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (checkId: string) => acceptLadoCompletionCheck(taskId, checkId),
+		onSettled: () => {
+			void queryClient.invalidateQueries({ queryKey: ladoTaskViewQueryKey(taskId) });
+			void queryClient.invalidateQueries({ queryKey: ladoExecutionQueryRoot });
+			void queryClient.invalidateQueries({ queryKey: ladoCompletionStatsQueryKey });
+		},
+		retry: false,
+	});
+}
+
+/** Rates a verdict for the stats; the task's list shows the rating at once. */
+export function useRateLadoCompletionCheck(taskId: string) {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: ({ checkId, rating }: { checkId: string; rating: LadoCompletionRating }) => rateLadoCompletionCheck(checkId, rating),
+		onSuccess: (rated) => {
+			queryClient.setQueryData<LadoCompletionCheck[]>(ladoTaskCompletionChecksQueryKey(taskId), (checks) =>
+				checks?.map((check) => (check.id === rated.id ? rated : check)),
+			);
+			void queryClient.invalidateQueries({ queryKey: ladoCompletionStatsQueryKey });
+		},
 		retry: false,
 	});
 }

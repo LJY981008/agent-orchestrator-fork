@@ -98,9 +98,10 @@ func New(deps Deps) *Service {
 type StageView struct {
 	Stage domain.LadoStage
 	// Harness is the harness the project's stage runs: the orchestrator's,
-	// else the worker's, for plan and critic; the worker's for execution,
-	// part review, integration and resolve; the project's reviewer for the
-	// boundary review. Empty when the project names none.
+	// else the worker's, for plan, critic and the completion judge (#122);
+	// the worker's for execution, part review, integration and resolve; the
+	// project's reviewer for the boundary review. Empty when the project
+	// names none.
 	Harness domain.AgentHarness
 	// Project and Global are the two scopes' values, nil without one.
 	Project, Global *domain.LadoStageAgent
@@ -399,7 +400,9 @@ func (s *Service) project(ctx context.Context, projectID domain.ProjectID) (doma
 // plan worker (ladotask planAgent) and the execution agent (ladopolicy
 // ChooseAgent without a task's own agent) pick it. The part reviewer runs
 // the execution's harness; the boundary review is AO's review, which runs
-// the project's reviewer (domain.LadoBoundaryReviewHarness).
+// the project's reviewer (domain.LadoBoundaryReviewHarness). The completion
+// judge (#122) is a read-only session like a critic and runs the plan
+// harness.
 func stageHarnesses(cfg domain.ProjectConfig) map[domain.LadoStage]domain.AgentHarness {
 	plan := cmp.Or(cfg.Orchestrator.Harness, cfg.Worker.Harness)
 	execution := cfg.Worker.Harness
@@ -411,6 +414,7 @@ func stageHarnesses(cfg domain.ProjectConfig) map[domain.LadoStage]domain.AgentH
 		domain.LadoStageIntegration:    execution,
 		domain.LadoStageBoundaryReview: domain.LadoBoundaryReviewHarness(cfg),
 		domain.LadoStageResolve:        execution,
+		domain.LadoStageCompletion:     plan,
 	}
 }
 

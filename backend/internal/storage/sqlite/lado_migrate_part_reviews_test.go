@@ -25,8 +25,8 @@ var ladoPartReviewColumns = []string{
 // new stages and keeps its rows, creates lado_part_reviews with its keys,
 // checks and spawn request index, and adds verdict_seen_at to
 // lado_execution_reviews. Its down migration drops the new stages' rows,
-// rebuilds the five-stage table with the old rows, drops lado_part_reviews
-// and verdict_seen_at; going up again works.
+// rebuilds the six-stage table of 0034 with the old rows, drops
+// lado_part_reviews and verdict_seen_at; going up again works.
 func TestLadoMigratePartReviews(t *testing.T) {
 	ctx := context.Background()
 	version := ladoMigrationVersion(t, "lado_part_reviews")
@@ -72,14 +72,14 @@ func TestLadoMigratePartReviews(t *testing.T) {
 	if _, err := provider.DownTo(ctx, version-1); err != nil {
 		t.Fatalf("down to %d: %v", version-1, err)
 	}
-	oldStages := []string{"plan", "critic", "execution", "integration", "resolve"}
+	oldStages := []string{"plan", "critic", "execution", "integration", "resolve", "completion"}
 	for _, stage := range oldStages {
 		mustExec(t, db, `INSERT INTO lado_stage_agents (project_id, stage, harness, model, effort, updated_at)
 			VALUES ('p', ?, 'claude-code', 'opus-'||?, 'high', '2026-12-15 09:00:00+00:00')`, stage, stage)
 	}
 	if _, err := db.Exec(`INSERT INTO lado_stage_agents (project_id, stage, harness, model, updated_at)
 		VALUES ('p', 'part_review', 'claude-code', 'sonnet', CURRENT_TIMESTAMP)`); err == nil {
-		t.Fatal("the five-stage table accepted part_review")
+		t.Fatal("the six-stage table accepted part_review")
 	}
 	type stageRow struct{ project, stage, harness, model, effort, updated string }
 	stageRows := func() []stageRow {

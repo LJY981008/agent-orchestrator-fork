@@ -549,3 +549,71 @@ func TestPartReviewPromptsNameTheRepositoryFolders(t *testing.T) {
 		t.Fatal("a run without handoffs has a paragraph")
 	}
 }
+
+// With the completion check enforced (#122), a part's review starts only
+// once the check of its done report passes, over the head the check read;
+// the done report after the findings is checked again before the next round
+// starts.
+func TestAPartIsReviewedOnlyAfterItsCompletionCheckPasses(t *testing.T) {
+	pf, _ := newReviewFixture(t)
+	pf.setCompletion(t, domain.LadoCompletionEnforce, true, t0.Add(-time.Hour))
+	pf.tick(t, t0)
+	aTip := pf.doneA(t, t0.Add(time.Minute))
+	pf.tick(t, t0.Add(time.Minute))
+	a := pf.parts(t, storeEntry)["a"]
+	checks := pf.checks(t, a.SessionID)
+	if len(checks) != 1 || a.State != domain.LadoPartRunning || a.WaitingReason != domain.LadoWaitingCompletionCheck {
+		t.Fatalf("part a = %+v with checks %+v, want it held for its check", a, checks)
+	}
+	if spawns := reviewerSpawns(pf.sessions.spawned()); len(spawns) != 0 || len(pf.reviews(t, "a")) != 0 {
+		t.Fatalf("a reviewer started before the completion check passed: %+v", spawns)
+	}
+
+	pf.judge(t, checks[0], domain.LadoCompletionComplete, "")
+	pf.tick(t, t0.Add(2*time.Minute))
+	first := pf.lastReview(t, "a")
+	if a := pf.parts(t, storeEntry)["a"]; a.State != domain.LadoPartDone || a.WaitingReason != "" ||
+		!slices.Equal(first.Ranges, []domain.LadoPartReviewRange{{BaseSHA: a.StartSHA, HeadSHA: aTip}}) {
+		t.Fatalf("part a = %+v, review %+v; want it done and reviewed up to the checked %s", a, first, aTip)
+	}
+	if slices.Contains(pf.sessions.killed(), a.SessionID) {
+		t.Fatal("the part's worker was stopped while its part is reviewed")
+	}
+
+	pf.submit(t, first, domain.LadoPartReviewVerdictChangesRequested, "- [P1] svc/a.go:1 — the package has no function")
+	pf.tick(t, t0.Add(3*time.Minute))
+	fixed := commitOn(t, pf.repo, a.Branch, map[string]string{"svc/a.go": "package svc\n\nfunc A() {}\n"})
+	pf.setClock(t0.Add(4 * time.Minute))
+	pf.reportDone(t, a.SessionID, "fixed the finding")
+	pf.tick(t, t0.Add(4*time.Minute))
+	checks = pf.checks(t, a.SessionID)
+	if a := pf.parts(t, storeEntry)["a"]; len(checks) != 2 || checks[1].Heads[""] != fixed ||
+		a.State != domain.LadoPartRunning || a.WaitingReason != domain.LadoWaitingCompletionCheck || len(pf.reviews(t, "a")) != 1 {
+		t.Fatalf("part a = %+v with checks %+v, want the fix held for a check of %s", a, checks, fixed)
+	}
+
+	pf.judge(t, checks[1], domain.LadoCompletionComplete, "")
+	pf.tick(t, t0.Add(5*time.Minute))
+	second := pf.lastReview(t, "a")
+	if second.Round != 2 || !slices.Equal(second.Ranges, []domain.LadoPartReviewRange{{BaseSHA: aTip, HeadSHA: fixed}}) {
+		t.Fatalf("second review = %+v, want round 2 over %s..%s", second, aTip, fixed)
+	}
+	pf.submit(t, second, domain.LadoPartReviewVerdictApproved, "")
+	pf.tick(t, t0.Add(6*time.Minute))
+	if a := pf.parts(t, storeEntry)["a"]; a.State != domain.LadoPartMerged || a.MergeTipSHA != fixed {
+		t.Fatalf("part a = %+v, want it merged at %s", a, fixed)
+	}
+}
+
+// checkedRanges ends a range at the head the passing check read, by the
+// repository's folder, and leaves ranges without one as they are.
+func TestCheckedRangesEndAtTheCheckedHeads(t *testing.T) {
+	ranges := []domain.LadoPartReviewRange{{Repo: "back/", BaseSHA: "b1", HeadSHA: "h1"}, {Repo: "front", BaseSHA: "b2", HeadSHA: "h2"}}
+	got := checkedRanges(ranges, map[string]string{"back": "c1"})
+	if want := []domain.LadoPartReviewRange{{Repo: "back/", BaseSHA: "b1", HeadSHA: "c1"}, {Repo: "front", BaseSHA: "b2", HeadSHA: "h2"}}; !slices.Equal(got, want) {
+		t.Fatalf("checked ranges = %+v, want %+v", got, want)
+	}
+	if got := checkedRanges(ranges, nil); !slices.Equal(got, ranges) || ranges[0].HeadSHA != "h1" {
+		t.Fatalf("ranges without checked heads = %+v", got)
+	}
+}

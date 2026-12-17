@@ -45,8 +45,9 @@ const (
 	// Its hook takes only write, so it gets no other command.
 	knowledgeDesigner
 	// knowledgeReader only reads: a plan critic, whose findings judge one
-	// plan and are no lasting project fact, or a part reviewer (#106), whose
-	// findings judge one part. The daemon refuses their writes.
+	// plan and are no lasting project fact, a part reviewer (#106), whose
+	// findings judge one part, and a completion judge (#122), whose verdict
+	// judges one done report. The daemon refuses their writes.
 	knowledgeReader
 	// knowledgeGardener tidies the notes with every knowledge command, its
 	// report included (#113, plan_text_garden.go).
@@ -187,7 +188,7 @@ func (p PromptSource) KnowledgeSection(ctx context.Context, kind domain.SessionK
 		if found && domain.IsLadoGardenerClientRequestID(rec.ClientRequestID) {
 			role = knowledgeGardener
 		}
-		if found && domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {
+		if found && (domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) || domain.IsLadoJudgeClientRequestID(rec.ClientRequestID)) {
 			role = knowledgeReader
 		}
 	}

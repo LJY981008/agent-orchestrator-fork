@@ -211,6 +211,9 @@ type Deps struct {
 	Git Git
 	// PartGit writes the branches of parts runs; nil uses the system git.
 	PartGit PartGit
+	// Dirty reads what a part's worker left uncommitted for its completion
+	// check (#122); nil uses the system git.
+	Dirty DirtyReader
 	// Remote reads the tips of a PR's source and base branches on their
 	// remote for the resolve workers; nil uses the system git.
 	Remote RemoteGit
@@ -264,6 +267,11 @@ type Service struct {
 	reviewReminders map[domain.LadoPartReviewID]time.Time
 	// wake asks the loop for a pass now, as after a part reviewer's verdict.
 	wake chan struct{}
+	// staleNudged are the passing completion checks of parts whose branch
+	// moved past the judged tip and whose worker LADO already asked to
+	// report done again (#122, completion.go). It starts again empty when
+	// the daemon does, which asks once more.
+	staleNudged map[domain.LadoCompletionCheckID]bool
 }
 
 // New returns a Service.

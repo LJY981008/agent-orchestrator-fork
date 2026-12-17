@@ -2,9 +2,9 @@
 -- domain.LadoPartReview, docs/LJY-PRD/TDD.md section 5.4).
 --
 -- lado_stage_agents takes the two new stages part_review and
--- boundary_review. SQLite cannot change a CHECK constraint, so the table is
--- built again with the same columns, in the same order, and the same rows,
--- as 0029 did for lado_execution_reviews. It has no index but its primary
+-- boundary_review beside the six of 0034. SQLite cannot change a CHECK
+-- constraint, so the table is built again with the same columns, in the same
+-- order, and the same rows, as 0029 did for lado_execution_reviews. It has no index but its primary
 -- key, no trigger and no table that refers to it.
 --
 -- lado_part_reviews keeps one row per reviewer attempt of one round of one
@@ -24,7 +24,7 @@
 -- +goose Up
 CREATE TABLE lado_stage_agents_new (
     project_id TEXT NOT NULL,
-    stage      TEXT NOT NULL CHECK (stage IN ('plan', 'critic', 'execution', 'part_review', 'integration', 'boundary_review', 'resolve')),
+    stage      TEXT NOT NULL CHECK (stage IN ('plan', 'critic', 'execution', 'part_review', 'integration', 'boundary_review', 'resolve', 'completion')),
     harness    TEXT NOT NULL CHECK (harness <> ''),
     model      TEXT NOT NULL CHECK (model <> ''),
     effort     TEXT NOT NULL DEFAULT '',
@@ -76,11 +76,12 @@ ALTER TABLE lado_execution_reviews DROP COLUMN verdict_seen_at;
 DROP INDEX lado_part_reviews_by_spawn_request;
 DROP TABLE lado_part_reviews;
 
--- The old table knows five stages: the rows of the two new ones go first.
+-- The old table knows the six stages of 0034: the rows of the two new ones
+-- go first.
 DELETE FROM lado_stage_agents WHERE stage IN ('part_review', 'boundary_review');
 CREATE TABLE lado_stage_agents_old (
     project_id TEXT NOT NULL,
-    stage      TEXT NOT NULL CHECK (stage IN ('plan', 'critic', 'execution', 'integration', 'resolve')),
+    stage      TEXT NOT NULL CHECK (stage IN ('plan', 'critic', 'execution', 'integration', 'resolve', 'completion')),
     harness    TEXT NOT NULL CHECK (harness <> ''),
     model      TEXT NOT NULL CHECK (model <> ''),
     effort     TEXT NOT NULL DEFAULT '',

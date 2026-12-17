@@ -12,6 +12,7 @@ const sourceKeys = {
 	global: "lado.stageAgents.source.global",
 	plan_stage: "lado.stageAgents.source.planStage",
 	execution_stage: "lado.stageAgents.source.executionStage",
+	critic_stage: "lado.stageAgents.source.criticStage",
 	task: "lado.stageAgents.source.task",
 	orchestrator: "lado.stageAgents.source.orchestrator",
 	worker: "lado.stageAgents.source.worker",

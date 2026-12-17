@@ -75,6 +75,10 @@ const (
 	recheckGardenerNoWork = "Do not implement anything, change the repository, open pull requests or report to an orchestrator."
 	recheckReviewerRole   = "You are LADO's read-only part reviewer for review %s: you review only the ranges your first message gives and fix nothing."
 	recheckReviewerSubmit = "The only thing you send is one `ao lado part-review submit --request %s --verdict <approved|changes_requested>` in the exact form your instructions show."
+	recheckJudgeRole      = "You are LADO's completion judge for check %s: you only judge whether the recorded head meets the check's conditions."
+	recheckJudgeNoWork    = "Do not implement or fix anything, change the repository, open pull requests, run `ao report` or write knowledge notes."
+	recheckJudgeEvidence  = "Read the work only through `git diff <base> <head>` and `git show <head>:<path>`, never your own folder; judge W1 from the uncommitted paths LADO recorded."
+	recheckJudgeSubmit    = "The only thing you send is `ao lado completion submit --check %s` in the exact form your instructions show."
 )
 
 // RunPlanStore is what RunPlans reads: the run's revision as PlanDirResolver
@@ -399,6 +403,16 @@ func gardenerRecheck(project domain.ProjectID, run string) []recheckItem {
 	}
 }
 
+// judgeRecheck is the body of a completion judge's block (#122).
+func judgeRecheck(check domain.LadoCompletionCheckID) []recheckItem {
+	return []recheckItem{
+		{line: fmt.Sprintf(recheckJudgeRole, check)},
+		{line: recheckJudgeNoWork},
+		{line: recheckJudgeEvidence},
+		{line: fmt.Sprintf(recheckJudgeSubmit, check)},
+	}
+}
+
 // recheckBody is the role body of a session's block, nil for a session that
 // gets the language line only. orchestrator is the session's
 // OrchestratorSection, which is "" outside LADO mode.
@@ -421,6 +435,9 @@ func (p PromptSource) recheckBody(ctx context.Context, kind domain.SessionKind, 
 	}
 	if id, ok := domain.ParseLadoPartReviewerClientRequestID(rec.ClientRequestID); ok {
 		return partReviewerRecheck(id), nil
+	}
+	if check, _, ok := domain.ParseLadoJudgeClientRequestID(rec.ClientRequestID); ok {
+		return judgeRecheck(check), nil
 	}
 	rp, found, err := p.Plans.RunPlan(ctx, rec)
 	if err != nil || !found {

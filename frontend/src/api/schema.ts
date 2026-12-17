@@ -3078,6 +3078,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/completion-checks/{checkId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept the work of a session whose escalated or incomplete enforce completion check did not pass, with a human-presence proof from the AO desktop app (action completion.accept, subject the check id); the gate lets the session through from then on. 403 LADO_PRESENCE_REQUIRED, 409 LADO_COMPLETION_ACCEPT_REFUSED */
+        post: operations["acceptLadoCompletionCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/completion-checks/{checkId}/rating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rate a judged completion verdict agree or disagree for the observation stats; a request from an agent session is refused (403 LADO_COMPLETION_RATING_REFUSED) */
+        post: operations["rateLadoCompletionCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/completion-checks/{checkId}/verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit a completion judge's verdict; only the check's own judge session may, while the check is judging (409 LADO_COMPLETION_SUBMIT_REFUSED). LADO reads it against the check's conditions (400 LADO_COMPLETION_VERDICT_INVALID), records it, stops the judge's session and, for an enforced run, sends the worker what is missing or escalates to a human */
+        post: operations["submitLadoCompletionVerdict"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/completion-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the completion check settings: the mode (off, observe or enforce; observe by default), whether parts are judged, the verdicts a session gets before LADO stops for a human, when the mode last changed and whether the observation period is over */
+        get: operations["getLadoCompletionSettings"];
+        /** Replace the completion check settings with a human-presence proof from the AO desktop app (action completion.settings, subject mode=<mode>;parts=<true|false>;maxChecks=<n>); the same settings change nothing and need none. modeSince moves to now when the mode changes, so only runs that start afterwards are enforced. 400 LADO_COMPLETION_SETTINGS_INVALID, 403 LADO_PRESENCE_REQUIRED */
+        put: operations["updateLadoCompletionSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/completion-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the observation stats of the completion checks started since then (the settings' modeSince by default): how many were judged and how, how the developer rated them, how long the judges took and what their sessions cost */
+        get: operations["getLadoCompletionStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/connections": {
         parameters: {
             query?: never;
@@ -4537,6 +4623,23 @@ export interface paths {
         put?: never;
         /** Cancel a task; the issue is never closed or edited */
         post: operations["cancelLadoTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/tasks/{taskId}/completion-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a task's completion checks in the order they started: the done report each judged, its mode, the heads and uncommitted paths LADO recorded, the conditions, the verdict, the judge and the developer's rating */
+        get: operations["listLadoTaskCompletionChecks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12951,7 +13054,7 @@ export interface components {
             id: number;
             issueRef: string;
             /** @enum {string} */
-            kind: "task_cost" | "session_cost" | "session_compactions" | "limited" | "limit_resumed" | "stall_nudged" | "stalled" | "agent_unavailable" | "conflict_unresolved";
+            kind: "task_cost" | "session_cost" | "session_compactions" | "limited" | "limit_resumed" | "stall_nudged" | "stalled" | "agent_unavailable" | "conflict_unresolved" | "completion_escalated";
             /** @description 1 past a cost threshold, 2 past twice it; the resume's number for limit_resumed, the stop's for limited and the stall's for stalled; otherwise 1. */
             level: number;
             /** @description The alert's one line, as the orchestrator gets it. */
@@ -13421,6 +13524,150 @@ export interface components {
              */
             source: "project_settings" | "project_local_settings" | "user_settings" | "user_config" | "lado_settings" | "project_env" | "launch_env" | "daemon_env";
         };
+        LadoCompletionCheckListResponse: {
+            checks: components["schemas"]["LadoCompletionCheckResponse"][];
+        };
+        LadoCompletionCheckResponse: {
+            attempts: number;
+            conditions: components["schemas"]["LadoCompletionConditionResponse"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The uncommitted and untracked paths the worker's folder had, at most 200. */
+            dirty: string[];
+            /**
+             * @description Why an escalated check stopped: the same conditions missing three times in a row, the settings' maxChecks verdicts, or the judges failing twice.
+             * @enum {string}
+             */
+            escalation?: "same_reason" | "max_checks" | "judge_failed";
+            /** @description The worker session whose done report the check judges. */
+            executionSessionId: string;
+            /** @description The commit each of the worker's repositories was at, by repository folder. */
+            heads: components["schemas"]["LadoCompletionHeadResponse"][];
+            id: string;
+            judgeEffort?: string;
+            judgeModel?: string;
+            /**
+             * Format: int64
+             * @description From the first judge's start to the verdict.
+             */
+            judgeMs?: number;
+            /** @description The newest judge session. */
+            judgeSessionId?: string;
+            /** @description Every judge attempt's session, in order. */
+            judgeSessions: string[];
+            /**
+             * Format: date-time
+             * @description When the verdict or the failure was recorded.
+             */
+            judgedAt?: null | string;
+            /** @description The conditions the verdict found not met. */
+            missing: components["schemas"]["LadoCompletionMissingResponse"][];
+            /**
+             * @description Fixed when the check started: enforce only for a run that started under enforce and is not a multi-repository run.
+             * @enum {string}
+             */
+            mode: "observe" | "enforce";
+            partId?: string;
+            /**
+             * @description The developer's rating of the verdict; omitted when not rated.
+             * @enum {string}
+             */
+            rating?: "agree" | "disagree";
+            reportId: string;
+            /** Format: date-time */
+            reportedAt: string;
+            /**
+             * @description The verdict; omitted until judged.
+             * @enum {string}
+             */
+            result?: "complete" | "incomplete";
+            /** @enum {string} */
+            role: "single" | "part" | "integration";
+            /**
+             * Format: date-time
+             * @description When the first judge started.
+             */
+            startedAt?: null | string;
+            /**
+             * @description waiting for a judge; judging while one runs; complete or incomplete by the verdict; judge_failed when the judges of an observe check failed; escalated when an enforce check stopped for a human; accepted when the developer accepted the session's work.
+             * @enum {string}
+             */
+            state: "waiting" | "judging" | "complete" | "incomplete" | "judge_failed" | "escalated" | "accepted";
+            summary?: string;
+            taskId: string;
+        };
+        LadoCompletionConditionResponse: {
+            /** @description W1 (every change committed), S<n> (plan step), A<n> (acceptance criterion) or T<n> (test command). */
+            id: string;
+            /** @enum {string} */
+            kind: "commit" | "step" | "acceptance" | "test";
+            text: string;
+        };
+        LadoCompletionHeadResponse: {
+            /** @description The repository's folder under the workspace project; empty for a single repository. */
+            repo: string;
+            sha: string;
+        };
+        LadoCompletionMissingResponse: {
+            id: string;
+            reason: string;
+        };
+        LadoCompletionSettingsResponse: {
+            /** @description How many enforce verdicts a session gets after its last escalation before LADO stops and asks a human. */
+            maxChecks: number;
+            /**
+             * @description off judges nothing; observe (the default) judges each done report and only records the verdict; enforce also sends what is missing back to the worker and holds the session's merge and integration approval until a check passes.
+             * @enum {string}
+             */
+            mode: "off" | "observe" | "enforce";
+            /**
+             * Format: date-time
+             * @description When the mode last changed. A run is enforced only when it started at or after it, and the observation period counts from it.
+             */
+            modeSince: string;
+            /** @description The observe mode has run its observation period: time to look at the stats and decide whether to enforce. LADO never changes the mode itself. */
+            observationDue: boolean;
+            /**
+             * Format: date-time
+             * @description In observe mode, when the observation period ends (modeSince plus 14 days); omitted otherwise.
+             */
+            observationEndsAt?: null | string;
+            /** @description Judge the done report of each part of a parts run too. Off by default: only single and integration runs are judged. */
+            parts: boolean;
+        };
+        LadoCompletionStateCountResponse: {
+            count: number;
+            /** @enum {string} */
+            state: "waiting" | "judging" | "complete" | "incomplete" | "judge_failed" | "escalated" | "accepted";
+        };
+        LadoCompletionStatsResponse: {
+            agree: number;
+            /** @description Every state, in a fixed order. */
+            byState: components["schemas"]["LadoCompletionStateCountResponse"][];
+            checks: number;
+            complete: number;
+            /** Format: int64 */
+            costAverageNanos: number;
+            /**
+             * Format: int64
+             * @description The judge sessions' estimated cost together, over the checks with a known cost.
+             */
+            costNanos: number;
+            disagree: number;
+            incomplete: number;
+            /** @description Incomplete verdicts the developer agreed with: what the checks really caught. */
+            incompleteAgree: number;
+            incompleteDisagree: number;
+            incompleteUnrated: number;
+            /** Format: int64 */
+            judgeMaxMs: number;
+            /** Format: int64 */
+            judgeMedianMs: number;
+            judged: number;
+            pricedChecks: number;
+            /** Format: date-time */
+            since: string;
+        };
         LadoConnectionCheckResponse: {
             /** @description Host the token belongs to. */
             host: string;
@@ -13824,7 +14071,7 @@ export interface components {
              * @description Why the run is in its state, as the task's stateReason says it; reported_pr_untracked while the worker reported a pull request its session does not track.
              * @enum {string}
              */
-            stateReason?: "timed_out" | "ended_without_pr" | "reported_pr_untracked" | "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved" | "pr_missing" | "checks_with_review";
+            stateReason?: "timed_out" | "ended_without_pr" | "reported_pr_untracked" | "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "completion_pending" | "completion_incomplete" | "completion_stale" | "completion_escalated" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved" | "pr_missing" | "checks_with_review";
             task: components["schemas"]["LadoExecutionTaskResponse"];
             /**
              * Format: date-time
@@ -13924,7 +14171,7 @@ export interface components {
              * @description Why the PR is in its state, as the task's stateReason says it.
              * @enum {string}
              */
-            stateReason?: "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved";
+            stateReason?: "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "completion_pending" | "completion_incomplete" | "completion_stale" | "completion_escalated" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved";
             /** @description The branch the PR merges into. */
             targetBranch?: string;
             title?: string;
@@ -14754,7 +15001,7 @@ export interface components {
              * @enum {string}
              */
             globalWarning?: "harness_mismatch" | "model_unavailable";
-            /** @description The harness the project's stage runs: the orchestrator's, else the worker's, for plan and critic; the worker's for execution, integration and resolve. Empty when the project names none. */
+            /** @description The harness the project's stage runs: the orchestrator's, else the worker's, for plan, critic and completion; the worker's for execution, integration and resolve. Empty when the project names none. */
             harness: string;
             /** @description The project's value; omitted without one. */
             project?: components["schemas"]["LadoStageAgentResponse"];
@@ -14766,11 +15013,11 @@ export interface components {
              */
             projectReason?: "harness_mismatch";
             /** @enum {string} */
-            stage: "plan" | "critic" | "execution" | "integration" | "resolve";
+            stage: "plan" | "critic" | "execution" | "integration" | "resolve" | "completion";
         };
         LadoProjectStageAgentsResponse: {
             projectId: string;
-            /** @description Every stage in order: plan, critic, execution, integration, resolve. */
+            /** @description Every stage in order: plan, critic, execution, integration, resolve, completion. */
             stages: components["schemas"]["LadoProjectStageAgentResponse"][];
         };
         LadoProjectUsageResponse: {
@@ -15474,10 +15721,10 @@ export interface components {
             /** @description The queue entry of the execution the session ran; omitted for a plan session. Sessions of one execution, retries included, share it. */
             queueEntryId?: string;
             /**
-             * @description The role the task's timings show for the session.
+             * @description The role the task's timings show for the session; judge for a completion judge, which the timings do not show.
              * @enum {string}
              */
-            role: "designer" | "critic" | "worker" | "part" | "merge" | "integration";
+            role: "designer" | "critic" | "worker" | "part" | "merge" | "integration" | "judge";
             sessionId: string;
             totals: components["schemas"]["LadoUsageTotalsResponse"];
             /** @description AO no longer has the session; its usage was deleted with it and counts as nothing. */
@@ -16215,6 +16462,8 @@ export interface components {
             model: string;
         };
         LadoStageAgentsByStage: {
+            /** @description The completion judge, which checks a run's done report against its plan (#122); it runs the plan harness and inherits the critic. */
+            completion?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The plan review worker. */
             critic?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The execution worker: a single execution, a part or a part merge. */
@@ -16238,10 +16487,10 @@ export interface components {
             /** @description The model LADO passes; empty passes none, so AO picks. */
             model: string;
             /**
-             * @description project or global: that scope's setting; plan_stage or execution_stage: inherited from that stage's final value; task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model.
+             * @description project or global: that scope's setting; plan_stage, execution_stage or critic_stage: inherited from that stage's final value (critic_stage for the completion judge); task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model.
              * @enum {string}
              */
-            source: "project" | "global" | "plan_stage" | "execution_stage" | "task" | "orchestrator" | "worker";
+            source: "project" | "global" | "plan_stage" | "execution_stage" | "task" | "orchestrator" | "worker" | "critic_stage";
         };
         LadoTaskExecutionResponse: {
             /**
@@ -16340,10 +16589,10 @@ export interface components {
             /** @description The parts it waits for (part_dependency) or the running part whose paths overlap (part_overlap). */
             waitingDetail?: string;
             /**
-             * @description Why a waiting part, or a conflict waiting for its merge worker, has not started; retry after a worker that did not start, until its next start; account_limited while the account a new worker would run on is at its usage limit (waitingDetail is the reset time), agent_unavailable while its agent cannot start (waitingDetail is the agent).
+             * @description Why a waiting part, or a conflict waiting for its merge worker, has not started; retry after a worker that did not start, until its next start; account_limited while the account a new worker would run on is at its usage limit (waitingDetail is the reset time), agent_unavailable while its agent cannot start (waitingDetail is the agent); completion_check while a done part's enforce completion check has not passed, so LADO keeps its worker and merges it once the check passes; completion_escalated while its enforce checks stopped for a human to accept the work or lower the mode.
              * @enum {string}
              */
-            waitingReason?: "part_dependency" | "part_overlap" | "slot_workers" | "memory_tight" | "disk_low" | "retry" | "account_limited" | "agent_unavailable";
+            waitingReason?: "part_dependency" | "part_overlap" | "slot_workers" | "memory_tight" | "disk_low" | "retry" | "account_limited" | "agent_unavailable" | "completion_check" | "completion_escalated";
         };
         LadoTaskPartsResponse: {
             /** @description The approved base commit the integration branch started from. */
@@ -16442,7 +16691,7 @@ export interface components {
              * @description Why the task needs review, is blocked or failed, or what its queued plan waits for; reported_pr_untracked for running while the worker reported a pull request its session does not track, and for validating while LADO still tries to track one before an approval; for validating, pr_missing while a repository the task is expected to open a pull request in has none yet (a workspace task across repositories), conflict_unresolved when LADO's resolve workers could not resolve the open PR, resolving while one takes the base into it, merge_conflict while the PR conflicts with its base and base_overlap when the base moved under the head with a change to the same paths, all four before an approval; else verifying while LADO has not verified the head yet, checks_with_review while its checks wait and LADO's AO review of it runs alongside (#107), else the code of the verification item that fails or waits; status_not_posted for integrating while LADO could not post the lado/integration status; merged_without_approval for completed when the merged head had no integration approval. For a queued task, predecessors while the tasks its approval waits for have not merged (issue #141); predecessor_failed and wait_cycle for review_required when one of them ended without merging or the waits loop. For the app to translate.
              * @enum {string}
              */
-            stateReason?: "rules_changed" | "issue_edited" | "plan_superseded" | "approved_before_queue" | "blocking_snapshot" | "base_ref_mismatch" | "agent_unsupported" | "attempts_exhausted" | "timed_out" | "ended_without_pr" | "reported_pr_untracked" | "slot_global" | "slot_project" | "slot_workers" | "memory_tight" | "disk_low" | "paths_overlap" | "issue_unreadable" | "retry" | "lado_mode_off" | "run_live" | "account_limited" | "agent_unavailable" | "predecessors" | "predecessor_failed" | "wait_cycle" | "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved" | "pr_missing" | "checks_with_review";
+            stateReason?: "rules_changed" | "issue_edited" | "plan_superseded" | "approved_before_queue" | "blocking_snapshot" | "base_ref_mismatch" | "agent_unsupported" | "attempts_exhausted" | "timed_out" | "ended_without_pr" | "reported_pr_untracked" | "slot_global" | "slot_project" | "slot_workers" | "memory_tight" | "disk_low" | "paths_overlap" | "issue_unreadable" | "retry" | "lado_mode_off" | "run_live" | "account_limited" | "agent_unavailable" | "predecessors" | "predecessor_failed" | "wait_cycle" | "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "completion_pending" | "completion_incomplete" | "completion_stale" | "completion_escalated" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved" | "pr_missing" | "checks_with_review";
         };
         LadoTaskTimelineResponse: {
             approvals: number;
@@ -16471,7 +16720,7 @@ export interface components {
             title: string;
         };
         LadoTaskUsageResponse: {
-            /** @description The plan sessions, the earlier plan worker attempts, then the executions. */
+            /** @description The plan sessions, the earlier plan worker attempts, the executions, then the completion judges. */
             sessions: components["schemas"]["LadoSessionUsageResponse"][];
             task: components["schemas"]["LadoTaskUsageSummaryResponse"];
         };
@@ -16693,7 +16942,7 @@ export interface components {
              * @description The code of the first item that fails, else of the first that waits; omitted otherwise.
              * @enum {string}
              */
-            reason?: "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "base_overlap" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing";
+            reason?: "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "base_overlap" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "completion_pending" | "completion_incomplete" | "completion_stale" | "completion_escalated";
             /** @description The record's hash, which an integration approval signs as verificationSha256. */
             sha256: string;
             /** @description How many review threads of the PR are unresolved now and keep it from being ready to merge. Only the execution view fills it; it is outside the record and its hash, and omitted when there are none. */
@@ -16760,6 +17009,8 @@ export interface components {
             alreadyOnBase?: boolean;
             /** @description base_branch and protection: the base branch. */
             branch?: string;
+            /** @description completion: the completion check that decided the item. */
+            checkId?: string;
             /** @description required_checks: every check recorded for the head, lado/integration left out. */
             checks?: components["schemas"]["LadoVerifyCheckResponse"][];
             /** @description commit_messages: the commits after the merge-base. */
@@ -16782,6 +17033,11 @@ export interface components {
             error?: string;
             /** @description protection: the class of a failed read of the rules, which the record's hash covers: http_<status>, rate_limited, transport or other. */
             errorClass?: string;
+            /**
+             * @description completion: why an escalated check stopped.
+             * @enum {string}
+             */
+            escalation?: "same_reason" | "max_checks" | "judge_failed";
             /** @description evidence: the head the file says it describes. */
             fileHead?: string;
             fileSha256?: string;
@@ -16791,7 +17047,7 @@ export interface components {
             files?: components["schemas"]["LadoDBChangeFileRefBody"][];
             /** @description review: the reviewer harness. */
             harness?: string;
-            /** @description protection: what the base branch's rules lack. GitHub: pull_request, required_status_checks:lado/integration (or required_status_checks:lado/integration:any_source when the rules take the check from one app only, which LADO's status cannot satisfy), non_fast_forward, deletion. GitLab: protected_branch, push_access (someone may push), force_push, pipeline_must_succeed (Pipelines must succeed is off), skipped_pipeline (skipped pipelines count as successful), integration_status (LADO cannot post its status: the token is below Developer, lacks the api scope, or LADO's last post failed). */
+            /** @description completion: the condition ids the newest verdict found missing, sorted. protection: what the base branch's rules lack. GitHub: pull_request, required_status_checks:lado/integration (or required_status_checks:lado/integration:any_source when the rules take the check from one app only, which LADO's status cannot satisfy), non_fast_forward, deletion. GitLab: protected_branch, push_access (someone may push), force_push, pipeline_must_succeed (Pipelines must succeed is off), skipped_pipeline (skipped pipelines count as successful), integration_status (LADO cannot post its status: the token is below Developer, lacks the api scope, or LADO's last post failed). */
             missing?: string[];
             /** @description db_changes: for db_change_applied_modified, the applied files the head changes or deletes; LADO never runs them again. */
             modified?: components["schemas"]["LadoDBChangeModifiedResponse"][];
@@ -16847,16 +17103,16 @@ export interface components {
         };
         LadoVerifyItemResponse: {
             /**
-             * @description Omitted for a plain pass. not_required: the item does not apply to the execution; verifying: LADO could not compute the item yet; worktree_dirty: the worktree is at the head but has uncommitted changes or untracked files before the head's first check command, so the commands wait (details.dirty lists them); worktree_changed: the worktree changed since LADO's last check command on the head; head_unavailable: the head is not in the local repository and LADO could not fetch it; base_deleted: the local base branch that existed at dispatch is gone; base_advanced: the remote base branch moved past the head's merge base without touching its files; base_overlap: it moved with a change to files the head changed or the plan names, so the head must take in the base; pr_repo_not_in_workspace: the PR is open in a repository that is none of the workspace's child repositories, so LADO cannot verify it; base_not_default: the PR's repository is not the issue's and the PR's target or the dispatch's base branch is not that repository's default branch; no_db_changes: the head adds or changes no SQL file the database change settings name; db_change_secrets_missing: a secret the settings name has no stored value, so no SQL could run; db_change_applied_modified: the head changes or deletes a SQL file LADO applied, which LADO never runs again (details.modified lists them); db_change_unplanned: the head has SQL files and the plan's change_kinds lacks db_schema.
+             * @description Omitted for a plain pass. not_required: the item does not apply to the execution; verifying: LADO could not compute the item yet; worktree_dirty: the worktree is at the head but has uncommitted changes or untracked files before the head's first check command, so the commands wait (details.dirty lists them); worktree_changed: the worktree changed since LADO's last check command on the head; head_unavailable: the head is not in the local repository and LADO could not fetch it; base_deleted: the local base branch that existed at dispatch is gone; base_advanced: the remote base branch moved past the head's merge base without touching its files; base_overlap: it moved with a change to files the head changed or the plan names, so the head must take in the base; pr_repo_not_in_workspace: the PR is open in a repository that is none of the workspace's child repositories, so LADO cannot verify it; base_not_default: the PR's repository is not the issue's and the PR's target or the dispatch's base branch is not that repository's default branch; no_db_changes: the head adds or changes no SQL file the database change settings name; db_change_secrets_missing: a secret the settings name has no stored value, so no SQL could run; db_change_applied_modified: the head changes or deletes a SQL file LADO applied, which LADO never runs again (details.modified lists them); db_change_unplanned: the head has SQL files and the plan's change_kinds lacks db_schema; completion_pending: the worker has not reported done since the newest completion check, or the check waits for or is in its judgement; completion_incomplete: the judge found plan conditions missing; completion_stale: the check passed, but its head is not an ancestor of the PR head; completion_escalated: the checks stopped for a human (details.checkId, details.escalation); completion_released: the run is no longer enforced (the mode was lowered, or enforce restarted after it began), so a gate that did not pass lets it through.
              * @enum {string}
              */
-            code?: "not_required" | "verifying" | "checks_pending" | "checks_failed" | "none_reported" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "commands_failed" | "command_timed_out" | "worktree_missing" | "no_tests" | "none_configured" | "head_unavailable" | "commit_messages_failed" | "commit_messages_unclear" | "protected_path" | "outside_plan" | "base_moved" | "base_deleted" | "reflog_off" | "already_on_base" | "no_local_branch" | "base_advanced" | "base_overlap" | "pr_repo_not_in_workspace" | "base_not_default" | "unprotected" | "protection_unknown" | "unprotected_gitlab" | "review_pending" | "changes_requested" | "review_inconclusive" | "no_db_changes" | "db_change_secrets_missing" | "db_change_applied_modified" | "db_change_unplanned";
+            code?: "not_required" | "verifying" | "checks_pending" | "checks_failed" | "none_reported" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "commands_failed" | "command_timed_out" | "worktree_missing" | "no_tests" | "none_configured" | "head_unavailable" | "commit_messages_failed" | "commit_messages_unclear" | "protected_path" | "outside_plan" | "base_moved" | "base_deleted" | "reflog_off" | "already_on_base" | "no_local_branch" | "base_advanced" | "base_overlap" | "pr_repo_not_in_workspace" | "base_not_default" | "unprotected" | "protection_unknown" | "unprotected_gitlab" | "review_pending" | "changes_requested" | "review_inconclusive" | "no_db_changes" | "db_change_secrets_missing" | "db_change_applied_modified" | "db_change_unplanned" | "completion_pending" | "completion_incomplete" | "completion_stale" | "completion_escalated" | "completion_released";
             details: components["schemas"]["LadoVerifyItemDetailsResponse"];
             /**
-             * @description db_changes is optional: only a head in a repository whose production database change settings are on has it, after evidence.
+             * @description db_changes is optional: only a head in a repository whose production database change settings are on has it, after evidence. completion is optional: only a single or integration run whose session has an enforce completion check has it, last.
              * @enum {string}
              */
-            kind: "required_checks" | "commands" | "commit_messages" | "paths" | "base_branch" | "protection" | "review" | "evidence" | "db_changes";
+            kind: "required_checks" | "commands" | "commit_messages" | "paths" | "base_branch" | "protection" | "review" | "evidence" | "db_changes" | "completion";
             /**
              * @description info never decides; evidence is always info.
              * @enum {string}
@@ -17718,6 +17974,10 @@ export interface components {
             key?: string;
             /** @description https URL, or http to this computer, that receives one POST per new notification. */
             url: string;
+        };
+        RateLadoCompletionCheckRequest: {
+            /** @enum {string} */
+            rating: "agree" | "disagree";
         };
         RecordAgentSignInResponse: {
             releasedKey?: string;
@@ -19235,6 +19495,12 @@ export interface components {
         SubmitAgentUILoginCodeRequest: {
             code: string;
         };
+        SubmitLadoCompletionVerdictRequest: {
+            /** @description The verdict JSON as the judge piped it in: {"result":"complete|incomplete","summary":...,"missing":[{"id":...,"reason":...}]}. */
+            content: string;
+            /** @description The judge session that submits; it must be the check's judge. */
+            sessionId: string;
+        };
         SubmitLadoCritiqueRequest: {
             findings: components["schemas"]["LadoPlanFindingInput"][];
             /** @description The submitting session; it must be the request's running critic. */
@@ -19501,6 +19767,12 @@ export interface components {
         UpdateLadoClaudeChromeRequest: {
             chatSessions: boolean;
             ladoWorkers: boolean;
+        };
+        UpdateLadoCompletionSettingsRequest: {
+            maxChecks: null | number;
+            /** @enum {null|string} */
+            mode: "off" | "observe" | "enforce" | null;
+            parts: null | boolean;
         };
         UpdateLadoDBChangeSettingsRequest: {
             /** @description The repository's sha256 from the settings the change started from; empty for a repository that never saved any. Other settings refuse the change with LADO_DB_CHANGE_SETTINGS_CHANGED. */
@@ -31692,6 +31964,390 @@ export interface operations {
             };
         };
     };
+    acceptLadoCompletionCheck: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the AO desktop app over the method, path and body. */
+                "X-LADO-Presence"?: string;
+            };
+            path: {
+                /** @description The completion check id. */
+                checkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoCompletionCheckResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    rateLadoCompletionCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The completion check id. */
+                checkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RateLadoCompletionCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoCompletionCheckResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    submitLadoCompletionVerdict: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The completion check id. */
+                checkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitLadoCompletionVerdictRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoCompletionCheckResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoCompletionSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoCompletionSettingsResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    updateLadoCompletionSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the AO desktop app over the method, path and body. */
+                "X-LADO-Presence"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLadoCompletionSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoCompletionSettingsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoCompletionStats: {
+        parameters: {
+            query?: {
+                /** @description RFC 3339 start of the period; the settings' modeSince when omitted. */
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoCompletionStatsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     createLadoConnection: {
         parameters: {
             query?: never;
@@ -38230,6 +38886,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LadoTaskResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    listLadoTaskCompletionChecks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description LADO task id. */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoCompletionCheckListResponse"];
                 };
             };
             /** @description Not Found */

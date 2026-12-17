@@ -18,6 +18,9 @@
 // release it, for a developer who switched accounts (issue #92).
 // When the issue changed since the plan, the Plan tab shows what changed and
 // the approval ignores those changes for this revision (issue #134).
+// The Completion tab lists the completion checks of the task's done reports:
+// what the judge found missing, and the developer's rating and acceptance
+// (issue #122).
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { Fragment, useEffect, useId, useState } from "react";
@@ -54,6 +57,7 @@ import {
 } from "../ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
+import { LadoCompletionChecks } from "./LadoCompletionChecks";
 import {
 	ladoMergeable,
 	ladoMissingPRRepos,
@@ -92,7 +96,7 @@ function issueChangedAgain(error: unknown): boolean {
 }
 
 /** The task view's tabs. */
-export type LadoTaskTab = "plan" | "rules" | "relays" | "timings" | "usage";
+export type LadoTaskTab = "plan" | "rules" | "relays" | "timings" | "usage" | "completion";
 
 export function LadoTaskDialog({
 	projectId,
@@ -315,6 +319,9 @@ function TaskViewBody({
 								<TabsTrigger value="usage">
 									<span className="text-xs font-medium">{t("lado.usage.title")}</span>
 								</TabsTrigger>
+								<TabsTrigger value="completion">
+									<span className="text-xs font-medium">{t("lado.completion.tab")}</span>
+								</TabsTrigger>
 							</TabsList>
 							{tab !== "plan" ? null : revisions.length > 1 ? (
 								<Select value={selected ?? undefined} onValueChange={setSelected}>
@@ -401,6 +408,9 @@ function TaskViewBody({
 						</TabsContent>
 						<TabsContent value="usage" className="flex-none">
 							<LadoTaskUsage projectId={projectId} taskId={taskId} />
+						</TabsContent>
+						<TabsContent value="completion" className="flex-none">
+							<LadoCompletionChecks taskId={taskId} />
 						</TabsContent>
 					</section>
 				</Tabs>

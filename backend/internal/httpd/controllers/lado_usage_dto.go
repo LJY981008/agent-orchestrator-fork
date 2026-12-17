@@ -20,7 +20,7 @@ type LadoUsageTotalsResponse struct {
 // LadoSessionUsageResponse is what one session of a task used.
 type LadoSessionUsageResponse struct {
 	SessionID     string                  `json:"sessionId"`
-	Role          string                  `json:"role" enum:"designer,critic,worker,part,merge,integration" description:"The role the task's timings show for the session."`
+	Role          string                  `json:"role" enum:"designer,critic,worker,part,merge,integration,judge" description:"The role the task's timings show for the session; judge for a completion judge, which the timings do not show."`
 	PartID        string                  `json:"partId,omitempty" description:"The part of a part or merge worker."`
 	QueueEntryID  string                  `json:"queueEntryId,omitempty" description:"The queue entry of the execution the session ran; omitted for a plan session. Sessions of one execution, retries included, share it."`
 	Attempt       int                     `json:"attempt" description:"The session's attempt from 1; 0 when it cannot be read, as for a deleted session."`
@@ -54,7 +54,7 @@ type LadoTaskUsageSummaryResponse struct {
 // one.
 type LadoTaskUsageResponse struct {
 	Task     LadoTaskUsageSummaryResponse `json:"task"`
-	Sessions []LadoSessionUsageResponse   `json:"sessions" description:"The plan sessions, the earlier plan worker attempts, then the executions."`
+	Sessions []LadoSessionUsageResponse   `json:"sessions" description:"The plan sessions, the earlier plan worker attempts, the executions, then the completion judges."`
 }
 
 // LadoProjectUsageResponse is the totals of a project's tasks that are not

@@ -213,6 +213,24 @@ describe("LadoPartsProgress", () => {
 		expect(navigate).toHaveBeenCalledWith({ to: "/projects/$projectId/sessions/$sessionId", params: { projectId: "demo", sessionId: "demo-11" } });
 	});
 
+	it("says when a done part waits for its completion check or for the developer (issue #122)", async () => {
+		const waiting = (id: string, waitingReason: lado.LadoTaskParts["parts"][number]["waitingReason"]) => ({
+			...partsRun.parts[0]!,
+			id,
+			state: "running" as const,
+			waitingReason,
+			mergedSha: undefined,
+		});
+		vi.mocked(lado.fetchLadoTaskParts).mockResolvedValue({
+			...partsRun,
+			parts: [waiting("api", "completion_check"), waiting("web", "completion_escalated")],
+		});
+		renderWithClient(<LadoPartsProgress task={runningTask} onClose={() => undefined} />);
+		const rows = await screen.findAllByTestId("lado-part");
+		expect(rows[0]).toHaveTextContent("Done; waiting for its completion check before the merge");
+		expect(rows[1]).toHaveTextContent("Its completion check stopped for you: accept the work or lower the mode");
+	});
+
 	it("links the integration worker once it runs", async () => {
 		const user = userEvent.setup();
 		const task = { ...runningTask, parts: { total: 3, merged: 3 }, execution: { sessionId: "demo-12", planRevisionId: "lado-plan-1", startedAt: "2026-10-29T09:30:00Z", timedOut: false, sessionEnded: false } };

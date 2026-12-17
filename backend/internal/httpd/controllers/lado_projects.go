@@ -156,6 +156,8 @@ func (c *LadoController) Register(r chi.Router) {
 	// LADO fork: approval bundles (issue #141).
 	c.registerBundles(r)
 	c.registerPartReviews(r) // LADO fork: part reviews (issue #106)
+	// LADO fork: completion checks (issue #122).
+	c.registerCompletion(r)
 }
 
 func (c *LadoController) getProjectSettings(w http.ResponseWriter, r *http.Request) {

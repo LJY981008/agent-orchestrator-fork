@@ -142,6 +142,8 @@ The canonical content is JSON in this field order, with text trimmed, `conflicts
 
 A rule that only has `prompt` enforcement is labelled advisory everywhere.
 
+**Completion judges (#122, TDD §5.14).** A completion judge is a read-only LADO session like a plan worker or a knowledge gardener, so the same `tool_policy` holds it whatever the ceiling: its launch environment carries `AO_LADO_PLAN_WORKER=1` and `AO_LADO_COMPLETION_JUDGE=1` (`markLadoReadOnlyEnv`, which clears the judge mark from every other session), Codex runs it in the read-only sandbox, and AO's hook command answers its tool calls with the judge's decision (`cli/lado_plan_worker_judge.go`, taken before the gardener's and the plan worker's; a session with the judge mark and another read-only mark gets every call refused). It allows Read, Grep, Glob, LS and TodoWrite, the plan worker's read commands (`git log`, `show`, `diff`, `status`, `ls-files`, `ls-tree`, with `-C <folder>`, and `gh issue view`, `gh pr view`, `gh pr diff`, optionally piped into `head`, `tail`, `wc` or `grep`) and one command that writes: `ao lado completion submit --check <id>` with the verdict JSON in a here-document whose single-quoted delimiter comes once, last (`domain.LadoCompletionSubmitMatches`). Everything else is refused without asking: edits, commits, pushes, PRs, `ao report`, `ao lado plan submit`, `ao lado knowledge`, shell commands, redirections and lists. The judge's standing section (`judgeSection`) replaces AO's worker role and shows the submit command as `domain.LadoCompletionSubmitExample` writes it; a cross test runs every command block of it through the hook.
+
 ## 7. Capability evaluation
 
 Before admission LADO checks that the chosen agent can honor each mandatory rule:

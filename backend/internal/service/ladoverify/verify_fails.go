@@ -89,7 +89,7 @@ func (s *Service) itemFailState(session domain.SessionID, head string) itemFailS
 	state, ok := s.itemFails[session]
 	if !ok || state.head != head {
 		state = itemFailState{head: head, open: map[domain.LadoVerifyKind]bool{}, mayOpen: map[domain.LadoVerifyKind]bool{}}
-		for _, kind := range append(domain.LadoVerifyKinds(), domain.LadoVerifyDBChanges) {
+		for _, kind := range append(domain.LadoVerifyKinds(), domain.LadoVerifyDBChanges, domain.LadoVerifyCompletion) {
 			state.mayOpen[kind] = true
 		}
 		return state
