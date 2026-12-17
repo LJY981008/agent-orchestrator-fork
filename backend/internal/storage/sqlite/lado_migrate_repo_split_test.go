@@ -33,8 +33,10 @@ func TestLadoMigrateRepoSplit(t *testing.T) {
 	}
 	mustExec(t, db, `INSERT INTO lado_setup_items (id, tool, kind, name, created_at)
 		VALUES ('old', 'claude-code', 'setting', 'model', CURRENT_TIMESTAMP)`)
-	if _, err := provider.UpTo(ctx, version); err != nil {
-		t.Fatalf("up to %d: %v", version, err)
+	// Up to the end of the track, not just this migration: the change
+	// triggers below include those of tables later migrations create.
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up from %d: %v", version-1, err)
 	}
 	// Open recreates the change triggers after the LADO track; dropping the
 	// tables above dropped theirs.

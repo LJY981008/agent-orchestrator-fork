@@ -182,6 +182,15 @@ END`,
 	ladoBindingCDCTrigger("lado_rules", "lado_cdc_rule_bindings_insert", "AFTER INSERT ON lado_rule_bindings", "NEW"),
 	ladoBindingCDCTrigger("lado_rules", "lado_cdc_rule_bindings_update", "AFTER UPDATE ON lado_rule_bindings", "NEW"),
 	ladoBindingCDCTrigger("lado_rules", "lado_cdc_rule_bindings_delete", "AFTER DELETE ON lado_rule_bindings", "OLD"),
+	// A rule outcome publishes a lado_rule_outcomes change in its execution's
+	// project when it is recorded, when its outcome, code, operation or summary
+	// changes and when it is removed (issue #124). Marking a fix request
+	// publishes nothing, and an outcome never publishes the lado_rules kind,
+	// which makes every LADO project re-read its tasks and effective rules.
+	ladoRuleOutcomeCDCTrigger("lado_cdc_rule_outcomes_insert", "AFTER INSERT ON lado_rule_outcomes", "", "NEW"),
+	ladoRuleOutcomeCDCTrigger("lado_cdc_rule_outcomes_update", "AFTER UPDATE ON lado_rule_outcomes",
+		"WHEN OLD.outcome IS NOT NEW.outcome OR OLD.code IS NOT NEW.code OR OLD.operation IS NOT NEW.operation OR OLD.summary IS NOT NEW.summary", "NEW"),
+	ladoRuleOutcomeCDCTrigger("lado_cdc_rule_outcomes_delete", "AFTER DELETE ON lado_rule_outcomes", "", "OLD"),
 	// Setup items apply in every LADO project as rules do, so an item, a new
 	// version, a binding and an accepted conflict publish a lado_setup change
 	// the same way; an acceptance has the scopes of a binding. Items change
@@ -424,6 +433,27 @@ BEGIN
     JOIN lado_tasks ON lado_tasks.id = lado_executions.task_id
     JOIN projects ON projects.id = lado_tasks.project_id
     WHERE lado_executions.session_id = NEW.execution_session_id;
+END`
+}
+
+// ladoRuleOutcomeCDCTrigger publishes a lado_rule_outcomes change of the rule
+// outcome that row names, NEW or OLD for a delete, in the project of its
+// execution.
+func ladoRuleOutcomeCDCTrigger(name, event, when, row string) string {
+	if when != "" {
+		when = "\n" + when
+	}
+	return `CREATE TRIGGER ` + name + `
+` + event + when + `
+BEGIN
+    INSERT INTO change_log (project_id, session_id, event_type, payload, created_at)
+    SELECT projects.id, NULL, 'session_updated',
+        json_object('kind', 'lado_rule_outcomes', 'ruleId', ` + row + `.rule_id, 'projectId', projects.id),
+        datetime('now')
+    FROM lado_executions
+    JOIN lado_tasks ON lado_tasks.id = lado_executions.task_id
+    JOIN projects ON projects.id = lado_tasks.project_id
+    WHERE lado_executions.session_id = ` + row + `.execution_session_id;
 END`
 }
 

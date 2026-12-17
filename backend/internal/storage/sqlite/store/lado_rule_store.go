@@ -327,6 +327,7 @@ func insertLadoRuleVersionTx(ctx context.Context, q *gen.Queries, v domain.LadoR
 		Sha256:          content.SHA256(),
 		Actor:           v.Actor,
 		CreatedAt:       v.CreatedAt.UTC(),
+		Operation:       string(content.EffectiveOperation()),
 	})
 	return err
 }
@@ -421,6 +422,11 @@ func ladoRuleVersionFromGen(row gen.LadoRuleVersion) domain.LadoRuleVersion {
 	// The JSON columns only ever hold what insertLadoRuleVersionTx wrote.
 	_ = json.Unmarshal([]byte(row.EnforcementJson), &content.Enforcement)
 	_ = json.Unmarshal([]byte(row.ConflictsJson), &content.Conflicts)
+	// The column holds enforce for every version that is not observe; the
+	// content keeps that as the empty value, as Normalize and the hash do.
+	if domain.LadoRuleOperation(row.Operation) == domain.LadoRuleObserve {
+		content.Operation = domain.LadoRuleObserve
+	}
 	return domain.LadoRuleVersion{
 		ID:        domain.LadoRuleVersionID(row.ID),
 		RuleID:    domain.LadoRuleID(row.RuleID),

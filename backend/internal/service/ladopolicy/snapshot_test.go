@@ -728,3 +728,65 @@ func TestSnapshotStageAgent(t *testing.T) {
 		}
 	}
 }
+
+// An observe rule (#124) carries "operation":"observe" in its rule entry and
+// in its validator. A protected rule and a prompt-only rule carry none even
+// when asked to observe, and a snapshot of enforce rules has no operation
+// key at all, so its bytes are lado-policy/4's.
+func TestSnapshotCarriesObserveOperation(t *testing.T) {
+	observe := func(t *testing.T, rules []domain.LadoRule, id domain.LadoRuleID) {
+		t.Helper()
+		rule := ruleIn(t, rules, id)
+		content := rule.Version.Content
+		content.Operation = domain.LadoRuleObserve
+		*rule = withContent(*rule, content)
+	}
+	rules := seeded()
+	ruleIn(t, rules, domain.LadoRuleKoreanCommits).Global = domain.LadoBindingOn
+	enforced := ladopolicy.Resolve(taskInput(slices.Clone(rules), claudeCode))
+	if bytes.Contains(enforced.JSON, []byte(`"operation"`)) {
+		t.Fatalf("a snapshot of enforce rules has an operation: %s", enforced.JSON)
+	}
+
+	observe(t, rules, domain.LadoRuleKoreanCommits)
+	// A protected rule keeps enforcing: the version may say observe, the
+	// snapshot does not.
+	protected := ruleIn(t, rules, domain.LadoRuleProtectedPaths)
+	protected.Version.Content.Operation = domain.LadoRuleObserve
+	prompt := withContent(domain.LadoRule{ID: "team.prompt", Global: domain.LadoBindingOn, CreatedAt: seededAt}, domain.LadoRuleContent{
+		Name: "Prompt", Instruction: "Say hello.", Enforcement: []domain.LadoEnforcement{domain.LadoEnforcementPrompt}, Operation: domain.LadoRuleObserve,
+	})
+	r := ladopolicy.Resolve(taskInput(append(rules, prompt), claudeCode))
+	if got := bytes.Count(r.JSON, []byte(`"operation":"observe"`)); got != 2 {
+		t.Fatalf("observe operations in the snapshot = %d, want the Korean rule's entry and validator: %s", got, r.JSON)
+	}
+	var decoded ladopolicy.SnapshotContent
+	if err := json.Unmarshal(r.JSON, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	for _, rule := range decoded.Rules {
+		want := domain.LadoRuleOperation("")
+		if rule.RuleID == domain.LadoRuleKoreanCommits {
+			want = domain.LadoRuleObserve
+		}
+		if rule.Operation != want {
+			t.Errorf("rule %s operation = %q, want %q", rule.RuleID, rule.Operation, want)
+		}
+	}
+	for _, v := range decoded.Validators {
+		want := domain.LadoRuleOperation("")
+		if v.RuleID == domain.LadoRuleKoreanCommits {
+			want = domain.LadoRuleObserve
+		}
+		if v.Operation != want {
+			t.Errorf("validator %s operation = %q, want %q", v.RuleID, v.Operation, want)
+		}
+	}
+	if !slices.ContainsFunc(decoded.Rules, func(rule ladopolicy.SnapshotRule) bool { return rule.RuleID == "team.prompt" }) {
+		t.Error("the prompt rule is not in the snapshot")
+	}
+	// The entry's operation sits at its end, after the source.
+	if !bytes.Contains(r.JSON, []byte(`"state":"on"},"operation":"observe"}`)) {
+		t.Errorf("the rule's operation is not its last field: %s", r.JSON)
+	}
+}
