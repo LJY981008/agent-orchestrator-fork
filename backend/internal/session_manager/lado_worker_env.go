@@ -62,3 +62,20 @@ func (m *Manager) ladoBaseBranches(ctx context.Context, rec domain.SessionRecord
 	}
 	return branches
 }
+
+// applyLadoBrowserEnv marks env with domain.LadoBrowserEnv when rec's role may
+// open the isolated browser (domain.LadoBrowserEnabledFor, issue #189): a
+// single, part or integration worker. Every other session loses the mark, so
+// a project's or the daemon's own environment cannot hand it on. On Codex the
+// mark goes on whatever the session's permission mode, which may change
+// between turns; `ao lado browser` itself refuses inside a sandbox.
+func applyLadoBrowserEnv(rec domain.SessionRecord, env map[string]string) {
+	if env == nil {
+		return
+	}
+	if !domain.LadoBrowserEnabledFor(rec.ClientRequestID) {
+		deleteProtectedEnv(env, domain.LadoBrowserEnv, envKeysCaseInsensitive)
+		return
+	}
+	setProtectedEnv(env, domain.LadoBrowserEnv, "1", envKeysCaseInsensitive)
+}
