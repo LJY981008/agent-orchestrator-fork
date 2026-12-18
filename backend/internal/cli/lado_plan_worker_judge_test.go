@@ -223,3 +223,67 @@ func TestLadoJudgeDenyMessageNamesTheSubmitForm(t *testing.T) {
 		}
 	}
 }
+
+// The read-only LADO roles never reach the isolated browser (#189): a plan
+// worker, its critic (the same hook), a gardener and a judge are each refused
+// `ao lado browser`, both when Claude asks first and in bypass mode.
+func TestReadOnlyLadoRolesAreRefusedTheBrowser(t *testing.T) {
+	roles := []struct {
+		name               string
+		gardener, judge    bool
+		wantReasonFragment string
+	}{
+		{"plan worker", false, false, "LADO plan worker"},
+		{"critic", false, false, "LADO plan worker"},
+		{"gardener", true, false, "LADO knowledge gardener"},
+		{"judge", false, true, "LADO completion judge"},
+	}
+	flag := func(on bool) string {
+		if on {
+			return "1"
+		}
+		return ""
+	}
+	commands := []string{
+		"ao lado browser open http://127.0.0.1:5199",
+		"ao lado browser setup",
+		"ao lado browser screenshot --filename /tmp/x.png",
+		"AO_LADO_BROWSER=1 ao lado browser open http://127.0.0.1:5199",
+	}
+	for _, role := range roles {
+		for _, command := range commands {
+			for _, event := range []string{"pre-tool-use", "permission-request"} {
+				t.Run(role.name+"/"+event+"/"+command, func(t *testing.T) {
+					t.Setenv(domain.LadoCompletionJudgeEnv, flag(role.judge))
+					t.Setenv(domain.LadoKnowledgeGardenerEnv, flag(role.gardener))
+					t.Setenv(domain.LadoReadOnlyAutomationEnv, "")
+					payload := mustJSON(t, map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": command}})
+					var out bytes.Buffer
+					if _, err := answerLadoPlanWorker(&out, event, []byte(payload)); err != nil {
+						t.Fatal(err)
+					}
+					var res struct {
+						HookSpecificOutput struct {
+							PermissionDecision string `json:"permissionDecision"`
+							Reason             string `json:"permissionDecisionReason"`
+							Decision           struct {
+								Behavior string `json:"behavior"`
+								Message  string `json:"message"`
+							} `json:"decision"`
+						} `json:"hookSpecificOutput"`
+					}
+					if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+						t.Fatal(err)
+					}
+					got, text := res.HookSpecificOutput.PermissionDecision, res.HookSpecificOutput.Reason
+					if event == "permission-request" {
+						got, text = res.HookSpecificOutput.Decision.Behavior, res.HookSpecificOutput.Decision.Message
+					}
+					if got != "deny" || !strings.Contains(text, role.wantReasonFragment) {
+						t.Fatalf("decision = %q %q, want deny with %q", got, text, role.wantReasonFragment)
+					}
+				})
+			}
+		}
+	}
+}
