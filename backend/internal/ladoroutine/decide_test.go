@@ -409,6 +409,54 @@ func TestDecideSettings(t *testing.T) {
 			t.Errorf("extra Decide(%q) category %s", cmd, got.Category)
 		}
 	}
+
+	// A form the built-in list does not take is the extra commands' to
+	// match; a refusal of the built-in list stays.
+	offList := domain.LadoRoutineSettings{ExtraCommands: []string{"npm run e2e", "npx vitest", "npx tsc"}}
+	for _, tc := range []struct {
+		cmd       string
+		withExtra bool
+		without   bool
+	}{
+		{`npm run e2e -- --grep x`, true, false},
+		{`npm run e2e`, true, false},
+		{`npm run deploy`, false, false},
+		{`npm run`, false, false},
+		{`npx vitest`, true, false},
+		{`npx vitest run`, true, true},
+		{`npx tsc -p web`, true, false},
+		{`npx tsc --noEmit`, true, true},
+		{`npx tsc --noEmit -p {outside}`, false, false},
+		{`npx --yes vitest`, false, false},
+		{`npm run e2e -- {outside}/x.spec.ts`, false, false},
+	} {
+		for _, settings := range []domain.LadoRoutineSettings{offList, {}} {
+			in := d.input(d.expand(tc.cmd))
+			in.Settings = settings
+			got := Decide(in)
+			want := tc.without
+			if len(settings.ExtraCommands) > 0 {
+				want = tc.withExtra
+			}
+			if got.Allow != want {
+				t.Errorf("Decide(%q) with extras %v = %+v, want allow=%v", tc.cmd, settings.ExtraCommands, got, want)
+			}
+			if !got.Allow && got.Reason == "" {
+				t.Errorf("Decide(%q) asks without a reason", tc.cmd)
+			}
+			wantCat := domain.LadoRoutineBuildTest
+			if len(settings.ExtraCommands) > 0 && tc.withExtra && !tc.without {
+				wantCat = domain.LadoRoutineExtra
+			}
+			if got.Allow && got.Category != wantCat {
+				t.Errorf("Decide(%q) category %s, want %s", tc.cmd, got.Category, wantCat)
+			}
+		}
+	}
+	in = d.input(`npm run e2e`)
+	if got := Decide(in); !strings.Contains(got.Reason, "npm run e2e") {
+		t.Errorf("Decide(npm run e2e) without extras says %q, want the script named", got.Reason)
+	}
 }
 
 func TestDecideCwd(t *testing.T) {

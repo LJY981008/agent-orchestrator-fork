@@ -10,7 +10,11 @@ package domain
 //
 // The developer sees the list in the project settings and may turn it off or
 // add commands of their own (ExtraCommands, a command prefix each, checked
-// like the extra commands of a read-only automation, #135). Turning it on or
+// like the extra commands of a read-only automation, #135). An extra command
+// matches a form the built-in list does not take, such as `npm run e2e` or
+// `npx vitest` without `run`; it does not pass a refusal of the built-in
+// list, such as a flag that runs or writes (`go test -exec`), a path outside
+// the worktree or a secret file. Turning it on or
 // adding a command widens what runs without a question and needs the desktop
 // app's presence confirmation (LadoPresenceRoutineSettings); turning it off or
 // removing a command needs none. A worker gets the settings in the

@@ -149,7 +149,7 @@ func ruleNpm(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
 			if len(rest) > 0 {
 				script = rest[0].Text
 			}
-			return build, fmt.Sprintf("'npm run %s' 는 자동 허용 목록에 없음 (test·typecheck·lint·build 만)", script), true
+			return build, fmt.Sprintf("'npm run %s' 는 자동 허용 목록에 없음 (test·typecheck·lint·build 만; 다른 스크립트는 프로젝트 추가 명령으로)", script), false
 		}
 		rest = rest[1:]
 	default:
@@ -205,7 +205,7 @@ func ruleNpx(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
 	switch c.args[0].Text {
 	case "vitest":
 		if len(c.args) < 2 || c.args[1].Text != "run" {
-			return build, "'npx vitest' 는 'run' 으로만 허용 (감시 모드는 끝나지 않음)", true
+			return build, "'npx vitest' 는 'run' 으로만 허용 (감시 모드는 끝나지 않음)", false
 		}
 		return build, c.j.checkToolArgs(c.args[2:], c.cwd), true
 	case "tsc":
@@ -214,10 +214,10 @@ func ruleNpx(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
 			return build, r, true
 		}
 		if !a.has("--noEmit") {
-			return build, "'npx tsc' 는 --noEmit 으로만 허용 (그 밖에는 파일을 쓴다)", true
+			return build, "'npx tsc' 는 --noEmit 으로만 허용 (그 밖에는 파일을 쓴다)", false
 		}
 		if len(a.Pos) > 0 {
-			return build, "'npx tsc --noEmit' 에 파일 인자는 허용하지 않음", true
+			return build, "'npx tsc --noEmit' 에 파일 인자는 허용하지 않음", false
 		}
 		for _, f := range a.values("-p", "--project") {
 			if r := c.j.checkPath(f.Value.Text, c.cwd, secretNever); r != "" {

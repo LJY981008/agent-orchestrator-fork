@@ -312,9 +312,12 @@ type pieceCtx struct {
 }
 
 // rule judges a command's arguments. It returns the category and "" to
-// allow, or a reason to ask. known=false means the rule does not know this
-// form (an unknown subcommand) and the project's extra commands may still
-// match it.
+// allow, or a reason to ask. known=false means the built-in list does not
+// take this form (an unknown subcommand, a script or mode off the list) and
+// the project's extra commands may still match it; a reason with
+// known=false is what the developer sees when no extra command matches.
+// known=true with a reason is a refusal no extra command passes: a denied
+// flag, a path outside the worktree, a secret file.
 type rule func(c *pieceCtx) (cat domain.LadoRoutineCategory, reason string, known bool)
 
 // dangerReasons name why some well-known commands always ask.
@@ -362,6 +365,7 @@ func (j *judge) piece(p *Piece, cwd string, pipeToAO bool) (domain.LadoRoutineCa
 		return "", "명령 이름이 변수"
 	}
 	c := &pieceCtx{j: j, name: head.Text, args: p.Words[1:], cwd: cwd, stdin: p.Stdin, pipeToAO: pipeToAO}
+	offList := ""
 	if r, ok := rules[head.Text]; ok && !strings.Contains(head.Text, "/") {
 		cat, reason, known := r(c)
 		if known {
@@ -370,6 +374,10 @@ func (j *judge) piece(p *Piece, cwd string, pipeToAO bool) (domain.LadoRoutineCa
 			}
 			return cat, c.finish()
 		}
+		offList = reason
+		// The rule may have marked what it read; the extra commands judge
+		// afresh.
+		*c = pieceCtx{j: j, name: head.Text, args: p.Words[1:], cwd: cwd, stdin: p.Stdin, pipeToAO: pipeToAO}
 	}
 	// Not a built-in form: the project's extra commands.
 	if cat, reason, matched := j.extra(c, p.Words); matched {
@@ -377,6 +385,9 @@ func (j *judge) piece(p *Piece, cwd string, pipeToAO bool) (domain.LadoRoutineCa
 			return cat, reason
 		}
 		return cat, c.finish()
+	}
+	if offList != "" {
+		return "", offList
 	}
 	if why, ok := dangerReasons[domain.LadoCommandName(head.Text)]; ok {
 		return "", fmt.Sprintf("'%s' 는 %s 라 묻는다", head.Text, why)
