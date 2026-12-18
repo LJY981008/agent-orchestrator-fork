@@ -273,6 +273,16 @@ const KEYS = [
 	"lado.presence.completionAccept.moreMissing",
 	"lado.presence.completionAccept.warning",
 	"lado.presence.completionAccept.confirm",
+	// LADO fork: letting a project's run workers run more routine commands
+	// without asking (#196).
+	"lado.presence.routineSettings.title",
+	"lado.presence.routineSettings.turnOn",
+	"lado.presence.routineSettings.turnOff",
+	"lado.presence.routineSettings.added",
+	"lado.presence.routineSettings.removed",
+	"lado.presence.routineSettings.kept",
+	"lado.presence.routineSettings.detail",
+	"lado.presence.routineSettings.warning",
 	// LADO fork: changing a rule's operation mode, observe or enforce, and a
 	// rule that blocked a pull request past its limit in an integration's
 	// confirmation (#124).
