@@ -202,6 +202,43 @@ describe("LadoAskPanel", () => {
 		});
 	});
 
+	it("says why LADO did not approve a run worker's request by itself (#196)", async () => {
+		const approval = (key: string, detail: Record<string, unknown>) =>
+			ask({
+				key,
+				kind: "chat_approval",
+				repeatCount: 1,
+				requestId: key,
+				question: "Run rm -rf build",
+				activity: {
+					kind: "activity",
+					id: `act-${key}`,
+					turnId: "turn-1",
+					sequence: 3,
+					revision: 1,
+					activityKind: "approval",
+					status: "pending",
+					summary: "Run rm -rf build",
+					requestId: key,
+					detail: { command: "rm -rf build", decisions: [{ id: "allow", label: "Allow", kind: "allow_once" }], ...detail },
+					createdAt: recent,
+				} as never,
+			});
+		const { container } = renderPanel(
+			list({
+				open: [
+					approval("chat:req-1", { ladoRoutineReason: "되돌릴 수 없는 삭제", ladoRoutineCategory: "build_test" }),
+					approval("chat:req-2", { ladoRoutineReason: "목록 밖 명령" }),
+					approval("chat:req-3", {}),
+				],
+			}),
+		);
+		await screen.findByTestId("worker-group-needs_you");
+		await waitFor(() => expect(container.querySelectorAll("[data-lado-ask-routine-reason]")).toHaveLength(2));
+		const reasons = Array.from(container.querySelectorAll("[data-lado-ask-routine-reason]"), (node) => node.textContent);
+		expect(reasons).toEqual(["Not approved automatically (Build, test and lint): 되돌릴 수 없는 삭제", "Not approved automatically: 목록 밖 명령"]);
+	});
+
 	it("folds the resolved questions and says how each closed", async () => {
 		const user = userEvent.setup();
 		renderPanel(
