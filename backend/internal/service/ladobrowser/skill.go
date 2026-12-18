@@ -38,9 +38,6 @@ func InstallSkill(dataDir string) error {
 		werr = cerr
 	}
 	if werr == nil {
-		werr = os.Chmod(tmp.Name(), 0o644)
-	}
-	if werr == nil {
 		werr = os.Rename(tmp.Name(), p)
 	}
 	if werr != nil {

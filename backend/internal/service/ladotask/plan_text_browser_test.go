@@ -117,7 +117,7 @@ func TestStandingPlacesTheBrowserSection(t *testing.T) {
 				return
 			}
 			rules, language := strings.Index(standing.Text, languageRulesText), strings.Index(standing.Text, responseLanguageHeading)
-			if rules < 0 || language < 0 || !(rules < at && at < language) {
+			if rules < 0 || language < 0 || rules >= at || at >= language {
 				t.Fatalf("browser section at %d, rules at %d, language at %d:\n%s", at, rules, language, standing.Text)
 			}
 		})

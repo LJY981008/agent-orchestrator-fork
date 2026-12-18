@@ -38,8 +38,8 @@ const ladoBrowserSetupWait = 15 * time.Minute
 const ladoBrowserSetupLock = ".setup.lock"
 
 // ladoBrowserSandboxed is what a sandboxed session hears instead of a browser.
-const ladoBrowserSandboxed = "This session runs in a sandbox, so it cannot use the LADO browser: the browser writes outside the worktree and starts its own processes. " +
-	"Do not work around it. Write the verify run as `status: none` with this reason."
+const ladoBrowserSandboxed = "this session runs in a sandbox, so it cannot use the LADO browser: the browser writes outside the worktree and starts its own processes. " +
+	"Do not work around it. Write the verify run as `status: none` with this reason"
 
 // errLadoBrowserOff is the answer outside a role the browser is on for.
 var errLadoBrowserOff = errors.New("the browser is off for this session's role")
@@ -189,21 +189,22 @@ func (c *commandContext) ladoBrowserStatus(cmd *cobra.Command, args []string) er
 	if err != nil {
 		return err
 	}
-	out := cmd.OutOrStdout()
+	var b strings.Builder
 	if version := ladoBrowserInstalledVersion(dataDir); version != "" {
-		fmt.Fprintf(out, "playwright-core: %s at %s\n", version, domain.LadoBrowserPlaywrightDir(dataDir))
+		fmt.Fprintf(&b, "playwright-core: %s at %s\n", version, domain.LadoBrowserPlaywrightDir(dataDir))
 	} else {
-		fmt.Fprintln(out, "playwright-core: not installed (run `ao lado browser setup`)")
+		b.WriteString("playwright-core: not installed (run `ao lado browser setup`)\n")
 	}
 	if browsers := ladoBrowserChromium(dataDir); len(browsers) > 0 {
-		fmt.Fprintf(out, "chromium: %s\n", strings.Join(browsers, ", "))
+		fmt.Fprintf(&b, "chromium: %s\n", strings.Join(browsers, ", "))
 	} else {
-		fmt.Fprintln(out, "chromium: not installed (run `ao lado browser setup`)")
+		b.WriteString("chromium: not installed (run `ao lado browser setup`)\n")
 	}
 	if session := strings.TrimSpace(os.Getenv("AO_SESSION_ID")); session != "" {
-		fmt.Fprintf(out, "session folder: %s\n", domain.LadoBrowserSessionDir(dataDir, domain.SessionID(session)))
+		fmt.Fprintf(&b, "session folder: %s\n", domain.LadoBrowserSessionDir(dataDir, domain.SessionID(session)))
 	}
-	return nil
+	_, err = io.WriteString(cmd.OutOrStdout(), b.String())
+	return err
 }
 
 var ladoBrowserVersionField = regexp.MustCompile(`"version"\s*:\s*"([^"]+)"`)
@@ -280,12 +281,16 @@ func (c *commandContext) ladoBrowserSetup(cmd *cobra.Command, args []string) err
 	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
 	env := ladoBrowserSetupEnv(os.Environ(), dataDir)
 	if ladoBrowserInstalledVersion(dataDir) == domain.LadoBrowserPlaywrightVersion {
-		fmt.Fprintf(out, "playwright-core %s is already at %s\n", domain.LadoBrowserPlaywrightVersion, pkgDir)
+		if _, err := fmt.Fprintf(out, "playwright-core %s is already at %s\n", domain.LadoBrowserPlaywrightVersion, pkgDir); err != nil {
+			return err
+		}
 	} else {
 		if err := ladoBrowserInstallPackage(ctx, npm, parent, pkgDir, env, out, errOut); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Installed playwright-core %s at %s\n", domain.LadoBrowserPlaywrightVersion, pkgDir)
+		if _, err := fmt.Fprintf(out, "Installed playwright-core %s at %s\n", domain.LadoBrowserPlaywrightVersion, pkgDir); err != nil {
+			return err
+		}
 	}
 	pkgCLI := filepath.Join(pkgDir, "node_modules", "playwright-core", "cli.js")
 	code, err := ladoBrowserRun(ctx, ladoBrowserCall{
@@ -298,8 +303,8 @@ func (c *commandContext) ladoBrowserSetup(cmd *cobra.Command, args []string) err
 	if code != 0 {
 		return exitError{code: code, err: fmt.Errorf("setup could not download Chromium: the Playwright installer exited with code %d", code)}
 	}
-	fmt.Fprintf(out, "Chromium is at %s\n", domain.LadoBrowserBrowsersPath(dataDir))
-	return nil
+	_, err = fmt.Fprintf(out, "Chromium is at %s\n", domain.LadoBrowserBrowsersPath(dataDir))
+	return err
 }
 
 // ladoBrowserInstallPackage installs playwright-core into a temporary folder

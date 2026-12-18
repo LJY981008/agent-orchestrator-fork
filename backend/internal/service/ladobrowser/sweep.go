@@ -159,15 +159,15 @@ func (s *Sweeper) closeAll(ctx context.Context, key, dir string) {
 		return
 	}
 	plan := planForDir(s.DataDir, dir, s.Environ)
-	plan.SessionID = readSessionID(dir)
+	session := readSessionID(dir)
 	runCtx, cancel := context.WithTimeout(ctx, closeAllTimeout)
 	defer cancel()
 	args := append(append([]string(nil), plan.NodeArgs...), "close-all")
 	if err := s.Run(runCtx, plan.Cwd, plan.Env, args...); err != nil {
-		s.log().Info("LADO close-all for an ended session's browser folder failed", "key", key, "err", err)
+		s.log().Info("LADO close-all for an ended session's browser folder failed", "key", key, "session", session, "err", err)
 		return
 	}
-	s.log().Info("LADO ran close-all for an ended session's browser folder", "key", key)
+	s.log().Info("LADO ran close-all for an ended session's browser folder", "key", key, "session", session)
 }
 
 func (s *Sweeper) alive(ctx context.Context, dir string) (bool, error) {
