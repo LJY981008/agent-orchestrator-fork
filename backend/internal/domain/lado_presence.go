@@ -53,7 +53,10 @@ type LadoPresenceProof struct {
 // completion checks did not pass, its subject the check id, and
 // LadoPresenceCompletionSettings changes the completion settings (mode,
 // parts, maximum checks), its subject LadoCompletionSettingsSubject of the
-// new settings (#122).
+// new settings (#122). LadoPresenceRoutineSettings widens a project's
+// routine auto-approval settings, turning it on or adding extra commands, its
+// subject LadoRoutineSettingsSubject of the new settings (#196); narrowing
+// needs none.
 const (
 	LadoPresencePlanApprove          = "plan.approve"
 	LadoPresenceModeOff              = "project.lado_mode_off"
@@ -73,6 +76,7 @@ const (
 	LadoPresenceSetupRepoSplitRevert = "setup.repo_split_revert"
 	LadoPresenceCompletionAccept     = "completion.accept"
 	LadoPresenceCompletionSettings   = "completion.settings"
+	LadoPresenceRoutineSettings      = "project.routine_settings"
 )
 
 // ErrLadoPresenceReplayed means the proof's nonce was already used.
