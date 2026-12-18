@@ -157,6 +157,12 @@ type LadoKnowledgeGardenSettings struct {
 	MaxChanges int `json:"maxChanges"`
 	// MinIntervalHours keeps runs of one project apart.
 	MinIntervalHours int `json:"minIntervalHours"`
+	// StaleRatio starts it when the notes needing checking reach this
+	// percentage of the notes, if that is more than StaleCount (#188).
+	StaleRatio int `json:"staleRatio"`
+	// CooldownHours holds a trigger a run did not resolve this long, unless
+	// it gets worse (#188).
+	CooldownHours int `json:"cooldownHours"`
 }
 
 // Bounds and defaults of the gardener settings.
@@ -173,11 +179,19 @@ const (
 	LadoGardenMinIntervalHoursDefault = 24
 	LadoGardenMinIntervalHoursMin     = 1
 	LadoGardenMinIntervalHoursMax     = 168
+	LadoGardenStaleRatioDefault       = 20
+	LadoGardenStaleRatioMin           = 5
+	LadoGardenStaleRatioMax           = 100
+	LadoGardenCooldownHoursDefault    = 168
+	LadoGardenCooldownHoursMin        = 24
+	LadoGardenCooldownHoursMax        = 720
 )
 
 // DefaultLadoKnowledgeGardenSettings are a project's settings until the owner
-// changes them: on, at 80% of the note cap, 30 notes needing checking or a cut
-// index, 50 changes a run, a run a day at most.
+// changes them: on, at 80% of the note cap, 30 notes or 20% of the notes
+// needing checking, whichever is more, or a cut index, 50 changes a run, a
+// run a day at most, and a week's hold after a run that did not resolve its
+// trigger.
 func DefaultLadoKnowledgeGardenSettings() LadoKnowledgeGardenSettings {
 	return LadoKnowledgeGardenSettings{
 		Enabled:          true,
@@ -186,6 +200,8 @@ func DefaultLadoKnowledgeGardenSettings() LadoKnowledgeGardenSettings {
 		IndexOverflow:    true,
 		MaxChanges:       LadoGardenMaxChangesDefault,
 		MinIntervalHours: LadoGardenMinIntervalHoursDefault,
+		StaleRatio:       LadoGardenStaleRatioDefault,
+		CooldownHours:    LadoGardenCooldownHoursDefault,
 	}
 }
 
@@ -211,6 +227,8 @@ func (s LadoKnowledgeGardenSettings) Validate() error {
 		{"staleCount", s.StaleCount, LadoGardenStaleCountMin, LadoGardenStaleCountMax},
 		{"maxChanges", s.MaxChanges, LadoGardenMaxChangesMin, LadoGardenMaxChangesMax},
 		{"minIntervalHours", s.MinIntervalHours, LadoGardenMinIntervalHoursMin, LadoGardenMinIntervalHoursMax},
+		{"staleRatio", s.StaleRatio, LadoGardenStaleRatioMin, LadoGardenStaleRatioMax},
+		{"cooldownHours", s.CooldownHours, LadoGardenCooldownHoursMin, LadoGardenCooldownHoursMax},
 	} {
 		if f.value < f.lo || f.value > f.hi {
 			return noteError(f.field, "%s is %d to %d", f.field, f.lo, f.hi)
@@ -228,6 +246,135 @@ func (s LadoKnowledgeGardenSettings) NoteThreshold() int {
 // MinInterval is MinIntervalHours as a duration.
 func (s LadoKnowledgeGardenSettings) MinInterval() time.Duration {
 	return time.Duration(s.MinIntervalHours) * time.Hour
+}
+
+// StaleThreshold is the count of notes needing checking that starts a run
+// for a folder of notes notes: StaleCount, or notes × StaleRatio% rounded up
+// when that is more.
+func (s LadoKnowledgeGardenSettings) StaleThreshold(notes int) int {
+	return max(s.StaleCount, (notes*s.StaleRatio+99)/100)
+}
+
+// Cooldown is CooldownHours as a duration.
+func (s LadoKnowledgeGardenSettings) Cooldown() time.Duration {
+	return time.Duration(s.CooldownHours) * time.Hour
+}
+
+// LadoGardenRecheckGrace is how long a note LADO wrote or confirmed is left
+// out of the stale_count trigger and the gardener's work list, though its
+// sources changed again since (#188): a note on files that change every day
+// is checked at most once a week.
+const LadoGardenRecheckGrace = 7 * 24 * time.Hour
+
+// What starts a gardener run (#113).
+const (
+	LadoGardenTriggerNoteCount     = "note_count"
+	LadoGardenTriggerStaleCount    = "stale_count"
+	LadoGardenTriggerIndexOverflow = "index_overflow"
+	LadoGardenTriggerManual        = "manual"
+)
+
+// The outcome of a gardener run on its trigger (#188).
+const (
+	// LadoGardenOutcomeResolved: after the run the trigger's measure is
+	// under its threshold (no note left out of the index for
+	// index_overflow).
+	LadoGardenOutcomeResolved = "resolved"
+	// LadoGardenOutcomeUnresolved: the trigger still holds; the reason says
+	// why and the trigger is held.
+	LadoGardenOutcomeUnresolved = "unresolved"
+)
+
+// LadoGardenOutcomes lists the outcomes.
+var LadoGardenOutcomes = []string{LadoGardenOutcomeResolved, LadoGardenOutcomeUnresolved}
+
+// Why a run left its trigger unresolved (#188). Each holds the trigger.
+const (
+	// LadoGardenReasonNothingToDo: the work list was empty, so no session
+	// could change anything.
+	LadoGardenReasonNothingToDo = "nothing_to_do"
+	// LadoGardenReasonNoSession: the run failed before a session started
+	// (spawn_failed and the like), so nothing was measured to change.
+	LadoGardenReasonNoSession = "no_session"
+	// LadoGardenReasonNotReduced: a session ran and the measure did not go
+	// down.
+	LadoGardenReasonNotReduced = "not_reduced"
+	// LadoGardenReasonStillOver: a session ran and the measure went down,
+	// but not under its threshold.
+	LadoGardenReasonStillOver = "still_over"
+)
+
+// LadoGardenOutcomeReasons lists the reasons.
+var LadoGardenOutcomeReasons = []string{LadoGardenReasonNothingToDo, LadoGardenReasonNoSession,
+	LadoGardenReasonNotReduced, LadoGardenReasonStillOver}
+
+// How much worse a held trigger's measure must get to release the hold
+// before its cooldown ends (#188).
+const (
+	// LadoGardenWorseNotes is the rise in notes that releases note_count;
+	// reaching LadoKnowledgeMaxNotes releases it too.
+	LadoGardenWorseNotes = 25
+	// LadoGardenWorseStaleMin is the least rise in notes needing checking
+	// that releases stale_count; a quarter of the held value when that is
+	// more.
+	LadoGardenWorseStaleMin = 10
+	// LadoGardenWorseDroppedMin is the least rise in notes left out of the
+	// index that releases index_overflow; a quarter of the held value when
+	// that is more.
+	LadoGardenWorseDroppedMin = 5
+)
+
+// LadoGardenWorse reports whether a held trigger's measure got worse enough
+// to run again before the hold ends: held is the measure when the trigger was
+// held, now the measure now (notes for note_count, notes needing checking
+// outside the grace for stale_count, notes left out of the index for
+// index_overflow). Another trigger never gets worse.
+func LadoGardenWorse(trigger string, held, now int) bool {
+	switch trigger {
+	case LadoGardenTriggerNoteCount:
+		return now-held >= LadoGardenWorseNotes || now >= LadoKnowledgeMaxNotes
+	case LadoGardenTriggerStaleCount:
+		return now-held >= max(LadoGardenWorseStaleMin, held/4)
+	case LadoGardenTriggerIndexOverflow:
+		return now-held >= max(LadoGardenWorseDroppedMin, held/4)
+	}
+	return false
+}
+
+// The notice line of a held trigger (#188), after LadoNoticePrefix.
+const (
+	ladoNoticeGardenHeld   = "지식 정원사 보류 — %s 조건을 풀지 못함(%s). %s 까지 자동 실행 안 함, 지식 카드에서 확인"
+	ladoNoticeGardenHeldEn = "knowledge gardener held: %s unresolved (%s). No auto run until %s; see the knowledge card"
+)
+
+var (
+	ladoGardenTriggerLabels = map[string][2]string{
+		LadoGardenTriggerNoteCount:     {"노트 수", "note count"},
+		LadoGardenTriggerStaleCount:    {"확인 필요", "stale notes"},
+		LadoGardenTriggerIndexOverflow: {"목차 넘침", "index overflow"},
+	}
+	ladoGardenReasonLabels = map[string][2]string{
+		LadoGardenReasonNothingToDo: {"할 일 없음", "nothing to do"},
+		LadoGardenReasonNoSession:   {"세션 없이 실패", "no session"},
+		LadoGardenReasonNotReduced:  {"줄지 않음", "not reduced"},
+		LadoGardenReasonStillOver:   {"줄었지만 아직 기준 이상", "still over"},
+	}
+)
+
+// LadoNoticeGardenHeldIn is the orchestrator line LADO sends once per hold:
+// which trigger the gardener could not resolve, why, and until when (UTC) it
+// does not run for it on its own. It is in Korean for ko and in English for
+// any other lang, at most LadoNoticeMaxRunes.
+func LadoNoticeGardenHeldIn(lang LadoResponseLanguage, trigger, reason string, until time.Time) string {
+	pick := func(labels map[string][2]string, key string) string {
+		l, ok := labels[key]
+		if !ok {
+			return key
+		}
+		return ladoNoticeText(lang, l[0], l[1])
+	}
+	return ladoNoticeLine(ladoNoticeText(lang, ladoNoticeGardenHeld, ladoNoticeGardenHeldEn),
+		pick(ladoGardenTriggerLabels, trigger), pick(ladoGardenReasonLabels, reason), until.UTC().Format("2006-01-02 15:04 UTC"))
 }
 
 // LadoKnowledgeGardenAction is what the gardener did with one note.

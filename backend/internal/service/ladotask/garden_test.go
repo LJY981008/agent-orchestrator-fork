@@ -29,13 +29,30 @@ type fakeGardens struct {
 	asked  []domain.ProjectID
 	agents []ladoknowledge.GardenAgent
 	next   int
+	// holds are each project's holds; holdReads counts GardenHolds calls.
+	holds     map[domain.ProjectID][]ladoknowledge.GardenHold
+	holdReads int
 }
 
 func newFakeGardens(now func() time.Time) *fakeGardens {
 	return &fakeGardens{
 		now: now, due: map[domain.ProjectID]string{}, worklist: "- [[old-map]] needs checking",
 		active: map[domain.ProjectID]*ladoknowledge.GardenRun{}, ended: map[domain.ProjectID][]ladoknowledge.GardenRun{},
+		holds: map[domain.ProjectID][]ladoknowledge.GardenHold{},
 	}
+}
+
+func (f *fakeGardens) GardenHolds(_ context.Context, p domain.ProjectID) ([]ladoknowledge.GardenHold, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.holdReads++
+	return slices.Clone(f.holds[p]), nil
+}
+
+func (f *fakeGardens) setHolds(p domain.ProjectID, holds ...ladoknowledge.GardenHold) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.holds[p] = holds
 }
 
 func (f *fakeGardens) GardenDue(_ context.Context, p domain.ProjectID) (string, bool, error) {
@@ -205,8 +222,9 @@ func newGardenFixture(t *testing.T) (*planFixture, *fakeGardens) {
 }
 
 // A due project gets a run whose read-only gardener starts with the plan
-// stage's agent, model and effort, a gardener's client request id and hash,
-// and a first message with the cap and the work list.
+// workers' agent and, without a garden setting, the plan stage's model and
+// effort (#188), a gardener's client request id and hash, and a first
+// message with the cap and the work list.
 func TestDueKnowledgeStartsAGardenerWithThePlanStage(t *testing.T) {
 	pf, gardens := newGardenFixture(t)
 	ctx := context.Background()
@@ -237,9 +255,118 @@ func TestDueKnowledgeStartsAGardenerWithThePlanStage(t *testing.T) {
 			t.Errorf("prompt lacks %q:\n%s", want, sp.Prompt)
 		}
 	}
-	if len(gardens.agents) != 1 || gardens.agents[0].Model != "fable" || gardens.agents[0].ModelSource != string(domain.LadoStageFromProject) ||
+	if len(gardens.agents) != 1 || gardens.agents[0].Model != "fable" || gardens.agents[0].ModelSource != string(domain.LadoStageFromPlanStage) ||
 		gardens.agents[0].Harness != string(domain.HarnessClaudeCode) {
 		t.Errorf("recorded agent = %+v", gardens.agents)
+	}
+}
+
+// The garden stage's own setting (#188) comes before the plan stage's, for
+// a new gardener and for one LADO finds again after a lost reply.
+func TestAGardenerRunsTheGardenStage(t *testing.T) {
+	pf, gardens := newGardenFixture(t)
+	ctx := context.Background()
+	pf.setStageAgents(t, "demo", domain.LadoStageAgents{
+		domain.LadoStagePlan:   {Harness: domain.HarnessClaudeCode, Model: "fable", Effort: "medium"},
+		domain.LadoStageGarden: {Harness: domain.HarnessClaudeCode, Model: "haiku", Effort: "low"},
+	})
+	gardens.due["demo"] = ladoknowledge.GardenTriggerStaleCount
+	pf.svc.DriveKnowledgeGardens(ctx)
+	spawns := pf.sessions.spawns()
+	if len(spawns) != 1 {
+		t.Fatalf("%d spawns, want the gardener", len(spawns))
+	}
+	if want := (ports.AgentConfig{Model: "haiku", Effort: "low", Permissions: domain.PermissionModeAuto}); spawns[0].AgentConfig != want {
+		t.Errorf("agent = %+v, want the garden stage's %+v", spawns[0].AgentConfig, want)
+	}
+	if len(gardens.agents) != 1 || gardens.agents[0].Model != "haiku" || gardens.agents[0].Effort != "low" ||
+		gardens.agents[0].ModelSource != string(domain.LadoStageFromProject) {
+		t.Errorf("recorded agent = %+v", gardens.agents)
+	}
+
+	// A plan worker keeps the plan stage.
+	plan, err := pf.svc.projectAgent(ctx, "demo", domain.LadoStagePlan)
+	if err != nil || plan.Config.Model != "fable" {
+		t.Errorf("plan agent = %+v, %v; want the plan stage", plan, err)
+	}
+}
+
+// LADO tells the project's orchestrator of each hold once, whether the
+// project is due or not and while a run is active, reads a project's holds
+// at most once a minute, and tells no project out of LADO mode.
+func TestGardenHoldsNoticeTheOrchestratorOnce(t *testing.T) {
+	pf, gardens := newGardenFixture(t)
+	ctx := context.Background()
+	notices := func(like string) []string {
+		t.Helper()
+		rows, err := pf.raw.Query(`SELECT text FROM lado_orchestrator_notices WHERE notice_key LIKE ? ORDER BY notice_key`, like)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var text string
+			if err := rows.Scan(&text); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, text)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	until := pf.now.Add(168 * time.Hour)
+	held := ladoknowledge.GardenHold{Trigger: ladoknowledge.GardenTriggerIndexOverflow, RunID: "run-a", Since: pf.now, Until: until,
+		Reason: domain.LadoGardenReasonNotReduced}
+
+	// Not due, no run: the hold is told once.
+	gardens.setHolds("demo", held)
+	pf.svc.DriveKnowledgeGardens(ctx)
+	got := notices("garden_held:demo:index_overflow:run-a")
+	if len(got) != 1 || got[0] != domain.LadoNoticeGardenHeldIn(domain.LadoResponseLanguageKorean, held.Trigger, held.Reason, until) {
+		t.Fatalf("notices = %q, want one in Korean", got)
+	}
+	reads := gardens.holdReads
+	pf.svc.DriveKnowledgeGardens(ctx)
+	if gardens.holdReads != reads {
+		t.Fatal("LADO read the holds again within a minute")
+	}
+
+	// A run is active and a second hold comes: after a minute LADO tells
+	// only the new one.
+	gardens.request(t, "demo")
+	second := held
+	second.Trigger, second.RunID, second.Reason = ladoknowledge.GardenTriggerNoteCount, "run-b", domain.LadoGardenReasonNothingToDo
+	gardens.setHolds("demo", held, second)
+	pf.now = pf.now.Add(gardenHoldInterval)
+	pf.svc.DriveKnowledgeGardens(ctx)
+	if gardens.holdReads != reads+1 {
+		t.Fatalf("hold reads = %d, want one more", gardens.holdReads)
+	}
+	if got := notices("garden_held:demo:%"); len(got) != 2 {
+		t.Fatalf("notices = %q, want the two holds once each", got)
+	}
+
+	// After a restart the notice key keeps a second notice out.
+	restarted := New(pf.svc.deps)
+	restarted.DriveKnowledgeGardens(ctx)
+	if got := notices("garden_held:demo:%"); len(got) != 2 {
+		t.Fatalf("notices after a restart = %q, want still two", got)
+	}
+
+	// A project out of LADO mode is told nothing.
+	if _, err := pf.store.SetLadoMode(ctx, "demo", false, pf.now); err != nil {
+		t.Fatal(err)
+	}
+	third := held
+	third.RunID = "run-c"
+	gardens.setHolds("demo", third)
+	pf.now = pf.now.Add(gardenHoldInterval)
+	pf.svc.DriveKnowledgeGardens(ctx)
+	if got := notices("garden_held:demo:index_overflow:run-c"); len(got) != 0 {
+		t.Fatalf("notices of a project out of LADO mode = %q", got)
 	}
 }
 

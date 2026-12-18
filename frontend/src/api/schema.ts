@@ -11661,6 +11661,24 @@ export interface components {
             callerSessionId?: string;
             deleteArtifacts?: boolean;
         };
+        ControllersLadoKnowledgeGardenHoldResponse: {
+            measure: components["schemas"]["ControllersLadoKnowledgeGardenMeasureResponse"];
+            /** @enum {string} */
+            reason: "nothing_to_do" | "no_session" | "not_reduced" | "still_over";
+            runId: string;
+            /** Format: date-time */
+            since: string;
+            /** @enum {string} */
+            trigger: "note_count" | "stale_count" | "index_overflow";
+            /** Format: date-time */
+            until: string;
+        };
+        ControllersLadoKnowledgeGardenMeasureResponse: {
+            compared: boolean;
+            indexDropped: number;
+            notes: number;
+            stale: number;
+        };
         ControllersLadoReviewStartGapResponse: {
             /** @description The tasks with both points whose run verified under this review start. */
             count: number;
@@ -14486,12 +14504,15 @@ export interface components {
         };
         LadoKnowledgeGardenResponse: {
             active?: components["schemas"]["LadoKnowledgeGardenRunResponse"];
+            holds: components["schemas"]["ControllersLadoKnowledgeGardenHoldResponse"][];
             lastReport?: components["schemas"]["LadoKnowledgeGardenReportResponse"];
             runs: components["schemas"]["LadoKnowledgeGardenRunResponse"][];
             settings: components["schemas"]["LadoKnowledgeGardenSettingsResponse"];
         };
         LadoKnowledgeGardenRunResponse: {
+            after?: components["schemas"]["ControllersLadoKnowledgeGardenMeasureResponse"];
             attempts: number;
+            before?: components["schemas"]["ControllersLadoKnowledgeGardenMeasureResponse"];
             counts: components["schemas"]["LadoKnowledgeGardenCountsResponse"];
             /** Format: date-time */
             endedAt?: string;
@@ -14500,6 +14521,10 @@ export interface components {
             hasReport: boolean;
             id: string;
             maxChanges: number;
+            /** @enum {string} */
+            outcome?: "resolved" | "unresolved";
+            /** @enum {string} */
+            outcomeReason?: "nothing_to_do" | "no_session" | "not_reduced" | "still_over";
             /** Format: date-time */
             requestedAt: string;
             sessionId?: string;
@@ -14512,12 +14537,14 @@ export interface components {
             waitingReason?: string;
         };
         LadoKnowledgeGardenSettingsResponse: {
+            cooldownHours: number;
             enabled: boolean;
             indexOverflow: boolean;
             maxChanges: number;
             minIntervalHours: number;
             noteRatio: number;
             staleCount: number;
+            staleRatio: number;
         };
         LadoKnowledgeImportResponse: {
             imported: string[];
@@ -15203,7 +15230,7 @@ export interface components {
              * @enum {string}
              */
             globalWarning?: "harness_mismatch" | "model_unavailable";
-            /** @description The harness the project's stage runs: the orchestrator's, else the worker's, for plan, critic and completion; the worker's for execution, part_review, integration and resolve; the project's reviewer for boundary_review. Empty when the project names none. */
+            /** @description The harness the project's stage runs: the orchestrator's, else the worker's, for plan, critic, completion and garden; the worker's for execution, part_review, integration and resolve; the project's reviewer for boundary_review. Empty when the project names none. */
             harness: string;
             /** @description The project's value; omitted without one. */
             project?: components["schemas"]["LadoStageAgentResponse"];
@@ -15215,11 +15242,11 @@ export interface components {
              */
             projectReason?: "harness_mismatch";
             /** @enum {string} */
-            stage: "plan" | "critic" | "execution" | "part_review" | "integration" | "boundary_review" | "resolve" | "completion";
+            stage: "plan" | "critic" | "execution" | "part_review" | "integration" | "boundary_review" | "resolve" | "completion" | "garden";
         };
         LadoProjectStageAgentsResponse: {
             projectId: string;
-            /** @description Every stage in order: plan, critic, execution, part_review, integration, boundary_review, resolve, completion. */
+            /** @description Every stage in order: plan, critic, execution, part_review, integration, boundary_review, resolve, completion, garden. */
             stages: components["schemas"]["LadoProjectStageAgentResponse"][];
         };
         LadoProjectUsageResponse: {
@@ -16815,6 +16842,8 @@ export interface components {
             critic?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The execution worker: a single execution, a part or a part merge. */
             execution?: components["schemas"]["LadoStageAgentResponse"];
+            /** @description The project's knowledge gardener (#188), which belongs to no task; it runs the plan harness and inherits the plan stage. */
+            garden?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The integration worker of a run in parts. */
             integration?: components["schemas"]["LadoStageAgentResponse"];
             /** @description The read-only reviewer of one part's change in a run in parts; it runs the execution's harness. */
@@ -16836,7 +16865,7 @@ export interface components {
             /** @description The model LADO passes; empty passes none, so AO picks. */
             model: string;
             /**
-             * @description project or global: that scope's setting; plan_stage, execution_stage or critic_stage: inherited from that stage's final value (critic_stage for the completion judge); task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model; reviewer: AO's reviewer default, no model or effort (boundary review).
+             * @description project or global: that scope's setting; plan_stage, execution_stage or critic_stage: inherited from that stage's final value (plan_stage for the critic and the gardener, critic_stage for the completion judge); task: the task's own model; orchestrator: the project orchestrator's model and effort; worker: the project worker's model; reviewer: AO's reviewer default, no model or effort (boundary review).
              * @enum {string}
              */
             source: "project" | "global" | "plan_stage" | "execution_stage" | "task" | "orchestrator" | "worker" | "reviewer" | "critic_stage";
@@ -20194,12 +20223,14 @@ export interface components {
             planReview?: components["schemas"]["LadoPlanReviewSettings"];
         };
         UpdateLadoKnowledgeGardenRequest: {
+            cooldownHours?: number;
             enabled: boolean;
             indexOverflow: boolean;
             maxChanges: number;
             minIntervalHours: number;
             noteRatio: number;
             staleCount: number;
+            staleRatio?: number;
         };
         UpdateLadoLogSourceRequest: {
             displayName: string;

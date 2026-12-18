@@ -37,10 +37,10 @@ import (
 
 // What starts a gardener run.
 const (
-	GardenTriggerNoteCount     = "note_count"
-	GardenTriggerStaleCount    = "stale_count"
-	GardenTriggerIndexOverflow = "index_overflow"
-	GardenTriggerManual        = "manual"
+	GardenTriggerNoteCount     = domain.LadoGardenTriggerNoteCount
+	GardenTriggerStaleCount    = domain.LadoGardenTriggerStaleCount
+	GardenTriggerIndexOverflow = domain.LadoGardenTriggerIndexOverflow
+	GardenTriggerManual        = domain.LadoGardenTriggerManual
 )
 
 // GardenTriggers are the triggers in the order GardenDue checks them, the
@@ -110,6 +110,16 @@ type GardenRun struct {
 	Counts map[domain.LadoKnowledgeGardenAction]int `json:"counts,omitempty"`
 	// HasReport says .lado/garden/<id>.json holds what the run changed.
 	HasReport bool `json:"hasReport,omitempty"`
+	// Before is the notes when the run was requested, After when it ended
+	// (#188); a run before #188 has neither, one whose end LADO could not
+	// measure no After.
+	Before *GardenMeasure `json:"before,omitempty"`
+	After  *GardenMeasure `json:"after,omitempty"`
+	// Outcome is domain.LadoGardenOutcomeResolved or Unresolved, with
+	// OutcomeReason one of domain.LadoGardenOutcomeReasons for the latter
+	// (#188). A manual run has none, and so does one not settled yet.
+	Outcome       string `json:"outcome,omitempty"`
+	OutcomeReason string `json:"outcomeReason,omitempty"`
 }
 
 // active reports whether the run has not ended.
@@ -147,6 +157,8 @@ type GardenView struct {
 	Runs []GardenRun `json:"runs"`
 	// LastReport is the latest run's report that has one.
 	LastReport *GardenReport `json:"lastReport,omitempty"`
+	// Holds are the held triggers, in GardenTriggers order (#188).
+	Holds []GardenHold `json:"holds"`
 }
 
 // ActiveGardenRun is a project's run that has not ended.
@@ -170,6 +182,8 @@ type gardenFile struct {
 	Active   *GardenRun                          `json:"active,omitempty"`
 	// Runs are the finished runs, latest first.
 	Runs []GardenRun `json:"runs,omitempty"`
+	// Holds are the held triggers by trigger (#188).
+	Holds map[string]GardenHold `json:"holds,omitempty"`
 }
 
 func (g *gardenFile) settings() domain.LadoKnowledgeGardenSettings {
@@ -332,7 +346,7 @@ func (s *Service) Garden(ctx context.Context, projectID domain.ProjectID) (Garde
 	unlock := s.lock(projectID)
 	defer unlock()
 	g := s.readGarden(f)
-	view := GardenView{Settings: g.settings(), Active: g.Active, Runs: g.Runs}
+	view := GardenView{Settings: g.settings(), Active: g.Active, Runs: g.Runs, Holds: g.sortedHolds()}
 	if view.Runs == nil {
 		view.Runs = []GardenRun{}
 	}
@@ -355,10 +369,14 @@ func (s *Service) Garden(ctx context.Context, projectID domain.ProjectID) (Garde
 
 // GardenDue reports whether a project's gardener should run now, and why:
 // it is on, no run is active, the last run was requested at least
-// MinIntervalHours ago, and the notes reach NoteThreshold
-// (note_count), the notes needing checking reach StaleCount (stale_count,
-// only where LADO compares with the base branch) or the session index is
-// cut (index_overflow, when IndexOverflow is on). A folder of another
+// MinIntervalHours ago, and the notes reach NoteThreshold (note_count), the
+// notes needing checking outside domain.LadoGardenRecheckGrace reach
+// StaleThreshold (stale_count, only where LADO compares with the base
+// branch) or the session index leaves notes out (index_overflow, when
+// IndexOverflow is on). A held trigger (#188) is skipped until its hold ends
+// or its measure gets worse, and the next one is checked. On the way it
+// settles the latest run whose end could not measure the notes and drops
+// the holds that ended or whose condition is gone. A folder of another
 // repository is never due.
 func (s *Service) GardenDue(ctx context.Context, projectID domain.ProjectID) (string, bool, error) {
 	p, err := s.project(ctx, projectID)
@@ -373,7 +391,8 @@ func (s *Service) GardenDue(ctx context.Context, projectID domain.ProjectID) (st
 	if !set.Enabled || g.Active != nil {
 		return "", false, nil
 	}
-	if last := g.lastRequested(); !last.IsZero() && s.now().Before(last.Add(set.MinInterval())) {
+	now := s.now().UTC()
+	if last := g.lastRequested(); !last.IsZero() && now.Before(last.Add(set.MinInterval())) {
 		return "", false, nil
 	}
 	sv, err := s.survey(ctx, p)
@@ -383,22 +402,41 @@ func (s *Service) GardenDue(ctx context.Context, projectID domain.ProjectID) (st
 	if sv.foreign {
 		return "", false, nil
 	}
-	switch {
-	case sv.count >= set.NoteThreshold():
-		return GardenTriggerNoteCount, true, nil
-	case sv.compared && sv.stale() >= set.StaleCount:
-		return GardenTriggerStaleCount, true, nil
-	case set.IndexOverflow && sv.truncated:
-		return GardenTriggerIndexOverflow, true, nil
+	m := sv.measure()
+	if g.needsTidy(set, m, now) {
+		cur := s.identity(ctx, p)
+		unlock := s.lock(projectID)
+		tidied, changes, err := s.tidyGardenLocked(f, cur, m)
+		unlock()
+		if err != nil {
+			s.log.Warn("LADO could not settle the knowledge gardener's holds", "project", projectID, "err", err)
+		}
+		s.auditHolds(ctx, projectID, changes)
+		if tidied != nil {
+			// A run settled here may have held its trigger.
+			if tidied.Active != nil {
+				return "", false, nil
+			}
+			g = tidied
+		}
+	}
+	for _, trigger := range []string{GardenTriggerNoteCount, GardenTriggerStaleCount, GardenTriggerIndexOverflow} {
+		if !gardenConditionHolds(trigger, set, m) {
+			continue
+		}
+		if h, ok := g.Holds[trigger]; ok && h.blocks(now, m) {
+			continue
+		}
+		return trigger, true, nil
 	}
 	return "", false, nil
 }
 
 // RequestGardenRun requests a gardener run of a project for trigger (one of
 // GardenTriggers; manual is the owner's, from the app). An active run is
-// returned as it is. When the work list (GardenWorklist) is empty no
-// session is needed: the run ends at once as nothing_to_do, which only moves
-// the last run's time. A folder of another repository is
+// returned as it is. The run records the notes as Before. When the work list
+// (GardenWorklist) is empty no session is needed: the run ends at once as
+// nothing_to_do, which holds its trigger unless it is manual (#188). A folder of another repository is
 // LADO_KNOWLEDGE_FOREIGN, a project not in LADO mode
 // LADO_KNOWLEDGE_NOT_LADO_PROJECT.
 func (s *Service) RequestGardenRun(ctx context.Context, projectID domain.ProjectID, trigger string) (GardenRun, error) {
@@ -427,11 +465,12 @@ func (s *Service) RequestGardenRun(ctx context.Context, projectID domain.Project
 		return GardenRun{}, foreignError(sv.owner)
 	}
 	worklist := renderGardenWorklist(sv)
+	before := sv.measure()
 	cur := s.identity(ctx, p)
 	f := s.folder(projectID)
 
 	unlock := s.lock(projectID)
-	run, created, err := s.requestGardenRunLocked(f, cur, trigger, worklist == "")
+	run, created, changes, err := s.requestGardenRunLocked(f, cur, trigger, worklist == "", before)
 	unlock()
 	if err != nil || !created {
 		return run, err
@@ -441,34 +480,38 @@ func (s *Service) RequestGardenRun(ctx context.Context, projectID domain.Project
 		actor = "api"
 	}
 	s.audit(ctx, s.event(projectID, actor, AuditGardenRequested, map[string]any{
-		"runId": run.ID, "trigger": trigger, "state": run.State, "maxChanges": run.MaxChanges,
+		"runId": run.ID, "trigger": trigger, "state": run.State, "maxChanges": run.MaxChanges, "before": run.Before,
+		"outcome": run.Outcome, "outcomeReason": run.OutcomeReason,
 	}))
+	s.auditHolds(ctx, projectID, changes)
 	return run, nil
 }
 
-func (s *Service) requestGardenRunLocked(f folder, cur Owner, trigger string, nothingToDo bool) (GardenRun, bool, error) {
+func (s *Service) requestGardenRunLocked(f folder, cur Owner, trigger string, nothingToDo bool, before GardenMeasure) (GardenRun, bool, []gardenHoldChange, error) {
 	if err := f.ensure(); err != nil {
-		return GardenRun{}, false, apierr.Internal(CodeFailed, "LADO could not create the knowledge folder")
+		return GardenRun{}, false, nil, apierr.Internal(CodeFailed, "LADO could not create the knowledge folder")
 	}
 	if err := s.ownLocked(f, cur); err != nil {
-		return GardenRun{}, false, err
+		return GardenRun{}, false, nil, err
 	}
 	g := s.readGarden(f)
 	if g.Active != nil {
-		return *g.Active, false, nil
+		return *g.Active, false, nil, nil
 	}
 	now := s.now().UTC()
-	run := GardenRun{ID: s.newGardenRunID(), Trigger: trigger, State: GardenStateRequested, RequestedAt: now, MaxChanges: g.settings().MaxChanges}
+	run := GardenRun{ID: s.newGardenRunID(), Trigger: trigger, State: GardenStateRequested, RequestedAt: now, MaxChanges: g.settings().MaxChanges, Before: &before}
+	var changes []gardenHoldChange
 	if nothingToDo {
 		run.State, run.EndedAt = GardenStateNothingToDo, now
+		changes = s.settleLocked(g, &run, nil, domain.LadoGardenReasonNothingToDo)
 		g.push(run)
 	} else {
 		g.Active = &run
 	}
 	if err := saveGarden(f, g); err != nil {
-		return GardenRun{}, false, apierr.Internal(CodeFailed, "LADO could not save the gardener's state")
+		return GardenRun{}, false, nil, apierr.Internal(CodeFailed, "LADO could not save the gardener's state")
 	}
-	return run, true, nil
+	return run, true, changes, nil
 }
 
 // activeRunLocked reads garden.json and returns it with its active run when
@@ -586,15 +629,29 @@ func (s *Service) startGardenRunLocked(f folder, runID string, sessionID domain.
 // FailGardenRun ends the run without a report: code says why (such as
 // spawn_failed, timed_out, ended_without_report, no_report), detail more.
 // The changes its session made stay, and the run's report file lists them.
-// A run that already ended is left as it is.
+// A run that already ended is left as it is. The run's outcome is settled
+// in the same write (#188): a run whose work list emptied
+// (GardenFailureEmptyWorklist) is nothing_to_do, one no session worked in
+// no_session, and one a session worked in is measured as FinishGardenRun
+// does.
 func (s *Service) FailGardenRun(ctx context.Context, projectID domain.ProjectID, runID, code, detail string) error {
-	if _, err := s.project(ctx, projectID); err != nil {
+	p, err := s.project(ctx, projectID)
+	if err != nil {
 		return err
 	}
 	code, detail = cutRunes(code, 64), cutRunes(detail, gardenDetailMaxRunes)
 	f := s.folder(projectID)
+	// Measure the notes outside the lock, only for a run a session worked
+	// in: the others are settled without a measure.
 	unlock := s.lock(projectID)
-	run, ended, err := s.failGardenRunLocked(f, runID, code, detail)
+	_, active := s.activeRunLocked(f, runID)
+	unlock()
+	var after *GardenMeasure
+	if active != nil && active.SessionID != "" && code != GardenFailureEmptyWorklist {
+		after = s.measureAfter(ctx, p, runID)
+	}
+	unlock = s.lock(projectID)
+	run, ended, changes, err := s.failGardenRunLocked(f, runID, code, detail, after)
 	unlock()
 	if err != nil || !ended {
 		return err
@@ -602,18 +659,30 @@ func (s *Service) FailGardenRun(ctx context.Context, projectID domain.ProjectID,
 	s.audit(ctx, s.event(projectID, actorLADO, AuditGardenFailed, map[string]any{
 		"runId": run.ID, "trigger": run.Trigger, "sessionId": run.SessionID, "attempts": run.Attempts,
 		"failureCode": code, "failureDetail": detail, "counts": run.Counts,
+		"before": run.Before, "after": run.After, "outcome": run.Outcome, "outcomeReason": run.OutcomeReason,
 	}))
+	s.auditHolds(ctx, projectID, changes)
 	return nil
 }
 
-func (s *Service) failGardenRunLocked(f folder, runID, code, detail string) (GardenRun, bool, error) {
+func (s *Service) failGardenRunLocked(f folder, runID, code, detail string, after *GardenMeasure) (GardenRun, bool, []gardenHoldChange, error) {
 	g, run := s.activeRunLocked(f, runID)
 	if run == nil {
-		return GardenRun{}, false, nil
+		return GardenRun{}, false, nil, nil
 	}
 	ended := *run
 	ended.State, ended.EndedAt, ended.FailureCode, ended.FailureDetail = GardenStateFailed, s.now().UTC(), code, detail
 	ended.Counts, ended.Changes = countChanges(run.Changes), nil
+	noSession := ""
+	switch {
+	case code == GardenFailureEmptyWorklist:
+		noSession = domain.LadoGardenReasonNothingToDo
+	case run.SessionID == "":
+		noSession = domain.LadoGardenReasonNoSession
+	}
+	if noSession != "" {
+		after = nil
+	}
 	if len(run.Changes) > 0 {
 		rep := GardenReport{RunID: run.ID, State: GardenStateFailed, SessionID: run.SessionID, At: ended.EndedAt, Notes: reportNotes(run.Changes, nil)}
 		if err := s.saveGardenReport(f, rep); err != nil {
@@ -622,13 +691,14 @@ func (s *Service) failGardenRunLocked(f folder, runID, code, detail string) (Gar
 			ended.HasReport = true
 		}
 	}
+	changes := s.settleLocked(g, &ended, after, noSession)
 	g.Active = nil
 	g.push(ended)
 	if err := saveGarden(f, g); err != nil {
-		return GardenRun{}, false, apierr.Internal(CodeFailed, "LADO could not save the gardener's state")
+		return GardenRun{}, false, nil, apierr.Internal(CodeFailed, "LADO could not save the gardener's state")
 	}
 	s.pruneGardenReports(f, g)
-	return ended, true, nil
+	return ended, true, changes, nil
 }
 
 // FinishGardenRun takes the report a gardener session submits
@@ -651,8 +721,11 @@ func (s *Service) FinishGardenRun(ctx context.Context, sessionID domain.SessionI
 	}
 	projectID := domain.ProjectID(p.ID)
 	f := s.folder(projectID)
+	// The notes after the run, measured outside the lock; the run is settled
+	// in the write that ends it (#188).
+	after := s.measureAfter(ctx, p, g.run)
 	unlock := s.lock(projectID)
-	run, rep, err := s.finishGardenRunLocked(f, g, report)
+	run, rep, changes, err := s.finishGardenRunLocked(f, g, report, after)
 	unlock()
 	if err != nil {
 		return GardenRun{}, err
@@ -667,14 +740,16 @@ func (s *Service) FinishGardenRun(ctx context.Context, sessionID domain.SessionI
 	s.audit(ctx, s.event(projectID, "session:"+string(sessionID), AuditGardenFinished, map[string]any{
 		"runId": run.ID, "trigger": run.Trigger, "sessionId": string(sessionID), "summary": report.Summary,
 		"counts": run.Counts, "notes": notes,
+		"before": run.Before, "after": run.After, "outcome": run.Outcome, "outcomeReason": run.OutcomeReason,
 	}))
+	s.auditHolds(ctx, projectID, changes)
 	return run, nil
 }
 
-func (s *Service) finishGardenRunLocked(f folder, g *gardenerRef, report domain.LadoKnowledgeGardenReport) (GardenRun, GardenReport, error) {
+func (s *Service) finishGardenRunLocked(f folder, g *gardenerRef, report domain.LadoKnowledgeGardenReport, after *GardenMeasure) (GardenRun, GardenReport, []gardenHoldChange, error) {
 	gf, run, err := s.gardenerRunLocked(f, g)
 	if err != nil {
-		return GardenRun{}, GardenReport{}, err
+		return GardenRun{}, GardenReport{}, nil, err
 	}
 	now := s.now().UTC()
 	rep := GardenReport{RunID: run.ID, State: GardenStateDone, SessionID: g.session, At: now, Summary: report.Summary, Notes: reportNotes(run.Changes, report.Changes)}
@@ -686,16 +761,17 @@ func (s *Service) finishGardenRunLocked(f folder, g *gardenerRef, report domain.
 	ended.Counts, ended.Changes = countChanges(run.Changes), nil
 	if err := s.saveGardenReport(f, rep); err != nil {
 		s.log.Warn("LADO could not save a knowledge gardener report", "dir", string(f), "run", run.ID, "err", err)
-		return GardenRun{}, GardenReport{}, apierr.Internal(CodeFailed, "LADO could not save the report")
+		return GardenRun{}, GardenReport{}, nil, apierr.Internal(CodeFailed, "LADO could not save the report")
 	}
 	ended.HasReport = true
+	changes := s.settleLocked(gf, &ended, after, "")
 	gf.Active = nil
 	gf.push(ended)
 	if err := saveGarden(f, gf); err != nil {
-		return GardenRun{}, GardenReport{}, apierr.Internal(CodeFailed, "LADO could not save the gardener's state")
+		return GardenRun{}, GardenReport{}, nil, apierr.Internal(CodeFailed, "LADO could not save the gardener's state")
 	}
 	s.pruneGardenReports(f, gf)
-	return ended, rep, nil
+	return ended, rep, changes, nil
 }
 
 // reportNotes pairs each change LADO recorded with the report's reason for

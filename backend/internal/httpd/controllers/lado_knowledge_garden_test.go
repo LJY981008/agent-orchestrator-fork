@@ -135,7 +135,10 @@ func TestLadoAPI_GetKnowledgeListsArchivedNotesAndTheGarden(t *testing.T) {
 			{
 				ID: "r1", Trigger: ladoknowledge.GardenTriggerIndexOverflow, State: ladoknowledge.GardenStateDone, RequestedAt: knowledgeT0,
 				EndedAt: ended, MaxChanges: 50, HasReport: true,
-				Counts: map[domain.LadoKnowledgeGardenAction]int{domain.LadoGardenMerge: 2, domain.LadoGardenUpdate: 1},
+				Counts:  map[domain.LadoKnowledgeGardenAction]int{domain.LadoGardenMerge: 2, domain.LadoGardenUpdate: 1},
+				Before:  &ladoknowledge.GardenMeasure{Notes: 120, Stale: 4, Compared: true, IndexDropped: 9},
+				After:   &ladoknowledge.GardenMeasure{Notes: 118, Stale: 4, Compared: true, IndexDropped: 6},
+				Outcome: domain.LadoGardenOutcomeUnresolved, OutcomeReason: domain.LadoGardenReasonStillOver,
 			},
 			{ID: "r0", Trigger: ladoknowledge.GardenTriggerNoteCount, State: ladoknowledge.GardenStateNothingToDo, RequestedAt: knowledgeT0, EndedAt: knowledgeT0},
 		},
@@ -146,6 +149,10 @@ func TestLadoAPI_GetKnowledgeListsArchivedNotesAndTheGarden(t *testing.T) {
 				{Note: "area-map", Action: domain.LadoGardenKeep},
 			},
 		},
+		Holds: []ladoknowledge.GardenHold{{
+			Trigger: ladoknowledge.GardenTriggerIndexOverflow, RunID: "r1", Since: ended, Until: ended.Add(168 * time.Hour),
+			Measure: ladoknowledge.GardenMeasure{Notes: 118, Stale: 4, Compared: true, IndexDropped: 6}, Reason: domain.LadoGardenReasonStillOver,
+		}},
 	}
 	srv := newLadoTestServer(t, httpd.APIDeps{LadoKnowledge: svc})
 
@@ -162,7 +169,8 @@ func TestLadoAPI_GetKnowledgeListsArchivedNotesAndTheGarden(t *testing.T) {
 		t.Fatalf("archived[0] = %+v", a)
 	}
 	g := got.Garden
-	if !g.Settings.Enabled || g.Settings.NoteRatio != 80 || g.Settings.StaleCount != 30 || !g.Settings.IndexOverflow || g.Settings.MaxChanges != 50 || g.Settings.MinIntervalHours != 24 {
+	if !g.Settings.Enabled || g.Settings.NoteRatio != 80 || g.Settings.StaleCount != 30 || !g.Settings.IndexOverflow || g.Settings.MaxChanges != 50 || g.Settings.MinIntervalHours != 24 ||
+		g.Settings.StaleRatio != 20 || g.Settings.CooldownHours != 168 {
 		t.Fatalf("settings = %+v", g.Settings)
 	}
 	// An active run counts the changes LADO recorded so far.
@@ -173,6 +181,22 @@ func TestLadoAPI_GetKnowledgeListsArchivedNotesAndTheGarden(t *testing.T) {
 	if len(g.Runs) != 2 || g.Runs[0].ID != "r1" || !g.Runs[0].HasReport || g.Runs[0].Trigger != "index_overflow" ||
 		g.Runs[0].Counts != (controllers.LadoKnowledgeGardenCountsResponse{Merge: 2, Update: 1}) || g.Runs[1].State != "nothing_to_do" || g.Runs[1].StartedAt != nil {
 		t.Fatalf("runs = %+v", g.Runs)
+	}
+	// A settled run says how it ended and what it measured (#188); one
+	// before #188 has neither.
+	if r := g.Runs[0]; r.Outcome != "unresolved" || r.OutcomeReason != "still_over" || r.Before == nil || r.After == nil ||
+		*r.Before != (controllers.LadoKnowledgeGardenMeasureResponse{Notes: 120, Stale: 4, Compared: true, IndexDropped: 9}) || r.After.IndexDropped != 6 {
+		t.Fatalf("settled run = %+v", r)
+	}
+	if r := g.Runs[1]; r.Outcome != "" || r.OutcomeReason != "" || r.Before != nil || r.After != nil {
+		t.Fatalf("run before #188 = %+v", r)
+	}
+	if len(g.Holds) != 1 {
+		t.Fatalf("holds = %+v", g.Holds)
+	}
+	if h := g.Holds[0]; h.Trigger != "index_overflow" || h.RunID != "r1" || !h.Since.Equal(ended) || !h.Until.Equal(ended.Add(168*time.Hour)) ||
+		h.Reason != "still_over" || h.Measure.IndexDropped != 6 || h.Measure.Notes != 118 {
+		t.Fatalf("hold = %+v", h)
 	}
 	rep := g.LastReport
 	if rep == nil || rep.RunID != "r1" || rep.Summary != "합쳤다." || len(rep.Notes) != 2 {
@@ -195,6 +219,9 @@ func TestLadoAPI_GetKnowledgeListsArchivedNotesAndTheGarden(t *testing.T) {
 	garden, _ := raw["garden"].(map[string]any)
 	if _, ok := raw["archived"].([]any); !ok || garden == nil {
 		t.Fatalf("empty GET = %s", body)
+	}
+	if _, ok := garden["holds"].([]any); !ok {
+		t.Fatalf("empty garden holds = %s", body)
 	}
 	if _, ok := garden["runs"].([]any); !ok || garden["active"] != nil || garden["lastReport"] != nil {
 		t.Fatalf("empty garden = %s", body)
@@ -274,13 +301,26 @@ func TestLadoAPI_KnowledgeGardenRoutesPassTheRequest(t *testing.T) {
 		t.Fatalf("report response = %+v", got)
 	}
 
+	// A client before #188 leaves staleRatio and cooldownHours out: they
+	// keep the stored values.
+	svc.garden = ladoknowledge.GardenView{Settings: domain.LadoKnowledgeGardenSettings{StaleRatio: 30, CooldownHours: 336}}
 	body = do(gardenRoutes[5])
-	want := domain.LadoKnowledgeGardenSettings{Enabled: false, NoteRatio: 90, StaleCount: 40, IndexOverflow: false, MaxChanges: 20, MinIntervalHours: 48}
+	want := domain.LadoKnowledgeGardenSettings{Enabled: false, NoteRatio: 90, StaleCount: 40, StaleRatio: 30, IndexOverflow: false, MaxChanges: 20, MinIntervalHours: 48, CooldownHours: 336}
 	if svc.gotProject != "app" || svc.settingsIn != want {
 		t.Fatalf("settings for %q = %+v", svc.gotProject, svc.settingsIn)
 	}
-	if got := decodeLadoJSON[controllers.LadoKnowledgeGardenSettingsResponse](t, body); got.NoteRatio != 90 || got.Enabled || got.MinIntervalHours != 48 {
+	if got := decodeLadoJSON[controllers.LadoKnowledgeGardenSettingsResponse](t, body); got.NoteRatio != 90 || got.Enabled || got.MinIntervalHours != 48 ||
+		got.StaleRatio != 30 || got.CooldownHours != 336 {
 		t.Fatalf("settings response = %+v", got)
+	}
+	// Sent, they replace them; one left out keeps its stored value.
+	do(gardenRoute{"PUT", gardenRoutes[5].path, `{"enabled":true,"noteRatio":80,"staleCount":30,"staleRatio":10,"indexOverflow":true,"maxChanges":50,"minIntervalHours":24,"cooldownHours":72}`})
+	if s := svc.settingsIn; s.StaleRatio != 10 || s.CooldownHours != 72 || !s.Enabled {
+		t.Fatalf("settings with the new fields = %+v", s)
+	}
+	do(gardenRoute{"PUT", gardenRoutes[5].path, `{"enabled":true,"noteRatio":80,"staleCount":30,"indexOverflow":true,"maxChanges":50,"minIntervalHours":24,"cooldownHours":24}`})
+	if s := svc.settingsIn; s.StaleRatio != 30 || s.CooldownHours != 24 {
+		t.Fatalf("settings with cooldownHours only = %+v", s)
 	}
 
 	// "Tidy now" is the owner's manual trigger; a body is ignored.
@@ -397,6 +437,15 @@ func TestLadoAPI_KnowledgeGardenRoutesKeepServiceErrorEnvelopes(t *testing.T) {
 		body, status, _ := doRequest(t, srv, tc.route.method, tc.route.path, tc.route.body)
 		wantLadoErrorCode(t, body, status, tc.status, tc.err.Code)
 	}
+	// Settings without staleRatio and cooldownHours read the stored ones
+	// first; a project LADO cannot read keeps its envelope and stores
+	// nothing.
+	svc.err, svc.listErr, svc.calls = nil, apierr.NotFound(ladoknowledge.CodeProjectNotFound, "no project"), nil
+	body, status, _ := doRequest(t, srv, gardenRoutes[5].method, gardenRoutes[5].path, gardenRoutes[5].body)
+	wantLadoErrorCode(t, body, status, http.StatusNotFound, ladoknowledge.CodeProjectNotFound)
+	if len(svc.calls) != 0 {
+		t.Fatalf("settings stored without the stored values: %v", svc.calls)
+	}
 }
 
 // TestLadoAPI_KnowledgeGardenRoutesWithTheRealService archives a note over
@@ -462,9 +511,23 @@ func TestLadoAPI_KnowledgeGardenRoutesWithTheRealService(t *testing.T) {
 
 	body, status, _ = doRequest(t, srv, "PUT", "/api/v1/lado/projects/app/knowledge/garden", `{"enabled":true,"noteRatio":49,"staleCount":30,"indexOverflow":true,"maxChanges":50,"minIntervalHours":24}`)
 	wantLadoErrorCode(t, body, status, http.StatusBadRequest, ladoknowledge.CodeInvalidGarden)
+	// The new settings keep their bounds (#188).
+	for _, extra := range []string{`"staleRatio":4`, `"staleRatio":101`, `"cooldownHours":23`, `"cooldownHours":721`} {
+		body, status, _ = doRequest(t, srv, "PUT", "/api/v1/lado/projects/app/knowledge/garden", `{"enabled":true,"noteRatio":80,"staleCount":30,"indexOverflow":true,"maxChanges":50,"minIntervalHours":24,`+extra+`}`)
+		wantLadoErrorCode(t, body, status, http.StatusBadRequest, ladoknowledge.CodeInvalidGarden)
+	}
+	body, status, _ = doRequest(t, srv, "PUT", "/api/v1/lado/projects/app/knowledge/garden", `{"enabled":true,"noteRatio":80,"staleCount":30,"staleRatio":50,"indexOverflow":true,"maxChanges":50,"minIntervalHours":24,"cooldownHours":720}`)
+	if status != http.StatusOK {
+		t.Fatalf("settings status = %d, body %s", status, body)
+	}
+	// A client before #188 sends the six old fields: 200, and the stored
+	// staleRatio and cooldownHours stay.
 	body, status, _ = doRequest(t, srv, "PUT", "/api/v1/lado/projects/app/knowledge/garden", `{"enabled":false,"noteRatio":60,"staleCount":10,"indexOverflow":false,"maxChanges":20,"minIntervalHours":12}`)
 	if status != http.StatusOK {
 		t.Fatalf("settings status = %d, body %s", status, body)
+	}
+	if got := decodeLadoJSON[controllers.LadoKnowledgeGardenSettingsResponse](t, body); got.StaleRatio != 50 || got.CooldownHours != 720 || got.NoteRatio != 60 {
+		t.Fatalf("settings without the new fields = %+v", got)
 	}
 
 	// One note with nothing to tidy: the run ends at once.
@@ -477,7 +540,8 @@ func TestLadoAPI_KnowledgeGardenRoutesWithTheRealService(t *testing.T) {
 	}
 	body, _, _ = doRequest(t, srv, "GET", "/api/v1/lado/projects/app/knowledge", "")
 	got = decodeLadoJSON[controllers.LadoKnowledgeResponse](t, body)
-	if g := got.Garden; g.Settings.Enabled || g.Settings.NoteRatio != 60 || g.Active != nil || len(g.Runs) != 1 || g.Runs[0].State != "nothing_to_do" {
+	if g := got.Garden; g.Settings.Enabled || g.Settings.NoteRatio != 60 || g.Settings.StaleRatio != 50 || g.Settings.CooldownHours != 720 ||
+		g.Active != nil || len(g.Runs) != 1 || g.Runs[0].State != "nothing_to_do" || len(g.Holds) != 0 {
 		t.Fatalf("garden after the run = %+v", g)
 	}
 

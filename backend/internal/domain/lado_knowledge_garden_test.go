@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
@@ -103,15 +104,26 @@ func TestValidateLadoKnowledgeMerge(t *testing.T) {
 
 func TestLadoKnowledgeGardenSettings(t *testing.T) {
 	d := domain.DefaultLadoKnowledgeGardenSettings()
-	want := domain.LadoKnowledgeGardenSettings{Enabled: true, NoteRatio: 80, StaleCount: 30, IndexOverflow: true, MaxChanges: 50, MinIntervalHours: 24}
+	want := domain.LadoKnowledgeGardenSettings{Enabled: true, NoteRatio: 80, StaleCount: 30, IndexOverflow: true, MaxChanges: 50, MinIntervalHours: 24,
+		StaleRatio: 20, CooldownHours: 168}
 	if d != want {
 		t.Fatalf("defaults = %+v", d)
 	}
 	if err := d.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if d.NoteThreshold() != 400 || d.MinInterval() != 24*time.Hour {
-		t.Fatalf("threshold %d, interval %v", d.NoteThreshold(), d.MinInterval())
+	if d.NoteThreshold() != 400 || d.MinInterval() != 24*time.Hour || d.Cooldown() != 168*time.Hour {
+		t.Fatalf("threshold %d, interval %v, cooldown %v", d.NoteThreshold(), d.MinInterval(), d.Cooldown())
+	}
+	// The stale threshold is the larger of StaleCount and the ratio of the
+	// notes, rounded up.
+	for notes, want := range map[int]int{0: 30, 87: 30, 150: 30, 151: 31, 300: 60, 500: 100} {
+		if got := d.StaleThreshold(notes); got != want {
+			t.Errorf("stale threshold of %d notes = %d, want %d", notes, got, want)
+		}
+	}
+	if s := (domain.LadoKnowledgeGardenSettings{StaleCount: 1, StaleRatio: 5}); s.StaleThreshold(21) != 2 || s.StaleThreshold(0) != 1 {
+		t.Fatalf("5%% threshold = %d, %d", s.StaleThreshold(21), s.StaleThreshold(0))
 	}
 	if s := (domain.LadoKnowledgeGardenSettings{NoteRatio: 51}); s.NoteThreshold() != 255 {
 		t.Fatalf("51%% threshold = %d", s.NoteThreshold())
@@ -126,6 +138,8 @@ func TestLadoKnowledgeGardenSettings(t *testing.T) {
 		{"staleCount", func(s *domain.LadoKnowledgeGardenSettings, v int) { s.StaleCount = v }, 1, 500},
 		{"maxChanges", func(s *domain.LadoKnowledgeGardenSettings, v int) { s.MaxChanges = v }, 10, 200},
 		{"minIntervalHours", func(s *domain.LadoKnowledgeGardenSettings, v int) { s.MinIntervalHours = v }, 1, 168},
+		{"staleRatio", func(s *domain.LadoKnowledgeGardenSettings, v int) { s.StaleRatio = v }, 5, 100},
+		{"cooldownHours", func(s *domain.LadoKnowledgeGardenSettings, v int) { s.CooldownHours = v }, 24, 720},
 	}
 	for _, e := range edges {
 		for _, v := range []int{e.lo, e.hi} {
@@ -148,13 +162,78 @@ func TestLadoKnowledgeGardenSettings(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"enabled":false,"maxChanges":20}`), &partial); err != nil {
 		t.Fatal(err)
 	}
-	if partial.Enabled || partial.MaxChanges != 20 || partial.NoteRatio != 80 || !partial.IndexOverflow || partial.MinIntervalHours != 24 {
+	if partial.Enabled || partial.MaxChanges != 20 || partial.NoteRatio != 80 || !partial.IndexOverflow || partial.MinIntervalHours != 24 ||
+		partial.StaleRatio != 20 || partial.CooldownHours != 168 {
 		t.Fatalf("partial = %+v", partial)
+	}
+	// A garden.json written before #188 has the six old fields only: it
+	// reads with the new fields at their defaults and validates.
+	var old domain.LadoKnowledgeGardenSettings
+	if err := json.Unmarshal([]byte(`{"enabled":true,"noteRatio":90,"staleCount":10,"indexOverflow":false,"maxChanges":30,"minIntervalHours":12}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.NoteRatio != 90 || old.StaleCount != 10 || old.IndexOverflow || old.StaleRatio != 20 || old.CooldownHours != 168 || old.Validate() != nil {
+		t.Fatalf("old = %+v", old)
 	}
 	data, _ := json.Marshal(d)
 	var back domain.LadoKnowledgeGardenSettings
 	if err := json.Unmarshal(data, &back); err != nil || back != d {
 		t.Fatalf("round trip = %+v, %v", back, err)
+	}
+}
+
+func TestLadoGardenWorse(t *testing.T) {
+	cases := []struct {
+		trigger   string
+		held, now int
+		want      bool
+	}{
+		// note_count: 25 more notes, or the cap.
+		{domain.LadoGardenTriggerNoteCount, 420, 444, false},
+		{domain.LadoGardenTriggerNoteCount, 420, 445, true},
+		{domain.LadoGardenTriggerNoteCount, 490, 499, false},
+		{domain.LadoGardenTriggerNoteCount, 490, domain.LadoKnowledgeMaxNotes, true},
+		{domain.LadoGardenTriggerNoteCount, 420, 400, false},
+		// stale_count: 10 more, or a quarter of the held count when more.
+		{domain.LadoGardenTriggerStaleCount, 30, 39, false},
+		{domain.LadoGardenTriggerStaleCount, 30, 40, true},
+		{domain.LadoGardenTriggerStaleCount, 80, 99, false},
+		{domain.LadoGardenTriggerStaleCount, 80, 100, true},
+		// index_overflow: 5 more notes left out, or a quarter when more.
+		{domain.LadoGardenTriggerIndexOverflow, 3, 7, false},
+		{domain.LadoGardenTriggerIndexOverflow, 3, 8, true},
+		{domain.LadoGardenTriggerIndexOverflow, 40, 49, false},
+		{domain.LadoGardenTriggerIndexOverflow, 40, 50, true},
+		// A manual run is never held, so it never gets worse.
+		{domain.LadoGardenTriggerManual, 0, 500, false},
+	}
+	for _, c := range cases {
+		if got := domain.LadoGardenWorse(c.trigger, c.held, c.now); got != c.want {
+			t.Errorf("%s %d → %d = %v, want %v", c.trigger, c.held, c.now, got, c.want)
+		}
+	}
+}
+
+func TestLadoNoticeGardenHeld(t *testing.T) {
+	until := time.Date(2026, 12, 24, 9, 30, 0, 0, time.FixedZone("KST", 9*3600))
+	ko := domain.LadoNoticeGardenHeldIn(domain.LadoResponseLanguageKorean, domain.LadoGardenTriggerIndexOverflow, domain.LadoGardenReasonNotReduced, until)
+	want := "LADO 알림: 지식 정원사 보류 — 목차 넘침 조건을 풀지 못함(줄지 않음). 2026-12-24 00:30 UTC 까지 자동 실행 안 함, 지식 카드에서 확인"
+	if ko != want {
+		t.Fatalf("ko = %q", ko)
+	}
+	en := domain.LadoNoticeGardenHeldIn(domain.LadoResponseLanguageJapanese, domain.LadoGardenTriggerStaleCount, domain.LadoGardenReasonNoSession, until)
+	if en != (domain.LadoNoticePrefix + "knowledge gardener held: stale notes unresolved (no session). No auto run until 2026-12-24 00:30 UTC; see the knowledge card") {
+		t.Fatalf("en = %q", en)
+	}
+	for _, lang := range []domain.LadoResponseLanguage{domain.LadoResponseLanguageKorean, domain.LadoResponseLanguageEnglish} {
+		for _, trigger := range []string{domain.LadoGardenTriggerNoteCount, domain.LadoGardenTriggerStaleCount, domain.LadoGardenTriggerIndexOverflow} {
+			for _, reason := range domain.LadoGardenOutcomeReasons {
+				line := domain.LadoNoticeGardenHeldIn(lang, trigger, reason, until)
+				if n := utf8.RuneCountInString(line); n > domain.LadoNoticeMaxRunes || strings.HasSuffix(line, "…") {
+					t.Errorf("%s %s %s: %d runes %q", lang, trigger, reason, n, line)
+				}
+			}
+		}
 	}
 }
 

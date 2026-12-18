@@ -458,6 +458,9 @@ func TestProjectView(t *testing.T) {
 		// The completion judge (#122) runs the plan harness and inherits
 		// the critic.
 		domain.LadoStageCompletion: {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "low", Source: domain.LadoStageFromCriticStage},
+		// The knowledge gardener (#188) runs the plan harness and inherits
+		// the plan stage.
+		domain.LadoStageGarden: {Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "low", Source: domain.LadoStageFromPlanStage},
 	}
 	if len(view.Stages) != len(domain.LadoStages) {
 		t.Fatalf("stages = %d", len(view.Stages))
@@ -542,6 +545,14 @@ func TestProjectView(t *testing.T) {
 	if want := (domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "claude-opus-5-5", Effort: "medium", Source: domain.LadoStageFromCriticStage}); completion.Effective != want {
 		t.Fatalf("completion effective = %+v, want %+v", completion.Effective, want)
 	}
+	// The gardener takes the plan's global value, not the critic's.
+	garden := stageOf(t, view, domain.LadoStageGarden)
+	if garden.Harness != domain.HarnessClaudeCode || garden.ProjectApplies || garden.GlobalApplies {
+		t.Fatalf("garden = %+v, want the plan harness without a value of its own", garden)
+	}
+	if want := (domain.LadoStageResolved{Harness: domain.HarnessClaudeCode, Model: "claude-fable-5-2", Source: domain.LadoStageFromPlanStage}); garden.Effective != want {
+		t.Fatalf("garden effective = %+v, want %+v", garden.Effective, want)
+	}
 
 	// On the mixed project the execution stages run Codex, so the global
 	// Codex value applies there; the model is in its catalog.
@@ -568,6 +579,9 @@ func TestProjectView(t *testing.T) {
 	}
 	if completion := stageOf(t, view, domain.LadoStageCompletion); completion.Harness != domain.HarnessClaudeCode {
 		t.Fatalf("mixed completion = %+v, want the plan harness", completion)
+	}
+	if garden := stageOf(t, view, domain.LadoStageGarden); garden.Harness != domain.HarnessClaudeCode {
+		t.Fatalf("mixed garden = %+v, want the plan harness", garden)
 	}
 	if boundary := stageOf(t, view, domain.LadoStageBoundaryReview); boundary.Harness != domain.HarnessCodex || !boundary.GlobalApplies {
 		t.Fatalf("mixed boundary review = %+v, want the worker's Codex reviewer", boundary)

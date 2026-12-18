@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { apiClient } from "../../lib/api-client";
 import { aoBridge } from "../../lib/bridge";
 import * as lado from "../../lib/lado";
 import { LadoProjectKnowledgeCard } from "./LadoProjectKnowledgeCard";
@@ -34,9 +35,11 @@ const gardenSettings: lado.LadoKnowledgeGardenSettings = {
 	enabled: true,
 	noteRatio: 80,
 	staleCount: 30,
+	staleRatio: 20,
 	indexOverflow: true,
 	maxChanges: 50,
 	minIntervalHours: 24,
+	cooldownHours: 168,
 };
 
 const counts = (extra: Partial<lado.LadoKnowledgeGardenCounts> = {}): lado.LadoKnowledgeGardenCounts => ({
@@ -73,7 +76,7 @@ const knowledge: lado.LadoKnowledge = {
 		{ projectId: "other", notes: 1, registered: true },
 	],
 	archived: [],
-	garden: { settings: gardenSettings, runs: [] },
+	garden: { settings: gardenSettings, runs: [], holds: [] },
 };
 
 function renderCard() {
@@ -325,9 +328,25 @@ describe("LadoProjectKnowledgeCard", () => {
 		await user.click(screen.getByRole("menuitem", { name: "Up to 100 notes" }));
 		await user.click(within(garden).getByRole("button", { name: "Note count" }));
 		await user.click(screen.getByRole("menuitem", { name: "90% (450 notes)" }));
+		const staleRatio = within(garden).getByRole("button", { name: "Share to check" });
+		expect(staleRatio).toHaveTextContent("20% of the notes");
+		await user.click(staleRatio);
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+			"5% of the notes",
+			"10% of the notes",
+			"20% of the notes",
+			"30% of the notes",
+			"50% of the notes",
+		]);
+		await user.click(screen.getByRole("menuitem", { name: "30% of the notes" }));
+		const cooldown = within(garden).getByRole("button", { name: "Hold after an unresolved run" });
+		expect(cooldown).toHaveTextContent("7 days");
+		await user.click(cooldown);
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["1 day", "3 days", "7 days", "14 days", "30 days"]);
+		await user.click(screen.getByRole("menuitem", { name: "14 days" }));
 		expect(within(garden).getByText("Unsaved changes")).toBeInTheDocument();
 		await user.click(save);
-		const sent = { ...gardenSettings, indexOverflow: false, maxChanges: 100, noteRatio: 90 };
+		const sent = { ...gardenSettings, indexOverflow: false, maxChanges: 100, noteRatio: 90, staleRatio: 30, cooldownHours: 336 };
 		await waitFor(() => expect(lado.updateLadoKnowledgeGarden).toHaveBeenCalledWith("demo", sent));
 		expect(await within(garden).findByRole("alert")).toHaveTextContent("maxChanges is 10 to 200");
 
@@ -344,7 +363,58 @@ describe("LadoProjectKnowledgeCard", () => {
 		await user.click(within(garden).getByRole("switch", { name: "Tidy automatically" }));
 		expect(within(garden).getByRole("button", { name: "Note count" })).toBeDisabled();
 		expect(within(garden).getByRole("switch", { name: "Index too long" })).toBeDisabled();
+		expect(within(garden).getByRole("button", { name: "Share to check" })).toBeDisabled();
+		expect(within(garden).getByRole("button", { name: "Hold after an unresolved run" })).toBeDisabled();
 		expect(within(garden).getByRole("button", { name: "Changes per run" })).toBeEnabled();
+	});
+
+	it("sends all eight settings in the PUT body", async () => {
+		const { updateLadoKnowledgeGarden } = await vi.importActual<typeof import("../../lib/lado")>("../../lib/lado");
+		const saved = { ...gardenSettings, staleRatio: 50, cooldownHours: 720 };
+		const put = vi.spyOn(apiClient, "PUT").mockResolvedValue({ data: saved, error: undefined } as never);
+		await expect(updateLadoKnowledgeGarden("demo", saved)).resolves.toEqual(saved);
+		expect(put).toHaveBeenCalledWith("/api/v1/lado/projects/{projectId}/knowledge/garden", {
+			params: { path: { projectId: "demo" } },
+			body: saved,
+		});
+	});
+
+	it("shows the conditions LADO holds after an unresolved run, until when and why", async () => {
+		const measure = { notes: 120, stale: 40, compared: true, indexDropped: 0 };
+		vi.mocked(lado.fetchLadoKnowledge).mockResolvedValue({
+			...knowledge,
+			garden: {
+				settings: gardenSettings,
+				runs: [run("r2", { trigger: "stale_count", outcome: "unresolved", outcomeReason: "not_reduced", before: measure, after: measure })],
+				holds: [
+					{ trigger: "stale_count", runId: "r2", since: "2026-11-30T01:20:00Z", until: "2026-12-07T01:20:00Z", measure, reason: "not_reduced" },
+					{
+						trigger: "index_overflow",
+						runId: "r1",
+						since: "2026-11-29T01:20:00Z",
+						until: "2026-12-06T01:20:00Z",
+						measure: { ...measure, indexDropped: 3 },
+						reason: "still_over",
+					},
+				],
+			},
+		});
+		renderCard();
+		const held = await screen.findByTestId("lado-knowledge-garden-holds");
+		expect(held).toHaveTextContent("Held");
+		const rows = within(held).getAllByTestId("lado-knowledge-garden-hold");
+		expect(rows.map((row) => row.getAttribute("data-trigger"))).toEqual(["stale_count", "index_overflow"]);
+		expect(rows[0]).toHaveTextContent(/^Notes to check · until .*2026.* · the run did not reduce it$/);
+		expect(rows[1]).toHaveTextContent(/^Index too long · until .*2026.* · reduced, but still over the threshold$/);
+		expect(held).toHaveTextContent("Tidy now works any time.");
+		// A hold does not keep the developer from tidying now.
+		expect(screen.getByTestId("lado-knowledge-garden-run")).toBeEnabled();
+	});
+
+	it("shows no held row without holds", async () => {
+		renderCard();
+		await screen.findByTestId("lado-knowledge-garden");
+		expect(screen.queryByTestId("lado-knowledge-garden-holds")).not.toBeInTheDocument();
 	});
 
 	it("shows the active run, the last run and the last report", async () => {
@@ -375,6 +445,7 @@ describe("LadoProjectKnowledgeCard", () => {
 						{ note: "setup", action: "confirm", reason: "Still matches the code." },
 					],
 				},
+				holds: [],
 			},
 		});
 		renderCard();
@@ -406,6 +477,7 @@ describe("LadoProjectKnowledgeCard", () => {
 			garden: {
 				settings: gardenSettings,
 				runs: [run("r1", { state: "failed", failureCode: "timed_out", hasReport: false, counts: counts({ restore: 1 }) })],
+				holds: [],
 			},
 		});
 		renderCard();
@@ -419,7 +491,11 @@ describe("LadoProjectKnowledgeCard", () => {
 		vi.mocked(lado.fetchLadoProjectSettings).mockResolvedValue(ladoSettings(false));
 		vi.mocked(lado.fetchLadoKnowledge).mockResolvedValue({
 			...knowledge,
-			garden: { settings: gardenSettings, runs: [run("r3", { state: "failed", failureCode: "lado_mode_off", hasReport: false, startedAt: undefined })] },
+			garden: {
+				settings: gardenSettings,
+				runs: [run("r3", { state: "failed", failureCode: "lado_mode_off", hasReport: false, startedAt: undefined })],
+				holds: [],
+			},
 		});
 		renderCard();
 		expect(await screen.findByTestId("lado-knowledge-garden-mode-off")).toHaveTextContent("Turn LADO mode on first.");

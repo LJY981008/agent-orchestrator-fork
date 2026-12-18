@@ -246,10 +246,27 @@ func (c *LadoController) updateKnowledgeGarden(w http.ResponseWriter, r *http.Re
 			return
 		}
 	}
-	settings, err := c.Knowledge.SetGardenSettings(r.Context(), ladoProjectID(r), domain.LadoKnowledgeGardenSettings{
+	next := domain.LadoKnowledgeGardenSettings{
 		Enabled: *req.Enabled, NoteRatio: *req.NoteRatio, StaleCount: *req.StaleCount,
 		IndexOverflow: *req.IndexOverflow, MaxChanges: *req.MaxChanges, MinIntervalHours: *req.MinIntervalHours,
-	})
+	}
+	// A client before #188 sends neither staleRatio nor cooldownHours: they
+	// keep the stored values.
+	if req.StaleRatio == nil || req.CooldownHours == nil {
+		view, err := c.Knowledge.Garden(r.Context(), ladoProjectID(r))
+		if err != nil {
+			envelope.WriteError(w, r, err)
+			return
+		}
+		next.StaleRatio, next.CooldownHours = view.Settings.StaleRatio, view.Settings.CooldownHours
+	}
+	if req.StaleRatio != nil {
+		next.StaleRatio = *req.StaleRatio
+	}
+	if req.CooldownHours != nil {
+		next.CooldownHours = *req.CooldownHours
+	}
+	settings, err := c.Knowledge.SetGardenSettings(r.Context(), ladoProjectID(r), next)
 	if err != nil {
 		envelope.WriteError(w, r, err)
 		return
