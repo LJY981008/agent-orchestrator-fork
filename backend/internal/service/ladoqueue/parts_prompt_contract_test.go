@@ -142,7 +142,7 @@ func section(prompt string) string {
 	return prompt[at : at+end]
 }
 
-const needsInputLine = "- If you cannot go on without a decision, run `ao report --needs-input --note \"<what you need>\"` and wait.\n"
+const needsInputLine = "- If you cannot go on without a decision, run `ao report --needs-input --note \"<one-sentence question>?\"` with the choices on the lines below, and wait.\n"
 
 func TestPartPromptShowsTheContractAndSamePhaseParts(t *testing.T) {
 	steps := []string{
@@ -183,7 +183,7 @@ func TestPartPromptShowsTheContractAndSamePhaseParts(t *testing.T) {
 		"find which side of the contract your steps build",
 		"build that side exactly as written",
 		"Do not change the contract",
-		"`ao report --needs-input",
+		"`ao report --needs-input --note \"<one-sentence question>?\"` that asks for the change, with why on the lines below, and wait.",
 		"Do not wait for the parts beside you and do not build their side",
 		"In your done report, say which side of the contract you built and which fake or stub you tested against",
 	} {
@@ -199,7 +199,7 @@ func TestPartPromptShowsTheContractAndSamePhaseParts(t *testing.T) {
 	if strings.Contains(prompt, "run beside you") {
 		t.Errorf("with a contract the old siblings line must go:\n%s", prompt)
 	}
-	if !strings.Contains(prompt, needsInputLine+"\n"+partContractHeading) || !strings.Contains(got, "\n\n") {
+	if !strings.Contains(prompt, needsInputLine+"\n"+wantAskForm+"\n"+partContractHeading) || !strings.Contains(got, "\n\n") {
 		t.Errorf("the section must follow the ## Your part list:\n%s", prompt)
 	}
 
@@ -303,7 +303,7 @@ func TestPartPromptWithoutAContractIsUnchanged(t *testing.T) {
 		if !strings.Contains(prompt, "- Parts `api` and `wire` run beside you. Do not do their steps, even when you see they are not done yet.\n") {
 			t.Errorf("%s: the siblings line must stay as it was:\n%s", name, prompt)
 		}
-		if !strings.Contains(prompt, needsInputLine+"\n## Approved plan") {
+		if !strings.Contains(prompt, needsInputLine+"\n"+wantAskForm+"\n## Approved plan") {
 			t.Errorf("%s: the plan must follow the ## Your part list:\n%s", name, prompt)
 		}
 	}

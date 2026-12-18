@@ -3,6 +3,7 @@ package ladoask
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -116,6 +117,38 @@ func TestListClosesAfterAProgressReport(t *testing.T) {
 	v := f.list(t)
 	if len(v.Open) != 1 || v.Open[0].RepeatCount != 1 {
 		t.Fatalf("open after asking again = %+v", v.Open)
+	}
+}
+
+func TestListKeepsTheQuestionOpenAfterAStuckReport(t *testing.T) {
+	f := newFixture(t)
+	f.store.addWorker("w1", project, execID)
+	f.store.report("w1", domain.ReportNeedsInput, note, t0.Add(time.Minute))
+	f.store.report("w1", domain.ReportStuck, "ao pr resolve-comments failed: permission denied", t0.Add(2*time.Minute))
+	v := f.list(t)
+	if len(v.Open) != 1 || v.Open[0].Question != note || v.Open[0].RepeatCount != 1 || !v.Open[0].LastAskedAt.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("open after stuck = %+v", v.Open)
+	}
+	// A stuck report alone is no question.
+	f.store.addWorker("w2", project, partID)
+	f.store.report("w2", domain.ReportStuck, "gh is not logged in", t0.Add(2*time.Minute))
+	if v := f.list(t); len(v.Open) != 1 || v.Open[0].SessionID != "w1" {
+		t.Fatalf("open with a stuck worker = %+v", v.Open)
+	}
+	// Asking again after the stuck report counts both asks.
+	f.store.report("w1", domain.ReportNeedsInput, note, t0.Add(3*time.Minute))
+	if v := f.list(t); len(v.Open) != 1 || v.Open[0].RepeatCount != 2 {
+		t.Fatalf("open after asking again = %+v", v.Open)
+	}
+	f.store.report("w1", domain.ReportCheckpoint, "went on", t0.Add(4*time.Minute))
+	if v := f.list(t); len(v.Open) != 0 {
+		t.Fatalf("open after checkpoint = %+v", v.Open)
+	}
+	f.store.report("w1", domain.ReportNeedsInput, note, t0.Add(5*time.Minute))
+	f.store.report("w1", domain.ReportStuck, "still stuck", t0.Add(6*time.Minute))
+	f.store.report("w1", domain.ReportDone, "done", t0.Add(7*time.Minute))
+	if v := f.list(t); len(v.Open) != 0 {
+		t.Fatalf("open after done = %+v", v.Open)
 	}
 }
 
@@ -343,7 +376,7 @@ func TestChatApprovalAsk(t *testing.T) {
 		t.Fatalf("open = %+v", v.Open)
 	}
 	a := v.Open[0]
-	if a.Kind != domain.LadoAskChatApproval || a.Key != "chat:req-1" || a.RequestID != "req-1" || a.Activity == nil || a.Activity.ID != "act-req-1" || a.Question != "Run npm test?" {
+	if a.Kind != domain.LadoAskChatApproval || a.Key != "chat:req-1" || a.RequestID != "req-1" || a.Activity == nil || a.Activity.ID != "act-req-1" || a.Question != "명령 실행: npm\n\nnpm test" {
 		t.Fatalf("ask = %+v", a)
 	}
 	_, err := f.Answer(ctx, AnswerInput{ProjectID: project, SessionID: "w1", Key: a.Key, DecisionID: "acceptForSession"})
@@ -367,6 +400,79 @@ func TestChatApprovalAsk(t *testing.T) {
 	}
 	if rec := f.store.answers[0]; rec.Kind != domain.LadoAskChatApproval || rec.Answer != "Allow once (accept)" {
 		t.Fatalf("record = %+v", rec)
+	}
+}
+
+// bashApproval is a Claude Bash approval whose worker wrote its purpose.
+func bashApproval(session domain.SessionID, requestID string) domain.LadoAskPendingActivity {
+	p := approval(session, requestID)
+	p.Activity.Summary = `curl -s "https://ci.example.com/jobs/7/log" | grep -n FAIL`
+	p.Activity.Detail = []byte(`{"protocol":"acp","toolKind":"execute","toolName":"Bash",` +
+		`"input":{"command":"curl -s \"https://ci.example.com/jobs/7/log\" | grep -n FAIL","description":"실패한 작업 로그 확인"},` +
+		`"decisions":[{"id":"accept","label":"Allow once","kind":"allow_once"},{"id":"reject","label":"Reject"}]}`)
+	return p
+}
+
+func TestChatApprovalAskLeadsWithThePurpose(t *testing.T) {
+	f := newFixture(t)
+	f.store.addWorker("w1", project, execID)
+	f.store.pending = append(f.store.pending, bashApproval("w1", "req-1"))
+
+	v := f.list(t)
+	if len(v.Open) != 1 {
+		t.Fatalf("open = %+v", v.Open)
+	}
+	command := `curl -s "https://ci.example.com/jobs/7/log" | grep -n FAIL`
+	want := "실패한 작업 로그 확인\n\n" + command
+	if a := v.Open[0]; a.Question != want || a.Activity == nil || a.Activity.Summary != command {
+		t.Fatalf("ask = %+v", a)
+	}
+
+	v, err := f.Answer(context.Background(), AnswerInput{ProjectID: project, SessionID: "w1", Key: "chat:req-1", DecisionID: "accept"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.store.answers) != 1 || f.store.answers[0].Question != want {
+		t.Fatalf("records = %+v", f.store.answers)
+	}
+	if len(v.Resolved) != 1 || v.Resolved[0].Question != want {
+		t.Fatalf("resolved = %+v", v.Resolved)
+	}
+}
+
+func TestChatApprovalAskInEnglishDerivesAHeadline(t *testing.T) {
+	f := newFixture(t)
+	f.deps.Language = fixedLanguage(domain.LadoResponseLanguageEnglish)
+	f.store.addWorker("w1", project, execID)
+	p := bashApproval("w1", "req-1")
+	p.Activity.Detail = []byte(`{"toolName":"Bash","input":{"command":"go test ./..."}}`)
+	f.store.pending = append(f.store.pending, p)
+	if v := f.list(t); len(v.Open) != 1 || v.Open[0].Question != "Run: go\n\ngo test ./..." {
+		t.Fatalf("open = %+v", v.Open)
+	}
+}
+
+func TestChatApprovalAskWithoutAHeadlineKeepsTheSummary(t *testing.T) {
+	f := newFixture(t)
+	f.store.addWorker("w1", project, execID)
+	for i, detail := range []string{
+		`{"method":"item/fileChange/requestApproval","itemId":"i1"}`,
+		`{"method":"item/permissions/requestApproval"}`,
+		``,
+	} {
+		p := approval("w1", fmt.Sprintf("req-%d", i))
+		p.Activity.Summary = "Approval required"
+		p.Activity.Detail = []byte(detail)
+		f.store.pending = append(f.store.pending, p)
+	}
+	v := f.list(t)
+	if len(v.Open) != 3 {
+		t.Fatalf("open = %+v", v.Open)
+	}
+	for _, a := range v.Open {
+		if a.Question != "Approval required" {
+			t.Fatalf("ask = %+v", a)
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	ActivityRow,
 	AdaptiveStreamPacingContext,
+	ApprovalCard,
 	AssistantMessage,
 	ChatHostId,
 	HumanMessage,
@@ -20,7 +21,8 @@ import claudeCodeLogo from "../../assets/agents/claude-code.svg";
 import codexLogo from "../../assets/agents/codex.svg";
 import { agentModelsQueryKey } from "../../hooks/useAgentModelsQuery";
 import { groupScriptRuns } from "../../lib/cloud-script-runs";
-import type { ConversationMessage } from "../../types/conversation";
+import { aoBridge } from "../../lib/bridge";
+import type { ConversationActivity, ConversationMessage } from "../../types/conversation";
 import { TooltipProvider } from "../ui/tooltip";
 
 function render(ui: ReactElement) {
@@ -1213,5 +1215,86 @@ describe("markdownPreview", () => {
 		const head = `Ran it:\n\`\`\`\n${"x".repeat(223)}\n\`\`\`\n`;
 		expect(head).toHaveLength(240);
 		expect(markdownPreview(`${head}${"y".repeat(400)}`)).toBe(`${head}…`);
+	});
+});
+
+// LADO fork (#192): the purpose the agent wrote leads the approval card.
+describe("ApprovalCard headline", () => {
+	const decisions = [
+		{ id: "allow", label: "Allow", kind: "allow_once" as const },
+		{ id: "deny", label: "Deny", kind: "reject_once" as const },
+	];
+	function approval(summary: string, detail: Record<string, unknown> | undefined, overrides: Partial<ConversationActivity> = {}): ConversationActivity {
+		return {
+			kind: "activity",
+			id: "approval-1",
+			sequence: 1,
+			revision: 1,
+			activityKind: "approval",
+			status: "pending",
+			summary,
+			requestId: "req-1",
+			decisions,
+			detail: detail as ConversationActivity["detail"],
+			createdAt: "2026-12-17T00:00:00Z",
+			...overrides,
+		};
+	}
+	const command = "curl -s https://ci.example.com/p | python3 -c 'print(1)'";
+
+	it("leads with the purpose the agent wrote, and keeps the command box and its copy", async () => {
+		const writeText = vi.spyOn(aoBridge.clipboard, "writeText").mockResolvedValue(undefined);
+		const { container } = render(
+			<ApprovalCard activity={approval(command, { toolKind: "execute", toolName: "Bash", subjectKind: "command", input: { command, description: "Check the pipeline status" } })} />,
+		);
+		expect(screen.getByText("Check the pipeline status")).toBeInTheDocument();
+		expect(screen.queryByText("Do you want to run this command?")).not.toBeInTheDocument();
+		expect(container.querySelector("[data-lado-approval-headline]")).toBeNull();
+		expect(container.querySelector("pre")).toHaveTextContent(command);
+		fireEvent.click(screen.getByRole("button", { name: "Copy command" }));
+		await waitFor(() => expect(writeText).toHaveBeenCalledWith(command));
+		expect(screen.getByRole("button", { name: /^Allow once/ })).toBeInTheDocument();
+	});
+
+	it("keeps the prompt and adds the tool and its target below it without a purpose", () => {
+		const { container } = render(<ApprovalCard activity={approval(command, { toolKind: "execute", toolName: "Bash", subjectKind: "command", input: { command } })} />);
+		expect(screen.getByText("Do you want to run this command?")).toBeInTheDocument();
+		const derived = container.querySelector("[data-lado-approval-headline]");
+		expect(derived).toHaveTextContent("Run: curl, python3 · ci.example.com");
+		expect(container.querySelector("pre")).toHaveTextContent(command);
+	});
+
+	it("adds nothing when the approval names neither a purpose nor a target", () => {
+		const { container } = render(<ApprovalCard activity={approval("Approval required", { method: "item/permissions/requestApproval" })} />);
+		expect(screen.getByText("Do you want to run this command?")).toBeInTheDocument();
+		expect(container.querySelector("[data-lado-approval-headline]")).toBeNull();
+	});
+
+	it("reads a Codex approval: its reason leads, and without one the command's programs follow the prompt", () => {
+		const codex = { method: "item/commandExecution/requestApproval", command: "npm test", rawCommand: "bash -lc 'npm test'", cwd: "/w" };
+		const first = render(<ApprovalCard activity={approval("Run tests", { ...codex, reason: "Run the unit tests" })} />);
+		expect(screen.getByText("Run the unit tests")).toBeInTheDocument();
+		expect(first.container.querySelector("[data-lado-approval-headline]")).toBeNull();
+		first.unmount();
+
+		const { container } = render(<ApprovalCard activity={approval("Run npm test", codex)} />);
+		expect(screen.getByText("Do you want to run this command?")).toBeInTheDocument();
+		expect(container.querySelector("[data-lado-approval-headline]")).toHaveTextContent("Run: npm");
+		expect(container.querySelector("pre")).toHaveTextContent("bash -lc 'npm test'");
+	});
+
+	it("keeps the command on a resolved row and adds the purpose under it", () => {
+		const resolved = { status: "completed" as const };
+		const withPurpose = render(
+			<ApprovalCard activity={approval(command, { toolName: "Bash", decision: "allow", input: { command, description: "Check the pipeline status" } }, resolved)} />,
+		);
+		expect(screen.getByText(command)).toBeInTheDocument();
+		expect(screen.getByText("Approved")).toBeInTheDocument();
+		expect(withPurpose.container.querySelector("[data-lado-approval-purpose]")).toHaveTextContent("Check the pipeline status");
+		withPurpose.unmount();
+
+		const { container } = render(<ApprovalCard activity={approval(command, { toolName: "Bash", decision: "allow", input: { command } }, resolved)} />);
+		expect(screen.getByText(command)).toBeInTheDocument();
+		expect(container.querySelector("[data-lado-approval-purpose]")).toBeNull();
 	});
 });

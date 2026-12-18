@@ -41,7 +41,8 @@ var mrGuidance = []string{
 	"\"Everything up-to-date\"",
 	"Git refuses a push option with a line break, so keep the title and the description on one line.",
 	"Do not add `merge_request.merge_when_pipeline_succeeds` or `merge_request.auto_merge`",
-	"If the push output shows no merge request URL (\"View merge request\"), run `ao report --needs-input",
+	"If the push output shows no merge request URL (\"View merge request\"), run `ao report --needs-input` with the note's first line " +
+		"`The push printed no merge request URL: can you open the merge request for <branch>?` and the push output on the lines below it.",
 	"do not make another branch for the merge request",
 }
 
@@ -98,7 +99,7 @@ func TestWorkerPromptOfAGitHubTaskHasNoMergeRequestOptions(t *testing.T) {
 	run := domain.LadoPartRun{Branch: "lado/run", BaseBranch: "main", HeadSHA: "def"}
 	part := domain.LadoTaskPart{PartID: "a", Title: "A", Steps: []int{1}}
 	want := []string{"If `gh` is not installed or not logged in, push the branch you work on and run " +
-		"`ao report --needs-input --note \"<branch> pushed; gh unavailable, please open the pull request\"`"}
+		"`ao report --needs-input --note \"gh is unavailable here and <branch> is pushed: can you open the pull request from it?\"`"}
 	for name, prompt := range map[string]string{
 		"worker":      workerPrompt(task, in, "main", false, nil, verifySkills{}),
 		"integration": integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}, nil),

@@ -135,7 +135,7 @@ func TestTickAsksARestingWorkerToResolveReviewThreads(t *testing.T) {
 	for _, want := range []string{
 		shortCommit(verifyHead2), "#42", exec.PR.URL, "1 review thread is still unresolved", "PRRT_a",
 		"`ao pr resolve-comments 42 <thread id...>`", "no glab, gh or token", "without ids the command resolves every unresolved thread",
-		"Do not resolve a thread you did not address", "ao report --checkpoint", "ao report --needs-input --note \"" + exec.PR.URL,
+		"Do not resolve a thread you did not address", "ao report --checkpoint", "ao report --stuck --note \"" + exec.PR.URL,
 	} {
 		if !strings.Contains(message, want) {
 			t.Errorf("message %q lacks %q", message, want)

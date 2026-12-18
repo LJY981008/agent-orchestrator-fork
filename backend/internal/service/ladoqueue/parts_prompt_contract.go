@@ -292,7 +292,7 @@ func contractSection(plan domain.LadoPlan, contract string, part domain.LadoTask
 	b.WriteString("\nWhat to do with it:\n\n")
 	b.WriteString("- First find which side of the contract your steps build: the side that defines a type or the side that uses it, the server of an API or its client, the writer of a schema or its reader.\n")
 	b.WriteString("- Then build that side exactly as written: the same names, fields, types and messages.\n")
-	b.WriteString("- Do not change the contract. If your steps cannot be done without changing it, run `ao report --needs-input --note \"<the change and why>\"` and wait.\n")
+	b.WriteString("- Do not change the contract. If your steps cannot be done without changing it, run `ao report --needs-input --note \"" + askDecisionNote + "\"` that asks for the change, with why on the lines below, and wait.\n")
 	if waitBeside {
 		b.WriteString("- Do not wait for the parts beside you and do not build their side. Test your side against the fake or stub your steps name; when they name none, " +
 			"keep the smallest fake of the contract inside your tests only, never in product code.\n")

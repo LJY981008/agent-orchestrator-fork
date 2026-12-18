@@ -200,7 +200,7 @@ func resolveMessage(head string, pr domain.LadoExecutionPR, threads []string) st
 		"GitHub and GitLab alike: you need no glab, gh or token. Name only the threads you addressed: without ids the "+
 		"command resolves every unresolved thread. Do not resolve a thread you did not address; report why with "+
 		"`ao report --checkpoint --note \"<thread id>: <reason>\"`. If the command fails, do not try another tool: report it "+
-		"with `ao report --needs-input --note \"%s <thread id...>: <error>\"`.",
+		"with `ao report --stuck --note \"%s <thread id...>: <error>\"`.",
 		shortCommit(head), ref, len(threads), noun, list, number, pr.URL)
 }
 

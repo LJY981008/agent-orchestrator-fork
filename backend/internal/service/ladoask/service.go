@@ -4,9 +4,11 @@
 // No Ask row is stored. At each read the service works the open questions
 // out of the reports, the conversation activities and messages and the
 // relays of the last domain.LadoAskWindow: a worker's needs_input reports
-// after its last progress report (checkpoint, stuck, done), grouped by
-// domain.LadoNeedsInputAskKey, and the pending approval and input requests of
-// its chat. A question closes when the Ask list answers or resolves it
+// after its last progress report (checkpoint, done or a report without a
+// state; a stuck report is a system problem for the orchestrator and leaves
+// the questions open, #192), grouped by domain.LadoNeedsInputAskKey, and the
+// pending approval and input requests of its chat. A chat approval's
+// question starts with its headline (domain.LadoApprovalQuestion, #192). A question closes when the Ask list answers or resolves it
 // (lado_ask_answers), or when a delivered relay or a developer chat message
 // reaches the worker after it. A question of a worker that ended is Gone: it
 // can no longer be answered, only moved to resolved.
@@ -344,6 +346,16 @@ type basis struct {
 	relays  map[domain.SessionID][]time.Time
 	// answers are each session's records, read once a session needs them.
 	answers map[domain.SessionID][]domain.LadoAskAnswer
+	// lang is the response language, read once an approval needs it.
+	lang domain.LadoResponseLanguage
+}
+
+// basisLanguage reads the response language once per view.
+func (s *Service) basisLanguage(ctx context.Context, b *basis) domain.LadoResponseLanguage {
+	if b.lang == "" {
+		b.lang = s.language(ctx)
+	}
+	return b.lang
 }
 
 func (b *basis) workerList() []Worker {
@@ -437,16 +449,21 @@ func lastRecordAt(answers []domain.LadoAskAnswer, key string) time.Time {
 // answered some other way.
 func (s *Service) needsInputAsks(ctx context.Context, project domain.ProjectID, w Worker, b *basis) ([]domain.LadoAsk, []Closed, error) {
 	reports := b.reports[w.SessionID]
-	// Only the needs_input reports after the last progress report count.
+	// Only the needs_input reports after the last progress report count. A
+	// stuck report is neither: it goes to the orchestrator and the questions
+	// before it stay open (#192).
 	start := 0
 	for i, r := range reports {
-		if r.State != domain.ReportNeedsInput {
+		if r.State != domain.ReportNeedsInput && r.State != domain.ReportStuck {
 			start = i + 1
 		}
 	}
 	var keys []string
 	groups := map[string][]domain.ReportRecord{}
 	for _, r := range reports[start:] {
+		if r.State != domain.ReportNeedsInput {
+			continue
+		}
 		key := domain.LadoNeedsInputAskKey(r.Note)
 		if _, ok := groups[key]; !ok {
 			keys = append(keys, key)
@@ -598,10 +615,17 @@ func (s *Service) chatAsk(ctx context.Context, project domain.ProjectID, w Worke
 	if !lastRecordAt(answers, key).IsZero() {
 		return domain.LadoAsk{}, false, nil
 	}
+	// An approval's question leads with what the worker said it is for (or a
+	// line made from its tool and target), then the original command; the
+	// records keep it as it is (#192).
+	question := a.Summary
+	if kind == domain.LadoAskChatApproval {
+		question = domain.LadoApprovalQuestion(s.basisLanguage(ctx, b), a.Summary, a.Detail)
+	}
 	activity := a
 	return domain.LadoAsk{
 		Key: key, Kind: kind, ProjectID: project, SessionID: w.SessionID,
-		TaskID: w.TaskID, Issue: w.Issue, Question: a.Summary, RepeatCount: 1,
+		TaskID: w.TaskID, Issue: w.Issue, Question: question, RepeatCount: 1,
 		FirstAskedAt: a.CreatedAt, LastAskedAt: a.CreatedAt, RequestID: a.RequestID,
 		Activity: &activity, Gone: !w.Live,
 	}, true, nil
