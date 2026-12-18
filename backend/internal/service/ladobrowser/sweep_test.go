@@ -1,12 +1,15 @@
 package ladobrowser
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -319,5 +322,92 @@ func TestSweepWithoutAFolderDoesNothing(t *testing.T) {
 	}
 	if res, err := (&Sweeper{}).Sweep(context.Background()); err != nil || len(res.Removed) != 0 {
 		t.Fatalf("Sweep with no data folder = %+v, %v", res, err)
+	}
+}
+
+// lockedBuffer is a log sink the sweeper and the test share.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) take() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := b.buf.String()
+	b.buf.Reset()
+	return out
+}
+
+func TestSweepRunsCloseAllOnceForAFolderAliveCannotJudge(t *testing.T) {
+	f := newSweepFixture(t)
+	f.installCLI(t)
+	plan := f.prepare(t, "ended", time.Hour)
+	runner := &fakeRunner{}
+	judge := ErrAliveUnknown
+	logs := &lockedBuffer{}
+	s := &Sweeper{
+		DataDir:  f.data,
+		Sessions: fakeSessions{{ID: "ended", IsTerminated: true}},
+		Run:      runner.run,
+		Alive: func(context.Context, string) (bool, error) {
+			return false, judge
+		},
+		Clock: func() time.Time { return f.now },
+		Log:   slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	}
+	sweep := func() SweepResult {
+		t.Helper()
+		res, err := s.Sweep(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	warns := func(out string) int { return strings.Count(out, "level=WARN") }
+
+	if res := sweep(); len(res.Kept) != 1 || len(runner.calls) != 1 {
+		t.Fatalf("first sweep: kept %v, close-all calls %d", res.Kept, len(runner.calls))
+	}
+	if n := warns(logs.take()); n != 1 {
+		t.Fatalf("first sweep logged %d warnings, want 1", n)
+	}
+	for i := 0; i < 2; i++ {
+		if res := sweep(); len(res.Kept) != 1 || len(runner.calls) != 1 {
+			t.Fatalf("later sweep %d: kept %v, close-all calls %d, want still 1", i, res.Kept, len(runner.calls))
+		}
+		out := logs.take()
+		if n := warns(out); n != 0 || !strings.Contains(out, "level=DEBUG") {
+			t.Fatalf("later sweep %d logged %d warnings (want 0, one debug line): %s", i, n, out)
+		}
+	}
+
+	// A restored session uses the folder again: the next sweep after its
+	// grace treats it as a new use and runs close-all once more.
+	f.now = f.now.Add(2 * time.Hour)
+	used := f.now.Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(plan.Dir, "session"), used, used); err != nil {
+		t.Fatal(err)
+	}
+	if sweep(); len(runner.calls) != 2 {
+		t.Fatalf("close-all calls %d after a new use, want 2", len(runner.calls))
+	}
+	if n := warns(logs.take()); n != 1 {
+		t.Fatalf("new use logged %d warnings, want 1", n)
+	}
+
+	// Once Alive can judge, the folder goes and is forgotten.
+	judge = nil
+	if res := sweep(); len(res.Removed) != 1 || exists(t, plan.Dir) {
+		t.Fatalf("judged sweep: removed %v, folder kept %v", res.Removed, exists(t, plan.Dir))
+	}
+	if len(s.unknown) != 0 {
+		t.Fatalf("sweeper still remembers %v", s.unknown)
 	}
 }

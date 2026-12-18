@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -51,6 +52,13 @@ type Sweeper struct {
 	// Grace is DefaultGrace when zero.
 	Grace time.Duration
 	Log   *slog.Logger
+
+	// mu serialises Sweep calls and guards unknown.
+	mu sync.Mutex
+	// unknown holds, by key, the last use of each folder that Alive could not
+	// judge after its close-all, so later sweeps skip close-all and the
+	// warning until the folder is used again.
+	unknown map[string]time.Time
 }
 
 // SweepResult names the session folders (by key) one Sweep removed and kept.
@@ -67,10 +75,15 @@ var sessionKeyPattern = regexp.MustCompile(`^[0-9a-f]{12}$`)
 // folder, logging the result without trusting it (Playwright exits 0 even
 // when it reached no browser), then removes the folder only when Alive says
 // no process uses it: a folder still in use, or one Alive cannot judge,
-// stays for the next sweep. Folders of live sessions, folders within Grace,
+// stays for the next sweep. A folder Alive cannot judge runs close-all and
+// logs its warning once per use: later sweeps that find the same last use
+// skip both, as Windows and macOS would otherwise start node and warn for
+// every ended session's folder on every sweep. Folders of live sessions, folders within Grace,
 // links and names that are not session keys stay untouched, and nothing
 // outside <DataDir>/lado/browser is touched.
 func (s *Sweeper) Sweep(ctx context.Context) (SweepResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var res SweepResult
 	root := domain.LadoBrowserRoot(s.DataDir)
 	if root == "" {
@@ -102,6 +115,8 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepResult, error) {
 		grace = DefaultGrace
 	}
 	var errs []error
+	unknown := map[string]time.Time{}
+	defer func() { s.unknown = unknown }()
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -111,14 +126,24 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepResult, error) {
 			continue
 		}
 		dir := filepath.Join(root, key)
-		if live[key] || now.Sub(lastUse(dir)) < grace {
+		use := lastUse(dir)
+		if live[key] || now.Sub(use) < grace {
 			res.Kept = append(res.Kept, key)
 			continue
 		}
-		s.closeAll(ctx, key, dir)
+		seen, ok := s.unknown[key]
+		settled := ok && seen.Equal(use)
+		if !settled {
+			s.closeAll(ctx, key, dir)
+		}
 		alive, err := s.alive(ctx, dir)
 		if err != nil {
-			s.log().Warn("LADO keeps an ended session's browser folder: it cannot tell whether a browser still uses it", "key", key, "dir", dir, "err", err)
+			if settled {
+				s.log().Debug("LADO still keeps an ended session's browser folder it cannot judge", "key", key, "dir", dir, "err", err)
+			} else {
+				s.log().Warn("LADO keeps an ended session's browser folder: it cannot tell whether a browser still uses it", "key", key, "dir", dir, "err", err)
+			}
+			unknown[key] = use
 			res.Kept = append(res.Kept, key)
 			continue
 		}
