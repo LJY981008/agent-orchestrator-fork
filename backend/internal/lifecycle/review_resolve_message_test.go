@@ -16,7 +16,7 @@ var reviewResolvePhrases = []string{
 	"list only the thread IDs you addressed",
 	"Do not resolve a thread you decided not to address; report why with `ao report --checkpoint --note",
 	"do not try another tool to resolve the thread",
-	"`ao report --needs-input --note \"<PR URL> <thread id...>: <error>\"`",
+	"`ao report --stuck --note \"<PR URL> <thread id...>: <error>\"`",
 }
 
 func TestReviewCommentsMessage_NamesResolveCommandWithPRNumber(t *testing.T) {

@@ -25,7 +25,7 @@ func wantPrompt() string {
 		"Do not make a new branch or switch to another one, even where AO's general instructions suggest a sibling branch for a pull request: in a LADO run these instructions come first. " +
 		"LADO tracks only a pull request opened from the session branch; one opened from another branch stays untracked, and the task stays running.\n" +
 		"If `gh` is not installed or not logged in, push the branch you work on and run " +
-		"`ao report --needs-input --note \"<branch> pushed; gh unavailable, please open the pull request\"`: " +
+		"`ao report --needs-input --note \"gh is unavailable here and <branch> is pushed: can you open the pull request from it?\"`: " +
 		"a pull request the developer opens from that branch is tracked as this session's.\n" +
 		reviewThreadsParagraph(domain.LadoTask{IssueRef: testIssueRef}) + "\n" +
 		"## Approved plan (revision 2, sha256 a1b2c3d4e5f6)\n\n" + testPlanText +
@@ -53,7 +53,8 @@ func wantPrompt() string {
 		"  steps:\n    - <one step you took, one line>\n  result: <what you saw, one line>\n" +
 		"  artifacts:\n    - lado/verify/<file>     # a screenshot or log you registered with ao artifact add\n" +
 		"  reason: <why you ran nothing, for none or not_applicable>\n---\n```\n" +
-		"\n" + wantDoneQuestions + "\n"
+		"\n" + wantDoneQuestions + "\n" +
+		"\n" + wantAskForm
 }
 
 // wantDoneQuestions is the --question guidance of every LADO worker that

@@ -247,3 +247,18 @@ func TestOrchestratorSectionProposesApprovalBundles(t *testing.T) {
 		t.Fatalf("the bundle item is out of place: do=%d doNot=%d item=%d", do, doNot, item)
 	}
 }
+
+// LADO fork (#192): a LADO worker sends a tool, permission or precondition
+// problem as a stuck report, not as a question for the developer. The
+// orchestrator handles it, and tells the developer in one line what they
+// must do when it cannot, with the worker's link.
+func TestOrchestratorSectionHandlesLadoWorkersStuckReports(t *testing.T) {
+	const want = "A LADO worker's stuck report is a tool, permission or precondition problem, not a question for the developer: fix it or relay the fix when you can; when you cannot, tell the developer in one line what they need to do, with the worker's ao://sessions link."
+	if !strings.Contains(orchestratorSection, want) {
+		t.Fatalf("LADO orchestrator section lacks the stuck report sentence:\n%s", orchestratorSection)
+	}
+	// It sits with the worker questions, after them.
+	if q, s := strings.Index(orchestratorSection, "- Worker questions:"), strings.Index(orchestratorSection, want); q < 0 || s < q {
+		t.Fatalf("stuck report sentence is not under Worker questions (questions at %d, sentence at %d)", q, s)
+	}
+}
