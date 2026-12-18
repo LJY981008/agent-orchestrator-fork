@@ -64,23 +64,22 @@ func (c *conversation) RequestPermission(
 		return c.handleQwenUserQuestion(ctx, params)
 	}
 	c.mu.Lock()
-	policy, mode := c.permissionFor, c.permissionMode
+	policy, hook, mode := c.permissionFor, c.permissionHook, c.permissionMode
 	c.mu.Unlock()
 	if policy != nil {
 		if selected, handled := policy(mode, params); handled {
-			if selected == CancelPermission {
-				return acpsdk.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeCancelled()}, nil
-			}
-			for _, option := range params.Options {
-				if option.OptionId == selected {
-					return acpsdk.RequestPermissionResponse{
-						Outcome: acpsdk.NewRequestPermissionOutcomeSelected(selected),
-					}, nil
-				}
-			}
-			return acpsdk.RequestPermissionResponse{}, fmt.Errorf(
-				"provider permission policy selected unoffered option %q", selected)
+			return policyPermissionResponse(params, selected, "provider permission policy")
 		}
+	}
+	// LADO fork (#196): the session's hook answers what the policies left,
+	// before a person sees it; what it leaves carries its note.
+	var note PermissionNote
+	if hook != nil {
+		selected, handled, hookNote := hook(mode, params)
+		if handled {
+			return policyPermissionResponse(params, selected, "session permission hook")
+		}
+		note = hookNote
 	}
 	decisions := make([]ports.ChatDecisionOption, 0, len(params.Options))
 	for _, option := range params.Options {
@@ -96,7 +95,7 @@ func (c *conversation) RequestPermission(
 	}
 	selected, err := c.requestApproval(ctx, stableACPRequestID(params.Meta), ClientApprovalRequest{
 		Summary: summary, ActivityKind: activityKindFromTool(pointerValue(params.ToolCall.Kind)),
-		Detail:    approvalToolDetail(params.ToolCall, activityKindFromTool(pointerValue(params.ToolCall.Kind))),
+		Detail:    approvalToolDetailNoted(params.ToolCall, activityKindFromTool(pointerValue(params.ToolCall.Kind)), note),
 		Decisions: decisions,
 	})
 	if err != nil || selected == "" {
@@ -105,6 +104,26 @@ func (c *conversation) RequestPermission(
 	return acpsdk.RequestPermissionResponse{
 		Outcome: acpsdk.NewRequestPermissionOutcomeSelected(acpsdk.PermissionOptionId(selected)),
 	}, nil
+}
+
+// policyPermissionResponse answers a request a policy or hook handled with
+// selected, which must be one of the offered options or CancelPermission.
+func policyPermissionResponse(
+	params acpsdk.RequestPermissionRequest,
+	selected acpsdk.PermissionOptionId,
+	source string,
+) (acpsdk.RequestPermissionResponse, error) {
+	if selected == CancelPermission {
+		return acpsdk.RequestPermissionResponse{Outcome: acpsdk.NewRequestPermissionOutcomeCancelled()}, nil
+	}
+	for _, option := range params.Options {
+		if option.OptionId == selected {
+			return acpsdk.RequestPermissionResponse{
+				Outcome: acpsdk.NewRequestPermissionOutcomeSelected(selected),
+			}, nil
+		}
+	}
+	return acpsdk.RequestPermissionResponse{}, fmt.Errorf("%s selected unoffered option %q", source, selected)
 }
 
 // RequestApproval parks a provider extension on AO's durable approval flow.
@@ -182,6 +201,12 @@ func (c *conversation) requestApproval(
 }
 
 func approvalToolDetail(tool acpsdk.ToolCallUpdate, activityKind domain.ActivityKind) []byte {
+	return approvalToolDetailNoted(tool, activityKind, PermissionNote{})
+}
+
+// approvalToolDetailNoted is approvalToolDetail with a SessionPermissionHook's
+// note (LADO fork, #196): ladoRoutineReason and ladoRoutineCategory.
+func approvalToolDetailNoted(tool acpsdk.ToolCallUpdate, activityKind domain.ActivityKind, note PermissionNote) []byte {
 	detail := map[string]any{
 		"protocol": "acp", "toolKind": pointerValue(tool.Kind),
 		"subjectKind": string(activityKind),
@@ -191,6 +216,12 @@ func approvalToolDetail(tool acpsdk.ToolCallUpdate, activityKind domain.Activity
 	}
 	if claude := nestedMap(tool.Meta, "claudeCode"); claude != nil {
 		copyDetail(detail, claude, "toolName", "providerToolName")
+	}
+	if note.Reason != "" {
+		detail["ladoRoutineReason"] = note.Reason
+	}
+	if note.Category != "" {
+		detail["ladoRoutineCategory"] = note.Category
 	}
 	encoded, err := json.Marshal(detail)
 	if err != nil {
