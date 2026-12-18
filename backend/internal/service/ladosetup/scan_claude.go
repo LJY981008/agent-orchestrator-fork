@@ -103,6 +103,9 @@ func (sc *scanner) claudeEntry(ctx context.Context, dir string, d fs.DirEntry) {
 		sc.add(e, domain.LadoSetupStatusNever, domain.LadoSetupReasonPluginsStay)
 	case slices.Contains(claudeAppState, name) || strings.HasPrefix(name, "."):
 		sc.add(e, domain.LadoSetupStatusNever, domain.LadoSetupReasonAppState)
+		if name == claudeProjects && typ.IsDir() {
+			sc.claudeAutoMemory(dir)
+		}
 	case isMarkdown(name) && !typ.IsDir():
 		e.Kind = domain.LadoSetupKindInstructions
 		sc.item(ctx, e, typ)
@@ -136,6 +139,35 @@ func (sc *scanner) claudeItems(ctx context.Context, claudeDir, folder string, ki
 		sc.item(ctx, domain.LadoSetupEntry{Tool: domain.LadoSetupToolClaudeCode, Kind: kind, Name: slashRel(base, path), Location: domain.LadoSetupLocationClaudeDir, Path: path}, d.Type())
 		return skipDir(d)
 	})
+}
+
+// claudeProjects is Claude's per-project state folder, where auto memory
+// keeps projects/<key>/memory/MEMORY.md.
+const claudeProjects = "projects"
+
+// claudeAutoMemory adds a line for each project's auto memory index that holds
+// anything (issue #187). A LADO worker does not read auto memory, so the line
+// tells the developer to move a project fact to a LADO knowledge note. The
+// projects folder's own line already stands, so an unreadable folder or file
+// adds nothing.
+func (sc *scanner) claudeAutoMemory(claudeDir string) {
+	projects := filepath.Join(claudeDir, claudeProjects)
+	keys, err := os.ReadDir(projects)
+	if err != nil {
+		return
+	}
+	for _, key := range keys {
+		if !key.IsDir() {
+			continue
+		}
+		path := filepath.Join(projects, key.Name(), "memory", "MEMORY.md")
+		data, err := readRegular(path)
+		if err != nil || len(bytes.TrimSpace(data)) == 0 {
+			continue
+		}
+		e := domain.LadoSetupEntry{Tool: domain.LadoSetupToolClaudeCode, Name: slashRel(claudeDir, path), Location: domain.LadoSetupLocationClaudeDir, Path: path}
+		sc.add(e, domain.LadoSetupStatusNever, domain.LadoSetupReasonAutoMemory)
+	}
 }
 
 // slashRel is path relative to dir with slashes. path is inside dir.

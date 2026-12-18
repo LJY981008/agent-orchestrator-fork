@@ -7659,7 +7659,8 @@ func (m *Manager) buildSystemPrompt(ctx context.Context, kind domain.SessionKind
 		cfg.AdditionalSections = append(cfg.AdditionalSections, artifactOutputPrompt)
 	}
 	cfg.TimeZone = userTimeZone(ctx, m.dataDir)
-	return buildSystemPromptText(cfg), nil
+	ladoRole := m.ladoWorkerPromptRole(ctx, kind, sessionID) // LADO fork #187: lado_worker_prompt.go
+	return ladoTrimWorkerPrompt(buildSystemPromptText(cfg), ladoRole), nil
 }
 
 // projectMemoPath is the orchestrator's project memo file, or "" when there is
