@@ -78,6 +78,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	}
 	m.applyLadoLaunchEnv(ctx, rec, domain.HarnessClaudeCode, env)
 	m.applyLadoWorkerEnv(ctx, rec, env) // issue #44: base branch push guard
+	applyLadoBrowserEnv(rec, env)       // issue #189: the isolated browser's role mark
 	applyLadoWorkerContextEnv(env, rec) // issue #187: a LADO worker's first context
 	if m.ladoSetupHome == nil {
 		return nil
@@ -121,6 +122,7 @@ func (m *Manager) applyLadoCodexSetup(ctx context.Context, id domain.SessionID, 
 		m.applyLadoLaunchEnv(ctx, rec, domain.HarnessCodex, env)
 	}
 	markLadoReadOnlyEnv(rec, env)
+	applyLadoBrowserEnv(rec, env) // issue #189
 	return nil
 }
 

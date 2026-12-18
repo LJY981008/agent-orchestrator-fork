@@ -323,6 +323,9 @@ type PromptSource struct {
 	DBChanges interface {
 		LadoDBChangeSettings(ctx context.Context, projectID domain.ProjectID) ([]domain.LadoDBChangeSettings, error)
 	}
+	// BrowserSkill is the path of LADO's built-in browser skill
+	// (domain.LadoBrowserSkillPath, #189); "" adds no browser section.
+	BrowserSkill string
 	// Language reads the language sessions answer the developer in
 	// (service/ladolanguage, #116); nil adds no response language section.
 	Language interface {
@@ -459,7 +462,8 @@ func (p PromptSource) CodexSection(ctx context.Context, projectID domain.Project
 
 // Section is the text of Standing: CodexSection, then OrchestratorSection
 // for an orchestrator or WorkerSection for a worker, then DBChangeSection,
-// then KnowledgeSection, then ReferencesSection, then LanguageSection.
+// then BrowserSection, then KnowledgeSection, then ReferencesSection, then
+// LanguageSection.
 func (p PromptSource) Section(ctx context.Context, kind domain.SessionKind, projectID domain.ProjectID, sessionID domain.SessionID, harness domain.AgentHarness) (string, error) {
 	standing, err := p.Standing(ctx, kind, projectID, sessionID, harness)
 	return standing.Text, err
@@ -468,7 +472,8 @@ func (p PromptSource) Section(ctx context.Context, kind domain.SessionKind, proj
 // Standing is the session manager's LADO section of a session's standing
 // instructions (sessionmanager.LadoPromptSection). Its text is CodexSection,
 // then OrchestratorSection for an orchestrator or WorkerSection for a
-// worker, then DBChangeSection (#97), then KnowledgeSection, then
+// worker, then DBChangeSection (#97), then BrowserSection for an execution
+// worker (#189), then KnowledgeSection, then
 // ReferencesSection (#29), then LanguageSection (#116), which every
 // orchestrator and worker gets, in LADO mode or not, on any harness. It
 // replaces AO's orchestrator role only for an orchestrator that gets LADO's
@@ -497,6 +502,7 @@ func (p PromptSource) Standing(ctx context.Context, kind domain.SessionKind, pro
 	}
 	var parts []string
 	dbChanges := p.DBChangeSection(ctx, kind, projectID, sessionID)
+	browser := p.BrowserSection(ctx, kind, sessionID)
 	knowledge := p.KnowledgeSection(ctx, kind, projectID, sessionID)
 	references := p.ReferencesSection(ctx, kind, projectID, sessionID, harness)
 	var lang domain.LadoResponseLanguage
@@ -505,7 +511,7 @@ func (p PromptSource) Standing(ctx context.Context, kind domain.SessionKind, pro
 		lang = p.Language.ResponseLanguage(ctx)
 		language = ResponseLanguageSection(lang)
 	}
-	for _, part := range []string{codex, section, dbChanges, knowledge, references, language} {
+	for _, part := range []string{codex, section, dbChanges, browser, knowledge, references, language} {
 		if part != "" {
 			parts = append(parts, part)
 		}

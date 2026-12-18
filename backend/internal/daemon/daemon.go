@@ -817,7 +817,7 @@ func Run(buildVersion string) (retErr error) {
 	// standing instructions and serves the API's knowledge routes.
 	ladoFolders := ladoDeviceFolders(codexHome)
 	ladoKnowledge := newLadoKnowledge(cfg, store, ladoFolders.claudeDir, log)
-	ladoProjects, ladoGate := wireLadoGate(store, wiredSessMgr, chatSvc, ladoKnowledge, log)
+	ladoProjects, ladoGate := wireLadoGate(store, wiredSessMgr, chatSvc, ladoKnowledge, cfg.DataDir, log)
 	if switcher, ok := wiredSessMgr.(chatsvc.TerminalProviderSwitcher); ok {
 		chatSvc.SetTerminalProviderSwitcher(switcher)
 	}
@@ -1422,6 +1422,8 @@ func Run(buildVersion string) (retErr error) {
 	ladoDBChanges.Start(ctx) // LADO fork: applies approved SQL and merges (issue #97)
 	// LADO fork: the worker watch may message workers too (issue #42).
 	ladoWatchDone := startLadoWatch(ctx, lado.watch, ladoWatchInterval, log)
+	// LADO fork: the workers' isolated browser skill and sweep (issue #189).
+	ladoBrowserDone := startLadoBrowser(ctx, cfg, store, log)
 	// LADO fork: the production log watch (issue #87) may request plans,
 	// which start plan workers; it reads only, and closes its log streams
 	// when ctx ends.
@@ -2047,6 +2049,8 @@ func Run(buildVersion string) (retErr error) {
 	<-ladoQueueDone // LADO fork
 	<-ladoSetupDone // LADO fork
 	<-ladoWatchDone // LADO fork
+	// LADO fork: a browser sweep in progress finishes (issue #189).
+	<-ladoBrowserDone
 	// LADO fork: the repository harness split loop (#119).
 	<-ladoRepoSplitsDone
 	// LADO fork: the log watch has closed every log stream.

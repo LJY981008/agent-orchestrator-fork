@@ -35,6 +35,7 @@ LADO는 AO를 다시 만들지 않고 덧붙입니다. 새 코드는 AO 계층 �
 | — | 운영 로그 감시([#87](https://github.com/LJY981008/agent-orchestrator-fork/issues/87)): 프로젝트마다 읽기 전용 Docker Engine API 출처, compose 라벨로 서비스 단위 지문, 발췌를 펜스에 넣고 가린 이슈, 빨간 테두리 카드, 상한 있는 계획 자동 요청과 오케스트레이터 알림, `.gitlab-ci.yml` 에서 가져오기 | 병합됨 |
 | — | 채팅 기록 보관 기간([#110](https://github.com/LJY981008/agent-orchestrator-fork/issues/110)): 정한 기간이 지난 원본 이벤트와 활동 출력을 정리하고(기본 끔), 다음 시작 때 DB 파일을 줄일 수 있고, 채팅에서 마지막 `/clear` 이전 글을 접을 수 있음 | 병합됨 |
 | — | 파트 리뷰([#106](https://github.com/LJY981008/agent-orchestrator-fork/issues/106)): 계획이 리뷰를 요구하면 파트마다 워커가 완료를 보고하는 즉시, 다른 파트가 도는 동안 읽기 전용 리뷰어가 그 파트를 리뷰합니다. 승인된 파트만 병합하고(수정을 세 라운드까지 돌려도 안 되면 통합 워커에게 넘깁니다), 통합 PR 의 AO 리뷰는 파트 사이의 경계만 봅니다 | 병합됨 |
+| — | 실행 워커의 격리 브라우저([#189](https://github.com/LJY981008/agent-orchestrator-fork/issues/189)): single·파트·통합 워커가 `ao lado browser` 로 화면을 열고 확인한다. 공식 Playwright CLI 를 AO 데이터 폴더 아래 세션 전용 Chromium·프로필로 실행하며(내 Chrome 은 쓰지 않음), `ao lado browser setup` 으로 설치하고(약 400 MB), 스크린샷을 verify 근거로 남긴다. 끝난 세션의 브라우저 폴더는 쓰는 프로세스가 없을 때 데몬이 닫고 지운다. 읽기 전용 역할에는 브라우저가 없다 | 병합됨 |
 | 9 | 이 포크의 릴리즈: 데스크톱 앱을 빌드해(Windows 먼저) 앱이 업데이트를 찾는 곳에 배포하는 워크플로와, 실제 Windows 설치에서만 할 수 있는 확인 | 예정 |
 
 ## 써 보기
