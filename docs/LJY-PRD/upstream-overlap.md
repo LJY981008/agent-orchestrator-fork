@@ -176,6 +176,8 @@
 
 **후속.** [#162](https://github.com/LJY981008/agent-orchestrator-fork/issues/162).
 
+**메모(#187): 린 홈은 사용자 커넥터를 넘기지 않는다.** LADO 워커는 첫 채택 전에도 늘 린 홈을 받고, 그 `.claude.json` 의 `mcpServers` 는 관리 서버만 담는다. 그래서 Connectors 로 더한 서버(`~/.claude.json` 사용자 범위)도 채택하기 전에는 LADO 워커에 가지 않는다. claude.ai 커넥터는 `ENABLE_CLAUDEAI_MCP_SERVERS=false` 로 막힌다. 프로젝트 범위 서버(`projects.<path>.mcpServers`)는 다시 쓰지 않아 남는 몫이다(HARNESS §9.4). 사람이 연 세션과 오케스트레이터는 그대로다.
+
 ### 3.2 스킬 공유(#9043)
 
 **upstream 동작.**
@@ -198,6 +200,8 @@
   - `skillIndexPrompt`(`:180`): 빈 문자열을 돌려준다.
 
 **테스트.** `TestSkillSharingLeavesLadoSessionsOut`(`session_manager/lado_skill_bridge_test.go`).
+
+**메모(#187): 린 홈은 사용자 스킬을 넘기지 않는다.** 스킬 공유를 무시하는 것에 더해, LADO 워커의 린 홈은 `skills/`·`agents/`·`commands/`·`output-styles/`·`hooks/` 에 관리 항목만 담고 최상위 `*.md`·`rules/`·플러그인 키를 넘기지 않는다. 그래서 사용자 원본 스킬은 공유 설정과 상관없이 채택해야만 LADO 워커에 간다. 계정 동기화 스킬(`anthropic-skills:*`)과 Claude Code 내장 스킬은 끄는 공개 설정이 확인되지 않아 남는 몫으로 둔다(HARNESS §9.4).
 
 ## 4. Ask — Workers "Needs you"(#9710) ↔ #129 Ask 목록
 
