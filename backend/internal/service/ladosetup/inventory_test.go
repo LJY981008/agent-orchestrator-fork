@@ -590,3 +590,29 @@ func TestInventoryKeepsTheLastScan(t *testing.T) {
 		t.Fatalf("Inventory after Scan answers %s", md.SHA256)
 	}
 }
+
+// TestInventoryMarksAutoMemoryNever covers issue #187: a LADO worker reads no
+// auto memory, so each project's memory index that holds anything gets its
+// own never line, telling the developer to move project facts to LADO
+// knowledge notes. The projects folder stays one line of app state.
+func TestInventoryMarksAutoMemoryNever(t *testing.T) {
+	h := newFakeHome(t)
+	h.write(filepath.Join(h.claude, "projects", "-work-app", "memory", "MEMORY.md"), "- [Fact](fact.md) — a project fact\n")
+	h.write(filepath.Join(h.claude, "projects", "-work-app", "memory", "fact.md"), "fact")
+	h.write(filepath.Join(h.claude, "projects", "-work-blank", "memory", "MEMORY.md"), " \n\n")
+	h.write(filepath.Join(h.claude, "projects", "-work-none", "session.jsonl"), "{}")
+	inv := mustScan(t, h.deps())
+	claudeDir := domain.LadoSetupLocationClaudeDir
+
+	wantStatus(t, entryAt(t, inv, claudeDir, "", "projects"), domain.LadoSetupStatusNever, domain.LadoSetupReasonAppState)
+	memory := entryAt(t, inv, claudeDir, "", "projects/-work-app/memory/MEMORY.md")
+	wantStatus(t, memory, domain.LadoSetupStatusNever, domain.LadoSetupReasonAutoMemory)
+	if want := filepath.Join(h.claude, "projects", "-work-app", "memory", "MEMORY.md"); memory.Path != want {
+		t.Fatalf("auto memory line is at %s, want %s", memory.Path, want)
+	}
+	for _, e := range inv.Entries {
+		if e.Reason == domain.LadoSetupReasonAutoMemory && e.Name != memory.Name {
+			t.Fatalf("auto memory line for %q, want only the index that holds anything", e.Name)
+		}
+	}
+}

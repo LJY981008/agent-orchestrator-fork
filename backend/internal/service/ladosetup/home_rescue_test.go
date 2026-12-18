@@ -185,18 +185,26 @@ func TestExecutionHomeUsesPinsWithoutLiveItems(t *testing.T) {
 	wantFile(t, filepath.Join(f.sessionHome("early"), "commands", "c.md"), "command c\n", 0o600)
 	wantMissing(t, filepath.Join(f.sessionHome("early"), "CLAUDE.md"))
 	// One approved after them pinned none because they are off for its
-	// task: it gets none.
+	// task: it gets none of them, in a lean home (#187) all the same.
 	pins.pinnedAt = scanAt.Add(time.Hour)
-	if env := mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: "late", ProjectID: "p", ClientRequestID: early}); env != nil {
-		t.Fatalf("env %v for an execution whose task turned the items off, want none", env)
-	}
+	wantLeanHomeWithout(t, f, mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: "late", ProjectID: "p", ClientRequestID: early}), "late")
 	pins.pinnedAt = scanAt.Add(-time.Hour)
-	// With nothing live and nothing pinned, it launches as it would without
-	// LADO.
+	// With nothing live and nothing pinned, a LADO worker still gets a lean
+	// home and nothing in it (#187); only a session outside LADO launches
+	// as it would without LADO (the "other" session above).
 	deleteItem(cmd)
-	if env := mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: "early-2", ProjectID: "p", ClientRequestID: early}); env != nil {
-		t.Fatalf("env %v with nothing pinned or live, want none", env)
+	wantLeanHomeWithout(t, f, mustPrepare(t, svc, ports.LadoSetupHomeInput{SessionID: "early-2", ProjectID: "p", ClientRequestID: early}), "early-2")
+}
+
+// wantLeanHomeWithout checks that a LADO worker's env points at its own home
+// and that the home holds neither the pinned instructions nor the command.
+func wantLeanHomeWithout(t *testing.T, f *adoptionFixture, env map[string]string, session domain.SessionID) {
+	t.Helper()
+	if env["CLAUDE_CONFIG_DIR"] != f.sessionHome(session) {
+		t.Fatalf("env %v for %s, want its lean home", env, session)
 	}
+	wantMissing(t, filepath.Join(f.sessionHome(session), "CLAUDE.md"))
+	wantMissing(t, filepath.Join(f.sessionHome(session), "commands", "c.md"))
 }
 
 // accountWith makes an account folder whose .claude.json holds config.

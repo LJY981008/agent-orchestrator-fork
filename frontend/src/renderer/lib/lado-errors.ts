@@ -870,6 +870,7 @@ const setupReasonKeys: Partial<Record<string, LadoSetupReasonKey>> = {
 	login_key: "lado.setup.reason.loginKey",
 	app_state: "lado.setup.reason.appState",
 	plugins_stay: "lado.setup.reason.pluginsStay",
+	auto_memory: "lado.setup.reason.autoMemory",
 	tool_state: "lado.setup.reason.toolState",
 	no_tui_path: "lado.setup.reason.noTuiPath",
 	deprecated: "lado.setup.reason.deprecated",

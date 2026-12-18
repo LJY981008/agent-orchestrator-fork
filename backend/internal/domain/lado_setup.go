@@ -431,6 +431,11 @@ const (
 	// place. Adopting the enabledPlugins and extraKnownMarketplaces settings
 	// manages which plugins are on.
 	LadoSetupReasonPluginsStay LadoSetupReason = "plugins_stay"
+	// LadoSetupReasonAutoMemory is a project's auto memory index,
+	// projects/<key>/memory/MEMORY.md, that holds anything. A LADO worker
+	// does not read auto memory (issue #187); a project fact belongs in a
+	// LADO knowledge note.
+	LadoSetupReasonAutoMemory LadoSetupReason = "auto_memory"
 	// LadoSetupReasonToolState is configuration the tool writes itself, such
 	// as Codex's projects table or its rules/.
 	LadoSetupReasonToolState LadoSetupReason = "tool_state"

@@ -69,7 +69,7 @@ type ladoPlanSubmitResponse struct {
 func newLadoCommand(ctx *commandContext) *cobra.Command {
 	lado := &cobra.Command{
 		Use:   "lado",
-		Short: "LADO commands: hand LADO a plan, a review of one, a part review, a completion verdict or a self-watch report, write project knowledge, relay the developer's instruction to a worker, show how long tasks took, and list or release account usage limits",
+		Short: "LADO commands: hand LADO a plan, a review of one, a part review, a completion verdict or a self-watch report, write project knowledge, relay the developer's instruction to a worker, show how long tasks took, measure what workers carry into their first model call, and list or release account usage limits",
 	}
 	plan := &cobra.Command{
 		Use:   "plan",
@@ -77,7 +77,7 @@ func newLadoCommand(ctx *commandContext) *cobra.Command {
 	}
 	plan.AddCommand(newLadoPlanSubmitCommand(ctx), newLadoCritiqueCommand(ctx))
 	lado.AddCommand(plan, newLadoPartReviewCommand(ctx), newLadoKnowledgeCommand(ctx), newLadoRelayCommand(ctx), newLadoTimingsCommand(ctx), newLadoLimitsCommand(ctx), newLadoBundleCommand(ctx),
-		newLadoCompletionCommand(ctx), newLadoSelfWatchCommand(ctx))
+		newLadoCompletionCommand(ctx), newLadoSelfWatchCommand(ctx), newLadoContextCommand(ctx))
 	return lado
 }
 

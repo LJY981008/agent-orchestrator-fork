@@ -114,8 +114,9 @@ func treesRoot(stateDir string) string { return filepath.Join(stateDir, "lado", 
 // PrepareClaudeHome builds or reconciles a Claude Code session's config home
 // and returns CLAUDE_CONFIG_DIR and CLAUDE_SECURESTORAGE_CONFIG_DIR for it
 // (ports.LadoSetupHome). Without a live managed Claude Code item it returns
-// nothing, and the session launches as it would without LADO (decision a). A
-// failure is CodeHomeFailed, which fails the launch.
+// nothing, and the session launches as it would without LADO (decision a),
+// except for a LADO worker, which always gets a lean home (leanHomePlan,
+// issue #187). A failure is CodeHomeFailed, which fails the launch.
 func (s *Service) PrepareClaudeHome(ctx context.Context, in ports.LadoSetupHomeInput) (map[string]string, error) {
 	if s.deps.Store == nil {
 		return nil, nil
@@ -124,7 +125,8 @@ func (s *Service) PrepareClaudeHome(ctx context.Context, in ports.LadoSetupHomeI
 	if err != nil {
 		return nil, s.homeFailed(in.SessionID, homeStageItems, err)
 	}
-	if !deliver {
+	lean := domain.IsLadoWorkerClientRequestID(in.ClientRequestID)
+	if !deliver && !lean {
 		return nil, nil
 	}
 	if s.deps.Blobs == nil || s.deps.StateDir == "" {
@@ -142,7 +144,7 @@ func (s *Service) PrepareClaudeHome(ctx context.Context, in ports.LadoSetupHomeI
 	}
 	home := homeDir(s.deps.StateDir, in.SessionID)
 	s.markPrepared(in.SessionID)
-	if err := s.buildHome(ctx, in.SessionID, home, base, items, true); err != nil {
+	if err := s.buildHome(ctx, in.SessionID, home, base, items, true, lean); err != nil {
 		return nil, s.homeFailed(in.SessionID, homeStageEntries, err)
 	}
 	return map[string]string{envClaudeConfigDir: home, envClaudeSecureStorage: base.secure}, nil
@@ -384,6 +386,8 @@ type homeBuild struct {
 	home       string
 	base       homeBase
 	prev, next *homeRecord
+	// lean is a LADO worker's home (leanHomePlan).
+	lean bool
 }
 
 // rescue is what a reconcile rescues from before it replaces an entry: what
@@ -397,9 +401,14 @@ func (b *homeBuild) rescue() *homeRescue {
 // before and no longer wants, after rescuing what the session made or
 // changed there, sets the servers of .claude.json and records beside the
 // home what it placed and its base. createMissing creates the base's missing
-// state entries and item folders first; without it they get no link.
-func (s *Service) buildHome(ctx context.Context, session domain.SessionID, home string, base homeBase, items []domain.LadoSetupItemWithVersion, createMissing bool) error {
-	plan, err := s.homePlan(ctx, base, items, createMissing)
+// state entries and item folders first; without it they get no link. lean
+// builds a LADO worker's home (leanHomePlan).
+func (s *Service) buildHome(ctx context.Context, session domain.SessionID, home string, base homeBase, items []domain.LadoSetupItemWithVersion, createMissing, lean bool) error {
+	planOf := s.homePlan
+	if lean {
+		planOf = s.leanHomePlan
+	}
+	plan, err := planOf(ctx, base, items, createMissing)
 	if err != nil {
 		return err
 	}
@@ -407,7 +416,7 @@ func (s *Service) buildHome(ctx context.Context, session domain.SessionID, home 
 		return atStage(homeStageEntries, err)
 	}
 	recordPath := filepath.Join(filepath.Dir(home), homeRecordName)
-	b := &homeBuild{session: session, home: home, base: base, prev: readHomeRecord(recordPath), next: newHomeRecord(base)}
+	b := &homeBuild{session: session, home: home, base: base, prev: readHomeRecord(recordPath), next: newHomeRecord(base), lean: lean}
 	err = atStage(homeStageEntries, s.place(ctx, b, home, "", plan))
 	if err == nil {
 		err = atStage(homeStageEntries, s.removeStale(ctx, b))
@@ -675,8 +684,17 @@ func (s *Service) homeSettings(base homeBase, settings []domain.LadoSetupItemWit
 	if errors.Is(err, fs.ErrNotExist) {
 		data, err = nil, nil
 	}
-	if err != nil || len(settings) == 0 {
-		return data, err
+	if err != nil {
+		return nil, err
+	}
+	return s.withManagedSettings(data, settings)
+}
+
+// withManagedSettings is the settings.json data with the managed settings
+// set as homeSettings sets them.
+func (s *Service) withManagedSettings(data []byte, settings []domain.LadoSetupItemWithVersion) ([]byte, error) {
+	if len(settings) == 0 {
+		return data, nil
 	}
 	if _, err := jsonMembers(data); err != nil {
 		s.deps.Log.Warn("LADO gives a Claude Code session home the managed settings only: the base settings.json is not a JSON object", "err", err)
@@ -945,13 +963,23 @@ func (s *Service) reconcileConfig(b *homeBuild, items []domain.LadoSetupItemWith
 		next.Servers = prev.Servers
 		return nil
 	}
-	servers, err := s.homeServers(baseData, items)
+	serversOf := baseData
+	if b.lean {
+		// A LADO worker gets the managed servers only (issue #187).
+		serversOf = nil
+	}
+	servers, err := s.homeServers(serversOf, items)
 	if err != nil {
 		return err
 	}
 	data := current
 	if data == nil {
 		data = baseData
+		if b.lean && data != nil {
+			if data, err = jsonWithout(data, claudeMCPKey); err != nil {
+				return err
+			}
+		}
 	}
 	wanted := map[string]bool{}
 	for _, m := range servers {
@@ -1279,7 +1307,7 @@ func (s *Service) probeHome(ctx context.Context) (string, func(), error) {
 		return "", cleanup, err
 	}
 	home := filepath.Join(root, "claude")
-	return home, cleanup, s.buildHome(ctx, "", home, base, items, false)
+	return home, cleanup, s.buildHome(ctx, "", home, base, items, false, false)
 }
 
 // checkHomeItem compares an item in a home with its version: its key's
