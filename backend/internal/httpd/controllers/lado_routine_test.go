@@ -60,22 +60,31 @@ func (s *fakeLadoRoutineStore) GetLadoRoutineSettings(_ context.Context, project
 	return s.settings[project].Normalized(), nil
 }
 
-func (s *fakeLadoRoutineStore) PutLadoRoutineSettings(_ context.Context, project domain.ProjectID, next domain.LadoRoutineSettings, expected string) error {
+func (s *fakeLadoRoutineStore) PutLadoRoutineSettings(_ context.Context, project domain.ProjectID, next domain.LadoRoutineSettings,
+	base string, proof *domain.LadoPresenceProof, audit domain.LadoAuditEvent,
+) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.putErr != nil {
-		return s.putErr
+		return false, s.putErr
 	}
 	if s.raceAfter != nil {
 		s.settings[project] = *s.raceAfter
 		s.raceAfter = nil
 	}
-	if s.settings[project].SHA256() != expected {
-		return domain.ErrLadoRoutineSettingsChanged
+	if !strings.EqualFold(s.settings[project].SHA256(), base) {
+		return false, domain.ErrLadoRoutineSettingsChanged
+	}
+	if proof != nil {
+		if s.nonces[proof.Nonce] {
+			return false, domain.ErrLadoPresenceReplayed
+		}
+		s.nonces[proof.Nonce] = true
 	}
 	s.puts++
 	s.settings[project] = next
-	return nil
+	s.audits = append(s.audits, audit)
+	return true, nil
 }
 
 func (s *fakeLadoRoutineStore) ListLadoAutoApprovals(_ context.Context, project domain.ProjectID, session domain.SessionID, limit int) ([]domain.LadoAutoApproval, error) {
@@ -89,23 +98,6 @@ func (s *fakeLadoRoutineStore) ListLadoAutoApprovals(_ context.Context, project 
 		}
 	}
 	return out, nil
-}
-
-func (s *fakeLadoRoutineStore) UseLadoPresenceProof(_ context.Context, proof domain.LadoPresenceProof) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.nonces[proof.Nonce] {
-		return domain.ErrLadoPresenceReplayed
-	}
-	s.nonces[proof.Nonce] = true
-	return nil
-}
-
-func (s *fakeLadoRoutineStore) AppendLadoAuditEvent(_ context.Context, ev domain.LadoAuditEvent) (domain.LadoAuditEvent, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.audits = append(s.audits, ev)
-	return ev, nil
 }
 
 func (s *fakeLadoRoutineStore) stored() domain.LadoRoutineSettings {

@@ -40,19 +40,18 @@ import (
 //
 // GetLadoRoutineSettings returns the default (the list on, no extra
 // commands) for a project that never changed them. PutLadoRoutineSettings
-// stores next only while the stored settings still hash to expectedSHA256,
-// else it returns domain.ErrLadoRoutineSettingsChanged. ListLadoAutoApprovals
-// lists a project's records newest first, only sessionID's when it is not
-// empty. UseLadoPresenceProof records a proof's nonce once
-// (domain.ErrLadoPresenceReplayed the second time); AppendLadoAuditEvent
-// writes the change's audit event.
+// stores next with the presence proof that allowed it, when there is one,
+// and the audit event in one transaction, only while the stored settings
+// still hash to baseSHA256: else domain.ErrLadoRoutineSettingsChanged, and
+// domain.ErrLadoPresenceReplayed for a proof used before.
+// ListLadoAutoApprovals lists a project's records newest first, only
+// sessionID's when it is not empty.
 type LadoRoutineStore interface {
 	GetProject(ctx context.Context, id string) (domain.ProjectRecord, bool, error)
 	GetLadoRoutineSettings(ctx context.Context, projectID domain.ProjectID) (domain.LadoRoutineSettings, error)
-	PutLadoRoutineSettings(ctx context.Context, projectID domain.ProjectID, next domain.LadoRoutineSettings, expectedSHA256 string) error
+	PutLadoRoutineSettings(ctx context.Context, projectID domain.ProjectID, next domain.LadoRoutineSettings,
+		baseSHA256 string, proof *domain.LadoPresenceProof, audit domain.LadoAuditEvent) (bool, error)
 	ListLadoAutoApprovals(ctx context.Context, projectID domain.ProjectID, sessionID domain.SessionID, limit int) ([]domain.LadoAutoApproval, error)
-	UseLadoPresenceProof(ctx context.Context, proof domain.LadoPresenceProof) error
-	AppendLadoAuditEvent(ctx context.Context, ev domain.LadoAuditEvent) (domain.LadoAuditEvent, error)
 }
 
 // LadoRoutineController serves the routine settings and auto-approval routes.
@@ -225,14 +224,15 @@ func (c *LadoRoutineController) putSettings(w http.ResponseWriter, r *http.Reque
 
 	var proof *domain.LadoPresenceProof
 	if next.Widens(current) {
-		used, err := c.usePresence(r, body, project, next)
+		verified, err := c.verifyPresence(r, body, project, next)
 		if err != nil {
 			envelope.WriteError(w, r, err)
 			return
 		}
-		proof = &used
+		proof = &verified
 	}
-	switch err := c.Store.PutLadoRoutineSettings(ctx, project, next, currentSHA); {
+	audit := c.auditEvent(project, current, next, currentSHA, nextSHA, proof)
+	switch _, err := c.Store.PutLadoRoutineSettings(ctx, project, next, currentSHA, proof, audit); {
 	case errors.Is(err, domain.ErrLadoRoutineSettingsChanged):
 		latest, readErr := c.Store.GetLadoRoutineSettings(ctx, project)
 		if readErr != nil {
@@ -241,12 +241,14 @@ func (c *LadoRoutineController) putSettings(w http.ResponseWriter, r *http.Reque
 		}
 		envelope.WriteError(w, r, ladoRoutineSettingsChanged(latest.SHA256()))
 		return
+	case errors.Is(err, domain.ErrLadoPresenceReplayed):
+		envelope.WriteError(w, r, ladopresence.Replayed())
+		return
 	case err != nil:
 		c.log().Error("LADO could not save a project's routine settings", "project", project, "err", err)
 		envelope.WriteError(w, r, apierr.Internal(CodeLadoRoutineSaveFailed, "Failed to save the project's routine settings"))
 		return
 	}
-	c.audit(ctx, project, current, next, currentSHA, nextSHA, proof)
 	envelope.WriteJSON(w, http.StatusOK, ladoRoutineSettingsResponse(project, next))
 }
 
@@ -298,8 +300,9 @@ func (c *LadoRoutineController) knownProject(ctx context.Context, project domain
 	return nil
 }
 
-// usePresence checks the proof of a widening change and records its nonce.
-func (c *LadoRoutineController) usePresence(r *http.Request, body []byte, project domain.ProjectID, next domain.LadoRoutineSettings) (domain.LadoPresenceProof, error) {
+// verifyPresence checks the proof of a widening change; the store records
+// its nonce with the change.
+func (c *LadoRoutineController) verifyPresence(r *http.Request, body []byte, project domain.ProjectID, next domain.LadoRoutineSettings) (domain.LadoPresenceProof, error) {
 	if c.Presence == nil {
 		return domain.LadoPresenceProof{}, apierr.Forbidden("LADO_PRESENCE_UNAVAILABLE",
 			"Turning automatic approval on or adding a command needs the AO desktop app.")
@@ -316,21 +319,13 @@ func (c *LadoRoutineController) usePresence(r *http.Request, body []byte, projec
 	if proof.UsedAt.IsZero() {
 		proof.UsedAt = c.now()
 	}
-	switch err := c.Store.UseLadoPresenceProof(r.Context(), proof); {
-	case errors.Is(err, domain.ErrLadoPresenceReplayed):
-		return domain.LadoPresenceProof{}, ladopresence.Replayed()
-	case err != nil:
-		c.log().Error("LADO could not record a presence proof", "project", project, "err", err)
-		return domain.LadoPresenceProof{}, apierr.Internal(CodeLadoRoutineSaveFailed, "Failed to save the project's routine settings")
-	}
 	return proof, nil
 }
 
-// audit writes the change's audit event. The change is already stored, so a
-// failure is logged and the change still answers 200.
-func (c *LadoRoutineController) audit(ctx context.Context, project domain.ProjectID, from, to domain.LadoRoutineSettings,
+// auditEvent is the change's audit event, stored with it.
+func (c *LadoRoutineController) auditEvent(project domain.ProjectID, from, to domain.LadoRoutineSettings,
 	fromSHA, toSHA string, proof *domain.LadoPresenceProof,
-) {
+) domain.LadoAuditEvent {
 	actor := "human"
 	fields := map[string]any{
 		"from":   from.Normalized(),
@@ -348,11 +343,9 @@ func (c *LadoRoutineController) audit(ctx context.Context, project domain.Projec
 	}
 	// Only settings, strings and bools: Marshal cannot fail.
 	payload, _ := json.Marshal(fields)
-	if _, err := c.Store.AppendLadoAuditEvent(ctx, domain.LadoAuditEvent{
+	return domain.LadoAuditEvent{
 		At: c.now(), Actor: actor, Action: domain.LadoAuditRoutineSettingsChanged,
 		SubjectKind: ladoRoutineAuditSubjectKind, SubjectID: string(project), Payload: payload,
-	}); err != nil {
-		c.log().Error("LADO could not audit a routine settings change", "project", project, "err", err)
 	}
 }
 
