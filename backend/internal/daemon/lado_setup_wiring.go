@@ -158,6 +158,8 @@ func wireLadoSetup(cfg config.Config, store *sqlite.Store, blobs *ladoblob.Store
 			Settings: store, Sessions: store, Policies: store, Rules: store, Setup: setup, Knowledge: deps.knowledge, References: setup, DBChanges: store,
 			Language: language, Log: log,
 			Plans: ladotask.RunPlans{Store: store, Blobs: blobs, DataDir: cfg.DataDir},
+			// Issue #189: the skill startLadoBrowser writes at start.
+			BrowserSkill: domain.LadoBrowserSkillPath(cfg.DataDir),
 		}.Standing)
 		reviewers := deps.reviewers
 		if reviewers == nil {

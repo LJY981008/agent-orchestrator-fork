@@ -66,13 +66,15 @@ type ladoSessionTarget interface {
 // automations, tracker intake or the API can spawn or send, and before
 // sessions restore.
 func wireLado(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGateTarget, knowledge ladoKnowledgeIndex, log *slog.Logger) *ladoproject.Service {
-	projects, _ := wireLadoGate(store, sessions, chat, knowledge, log)
+	projects, _ := wireLadoGate(store, sessions, chat, knowledge, "", log)
 	return projects
 }
 
 // wireLadoGate is wireLado that also returns the worker gate, so the daemon
 // can install self-watch's analyses (issue #170) once it has built them.
-func wireLadoGate(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGateTarget, knowledge ladoKnowledgeIndex, log *slog.Logger) (*ladoproject.Service, *ladogate.Gate) {
+// dataDir is the daemon's data folder, under which an execution worker's
+// section finds the lado-browser skill (issue #189); wireLado passes none.
+func wireLadoGate(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGateTarget, knowledge ladoKnowledgeIndex, dataDir string, log *slog.Logger) (*ladoproject.Service, *ladogate.Gate) {
 	gate := ladogate.New(store, store, store, store, store)
 	gate.SetPlanWorkers(store)
 	// A knowledge gardener (issue #113) starts only while its run in the
@@ -97,7 +99,10 @@ func wireLadoGate(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGate
 	if target, ok := chat.(ladoAutoClearTarget); ok {
 		target.SetOrchestratorAutoClearSettings(store)
 	}
-	sessions.SetLadoPrompt(ladotask.PromptSource{Settings: store, Sessions: store, Policies: store, Rules: store, Knowledge: knowledge, DBChanges: store, Log: log, Automations: gate}.Standing)
+	// Issue #189: an execution worker's section points at the lado-browser
+	// skill under the data folder; without one the section stays out.
+	sessions.SetLadoPrompt(ladotask.PromptSource{Settings: store, Sessions: store, Policies: store, Rules: store, Knowledge: knowledge, DBChanges: store, Log: log, Automations: gate,
+		BrowserSkill: domain.LadoBrowserSkillPath(dataDir)}.Standing)
 	return ladoproject.New(ladoproject.Deps{Store: store, Projects: store}), gate
 }
 
