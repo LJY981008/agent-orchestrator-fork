@@ -1,0 +1,366 @@
+package ladoroutine
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+)
+
+const aoSelf = domain.LadoRoutineAOSelf
+
+func init() {
+	rules["ao"] = ruleAO
+}
+
+// aoDenied are the global flags that send an ao command elsewhere.
+var aoDenied = map[string]string{
+	"--host": "다른 머신·클라우드에서 실행하는 플래그",
+	"--org":  "다른 조직으로 보내는 플래그",
+}
+
+// aoSpec builds the flag list of one ao command: its own flags plus the
+// harmless global ones.
+func aoSpec(noArg, withArg []string) flagSpec {
+	return flagSpec{
+		noArg:   append([]string{"--json", "--dry-run", "-h", "--help"}, noArg...),
+		withArg: withArg,
+		denied:  aoDenied,
+	}
+}
+
+var (
+	aoReportSpec = aoSpec(
+		[]string{"--checkpoint", "--done", "--needs-input", "--stuck"},
+		[]string{"--note", "--question", "--artifact", "--pr-created", "--pr-reviewed"},
+	)
+	aoResolveSpec     = aoSpec(nil, nil)
+	aoArtifactSpec    = aoSpec(nil, nil)
+	aoSessionGetSpec  = aoSpec([]string{"--transcript"}, []string{"--before", "--cap", "-p", "--project"})
+	aoSessionLsSpec   = aoSpec([]string{"-a", "--all", "--include-terminated", "--mine", "-q"}, []string{"--agent", "-p", "--project"})
+	aoClaimSpec       = flagSpec{noArg: []string{"--json", "--dry-run", "--no-takeover"}, withArg: []string{"-p", "--project"}, optArg: []string{"--review"}, denied: aoDenied}
+	aoPlanSubmitSpec  = aoSpec([]string{"--draft"}, []string{"--request"})
+	aoRequestSpec     = aoSpec(nil, []string{"--request"})
+	aoPartReviewSpec  = aoSpec(nil, []string{"--request", "--verdict"})
+	aoCompletionSpec  = aoSpec(nil, []string{"--check"})
+	aoKnowledgeSpec   = aoSpec(nil, []string{"--note", "--base", "--into", "--from", "--superseded-by"})
+	aoPreviewSpec     = aoSpec(nil, nil)
+	aoRenderSpec      = aoSpec([]string{"--artifact", "--check"}, []string{"--height", "--out", "--title", "--width"})
+	aoMediaSpec       = aoSpec([]string{"--artifact"}, []string{"--caption", "--title"})
+	aoBrowserSpec     = aoSpec([]string{"--annotate", "--delta", "--full", "--interactive", "--verbose", "--base64"}, []string{"--snapshot", "--steps"})
+	aoKnowledgeStdin  = []string{"write", "merge", "archive"}
+	aoKnowledgeNoBody = []string{"restore", "confirm"}
+)
+
+// aoBrowserDenied are the ao browser commands that always ask: they reach
+// the developer's own Chrome and sign-ins, type secrets, or open the
+// developer tools.
+var aoBrowserDenied = map[string]string{ //nolint:gosec // G101: reasons shown to the developer, not credentials.
+	"chrome":      "개발자의 실제 Chrome 을 다룬다",
+	"fill-secret": "비밀 값을 입력한다",
+	"login":       "로그인 정보를 다룬다",
+	"target":      "다른 브라우저 대상으로 바꾼다",
+	"devtools":    "개발자 도구를 연다",
+}
+
+func ruleAO(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
+	args := c.args
+	i := 0
+	for ; i < len(args) && strings.HasPrefix(args[i].Text, "-"); i++ {
+		name, _, _ := strings.Cut(args[i].Text, "=")
+		if why, ok := aoDenied[name]; ok {
+			return aoSelf, deniedReason("ao", name, why), true
+		}
+		if name != "--dry-run" {
+			return aoSelf, unknownFlag("ao", name), true
+		}
+	}
+	if i == len(args) {
+		return aoSelf, "'ao' 하위 명령이 없음", true
+	}
+	sub, rest := args[i].Text, args[i+1:]
+	path := "ao " + sub
+	var r string
+	switch sub {
+	case "report":
+		r = c.aoReport(rest)
+	case "pr":
+		r = c.aoSub(path, rest, map[string]func(string, []Word) string{
+			"resolve-comments": c.aoNoPaths(aoResolveSpec),
+		})
+	case "artifact":
+		r = c.aoSub(path, rest, map[string]func(string, []Word) string{
+			"add": c.aoArtifactAdd,
+			"ls":  c.aoNoPaths(aoArtifactSpec),
+		})
+	case "session":
+		r = c.aoSub(path, rest, map[string]func(string, []Word) string{
+			"get":      c.aoNoPaths(aoSessionGetSpec),
+			"ls":       c.aoNoPaths(aoSessionLsSpec),
+			"claim-pr": c.aoClaimPR,
+		})
+	case "lado":
+		r = c.aoLado(rest)
+	case "preview":
+		r = c.aoPreview(rest)
+	case "browser":
+		r = c.aoBrowser(rest)
+	case "render":
+		r = c.aoFileCommand(path, rest, aoRenderSpec)
+	case "media":
+		r = c.aoFileCommand(path, rest, aoMediaSpec)
+	default:
+		r = fmt.Sprintf("'%s' 는 자동 허용 목록에 없음", path)
+	}
+	return aoSelf, r, true
+}
+
+// aoSub dispatches a command group to its allowed subcommands.
+func (c *pieceCtx) aoSub(path string, args []Word, subs map[string]func(string, []Word) string) string {
+	if len(args) == 0 || strings.HasPrefix(args[0].Text, "-") {
+		return fmt.Sprintf("'%s' 는 하위 명령 없이 허용하지 않음", path)
+	}
+	f, ok := subs[args[0].Text]
+	if !ok {
+		return fmt.Sprintf("'%s %s' 는 자동 허용 목록에 없음", path, args[0].Text)
+	}
+	return f(path+" "+args[0].Text, args[1:])
+}
+
+// aoNoPaths allows a command whose arguments are ids, never paths.
+func (c *pieceCtx) aoNoPaths(spec flagSpec) func(string, []Word) string {
+	return func(path string, args []Word) string {
+		_, r := parseFlags(path, args, spec)
+		return r
+	}
+}
+
+// aoReport allows every ao report form. The note and the questions may be
+// the "$(cat <<'EOF' ...)" form; an attached artifact path is checked.
+func (c *pieceCtx) aoReport(args []Word) string {
+	a, r := parseFlags("ao report", args, aoReportSpec)
+	if r != "" {
+		return r
+	}
+	for _, f := range a.values("--artifact") {
+		if r := c.j.checkPath(f.Value.Text, c.cwd, secretAlways); r != "" {
+			return r
+		}
+	}
+	c.substOK = true
+	return ""
+}
+
+func (c *pieceCtx) aoArtifactAdd(path string, args []Word) string {
+	a, r := parseFlags(path, args, aoArtifactSpec)
+	if r != "" {
+		return r
+	}
+	if len(a.Pos) == 0 {
+		return fmt.Sprintf("'%s' 의 파일이 없음", path)
+	}
+	return c.j.checkPaths(a.Pos, c.cwd, secretAlways)
+}
+
+// aoClaimPR allows a claim that never takes a PR from another session:
+// --no-takeover, or --review, which implies it.
+func (c *pieceCtx) aoClaimPR(path string, args []Word) string {
+	a, r := parseFlags(path, args, aoClaimSpec)
+	if r != "" {
+		return r
+	}
+	for _, f := range a.values("--review") {
+		if f.HasValue && f.Value.Text != "true" {
+			return fmt.Sprintf("'%s --review=%s' 는 다른 세션의 PR 을 가져온다", path, f.Value.Text)
+		}
+	}
+	if !a.has("--no-takeover", "--review") {
+		return fmt.Sprintf("'%s' 는 --no-takeover 없이 다른 세션의 PR 을 가져올 수 있어 묻는다", path)
+	}
+	return ""
+}
+
+// aoLado allows the submit commands LADO's instructions give its workers;
+// they read their body from a here-document.
+func (c *pieceCtx) aoLado(args []Word) string {
+	if len(args) == 0 {
+		return "'ao lado' 는 하위 명령 없이 허용하지 않음"
+	}
+	group, rest := args[0].Text, args[1:]
+	path := "ao lado " + group
+	sub := ""
+	if len(rest) > 0 {
+		sub = rest[0].Text
+	}
+	var spec flagSpec
+	switch {
+	case group == "plan" && sub == "submit":
+		spec = aoPlanSubmitSpec
+	case group == "plan" && sub == "critique":
+		if len(rest) < 2 || rest[1].Text != "submit" {
+			return "'ao lado plan critique' 는 submit 만 허용"
+		}
+		rest = rest[1:]
+		spec = aoRequestSpec
+	case group == "part-review" && sub == "submit":
+		spec = aoPartReviewSpec
+	case group == "completion" && sub == "submit":
+		spec = aoCompletionSpec
+	case group == "knowledge" && (contains(aoKnowledgeStdin, sub) || contains(aoKnowledgeNoBody, sub)):
+		spec = aoKnowledgeSpec
+	default:
+		return fmt.Sprintf("'%s %s' 는 자동 허용 목록에 없음", path, sub)
+	}
+	path += " " + sub
+	a, r := parseFlags(path, rest[1:], spec)
+	if r != "" {
+		return r
+	}
+	if len(a.Pos) > 0 {
+		return fmt.Sprintf("'%s' 에 위치 인자는 허용하지 않음", path)
+	}
+	c.stdinOK = !contains(aoKnowledgeNoBody, sub)
+	return ""
+}
+
+// aoPreview allows ao preview of a URL or a file in the worktree, and its
+// start, status, stop and clear subcommands.
+func (c *pieceCtx) aoPreview(args []Word) string {
+	a, r := parseFlags("ao preview", args, aoPreviewSpec)
+	if r != "" {
+		return r
+	}
+	switch {
+	case len(a.Pos) == 0:
+		return ""
+	case contains([]string{"start", "status", "stop", "clear"}, a.Pos[0].Text):
+		if len(a.Pos) > 2 {
+			return "'ao preview' 의 인자가 너무 많음"
+		}
+		return ""
+	case len(a.Pos) > 1:
+		return "'ao preview' 의 인자가 너무 많음"
+	}
+	t := a.Pos[0].Text
+	if strings.HasPrefix(t, "http://") || strings.HasPrefix(t, "https://") {
+		return ""
+	}
+	return c.j.checkPath(t, c.cwd, secretAlways)
+}
+
+// aoFileCommand allows ao render and ao media of a file in the worktree or
+// the artifact folder; render's --out must be in the artifact folder.
+func (c *pieceCtx) aoFileCommand(path string, args []Word, spec flagSpec) string {
+	a, r := parseFlags(path, args, spec)
+	if r != "" {
+		return r
+	}
+	if len(a.Pos) != 1 {
+		return fmt.Sprintf("'%s' 는 파일 하나만 허용", path)
+	}
+	if r := c.j.checkPath(a.Pos[0].Text, c.cwd, secretAlways); r != "" {
+		return r
+	}
+	for _, f := range a.values("--out") {
+		if r := c.j.artifactTarget(f.Value.Text, c.cwd); r != "" {
+			return r
+		}
+	}
+	return ""
+}
+
+// aoBrowser allows the ao browser commands on the session's own browser
+// panel, not the developer's Chrome, sign-ins or secrets.
+func (c *pieceCtx) aoBrowser(args []Word) string {
+	if len(args) == 0 || strings.HasPrefix(args[0].Text, "-") {
+		return "'ao browser' 는 하위 명령 없이 허용하지 않음"
+	}
+	sub := args[0].Text
+	if why, ok := aoBrowserDenied[sub]; ok {
+		return fmt.Sprintf("'ao browser %s' 는 %s", sub, why)
+	}
+	a, r := parseFlags("ao browser "+sub, args[1:], aoBrowserSpec)
+	if r != "" {
+		return r
+	}
+	for _, w := range a.Pos {
+		if localURL(w.Text) {
+			return fmt.Sprintf("'ao browser %s %s' 는 로컬 파일을 연다", sub, w.Text)
+		}
+	}
+	switch sub {
+	case "screenshot":
+		for _, w := range a.Pos {
+			if r := c.j.artifactTarget(w.Text, c.cwd); r != "" {
+				return r
+			}
+		}
+		return ""
+	case "batch":
+		if len(a.Pos) > 0 && a.Pos[0].Text != "-" {
+			return "'ao browser batch' 의 단계 파일은 내용을 볼 수 없어 묻는다"
+		}
+		steps := ""
+		for _, f := range a.values("--steps") {
+			steps += f.Value.Text + "\n"
+		}
+		if c.stdin != nil {
+			steps += c.stdin.Body
+			c.stdinOK = true
+		}
+		return c.browserSteps(steps)
+	}
+	if !aoBrowserCommands[sub] {
+		return fmt.Sprintf("'ao browser %s' 는 자동 허용 목록에 없음", sub)
+	}
+	return ""
+}
+
+// localURL reports a URL that opens a local file in the browser.
+func localURL(s string) bool {
+	s = strings.ToLower(s)
+	return strings.HasPrefix(s, "file:") || strings.HasPrefix(s, "view-source:file:")
+}
+
+// aoBrowserCommands are the ao browser commands a worker may run.
+var aoBrowserCommands = map[string]bool{
+	"act": true, "check": true, "click": true, "console": true, "dblclick": true, "dialog": true,
+	"drag": true, "errors": true, "fill": true, "focus": true, "frame": true, "get": true,
+	"highlight": true, "hover": true, "network": true, "open": true, "press": true,
+	"screenshot": true, "scroll": true, "scrollintoview": true, "select": true, "snapshot": true,
+	"status": true, "tab": true, "tabs": true, "type": true, "uncheck": true, "unhighlight": true,
+	"wait": true, "batch": true,
+}
+
+// browserSteps checks the steps of an ao browser batch, one command line
+// each; a JSON array asks since its steps are not read here.
+func (c *pieceCtx) browserSteps(steps string) string {
+	for _, line := range strings.Split(steps, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			return "'ao browser batch' 의 JSON 단계는 하나씩 보지 않아 묻는다"
+		}
+		f := strings.Fields(line)
+		if why, ok := aoBrowserDenied[f[0]]; ok {
+			return fmt.Sprintf("'ao browser batch' 의 '%s' 단계는 %s", f[0], why)
+		}
+		if !aoBrowserCommands[f[0]] || f[0] == "batch" {
+			return fmt.Sprintf("'ao browser batch' 의 '%s' 단계는 자동 허용 목록에 없음", f[0])
+		}
+		for _, p := range f[1:] {
+			p = strings.Trim(p, `"'`)
+			if localURL(p) {
+				return fmt.Sprintf("'ao browser batch' 의 '%s' 단계는 로컬 파일을 연다", f[0])
+			}
+			if f[0] == "screenshot" && !strings.HasPrefix(p, "-") {
+				if r := c.j.artifactTarget(p, c.cwd); r != "" {
+					return r
+				}
+			}
+		}
+	}
+	return ""
+}
