@@ -74,6 +74,9 @@ type conversation struct {
 	// ladoCompactLimit is LADO's compact limit for the thread config, zero
 	// for none (lado_compact.go).
 	ladoCompactLimit int64
+	// ladoRoutine decides a LADO execution worker's routine commands
+	// without asking (lado_routine.go, issue #196); unset asks as before.
+	ladoRoutine ladoRoutineSlot
 	// Effective defaults returned when Codex opened or resumed this thread.
 	threadModel, threadEffort string
 	// Guarded by sendMu: whether the last turn put the thread on the fast tier
@@ -1041,6 +1044,15 @@ func (c *conversation) handleServerRequest(ctx context.Context, req serverReques
 	decisions, summary, detail, turnID := parseApproval(req.Method, req.Params)
 	if tool != nil {
 		decisions, summary, detail, turnID = tool.decisions(), tool.summary(), tool.detail(req.Method), tool.TurnID
+	}
+	// LADO fork (#196): a routine command answers itself; anything else
+	// goes on to a person with why it was not allowed.
+	if routine := c.ladoRoutineCheck(req.Method, req.Params, tool, decisions); routine != nil {
+		if routine.allow != nil {
+			routine.record(ctx, c.ladoRoutine.get())
+			return approvalReply(ports.ChatDecision{ID: routine.allow.ID, Raw: routine.allow.Raw}), nil
+		}
+		detail = withLadoRoutineReason(detail, routine)
 	}
 
 	offered := make(map[string]json.RawMessage, len(decisions))
