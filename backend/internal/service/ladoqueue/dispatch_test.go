@@ -42,6 +42,9 @@ func wantPrompt() string {
 		"In the evidence file's `run:` section write `status: done` when you launched the app and checked your change in it yourself, " +
 		"`status: not_applicable` with a `reason` when you changed only documents or tests, and `status: none` otherwise. " +
 		"Add the steps you took and the result when you ran it. Do not write a verify skill unless the plan asks for one. " +
+		"To open and check pages, use `ao lado browser`, your session's own isolated browser: " +
+		"save each screenshot with `--filename` set to an absolute path under `lado/verify/` in your session artifact directory, " +
+		"then register it with `ao artifact add <path>`. " +
 		"Write every attachment first and the evidence file last. " +
 		"LADO records the run section on the head and shows it to the developer for information; it does not hold the integration. " +
 		"End the note of `ao report --done` with `verify: <status> — <the result in one line>`.\n\n" +

@@ -155,11 +155,19 @@ func verifySkillParagraph(skills verifySkills) string {
 		fmt.Fprintf(&b, "Without one, do not write a verify skill unless the plan asks for one. In the evidence file's `run:` section %s", statuses)
 		b.WriteString("Add the skill you ran, the steps you took, the result and the paths of the attachments when you ran it. ")
 	}
+	b.WriteString(verifyBrowserSentence)
 	b.WriteString("Write every attachment first and the evidence file last. ")
 	b.WriteString("LADO records the run section on the head and shows it to the developer for information; it does not hold the integration. " +
 		"End the note of `ao report --done` with `verify: <status> — <the result in one line>`.")
 	return b.String()
 }
+
+// verifyBrowserSentence points the worker at its own isolated browser for
+// the pages it checks (#189) and keeps the screenshots it takes with the
+// rest of the verify run's attachments.
+const verifyBrowserSentence = "To open and check pages, use `ao lado browser`, your session's own isolated browser: " +
+	"save each screenshot with `--filename` set to an absolute path under `" + verifyArtifactDir + "` in your session artifact directory, " +
+	"then register it with `ao artifact add <path>`. "
 
 // verifyArtifactDir is where in the session artifact directory a worker puts
 // what its verify run made.

@@ -82,6 +82,12 @@ func TestVerifySkillParagraph(t *testing.T) {
 	}
 	statuses := []string{"`status: done` when you launched the app", "`status: not_applicable` with a `reason` when you changed only documents or tests", "`status: none` otherwise"}
 	noSkill := "ot write a verify skill unless the plan asks for one."
+	// Every case points at the worker's own browser (#189) and keeps its
+	// screenshots under lado/verify/.
+	browser := "To open and check pages, use `ao lado browser`, your session's own isolated browser: " +
+		"save each screenshot with `--filename` set to an absolute path under `lado/verify/` in your session artifact directory, " +
+		"then register it with `ao artifact add <path>`."
+	recording = append(recording, browser)
 
 	found := verifySkillParagraph(verifySkills{known: true, paths: []string{".claude/skills/verify/SKILL.md"}})
 	wantAll(t, "found", found, append(append([]string{
@@ -96,7 +102,7 @@ func TestVerifySkillParagraph(t *testing.T) {
 	wantAll(t, "none", none, append(append([]string{
 		"The commit you start from keeps no verify skill (none of `.claude/skills/verify/SKILL.md`, `.agents/skills/verify/SKILL.md` and `.codex/skills/verify/SKILL.md`).",
 		noSkill,
-	}, statuses...), recording...), []string{"ao artifact add", "If the worktree"})
+	}, statuses...), recording...), []string{"Put the screenshots and logs it makes", "If the worktree"})
 
 	unknown := verifySkillParagraph(verifySkills{})
 	wantAll(t, "unknown", unknown, append(append(append([]string{
@@ -111,6 +117,9 @@ func TestVerifySkillParagraph(t *testing.T) {
 		"worker":      workerPrompt(task, in, "main", false, nil, verifySkills{known: true}),
 		"integration": integrationPrompt(task, in, nil, run1, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}, nil),
 	} {
+		if !strings.Contains(prompt, browser) {
+			t.Errorf("%s prompt's Verification paragraph lacks the browser sentence:\n%s", name, prompt)
+		}
 		if !strings.Contains(prompt, "\nrun:\n  status: done              # done | none | not_applicable\n") ||
 			!strings.Contains(prompt, "    - lado/verify/<file>") || !strings.Contains(prompt, "  reason: <why you ran nothing") {
 			t.Errorf("%s prompt's evidence form lacks the run section:\n%s", name, prompt)
