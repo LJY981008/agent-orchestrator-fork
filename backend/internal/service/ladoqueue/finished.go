@@ -212,11 +212,12 @@ func (s *Service) closeFinished(ctx context.Context, task domain.LadoTaskID, ses
 		return true
 	}
 	stage, cause := finishedStage(result), finishedCause(err)
-	// AO records the end of a session before it cleans up after it, so the
-	// close of an ended session may still fail. Nothing is left to close.
+	// AO records the end of a session before it cleans up after it, and
+	// something else may end the session meanwhile, so the close of an ended
+	// session may still fail. Nothing is left to close.
 	if s.sessionEnded(ctx, session) {
 		s.forgetFinished(session)
-		s.deps.Log.Info("LADO closed a worker that reported done; cleaning up after it failed", "task", task, "session", session,
+		s.deps.Log.Info("a worker that reported done ended, though its close failed", "task", task, "session", session,
 			"stage", stage, "cause", cause, "attempts", last.failures+1)
 		return true
 	}
