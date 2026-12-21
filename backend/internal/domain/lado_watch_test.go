@@ -250,6 +250,8 @@ func TestLadoAlertLines(t *testing.T) {
 			"LADO 알림: #42 세션 mer-7 가 240분 넘게 멈춤"},
 		{LadoAlert{Kind: LadoAlertAgentUnavailable, Level: 1},
 			"LADO 알림: #42 에이전트 실행 파일을 쓸 수 없어 워커를 기다리게 함"},
+		{LadoAlert{Kind: LadoAlertCloseFailed, SessionID: "mer-7", Level: 1, Value: 10},
+			"LADO 알림: #42 완료를 보고한 세션 mer-7 를 10번 시도해도 닫지 못함 — 직접 닫으세요"},
 	} {
 		if got := tc.alert.Line(42); got != tc.want {
 			t.Fatalf("%s level %d line = %q, want %q", tc.alert.Kind, tc.alert.Level, got, tc.want)
@@ -363,6 +365,7 @@ func TestLadoAlertNoticeLinesIn(t *testing.T) {
 		{Kind: LadoAlertStalled, SessionID: "mer-7", Level: 1, Value: 240},
 		{Kind: LadoAlertAgentUnavailable, Level: 1},
 		{Kind: LadoAlertConflictUnresolved, SessionID: "run-1", Level: 1},
+		{Kind: LadoAlertCloseFailed, SessionID: "mer-7", Level: 1, Value: 10},
 		{Kind: "weather", SessionID: "s"},
 	}
 	want := []string{
@@ -377,6 +380,7 @@ func TestLadoAlertNoticeLinesIn(t *testing.T) {
 		"LADO 알림: #42 session mer-7 stalled for over 240 min",
 		"LADO 알림: #42 the agent executable cannot be used, so the worker waits",
 		"LADO 알림: #42 LADO could not resolve the PR conflict of run run-1 — resolve it yourself",
+		"LADO 알림: #42 session mer-7 reported done but could not be closed in 10 attempts — close it yourself",
 		"LADO 알림: #42 session s alert weather",
 	}
 	for i, a := range alerts {
