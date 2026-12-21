@@ -240,7 +240,14 @@ export const TRAY_MESSAGE_KEYS = [
 	"lado.presence.operationReapprove",
 	"lado.presence.operation.observe",
 	"lado.presence.operation.enforce",
-	"lado.presence.integration.ruleBlockLimit"
+	"lado.presence.integration.ruleBlockLimit",
+	"lado.presence.browserRoles.title",
+	"lado.presence.browserRoles.turnOn",
+	"lado.presence.browserRoles.turnOff",
+	"lado.presence.browserRoles.detail",
+	"lado.presence.browserRoles.single",
+	"lado.presence.browserRoles.part",
+	"lado.presence.browserRoles.integration"
 ] as const;
 
 export type TrayMessageKey = (typeof TRAY_MESSAGE_KEYS)[number];
@@ -485,7 +492,14 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.operationReapprove": "Approved tasks this rule applies to, approval bundles included, need a new approval.",
 		"lado.presence.operation.observe": "Observe",
 		"lado.presence.operation.enforce": "Enforce",
-		"lado.presence.integration.ruleBlockLimit": "A rule blocked this pull request again after {{limit}} fix requests, so LADO handed it to you instead of asking the worker again."
+		"lado.presence.integration.ruleBlockLimit": "A rule blocked this pull request again after {{limit}} fix requests, so LADO handed it to you instead of asking the worker again.",
+		"lado.presence.browserRoles.title": "Change the worker browser?",
+		"lado.presence.browserRoles.turnOn": "Turn on: {{names}}",
+		"lado.presence.browserRoles.turnOff": "Turn off: {{names}}",
+		"lado.presence.browserRoles.detail": "The change fully applies to runs dispatched from now on.\nProject ID: {{id}}",
+		"lado.presence.browserRoles.single": "Execution worker",
+		"lado.presence.browserRoles.part": "Part worker",
+		"lado.presence.browserRoles.integration": "Integration worker"
 	},
 	"zh-CN": {
 		"tray.awakeActive": "保持唤醒：正在使此 Mac 保持唤醒",
@@ -726,7 +740,14 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.operationReapprove": "启用此规则的已批准任务（包括批次中的任务）需要重新批准。",
 		"lado.presence.operation.observe": "观察",
 		"lado.presence.operation.enforce": "执行",
-		"lado.presence.integration.ruleBlockLimit": "在 {{limit}} 次修复请求后规则仍再次阻止了此拉取请求，因此 LADO 将其交给你处理，而不再要求工作者修复。"
+		"lado.presence.integration.ruleBlockLimit": "在 {{limit}} 次修复请求后规则仍再次阻止了此拉取请求，因此 LADO 将其交给你处理，而不再要求工作者修复。",
+		"lado.presence.browserRoles.title": "更改工作者浏览器设置？",
+		"lado.presence.browserRoles.turnOn": "开启：{{names}}",
+		"lado.presence.browserRoles.turnOff": "关闭：{{names}}",
+		"lado.presence.browserRoles.detail": "更改从此后分派的运行起完全生效。\n项目 ID：{{id}}",
+		"lado.presence.browserRoles.single": "执行工作者",
+		"lado.presence.browserRoles.part": "分块工作者",
+		"lado.presence.browserRoles.integration": "集成工作者"
 	},
 	"ja": {
 		"tray.awakeActive": "スリープ防止：この Mac を起動状態に維持しています",
@@ -967,7 +988,14 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.operationReapprove": "このルールが有効な承認済みタスクは、バンドルを含めて承認し直す必要があります。",
 		"lado.presence.operation.observe": "観察",
 		"lado.presence.operation.enforce": "適用",
-		"lado.presence.integration.ruleBlockLimit": "{{limit}} 回の修正依頼の後もルールがこのプルリクエストを再びブロックしたため、LADO はワーカーに再度依頼せずあなたに引き渡しました。"
+		"lado.presence.integration.ruleBlockLimit": "{{limit}} 回の修正依頼の後もルールがこのプルリクエストを再びブロックしたため、LADO はワーカーに再度依頼せずあなたに引き渡しました。",
+		"lado.presence.browserRoles.title": "ワーカーのブラウザ設定を変更しますか？",
+		"lado.presence.browserRoles.turnOn": "オンにする: {{names}}",
+		"lado.presence.browserRoles.turnOff": "オフにする: {{names}}",
+		"lado.presence.browserRoles.detail": "これ以降にディスパッチされる実行から完全に適用されます。\nプロジェクト ID: {{id}}",
+		"lado.presence.browserRoles.single": "実行ワーカー",
+		"lado.presence.browserRoles.part": "パートワーカー",
+		"lado.presence.browserRoles.integration": "統合ワーカー"
 	},
 	"ko": {
 		"tray.awakeActive": "잠자기 방지: 이 Mac을 깨어 있게 유지하는 중",
@@ -1208,7 +1236,14 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.operationReapprove": "이 규칙이 켜진 승인된 작업은 승인 묶음을 포함해 다시 승인해야 합니다.",
 		"lado.presence.operation.observe": "관찰",
 		"lado.presence.operation.enforce": "집행",
-		"lado.presence.integration.ruleBlockLimit": "규칙이 수정 요청 {{limit}}번 뒤에도 이 PR을 다시 막아, 워커에게 다시 고치라고 하지 않고 개발자에게 넘겼습니다."
+		"lado.presence.integration.ruleBlockLimit": "규칙이 수정 요청 {{limit}}번 뒤에도 이 PR을 다시 막아, 워커에게 다시 고치라고 하지 않고 개발자에게 넘겼습니다.",
+		"lado.presence.browserRoles.title": "워커 브라우저 설정을 바꿀까요?",
+		"lado.presence.browserRoles.turnOn": "켜기: {{names}}",
+		"lado.presence.browserRoles.turnOff": "끄기: {{names}}",
+		"lado.presence.browserRoles.detail": "지금부터 새로 디스패치되는 실행부터 온전히 적용됩니다.\n프로젝트 ID: {{id}}",
+		"lado.presence.browserRoles.single": "실행 워커",
+		"lado.presence.browserRoles.part": "파트 워커",
+		"lado.presence.browserRoles.integration": "통합 워커"
 	},
 	"es": {
 		"tray.awakeActive": "Mantener despierto: este Mac se mantiene activo",
@@ -1450,6 +1485,13 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.operation.observe": "Observar",
 		"lado.presence.operation.enforce": "Aplicar",
 		"lado.presence.integration.ruleBlockLimit": "Una regla volvió a bloquear esta solicitud de cambios tras {{limit}} solicitudes de corrección, así que LADO te la pasó en lugar de pedírselo otra vez al worker.",
+		"lado.presence.browserRoles.title": "¿Cambiar el navegador de los workers?",
+		"lado.presence.browserRoles.turnOn": "Activar: {{names}}",
+		"lado.presence.browserRoles.turnOff": "Desactivar: {{names}}",
+		"lado.presence.browserRoles.detail": "El cambio se aplica por completo a las ejecuciones enviadas a partir de ahora.\nID del proyecto: {{id}}",
+		"lado.presence.browserRoles.single": "Worker de ejecución",
+		"lado.presence.browserRoles.part": "Worker de parte",
+		"lado.presence.browserRoles.integration": "Worker de integración",
 		"tray.attentionTooltip_many": "{{count}} sesiones requieren atención"
 	},
 	"fr": {
@@ -1692,6 +1734,13 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.operation.observe": "Observer",
 		"lado.presence.operation.enforce": "Appliquer",
 		"lado.presence.integration.ruleBlockLimit": "Une règle a de nouveau bloqué cette pull request après {{limit}} demandes de correction : LADO vous la confie au lieu de redemander au worker.",
+		"lado.presence.browserRoles.title": "Modifier le navigateur des workers ?",
+		"lado.presence.browserRoles.turnOn": "Activer : {{names}}",
+		"lado.presence.browserRoles.turnOff": "Désactiver : {{names}}",
+		"lado.presence.browserRoles.detail": "Le changement s'applique pleinement aux exécutions lancées à partir de maintenant.\nID du projet : {{id}}",
+		"lado.presence.browserRoles.single": "Worker d'exécution",
+		"lado.presence.browserRoles.part": "Worker de partie",
+		"lado.presence.browserRoles.integration": "Worker d'intégration",
 		"tray.attentionTooltip_many": "{{count}} sessions nécessitent votre attention"
 	},
 	"de": {
@@ -1933,7 +1982,14 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.operationReapprove": "Freigegebene Aufgaben, für die diese Regel gilt, auch in Bündeln, brauchen eine neue Freigabe.",
 		"lado.presence.operation.observe": "Beobachten",
 		"lado.presence.operation.enforce": "Durchsetzen",
-		"lado.presence.integration.ruleBlockLimit": "Eine Regel hat diesen Pull Request nach {{limit}} Korrekturanfragen erneut blockiert, daher hat LADO ihn an dich übergeben, statt den Worker erneut zu bitten."
+		"lado.presence.integration.ruleBlockLimit": "Eine Regel hat diesen Pull Request nach {{limit}} Korrekturanfragen erneut blockiert, daher hat LADO ihn an dich übergeben, statt den Worker erneut zu bitten.",
+		"lado.presence.browserRoles.title": "Worker-Browser ändern?",
+		"lado.presence.browserRoles.turnOn": "Einschalten: {{names}}",
+		"lado.presence.browserRoles.turnOff": "Ausschalten: {{names}}",
+		"lado.presence.browserRoles.detail": "Die Änderung gilt vollständig für Läufe, die ab jetzt gestartet werden.\nProjekt-ID: {{id}}",
+		"lado.presence.browserRoles.single": "Ausführungs-Worker",
+		"lado.presence.browserRoles.part": "Teil-Worker",
+		"lado.presence.browserRoles.integration": "Integrations-Worker"
 	},
 	"pt-BR": {
 		"tray.awakeActive": "Manter acordado: este Mac está sendo mantido acordado",
@@ -2175,6 +2231,13 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.operation.observe": "Observar",
 		"lado.presence.operation.enforce": "Aplicar",
 		"lado.presence.integration.ruleBlockLimit": "Uma regra bloqueou este pull request de novo após {{limit}} pedidos de correção, então o LADO passou para você em vez de pedir de novo ao worker.",
+		"lado.presence.browserRoles.title": "Alterar o navegador dos workers?",
+		"lado.presence.browserRoles.turnOn": "Ativar: {{names}}",
+		"lado.presence.browserRoles.turnOff": "Desativar: {{names}}",
+		"lado.presence.browserRoles.detail": "A mudança vale por completo para as execuções despachadas a partir de agora.\nID do projeto: {{id}}",
+		"lado.presence.browserRoles.single": "Worker de execução",
+		"lado.presence.browserRoles.part": "Worker de parte",
+		"lado.presence.browserRoles.integration": "Worker de integração",
 		"tray.attentionTooltip_many": "{{count}} sessões precisam de atenção"
 	},
 	"ru": {
@@ -2417,6 +2480,13 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.operation.observe": "Наблюдение",
 		"lado.presence.operation.enforce": "Применение",
 		"lado.presence.integration.ruleBlockLimit": "Правило снова заблокировало этот pull request после {{limit}} запросов на исправление, поэтому LADO передал его вам, а не попросил исполнителя ещё раз.",
+		"lado.presence.browserRoles.title": "Изменить браузер исполнителей?",
+		"lado.presence.browserRoles.turnOn": "Включить: {{names}}",
+		"lado.presence.browserRoles.turnOff": "Выключить: {{names}}",
+		"lado.presence.browserRoles.detail": "Изменение полностью действует для запусков, отправленных с этого момента.\nID проекта: {{id}}",
+		"lado.presence.browserRoles.single": "Исполнитель выполнения",
+		"lado.presence.browserRoles.part": "Исполнитель части",
+		"lado.presence.browserRoles.integration": "Исполнитель интеграции",
 		"tray.attentionTooltip_few": "{{count}} сессии требуют внимания",
 		"tray.attentionTooltip_many": "{{count}} сессий требуют внимания"
 	},
@@ -2659,6 +2729,13 @@ export const trayCatalogs: Record<AppLocale, Record<TrayMessageKey, string> & Pa
 		"lado.presence.operationReapprove": "Bu kuralın uygulandığı onaylı görevler, paketlerdekiler de dahil, yeni bir onay gerektirir.",
 		"lado.presence.operation.observe": "Gözlem",
 		"lado.presence.operation.enforce": "Uygulama",
-		"lado.presence.integration.ruleBlockLimit": "Bir kural, {{limit}} düzeltme isteğinden sonra bu pull request'i yeniden engelledi; LADO çalışana yeniden sormak yerine bunu size devretti."
+		"lado.presence.integration.ruleBlockLimit": "Bir kural, {{limit}} düzeltme isteğinden sonra bu pull request'i yeniden engelledi; LADO çalışana yeniden sormak yerine bunu size devretti.",
+		"lado.presence.browserRoles.title": "Çalışan tarayıcısı değiştirilsin mi?",
+		"lado.presence.browserRoles.turnOn": "Aç: {{names}}",
+		"lado.presence.browserRoles.turnOff": "Kapat: {{names}}",
+		"lado.presence.browserRoles.detail": "Değişiklik, bundan sonra gönderilen çalıştırmalarda tam olarak geçerli olur.\nProje kimliği: {{id}}",
+		"lado.presence.browserRoles.single": "Yürütme çalışanı",
+		"lado.presence.browserRoles.part": "Parça çalışanı",
+		"lado.presence.browserRoles.integration": "Bütünleştirme çalışanı"
 	}
 };
