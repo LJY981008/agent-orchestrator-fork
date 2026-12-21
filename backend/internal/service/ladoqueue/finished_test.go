@@ -500,9 +500,12 @@ func TestWhichFinishedWorkersLadoMayClose(t *testing.T) {
 		"part merged":                        {part(domain.LadoPartMerged, "w"), true, true},
 		"part failed":                        {part(domain.LadoPartFailed, "w"), false, false},
 		"part retried by another worker":     {part(domain.LadoPartRunning, "x"), true, true},
+		"part waiting for another worker":    {part(domain.LadoPartWaiting, "w"), true, true},
 		"merge worker of a conflict":         {merge(domain.LadoPartConflict, "w"), false, false},
 		"merge worker of a merged part":      {merge(domain.LadoPartMerged, "w"), true, true},
 		"merge worker after another":         {merge(domain.LadoPartConflict, "x"), true, true},
+		"merge worker before another":        {merge(domain.LadoPartConflict, ""), true, true},
+		"merge worker of a failed part":      {merge(domain.LadoPartFailed, "w"), false, false},
 		"resolve worker at work":             {resolve(domain.LadoResolveResolving, 0), false, false},
 		"resolve worker of a cleared one":    {resolve(domain.LadoResolveNone, 0), true, true},
 		"resolve worker that asked a person": {resolve(domain.LadoResolveNeedsHuman, 0), false, false},
@@ -537,6 +540,64 @@ func TestWhichFinishedWorkersLadoMayClose(t *testing.T) {
 				if used.MayClose(true) {
 					t.Fatalf("%s since done: the worker may be closed", what)
 				}
+			}
+		})
+	}
+}
+
+// A worker whose attempt failed after it reported done, and that did not stop,
+// holds the last worker slot while the part waits for a new worker. The next
+// pass closes it, and the one after starts the new worker.
+func TestAWorkerOfAFailedAttemptGivesItsSlotToTheNext(t *testing.T) {
+	for name, tt := range map[string]struct {
+		start func(*testing.T) (*partsFixture, domain.SessionID)
+		// part is the part the worker worked on, state where its failed
+		// attempt leaves it and next the start of the new worker.
+		part  string
+		state domain.LadoPartState
+		next  string
+	}{
+		"part": {func(t *testing.T) (*partsFixture, domain.SessionID) {
+			pf := newPartsFixture(t)
+			pf.tick(t, t0)
+			a := pf.parts(t, storeEntry)["a"]
+			gitIn(t, pf.repo, nil, "branch", "-D", a.Branch)
+			return pf, a.SessionID
+		}, "a", domain.LadoPartWaiting, "lado:lado-queue-1/a/2"},
+		// The merge worker reports done without having merged the part.
+		"merge": {conflictingParts, "b", domain.LadoPartConflict, "lado:lado-queue-1/merge-b/2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pf, id := tt.start(t)
+			l := &leftWorker{storeFixture: pf.storeFixture, id: id, at: t0.Add(10 * time.Minute)}
+			workers, err := l.liveWorkers()
+			if err != nil {
+				t.Fatal(err)
+			}
+			settings := domain.DefaultLadoDispatchSettings()
+			settings.MaxWorkers = workers
+			if _, err := l.db.SetLadoDispatchSettings(context.Background(), settings, domain.LadoAuditEvent{
+				At: l.at, Actor: "test", Action: "dispatch.settings_changed", SubjectKind: "dispatch_settings", SubjectID: "global",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			l.sessions.failKills(id, sessionmanager.KillStageOperationGuard, errStop())
+			pf.setClock(l.at)
+			pf.reportDone(t, id, "done")
+			pf.tick(t, l.at)
+			part := pf.parts(t, storeEntry)[tt.part]
+			if part.State != tt.state || part.WaitingReason != domain.LadoWaitingSlotWorkers || l.kills() != 1 {
+				t.Fatalf("part = %+v after %d closes, want it %s for a worker slot after one", part, l.kills(), tt.state)
+			}
+
+			l.sessions.setKillErr(id, nil)
+			pf.tick(t, l.at.Add(15*time.Second))
+			if !l.terminated(t) {
+				t.Fatalf("worker %s runs on after %d closes, want the next pass to close it", id, l.kills())
+			}
+			pf.tick(t, l.at.Add(30*time.Second))
+			if spawned := spawnIDs(pf.sessions.spawned()); !slices.Contains(spawned, tt.next) {
+				t.Fatalf("spawned %v, want %s in the freed slot", spawned, tt.next)
 			}
 		})
 	}

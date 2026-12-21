@@ -58,14 +58,22 @@ func (w LadoFinishedWorker) released(closing bool) bool {
 		switch w.PartState {
 		case LadoPartMerging, LadoPartConflict, LadoPartMerged:
 			return true
+		case LadoPartWaiting:
+			// Its attempt failed: the part waits for a new worker, which may
+			// itself wait for this one's slot.
+			return true
 		case LadoPartDone:
 			return closing
 		}
 		// A failed part keeps its worker: a person may look into it.
 		return false
 	case w.Role == LadoRoleMerge && w.PartID != "":
+		// A conflict without a merge worker is one whose worker's attempt
+		// failed: the next one may wait for this one's slot. A new worker is
+		// never seen here before the part names it, for one transaction
+		// writes both.
 		return w.PartState == LadoPartMerged ||
-			(w.PartMergeSessionID != "" && w.PartMergeSessionID != w.SessionID)
+			(w.PartMergeSessionID != w.SessionID && (w.PartMergeSessionID != "" || w.PartState == LadoPartConflict))
 	case w.Role == LadoRoleMerge:
 		return !w.Resolve || w.ResolveState == LadoResolveNone ||
 			(w.ResolveState == LadoResolveNeedsHuman && w.ResolveAttempts >= LadoMaxResolveAttempts)
