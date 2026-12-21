@@ -142,8 +142,9 @@ const evidenceForm = "```markdown\n" +
 // request's head, so a failure report does not come as a surprise: the
 // required CI checks, the project's check commands by name, the commit
 // messages and protected paths when the snapshot holds their validators,
-// and the changed paths. It then asks for the evidence file, and what to run
-// of the change and record in its run section (verifySkillParagraph).
+// and the changed paths. It says how to read the CI status, then asks for the
+// evidence file, and what to run of the change and record in its run section
+// (verifySkillParagraph).
 func verificationParagraph(snapshot domain.LadoPolicySnapshot, checks []domain.LadoCheckCommand, skills verifySkills) string {
 	validators := snapshotValidators(snapshot)
 	var b strings.Builder
@@ -168,6 +169,8 @@ func verificationParagraph(snapshot domain.LadoPolicySnapshot, checks []domain.L
 		b.WriteString(", and a changed protected path fails unless the plan names it")
 	}
 	b.WriteString(". When a check fails, you get a message: push a fix, and LADO checks the new head. ")
+	// The tool call needs no token in a command, so it needs no approval (#196).
+	b.WriteString("Read CI status with the ao MCP tool `pr_status`, not with curl and a token file. ")
 	fmt.Fprintf(&b, "Before you run `ao report --done`, write `%s` in your session artifact directory, not in the repository, in the form below, "+
 		"listing for each acceptance criterion of the approved plan the CI checks, LADO check commands or commits that show it is met. "+
 		"LADO matches every entry against its records, shows the developer the entries it cannot match as claims, "+

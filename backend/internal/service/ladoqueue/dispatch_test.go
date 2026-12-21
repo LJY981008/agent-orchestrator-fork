@@ -34,6 +34,7 @@ func wantPrompt() string {
 		"The CI checks its base branch requires must pass, or every check reported on the head when it requires none. " +
 		"A changed path outside the plan's affected_paths needs the developer's confirmation. " +
 		"When a check fails, you get a message: push a fix, and LADO checks the new head. " +
+		"Read CI status with the ao MCP tool `pr_status`, not with curl and a token file. " +
 		"Before you run `ao report --done`, write `lado/evidence.md` in your session artifact directory, not in the repository, in the form below, " +
 		"listing for each acceptance criterion of the approved plan the CI checks, LADO check commands or commits that show it is met. " +
 		"LADO matches every entry against its records, shows the developer the entries it cannot match as claims, " +
