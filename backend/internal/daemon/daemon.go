@@ -502,6 +502,9 @@ func Run(buildVersion string) (retErr error) {
 	// messenger, then mount it on the API.
 	var agentSvc *agentsvc.Service
 	var agentAccountSvc *agentaccounts.Service
+	// LADO fork: a session that reconnects may ask at once, so the routine
+	// list's records and daemon port are set before the drivers (issue #196).
+	wireLadoRoutine(store, cfg.Port)
 	chatDrivers := chatdriverregistry.Build(log, func() {
 		if agentSvc == nil {
 			return
@@ -773,6 +776,8 @@ func Run(buildVersion string) (retErr error) {
 		}
 		return errors.Errorf("wire session service: %w", err)
 	}
+	// LADO fork: workers launch with their project's routine settings (issue #196).
+	wireLadoRoutineSettings(wiredSessMgr, store, log)
 	lcStack.StartActivityObserver(wiredSessMgr.SessionRuntimeEnv)
 	// The runtime reaper also observes reviewers serving an in-progress review
 	// run; the review engine reduces each pass into run transitions. Its first
@@ -1424,6 +1429,8 @@ func Run(buildVersion string) (retErr error) {
 	ladoWatchDone := startLadoWatch(ctx, lado.watch, ladoWatchInterval, log)
 	// LADO fork: the workers' isolated browser skill and sweep (issue #189).
 	ladoBrowserDone := startLadoBrowser(ctx, cfg, store, log)
+	// LADO fork: old auto-approval records go once a day (issue #196).
+	ladoRoutineDone := startLadoRoutinePrune(ctx, store, ladoRoutinePruneInterval, time.Now, log)
 	// LADO fork: the production log watch (issue #87) may request plans,
 	// which start plan workers; it reads only, and closes its log streams
 	// when ctx ends.
@@ -1713,6 +1720,8 @@ func Run(buildVersion string) (retErr error) {
 		LadoWorkspaceAssets:      wireLadoWorkspaceAssets(store), // LADO fork: the asset folder list (issue #137)
 		// LADO fork: an automation's access and extra allowances (issue #135).
 		LadoAutomations: wireLadoAutomations(store, log),
+		// LADO fork: the routine list settings and records (issue #196).
+		LadoRoutine: store,
 		// LADO fork: part reviewers' verdicts and the parts' reviews (issue #106).
 		LadoPartReviewSubmitter: ladoQueue,
 		LadoPartReviews:         store,
@@ -1730,6 +1739,7 @@ func Run(buildVersion string) (retErr error) {
 	}
 	browserLive.SetLoopbackBaseURL("http://" + srv.Addr().String())
 	connectorSvc.SetBaseURL("http://" + srv.Addr().String())
+	setLadoRoutineBoundPort(srv.Addr()) // LADO fork: the port may not be the configured one (issue #196)
 	previewDone := preview.NewPoller(store, sessionSvc, "http://"+srv.Addr().String(), preview.PollerConfig{
 		Logger:       log,
 		Wake:         cdcPipe.sessionChanges(),
@@ -2049,6 +2059,8 @@ func Run(buildVersion string) (retErr error) {
 	<-ladoQueueDone // LADO fork
 	<-ladoSetupDone // LADO fork
 	<-ladoWatchDone // LADO fork
+	// LADO fork: a prune of the auto-approval records in progress (issue #196).
+	<-ladoRoutineDone
 	// LADO fork: a browser sweep in progress finishes (issue #189).
 	<-ladoBrowserDone
 	// LADO fork: the repository harness split loop (#119).

@@ -2,9 +2,11 @@ package registry
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/ladoroutine"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -59,5 +61,39 @@ func TestShippedChatDrivers(t *testing.T) {
 		} else if !errors.Is(err, ports.ErrChatUnsupported) {
 			t.Errorf("%s refused with %v, want ErrChatUnsupported so callers can branch", harness, err)
 		}
+	}
+}
+
+// LADO fork (#196): a driver built without the routine hook still works and
+// only asks about everything, so nothing else tells that the line went
+// missing. The drivers keep the hook in unexported fields; a renamed field
+// fails here.
+func TestBuildWiresLadoRoutine(t *testing.T) {
+	r := Build(nil, nil)
+
+	codex, err := r.Driver(domain.HarnessCodex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := reflect.ValueOf(codex).Elem().FieldByName("ladoRoutine")
+	if !policy.IsValid() || policy.IsNil() {
+		t.Fatal("the Codex driver has no LADO routine policy")
+	}
+	if policy.Pointer() != reflect.ValueOf(ladoroutine.ForLaunch).Pointer() {
+		t.Error("the Codex driver's LADO routine policy is not ladoroutine.ForLaunch")
+	}
+
+	claude, err := r.Driver(domain.HarnessClaudeCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// claudeacp wraps the ACP driver, which keeps the hook in its Config.
+	wrapped := reflect.ValueOf(claude).Elem().FieldByName("ChatDriver")
+	if !wrapped.IsValid() || wrapped.IsNil() {
+		t.Fatal("the Claude driver wraps no ACP driver")
+	}
+	hook := wrapped.Elem().Elem().FieldByName("cfg").FieldByName("SessionPermissionHook")
+	if !hook.IsValid() || hook.IsNil() {
+		t.Fatal("the Claude driver has no SessionPermissionHook")
 	}
 }
