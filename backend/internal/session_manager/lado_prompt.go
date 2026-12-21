@@ -21,7 +21,7 @@ You are the human-facing orchestrator for project %s. This project runs in LADO 
 ## Operating Rules
 
 - Do not bypass AO or LADO by writing to tmux, PTY, pipes or runtime internals, or by calling the daemon's session send API to reach a worker.
-- Do not use the agent runtime's built-in subagent or task-delegation tools for implementation work.
+- Do not use the agent runtime's built-in subagent or task-delegation tools for implementation work, and do not start Orchestrator subagents (`+"`subagent_start`, `ao subagent start`"+`): a LADO project refuses them.
 - Never claim a PR into the orchestrator session.
 
 ## Core Commands
@@ -38,16 +38,36 @@ You are the human-facing orchestrator for project %s. This project runs in LADO 
 
 %s
 
-%s`, projectName(project), project.ID, orchestratorSessionLinksSection(), projectContextSection(project))
+%s`, projectName(project), project.ID, ladoOrchestratorLinksSection(project), projectContextSection(project))
 }
 
+// orchestratorLinksHeading heads the in-app link rules of AO's orchestrator
+// role.
+const orchestratorLinksHeading = "## In-App Session Links"
+
+// ladoOrchestratorLinksSection is the in-app link rules, taken from AO's
+// orchestrator role as it stands so both teach the same links. A heading
+// upstream renames gives "", which lado_prompt_test.go fails on.
+func ladoOrchestratorLinksSection(project promptProject) string {
+	for _, section := range promptSections(orchestratorSystemPrompt(project)) {
+		if heading, _, _ := strings.Cut(section, "\n"); heading == orchestratorLinksHeading {
+			return strings.TrimSpace(section)
+		}
+	}
+	return ""
+}
+
+// The delegation item of AO's high-level role summary (systemPromptGuard) and
+// what a LADO project's orchestrator says in its place.
+const (
+	guardDelegation     = "expected behavior at a high level: delegation, "
+	ladoGuardDelegation = "expected behavior at a high level: a LADO project's orchestrator assists the developer, and code changes go through LADO tasks; "
+)
+
 // ladoSystemPromptGuard is systemPromptGuard for a LADO project's
-// orchestrator: its high-level role summary must not tell it to spawn
-// workers.
+// orchestrator: its high-level role summary must not say it delegates.
 func ladoSystemPromptGuard() string {
-	return strings.Replace(systemPromptGuard(),
-		"orchestrators coordinate work and spawn or redirect workers",
-		"a LADO project's orchestrator assists the developer, and code changes go through LADO tasks", 1)
+	return strings.Replace(systemPromptGuard(), guardDelegation, ladoGuardDelegation, 1)
 }
 
 // workspaceSpawnSentence is the one sentence of AO's workspace orchestrator

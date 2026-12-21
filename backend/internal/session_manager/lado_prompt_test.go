@@ -16,6 +16,7 @@ var aoDelegationPhrases = []string{
 	"ao spawn --project",
 	"spawn or redirect workers",
 	"When spawning workers",
+	guardDelegation,
 }
 
 // The rules of AO's orchestrator role a LADO project's orchestrator keeps.
@@ -23,7 +24,7 @@ var ladoOrchestratorKeeps = []string{
 	"## AO Orchestrator Role (LADO mode)",
 	"the LADO project section below defines your role, and it replaces AO's default orchestrator rules",
 	"Do not bypass AO or LADO by writing to tmux, PTY, pipes or runtime internals, or by calling the daemon's session send API to reach a worker",
-	"Do not use the agent runtime's built-in subagent or task-delegation tools for implementation work",
+	"Do not use the agent runtime's built-in subagent or task-delegation tools for implementation work, and do not start Orchestrator subagents",
 	"Never claim a PR into the orchestrator session",
 	"`ao status`",
 	"`ao session ls --project mer`",
@@ -152,5 +153,39 @@ func TestLadoWorkspaceOrchestratorPromptDropsOnlyTheSpawnSentence(t *testing.T) 
 	}
 	if ladoWorkspaceOrchestratorPrompt("") != "" {
 		t.Fatal("a project that is not a workspace gets a workspace paragraph")
+	}
+}
+
+// The LADO text built by cutting or replacing part of AO's: the part must be
+// in AO's own text, or the replacement silently does nothing after an
+// upstream reword (#214).
+func TestLadoPromptReplacementsMatchAOsText(t *testing.T) {
+	for name, pair := range map[string][2]string{
+		"guard":               {systemPromptGuard(), guardDelegation},
+		"workspace paragraph": {workspaceOrchestratorPrompt(goldenWorkspaceRepos), workspaceSpawnSentence},
+		"links":               {orchestratorSystemPrompt(promptProject{ID: "mer"}), orchestratorLinksHeading + "\n"},
+	} {
+		if strings.Count(pair[0], pair[1]) != 1 {
+			t.Errorf("%s: AO's text has %q %d times, want once:\n%s", name, pair[1], strings.Count(pair[0], pair[1]), pair[0])
+		}
+	}
+	if got := ladoOrchestratorLinksSection(promptProject{ID: "mer"}); !strings.HasPrefix(got, orchestratorLinksHeading+"\n") || strings.Count(got, "\n## ") != 0 {
+		t.Errorf("LADO orchestrator link rules = %q", got)
+	}
+}
+
+// Threads are resolved through the daemon (#85), so a worker whose project has
+// a remote is told the command, and only for the threads it fixed.
+func TestWorkerPromptTeachesThreadResolutionThroughTheDaemon(t *testing.T) {
+	prompt := workerSystemPrompt(promptProject{ID: "mer", Repo: "https://github.com/acme/mercury"}, true, "", false)
+	for _, want := range []string{
+		"`ao pr resolve-comments <pr-number> <thread-id...>`",
+		"no glab, gh or token needed",
+		"Leave a thread you did not address open and report why",
+		"report it with `ao report --needs-input` instead of trying another tool",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("worker prompt lacks %q:\n%s", want, prompt)
+		}
 	}
 }
