@@ -117,6 +117,7 @@ func TestDoctorLadoStoredGitLabTokenOutputHidesToken(t *testing.T) {
 			}
 			return "", os.ErrNotExist
 		},
+		ResolveAgentBinary: doctorMissingAgentBinary,
 		CommandOutput: func(context.Context, string, ...string) ([]byte, error) {
 			return []byte("git version 2.43.0\n"), nil
 		},
