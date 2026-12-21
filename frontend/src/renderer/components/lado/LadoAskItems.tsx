@@ -15,6 +15,7 @@ import { formatTimeCompact } from "../../lib/format-time";
 import { LadoApiError } from "../../lib/lado";
 import { type LadoAsk, ladoAskActivity, useAnswerLadoAsk, useResolveLadoAsk } from "../../lib/lado-asks";
 import { ladoErrorText } from "../../lib/lado-errors";
+import { ladoRoutineCategoryText, ladoRoutineReasonOf } from "../../lib/lado-routine";
 import { LADO_QUESTION_REMARK_PLUGINS, splitLadoAskText, splitLadoQuestion } from "../../lib/lado-question";
 import { ChatMarkdown } from "../chat/ChatMarkdown";
 import { ApprovalCard } from "../chat/ChatTimelineItems";
@@ -194,8 +195,17 @@ function ChatApprovalAnswer({ ask, projectId }: { ask: LadoAsk; projectId: strin
 	const answer = useAnswerLadoAsk(projectId);
 	const activity = ladoAskActivity(ask);
 	if (!activity) return <LadoAskQuestion kind={ask.kind} text={ask.question} />;
+	// Why LADO did not approve a run worker's request by itself (#196).
+	const routine = ladoRoutineReasonOf(activity.detail);
 	return (
 		<div className="flex flex-col gap-1.5">
+			{routine ? (
+				<p className="text-xs text-muted-foreground" data-lado-ask-routine-reason="">
+					{routine.category
+						? t("lado.ask.routineReasonCategory", { reason: routine.reason, category: ladoRoutineCategoryText(t, routine.category) })
+						: t("lado.ask.routineReason", { reason: routine.reason })}
+				</p>
+			) : null}
 			<ApprovalCard
 				activity={activity}
 				busy={answer.isPending}

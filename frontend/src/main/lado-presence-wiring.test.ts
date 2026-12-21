@@ -16,4 +16,21 @@ describe("LADO presence wiring in main", () => {
 		expect(block).toMatch(/fetch: \(url, init\) => fetch\(url, init\)/);
 		expect(block).not.toContain("net.fetch(");
 	});
+
+	// LADO fork (#196): the renderer reaches the automatic approval settings'
+	// confirmation through preload, which passes only the project, whether it
+	// is off and the extra commands, and the renderer's bridge fallbacks name
+	// the same method so it exists outside the desktop app too.
+	it("wires the automatic approval settings channel through preload and the bridge fallbacks", () => {
+		const preload = readFileSync(path.join(__dirname, "..", "preload.ts"), "utf8");
+		const start = preload.indexOf("changeRoutineSettings: (settings: LadoPresenceRoutineSettingsRequest) =>");
+		expect(start).toBeGreaterThan(-1);
+		const block = preload.slice(start, preload.indexOf("satisfies LadoPresenceRoutineSettingsRequest", start));
+		expect(block).toContain("ipcRenderer.invoke(LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL, {");
+		expect(block.match(/^\s+(\w+):/gm)?.map((field) => field.trim())).toEqual(["projectId:", "disabled:", "extraCommands:"]);
+		for (const file of ["renderer/lib/bridge.ts", "renderer/test/setup.ts"]) {
+			const source = readFileSync(path.join(__dirname, "..", file), "utf8");
+			expect(source, file).toContain("changeRoutineSettings: async () => null,");
+		}
+	});
 });
