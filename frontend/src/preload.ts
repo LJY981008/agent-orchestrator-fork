@@ -17,6 +17,7 @@ import {
 	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
+	LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
 	LADO_PRESENCE_CHANGE_SETUP_CHANNEL,
 	LADO_PRESENCE_RESTORE_SETUP_CHANNEL,
@@ -43,6 +44,8 @@ import {
 	type LadoPresenceClaudeChromeResult,
 	type LadoPresenceCompletionSettingsRequest,
 	type LadoPresenceCompletionSettingsResult,
+	type LadoPresenceRoutineSettingsRequest,
+	type LadoPresenceRoutineSettingsResult,
 	type LadoPresenceDbChangesRequest,
 	type LadoPresenceDbChangesResult,
 	type LadoPresenceIntegrationResult,
@@ -1454,6 +1457,16 @@ const api = {
 					parts: settings.parts,
 					maxChecks: settings.maxChecks,
 				} satisfies LadoPresenceCompletionSettingsRequest) as Promise<LadoPresenceCompletionSettingsResult | null>,
+			// Letting a project's run workers run more routine commands
+			// without asking (#196): only the project, whether automatic
+			// approval is off and the extra commands cross, and main reads the
+			// project's settings from the daemon before signing.
+			changeRoutineSettings: (settings: LadoPresenceRoutineSettingsRequest) =>
+				ipcRenderer.invoke(LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL, {
+					projectId: settings.projectId,
+					disabled: settings.disabled,
+					extraCommands: [...settings.extraCommands],
+				} satisfies LadoPresenceRoutineSettingsRequest) as Promise<LadoPresenceRoutineSettingsResult | null>,
 		},
 	},
 };
