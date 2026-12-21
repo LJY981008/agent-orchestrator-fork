@@ -393,7 +393,7 @@ func TestLadoWindowsShellRoot(t *testing.T) {
 		{"/c/", "C:/", true},
 		{`\c\repo`, "C:/repo", true},
 		{"/other", "/other", true},
-		{`\other`, "/other", true},
+		{`\folder`, "/folder", true},
 		{"/", "/", true},
 		{"/c/../other", "/other", true},
 		{"/other/../d/repo", "D:/repo", true},
