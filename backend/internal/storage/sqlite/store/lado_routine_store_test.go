@@ -69,11 +69,14 @@ func TestLadoRoutineSettingsDefaultsAndChange(t *testing.T) {
 		t.Fatalf("stale base: err = %v, want ErrLadoRoutineSettingsChanged", err)
 	}
 	// Turning it back on with a command widens it: refused without a proof.
-	if _, err := s.PutLadoRoutineSettings(ctx, "routine", on, off.SHA256(), nil, event); err == nil {
-		t.Fatal("a widening change without a proof was stored")
+	if _, err := s.PutLadoRoutineSettings(ctx, "routine", on, off.SHA256(), nil, event); !errors.Is(err, domain.ErrLadoRoutineSettingsNeedsPresence) {
+		t.Fatalf("widening without a proof: err = %v, want ErrLadoRoutineSettingsNeedsPresence", err)
 	}
-	if got, _ := s.GetLadoRoutineSettings(ctx, "routine"); !got.Disabled {
+	if got, _ := s.GetLadoRoutineSettings(ctx, "routine"); got.SHA256() != off.SHA256() {
 		t.Fatalf("a refused change was stored: %+v", got)
+	}
+	if n := countLadoAudit(t, raw, domain.LadoAuditRoutineSettingsChanged); n != 1 {
+		t.Fatalf("audit events after a refused change = %d, want 1", n)
 	}
 	later := at.Add(time.Hour)
 	changed, err = s.PutLadoRoutineSettings(ctx, "routine", on, off.SHA256(), ladoRoutineProof("nonce-1", later), domain.LadoAuditEvent{At: later, Actor: "user"})

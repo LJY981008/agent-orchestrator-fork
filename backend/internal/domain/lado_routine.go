@@ -44,7 +44,8 @@ type LadoRoutineCategory string
 // Routine categories.
 const (
 	// LadoRoutineAOSelf is the worker's own ao commands: reports, LADO
-	// submissions, its session and PR lookups, artifacts and the browser panel.
+	// submissions, its session and PR lookups, artifacts, the browser panel and
+	// its own isolated browser on local pages.
 	LadoRoutineAOSelf LadoRoutineCategory = "ao_self"
 	// LadoRoutineRead is reading in the worktree.
 	LadoRoutineRead LadoRoutineCategory = "read"
@@ -88,6 +89,10 @@ const LadoAuditRoutineSettingsChanged = "routine.settings_changed"
 // ErrLadoRoutineSettingsChanged means the stored settings no longer hash to
 // the base the change was made against.
 var ErrLadoRoutineSettingsChanged = errors.New("the project's routine settings changed since they were read")
+
+// ErrLadoRoutineSettingsNeedsPresence means a change widens the stored
+// settings (Widens) and came without a presence proof.
+var ErrLadoRoutineSettingsNeedsPresence = errors.New("a change that widens the routine settings needs a presence proof")
 
 // LadoRoutineSettings is a project's routine list settings. The zero value is
 // the default: the list on, no extra commands.

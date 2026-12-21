@@ -42,8 +42,9 @@ import (
 // commands) for a project that never changed them. PutLadoRoutineSettings
 // stores next with the presence proof that allowed it, when there is one,
 // and the audit event in one transaction, only while the stored settings
-// still hash to baseSHA256: else domain.ErrLadoRoutineSettingsChanged, and
-// domain.ErrLadoPresenceReplayed for a proof used before.
+// still hash to baseSHA256: else domain.ErrLadoRoutineSettingsChanged. It is
+// domain.ErrLadoRoutineSettingsNeedsPresence for a widening change without a
+// proof, and domain.ErrLadoPresenceReplayed for a proof used before.
 // ListLadoAutoApprovals lists a project's records newest first, only
 // sessionID's when it is not empty.
 type LadoRoutineStore interface {
@@ -241,6 +242,9 @@ func (c *LadoRoutineController) putSettings(w http.ResponseWriter, r *http.Reque
 		}
 		envelope.WriteError(w, r, ladoRoutineSettingsChanged(latest.SHA256()))
 		return
+	case errors.Is(err, domain.ErrLadoRoutineSettingsNeedsPresence):
+		envelope.WriteError(w, r, ladoRoutinePresenceRequired())
+		return
 	case errors.Is(err, domain.ErrLadoPresenceReplayed):
 		envelope.WriteError(w, r, ladopresence.Replayed())
 		return
@@ -313,8 +317,7 @@ func (c *LadoRoutineController) verifyPresence(r *http.Request, body []byte, pro
 		return domain.LadoPresenceProof{}, err
 	}
 	if proof.Action != action || proof.SubjectID != subject {
-		return domain.LadoPresenceProof{}, apierr.Forbidden("LADO_PRESENCE_REQUIRED",
-			"Turn automatic approval on or add a command in the AO desktop app. It asks you to confirm, then sends the change itself.")
+		return domain.LadoPresenceProof{}, ladoRoutinePresenceRequired()
 	}
 	if proof.UsedAt.IsZero() {
 		proof.UsedAt = c.now()
@@ -366,6 +369,11 @@ func (c *LadoRoutineController) log() *slog.Logger {
 		return c.Log
 	}
 	return slog.New(slog.DiscardHandler)
+}
+
+func ladoRoutinePresenceRequired() error {
+	return apierr.Forbidden("LADO_PRESENCE_REQUIRED",
+		"Turn automatic approval on or add a command in the AO desktop app. It asks you to confirm, then sends the change itself.")
 }
 
 func ladoRoutineSettingsChanged(currentSHA string) error {

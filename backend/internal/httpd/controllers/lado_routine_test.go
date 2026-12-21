@@ -281,6 +281,17 @@ func TestLadoRoutine_WideningNeedsPresence(t *testing.T) {
 	}
 }
 
+// The store has the last word on a change that widens: its refusal without a
+// proof is the desktop app's 403, not a 500.
+func TestLadoRoutine_StoreRefusingWithoutPresenceIs403(t *testing.T) {
+	store := newFakeLadoRoutineStore()
+	store.putErr = domain.ErrLadoRoutineSettingsNeedsPresence
+	srv := newLadoRoutineServer(t, store, true)
+	body, status := ladoHeaderRequest(t, srv, http.MethodPut, ladoRoutineURL,
+		routineBody(t, true, []string{}, defaultRoutineSHA), nil)
+	wantLadoError(t, body, status, http.StatusForbidden, "LADO_PRESENCE_REQUIRED")
+}
+
 func TestLadoRoutine_WideningWithoutTheDesktopAppIsUnavailable(t *testing.T) {
 	store := newFakeLadoRoutineStore()
 	srv := newLadoRoutineServer(t, store, false)

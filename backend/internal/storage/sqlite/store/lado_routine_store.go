@@ -68,7 +68,8 @@ func getLadoRoutineSettingsTx(ctx context.Context, q ladoRoutineSettingsReader, 
 // change that widens the stored settings (domain.LadoRoutineSettings.Widens)
 // needs a proof: the caller decides that against the settings it read, which
 // the base hash makes the stored ones, and the store refuses a widening
-// change without one all the same. A proof used before is
+// change without one all the same with
+// domain.ErrLadoRoutineSettingsNeedsPresence. A proof used before is
 // domain.ErrLadoPresenceReplayed. Settings Validate refuses are refused. The
 // same settings as stored write nothing but the proof.
 //
@@ -105,7 +106,7 @@ func (s *Store) PutLadoRoutineSettings(ctx context.Context, project domain.Proje
 			return domain.ErrLadoRoutineSettingsChanged
 		}
 		if proof == nil && settings.Widens(stored) {
-			return errors.New("a change that widens the routine settings needs a presence proof")
+			return domain.ErrLadoRoutineSettingsNeedsPresence
 		}
 		if err := insertLadoPresenceProofIfAny(ctx, q, proof); err != nil {
 			return err
@@ -148,7 +149,9 @@ func (s *Store) PutLadoRoutineSettings(ctx context.Context, project domain.Proje
 		return nil
 	})
 	if err != nil {
-		for _, sentinel := range []error{domain.ErrLadoRoutineSettingsChanged, domain.ErrLadoPresenceReplayed} {
+		for _, sentinel := range []error{
+			domain.ErrLadoRoutineSettingsChanged, domain.ErrLadoRoutineSettingsNeedsPresence, domain.ErrLadoPresenceReplayed,
+		} {
 			if errors.Is(err, sentinel) {
 				return false, sentinel
 			}
