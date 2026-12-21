@@ -8028,6 +8028,7 @@
 	"lado.error.dispatchSettingsInvalid": "동시 실행은 {{min}}~{{max}} 사이에서 고르고, 최대 실행 시간은 목록에서 고르세요.",
 	"lado.error.settingsEmpty": "바꿀 내용이 없습니다. LADO 모드나 동시 실행을 정하세요.",
 	"lado.error.trackerIntakeEnabled": "먼저 이 프로젝트의 트래커 인테이크를 끄세요. LADO 프로젝트는 가져오기로 이슈를 받습니다.",
+	"lado.error.projectRootMoved": "이 프로젝트에서는 LADO 모드를 켤 수 없습니다. 저장소를 추가하면서 프로젝트 루트가 Orchestrator 폴더로 옮겨졌습니다. 저장소 폴더를 새 프로젝트로 등록하고 거기에서 LADO를 켜세요.",
 	"lado.reason.rules_changed": "승인 뒤 규칙이나 로컬 설정이 바뀜",
 	"lado.reason.issue_edited": "계획을 만든 뒤 이슈가 바뀜",
 	"lado.reason.plan_superseded": "새 계획 리비전이 이 승인을 대신함",

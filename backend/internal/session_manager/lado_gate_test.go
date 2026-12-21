@@ -28,6 +28,8 @@ type recordingWorkGate struct {
 	sends        []ladoSendCall
 	changes      []domain.SessionID
 	restores     []domain.SessionID
+	transferErr  error
+	transfers    []domain.SessionID
 }
 
 type ladoSendCall struct {
@@ -62,6 +64,11 @@ func (g *recordingWorkGate) AuthorizeExecutionChange(_ context.Context, target d
 func (g *recordingWorkGate) AuthorizeRestore(_ context.Context, target domain.SessionID) error {
 	g.restores = append(g.restores, target)
 	return g.restoreErr
+}
+
+func (g *recordingWorkGate) AuthorizeTransfer(_ context.Context, target domain.SessionID) error {
+	g.transfers = append(g.transfers, target)
+	return g.transferErr
 }
 
 func TestLadoSendOriginReadsTheDeliveryFacts(t *testing.T) {
@@ -140,6 +147,28 @@ func TestSendRefusedByTheWorkGateDeliversNothing(t *testing.T) {
 		t.Fatalf("delivered %q, want nothing", msg.msgs)
 	}
 	if want := []ladoSendCall{{target: "mer-1", origin: ports.SendOriginSession}}; !reflect.DeepEqual(gate.sends, want) {
+		t.Fatalf("gate saw %+v, want %+v", gate.sends, want)
+	}
+}
+
+// AO's own nudges about a pull request carry a client message id and take their
+// own way in, which must ask the gate too (#214).
+func TestTrackedDaemonSendAsksTheWorkGate(t *testing.T) {
+	st := newFakeStore()
+	st.sessions["mer-1"] = pastStartupGate(domain.SessionRecord{ID: "mer-1", ProjectID: "mer", Kind: domain.KindWorker, Harness: "claude-code"})
+	msg := &fakeMessenger{}
+	m := newSendTestManager(t, fakeAgent{}, msg, st)
+	refusal := errors.New("refused by LADO")
+	gate := &recordingWorkGate{sendErr: refusal}
+	m.SetWorkGate(gate)
+
+	if err := m.SendWithClientMessageID(ctx, "mer-1", "CI failed on your PR", "nudge-1"); !errors.Is(err, refusal) {
+		t.Fatalf("SendWithClientMessageID error = %v, want the gate's refusal", err)
+	}
+	if len(msg.msgs) != 0 {
+		t.Fatalf("delivered %q, want nothing", msg.msgs)
+	}
+	if want := []ladoSendCall{{target: "mer-1", origin: ports.SendOriginDaemon}}; !reflect.DeepEqual(gate.sends, want) {
 		t.Fatalf("gate saw %+v, want %+v", gate.sends, want)
 	}
 }

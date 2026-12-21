@@ -63,6 +63,10 @@ func (g *ladoRecordingGate) AuthorizeRestore(context.Context, domain.SessionID) 
 	return nil
 }
 
+func (g *ladoRecordingGate) AuthorizeTransfer(context.Context, domain.SessionID) error {
+	return nil
+}
+
 func TestLadoGateRefusesAnotherSessionsMessageBeforeDelivery(t *testing.T) {
 	refusal := errors.New("refused by LADO")
 	// The conversation routes mark every request human and carry the CLI's

@@ -16,8 +16,8 @@ type Store interface {
 	UpsertProject(ctx context.Context, row domain.ProjectRecord) error
 	UpsertWorkspaceProject(ctx context.Context, row domain.ProjectRecord, repos []domain.WorkspaceRepoRecord) error
 	ListWorkspaceRepos(ctx context.Context, projectID string) ([]domain.WorkspaceRepoRecord, error)
-	// LADO fork: adds one child to a workspace project (lado_workspace.go).
-	AddLadoWorkspaceRepo(ctx context.Context, repo domain.WorkspaceRepoRecord) error
+	// LADO fork: AddRepo refuses a project in LADO mode (lado_add_repo.go).
+	LadoProjectSettings(ctx context.Context, projectID domain.ProjectID) (domain.LadoProjectSettings, error)
 	UpdateProjectSettings(ctx context.Context, id string, displayName string, config domain.ProjectConfig) (bool, error)
 	SetProjectPermissions(ctx context.Context, id string, permissions domain.PermissionMode) (domain.ProjectRecord, bool, error)
 	SetProjectInstructions(ctx context.Context, id string, agentRules, orchestratorRules *string) (domain.ProjectRecord, bool, error)

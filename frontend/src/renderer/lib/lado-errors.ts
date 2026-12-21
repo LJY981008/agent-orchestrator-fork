@@ -201,6 +201,7 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_DISPATCH_SETTINGS_INVALID: "lado.error.dispatchSettingsInvalid",
 	LADO_SETTINGS_EMPTY: "lado.error.settingsEmpty",
 	LADO_TRACKER_INTAKE_ENABLED: "lado.error.trackerIntakeEnabled",
+	LADO_PROJECT_ROOT_MOVED: "lado.error.projectRootMoved",
 	// The worker watch: usage, alerts and their settings (issue #42).
 	LADO_WATCH_SETTING_OUT_OF_RANGE: "lado.error.watchSettingOutOfRange",
 	LADO_WATCH_SETTINGS_LOAD_FAILED: "lado.error.internal",

@@ -30,6 +30,9 @@ type WorkGate interface {
 	// AuthorizeRestore refuses a person's restore or resume of a LADO
 	// execution that LADO stopped for good.
 	AuthorizeRestore(ctx context.Context, target domain.SessionID) error
+	// AuthorizeTransfer refuses to move a session LADO started, or any session
+	// of a project in LADO mode, to another computer.
+	AuthorizeTransfer(ctx context.Context, target domain.SessionID) error
 }
 
 // SendOrigin is who a message to a session comes from, read from the facts AO

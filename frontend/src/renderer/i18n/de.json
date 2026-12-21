@@ -8028,6 +8028,7 @@
 	"lado.error.dispatchSettingsInvalid": "Wähle {{min}} bis {{max}} gleichzeitige Läufe und eine maximale Laufzeit aus der Liste.",
 	"lado.error.settingsEmpty": "Es gibt nichts zu ändern. Lege den LADO-Modus oder die gleichzeitigen Läufe fest.",
 	"lado.error.trackerIntakeEnabled": "Schalte zuerst den Tracker-Intake für dieses Projekt aus: LADO-Projekte übernehmen Issues per Import.",
+	"lado.error.projectRootMoved": "Der LADO-Modus lässt sich für dieses Projekt nicht einschalten: Beim Hinzufügen eines Repositorys wurde sein Stammordner in den Ordner von Orchestrator verschoben. Registriere den Repository-Ordner als eigenes Projekt und schalte LADO dort ein.",
 	"lado.reason.rules_changed": "Regeln oder lokale Einrichtung seit der Freigabe geändert",
 	"lado.reason.issue_edited": "Issue seit der Planerstellung geändert",
 	"lado.reason.plan_superseded": "Eine neuere Planrevision hat diese Freigabe ersetzt",

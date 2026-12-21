@@ -137,7 +137,7 @@ func (m *Service) CloneIntoWorkspace(ctx context.Context, id domain.ProjectID, i
 	if err := m.ignoreLadoWorkspaceChild(ctx, row.Path, child); err != nil {
 		return Project{}, err
 	}
-	if err := m.store.AddLadoWorkspaceRepo(ctx, child); err != nil {
+	if err := m.store.AddWorkspaceRepo(ctx, row.ID, child); err != nil {
 		return Project{}, apierr.Internal("PROJECT_ADD_FAILED", "Failed to register the workspace repository")
 	}
 	removeClonePreparationMarker(cloned)

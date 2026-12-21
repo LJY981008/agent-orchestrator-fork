@@ -159,7 +159,8 @@ func (g *Gate) selfAnalystReads() SelfAnalysts {
 // AuthorizeSpawn refuses every new worker in a LADO project but the one
 // LADO's dispatcher starts for the queue entry it holds, the plan workers
 // LADO starts and the read-only automation workers AuthorizeAutomation
-// admits; orchestrators still start there, but not from an automation. In every
+// admits; orchestrators still start there, but not from an automation, and no
+// session there starts a subagent (subagent.go, #214). In every
 // project, and outside them, a LADO client request id needs LADO's grant: the
 // dispatcher takes the session that holds one for its queue entry's worker,
 // and a plan worker's, a knowledge gardener's, a completion judge's, a part
@@ -222,6 +223,9 @@ func (g *Gate) AuthorizeSpawn(ctx context.Context, cfg ports.SpawnConfig) error 
 		return apierr.Conflict("LADO_TASK_REQUIRED",
 			"Client request ids that start with lado: are LADO's: only its dispatcher starts sessions with them.",
 			map[string]any{"projectId": string(cfg.ProjectID), "clientRequestId": cfg.ClientRequestID})
+	}
+	if cfg.Kind == domain.KindSubagent {
+		return g.authorizeSubagent(ctx, cfg)
 	}
 	if cfg.ProjectID == "" {
 		return nil

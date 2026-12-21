@@ -8284,6 +8284,7 @@
 	"lado.error.dispatchSettingsInvalid": "Elige de {{min}} a {{max}} ejecuciones simultáneas y un tiempo máximo de ejecución de la lista.",
 	"lado.error.settingsEmpty": "No hay nada que cambiar. Indica el modo LADO o las ejecuciones simultáneas.",
 	"lado.error.trackerIntakeEnabled": "Primero desactiva la captación del tracker en este proyecto: los proyectos LADO reciben las issues por importación.",
+	"lado.error.projectRootMoved": "No se puede activar el modo LADO en este proyecto: al añadir un repositorio, su raíz se movió a la carpeta de Orchestrator. Registra la carpeta del repositorio como un proyecto propio y activa LADO allí.",
 	"lado.reason.rules_changed": "Las reglas o la configuración local cambiaron desde la aprobación",
 	"lado.reason.issue_edited": "La issue cambió desde que se hizo el plan",
 	"lado.reason.plan_superseded": "Una revisión más nueva del plan reemplazó esta aprobación",

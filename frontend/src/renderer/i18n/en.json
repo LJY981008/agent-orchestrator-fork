@@ -8008,6 +8008,7 @@
 	"lado.error.dispatchSettingsInvalid": "Choose {{min}} to {{max}} concurrent runs and a maximum run time from the list.",
 	"lado.error.settingsEmpty": "There is nothing to change. Set LADO mode or the concurrent runs.",
 	"lado.error.trackerIntakeEnabled": "Turn off tracker intake for this project first: LADO projects take issues by import.",
+	"lado.error.projectRootMoved": "LADO mode cannot be turned on for this project: adding a repository moved its root into Orchestrator's own folder. Register the repository's folder as a project of its own and turn LADO on there.",
 	"lado.reason.rules_changed": "Rules or local setup changed since approval",
 	"lado.reason.issue_edited": "The issue changed since the plan was made",
 	"lado.reason.plan_superseded": "A newer plan revision replaced this approval",

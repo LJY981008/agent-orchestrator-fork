@@ -293,6 +293,9 @@ type Service struct {
 	// createdPRClaims holds the session and URL of each created PR being
 	// claimed in the background, so one PR reported twice is claimed once.
 	createdPRClaims sync.Map
+	// ladoReadOnlySession (LADO fork, lado_created_pr.go) reports the sessions
+	// whose printed PRs are never claimed.
+	ladoReadOnlySession func(context.Context, domain.SessionID) bool
 	// signalCapable reports whether a harness has a hook pipeline that can
 	// deliver activity signals at all. Only capable harnesses are eligible for
 	// the no_signal downgrade: a hook-less harness staying silent forever is

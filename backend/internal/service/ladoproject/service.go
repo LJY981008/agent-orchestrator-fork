@@ -401,7 +401,9 @@ func browserRolesPresence(projectID domain.ProjectID, presence func(action, subj
 }
 
 // setMode turns LADO mode on or off. Turning it on refuses while tracker
-// intake is on, because LADO projects take issues by import.
+// intake is on, because LADO projects take issues by import, and for a
+// project whose root Orchestrator owns (#214): LADO works from the project's
+// folder, which then is no longer the repository's.
 func (s *Service) setMode(ctx context.Context, project domain.ProjectRecord, on bool, in UpdateInput) (domain.LadoProjectSettings, error) {
 	projectID := domain.ProjectID(project.ID)
 	if !on {
@@ -410,6 +412,11 @@ func (s *Service) setMode(ctx context.Context, project domain.ProjectRecord, on 
 	if project.Config.TrackerIntake.Enabled {
 		return domain.LadoProjectSettings{}, apierr.Conflict("LADO_TRACKER_INTAKE_ENABLED",
 			"Turn off tracker intake for this project first: LADO projects take issues by import.", nil)
+	}
+	if project.RootManaged {
+		return domain.LadoProjectSettings{}, apierr.Conflict("LADO_PROJECT_ROOT_MOVED",
+			"LADO mode cannot be turned on for this project: adding a repository moved its root into Orchestrator's own folder, where LADO cannot follow its repositories. Register the repository's folder as a project of its own and turn LADO on there.",
+			map[string]any{"path": project.Path})
 	}
 	updated, err := s.deps.Store.SetLadoMode(ctx, projectID, true, s.deps.Clock())
 	if err != nil {

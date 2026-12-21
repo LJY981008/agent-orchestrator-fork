@@ -8028,6 +8028,7 @@
 	"lado.error.dispatchSettingsInvalid": "同時実行数は {{min}}〜{{max}} から、最大実行時間は一覧から選んでください。",
 	"lado.error.settingsEmpty": "変更する内容がありません。LADO モードか同時実行数を指定してください。",
 	"lado.error.trackerIntakeEnabled": "先にこのプロジェクトのトラッカーインテークをオフにしてください。LADO プロジェクトは Issue をインポートで受け取ります。",
+	"lado.error.projectRootMoved": "このプロジェクトでは LADO モードをオンにできません。リポジトリの追加により、プロジェクトのルートが Orchestrator のフォルダーに移動しています。リポジトリのフォルダーを別のプロジェクトとして登録し、そこで LADO をオンにしてください。",
 	"lado.reason.rules_changed": "承認後にルールまたはローカル設定が変わった",
 	"lado.reason.issue_edited": "計画の作成後に Issue が変わった",
 	"lado.reason.plan_superseded": "新しい計画リビジョンがこの承認に代わった",

@@ -8284,6 +8284,7 @@
 	"lado.error.dispatchSettingsInvalid": "Choisissez de {{min}} à {{max}} exécutions simultanées et une durée maximale d'exécution dans la liste.",
 	"lado.error.settingsEmpty": "Rien à modifier. Indiquez le mode LADO ou les exécutions simultanées.",
 	"lado.error.trackerIntakeEnabled": "Désactivez d'abord l'intake du tracker pour ce projet : les projets LADO reçoivent les issues par import.",
+	"lado.error.projectRootMoved": "Le mode LADO ne peut pas être activé pour ce projet : l'ajout d'un dépôt a déplacé sa racine dans le dossier d'Orchestrator. Enregistrez le dossier du dépôt comme projet distinct et activez-y LADO.",
 	"lado.reason.rules_changed": "Les règles ou la configuration locale ont changé depuis l'approbation",
 	"lado.reason.issue_edited": "L'issue a changé depuis la création du plan",
 	"lado.reason.plan_superseded": "Une révision plus récente du plan a remplacé cette approbation",

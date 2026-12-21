@@ -81,5 +81,6 @@ var ladoSafeErrorCodes = map[string]struct{}{
 	"LADO_WORKSPACE_ASSETS_LOAD_FAILED":    {},
 
 	// upstream codes the LADO scan finds through constants or wrappers
-	"SESSION_READ_FAILED": {},
+	"ORCHESTRATOR_IDENTITY_UPDATE_FAILED": {},
+	"SESSION_READ_FAILED":                 {},
 }

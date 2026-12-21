@@ -8008,6 +8008,7 @@
 	"lado.error.dispatchSettingsInvalid": "{{min}} ile {{max}} arasında eş zamanlı çalıştırma ve listeden bir en uzun çalışma süresi seçin.",
 	"lado.error.settingsEmpty": "Değiştirilecek bir şey yok. LADO modunu veya eş zamanlı çalıştırmaları ayarlayın.",
 	"lado.error.trackerIntakeEnabled": "Önce bu proje için izleyiciden alımı kapatın: LADO projeleri konuları içe aktararak alır.",
+	"lado.error.projectRootMoved": "Bu proje için LADO modu açılamaz: bir depo eklendiğinde projenin kökü Orchestrator'ın kendi klasörüne taşındı. Deponun klasörünü ayrı bir proje olarak kaydedin ve LADO'yu orada açın.",
 	"lado.reason.rules_changed": "Onaydan beri kurallar veya yerel kurulum değişti",
 	"lado.reason.issue_edited": "Plan yapıldığından beri konu değişti",
 	"lado.reason.plan_superseded": "Daha yeni bir plan revizyonu bu onayın yerini aldı",
