@@ -77,7 +77,7 @@ upstream 은 공통 조상 뒤 커밋 391개로 3,345개 파일을 바꿨다(`--
 |---|---|---|---|
 | `cd backend && go build ./... && go vet ./...` | 통과 | 통과 | 없음 |
 | `cd backend && go test ./...` | 환경 실패 4건 | 같은 4건 | 없음 |
-| `npm run lint` 의 golangci-lint | 0 issues | 0 issues | upstream 이 넓힌 규칙에 걸린 LADO 코드 562곳을 고쳤다 |
+| `npm run lint` 의 golangci-lint | 0 issues | 0 issues | upstream 이 넓힌 규칙에 걸린 LADO 코드 562곳을 고쳤다. CI 의 `go / lint` 는 전체 실행이 5분을 넘어 시간 초과로 한 번 실패했다(지적은 0건). 병합 전에도 4분 20초가 걸려 `run.timeout` 을 10분으로 늘렸다 |
 | `npm run frontend:typecheck` | 통과 | 통과 | 없음 |
 | `npm --prefix frontend test` | 54건 실패 / 22,461 | 55건 실패 / 24,097 | 1건은 upstream 이 더한 `browser-profile-import.test.ts` 의 새 테스트로 원인이 같다 |
 | `npm run product-ui:check` | 통과 | 통과 | 없음 |
@@ -185,7 +185,7 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 
 | | 파일 수 |
 |---|---|
-| 포크가 고친 upstream 파일 | 266행. 지금 upstream 과 다른 파일은 254개(이번에 upstream 도 바꾼 파일 209개, 그대로인 파일 45개)다. 나머지 12행은 이제 upstream 과 같거나(7) 이미 지운(5) 파일로, 이유를 남기려고 둔다 |
+| 포크가 고친 upstream 파일 | 267행. 지금 upstream 과 다른 파일은 255개(이번에 upstream 도 바꾼 파일 210개, 그대로인 파일 45개)다. 나머지 12행은 이제 upstream 과 같거나(7) 이미 지운(5) 파일로, 이유를 남기려고 둔다 |
 | 포크가 더한 lado 접두어 없는 파일 | 121행, 파일 199개(`docs/work-history` 등은 한 행으로 묶음) |
 
 ### PR 마다 CI 가 검사한다 (#184)
@@ -232,6 +232,7 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 | `CONTRIBUTING.md` | #223 | 문서(포크 줄) | 그대로 | merge(R7) | R7: upstream 쪽 + 포크 줄. "Native CI coverage" 절 끝의 `LADO fork:` 문단 하나; #214: upstream 변경 없음 |
 | `DESIGN.md` | #6, #8, #11, #13, #14, #31, #37, #38, #45, #72, #88, #183, #226 | 문서 | 수정(+126/-17) | merge(R7) | R7: upstream 쪽 + 포크 줄; 결정 기록 행은 양쪽 모두(포크 행 뒤 upstream 행); #214: 충돌, upstream 쪽 + 포크 훅 |
 | `README.md` | #9 | 문서 | 수정(+1/-1) | merge(R7) | 자동 병합(포크 줄 + upstream 쪽); #214: 자동 병합 |
+| `backend/.golangci.yml` | #226 | TDD §1.2 훅 | 수정(+43/-1) | 통합 | #214: 병합 뒤 보정. 린트 규칙은 upstream 그대로이고 `run.timeout` 만 5분에서 10분으로 늘렸다 |
 | `backend/internal/adapters/agent/claudecode/auth_test.go` | #47 | 포크 기능(§1.2 밖) (테스트) | 그대로 | adapters | 자동 병합(포크 줄 + upstream 쪽); #214: upstream 변경 없음 |
 | `backend/internal/adapters/agent/claudecode/claudecode.go` | #47 | 포크 기능(§1.2 밖) | 수정(+116/-19) | adapters | 자동 병합(포크 줄 + upstream 쪽); #214: 자동 병합 |
 | `backend/internal/adapters/agent/claudecode/hooks.go` | #14 | TDD §1.2 훅 | 그대로 | adapters | 자동 병합(포크 줄 + upstream 쪽); #214: upstream 변경 없음 |

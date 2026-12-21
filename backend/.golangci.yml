@@ -3,7 +3,8 @@
 version: "2"
 
 run:
-  timeout: 5m
+  # LADO fork: 5m upstream. A full run on the fork takes over 5 minutes in CI (#214).
+  timeout: 10m
 
 issues:
   # Report every finding, not the default first-50-per-linter / 3-same.
