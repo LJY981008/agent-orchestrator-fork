@@ -20,7 +20,6 @@ import {
 	settingsDialogFooterClass,
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
-import { CloseButton } from "../ui/close-button";
 
 export function LadoImportIssuesDialog({
 	open,
@@ -74,10 +73,7 @@ export function LadoImportIssuesDialog({
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
 			<DialogContent showCloseButton={false} className={cn(settingsDialogContentClass, "w-[min(520px,calc(100vw-24px))]")}>
-				<DialogClose asChild>
-					<CloseButton floating disabled={importTasks.isPending} aria-label={t("lado.import.close")} />
-				</DialogClose>
-				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
+				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.import.title")}</DialogTitle>
 					<DialogDescription className="text-control leading-5 text-settings-muted">
 						{t("lado.import.description")}
@@ -102,7 +98,7 @@ export function LadoImportIssuesDialog({
 									{groupByRepository(list).map(({ repository, issues: repositoryIssues }) => (
 										<Fragment key={repository.ref}>
 											{grouped ? (
-												<li className="flex items-baseline gap-2 border-b border-[var(--color-border-settings-dialog)] bg-muted/40 px-3 py-1.5 text-2xs">
+												<li className="flex items-baseline gap-2 border-b border-[var(--color-border-settings-dialog)] bg-muted/40 px-3 py-1.5 text-caption">
 													<span className="font-medium text-foreground">{repository.name}</span>
 													<span className="truncate font-mono text-muted-foreground">{repository.path}</span>
 												</li>
@@ -160,9 +156,9 @@ function IssueRow({
 	const id = `lado-import-${issue.ref}`;
 	return (
 		<li className="border-b border-[var(--color-border-settings-dialog)] last:border-b-0">
-			<label htmlFor={id} className="flex min-h-9 cursor-pointer items-center gap-3 px-3 py-2 hover:bg-interactive-hover">
+			<label htmlFor={id} className="flex min-h-9 items-center gap-3 px-3 py-2 hover:bg-interactive-hover">
 				<Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={(next) => onCheckedChange(next === true)} />
-				<span className="shrink-0 font-mono text-2xs tabular-nums text-muted-foreground">{`#${issue.number}`}</span>
+				<span className="shrink-0 font-mono text-caption tabular-nums text-muted-foreground">{`#${issue.number}`}</span>
 				<span className="min-w-0 flex-1 truncate text-control text-foreground" title={issue.title}>{issue.title}</span>
 			</label>
 		</li>

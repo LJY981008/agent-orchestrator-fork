@@ -163,7 +163,7 @@ function CheckRow({
 				</Badge>
 				<span className="text-muted-foreground">{t(roleKeys[check.role])}</span>
 				{check.partId ? <span className="font-mono text-muted-foreground">{check.partId}</span> : null}
-				<span className="ml-auto shrink-0 tabular-nums text-2xs text-muted-foreground">{t("lado.completion.reportedAt", { time: reported })}</span>
+				<span className="ml-auto shrink-0 tabular-nums text-caption text-muted-foreground">{t("lado.completion.reportedAt", { time: reported })}</span>
 			</div>
 			{check.escalation && check.state === "escalated" ? (
 				<p className="pl-3.5 text-foreground" data-testid="lado-completion-check-escalation">
@@ -188,7 +188,7 @@ function CheckRow({
 			) : null}
 			{check.summary ? <p className="pl-3.5 text-muted-foreground" data-testid="lado-completion-check-summary">{check.summary}</p> : null}
 			{judge ? (
-				<p className="pl-3.5 tabular-nums text-2xs text-muted-foreground" data-testid="lado-completion-check-judge">
+				<p className="pl-3.5 tabular-nums text-caption text-muted-foreground" data-testid="lado-completion-check-judge">
 					{judge}
 				</p>
 			) : null}
@@ -220,7 +220,7 @@ function Heads({ check }: { check: LadoCompletionCheck }) {
 		<p className="flex min-w-0 flex-wrap gap-x-3 pl-3.5 text-muted-foreground" data-testid="lado-completion-check-heads">
 			<span>{t("lado.completion.heads")}</span>
 			{check.heads.map((head) => (
-				<span key={head.repo} className="font-mono text-2xs text-passive" title={head.sha}>
+				<span key={head.repo} className="font-mono text-caption text-passive" title={head.sha}>
 					{head.repo ? `${head.repo}@${head.sha.slice(0, 7)}` : head.sha.slice(0, 7)}
 				</span>
 			))}
@@ -247,7 +247,7 @@ function Actions({
 		<div className="flex flex-wrap items-center gap-2 pl-3.5">
 			{ratable ? (
 				<>
-					<span className="text-2xs text-muted-foreground">{t("lado.completion.rate")}</span>
+					<span className="text-caption text-muted-foreground">{t("lado.completion.rate")}</span>
 					<Button
 						type="button"
 						variant="ghost"
@@ -257,7 +257,7 @@ function Actions({
 						disabled={busy}
 						onClick={() => onRate("agree")}
 					>
-						<span className="text-2xs">{t("lado.completion.agree")}</span>
+						<span className="text-caption">{t("lado.completion.agree")}</span>
 					</Button>
 					<Button
 						type="button"
@@ -268,13 +268,13 @@ function Actions({
 						disabled={busy}
 						onClick={() => onRate("disagree")}
 					>
-						<span className="text-2xs">{t("lado.completion.disagree")}</span>
+						<span className="text-caption">{t("lado.completion.disagree")}</span>
 					</Button>
 				</>
 			) : null}
 			{acceptable ? (
 				<Button type="button" variant="secondary" size="xs" className="ml-auto" disabled={busy} onClick={onAccept}>
-					<span className="text-2xs">{t("lado.completion.accept")}</span>
+					<span className="text-caption">{t("lado.completion.accept")}</span>
 				</Button>
 			) : null}
 		</div>

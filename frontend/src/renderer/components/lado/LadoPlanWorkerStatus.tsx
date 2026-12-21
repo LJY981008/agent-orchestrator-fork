@@ -99,7 +99,7 @@ export function LadoPlanWorkerCardLink({ task, worker }: { task: LadoTask; worke
 	return (
 		<SessionButton className="ml-auto shrink-0 text-muted-foreground hover:text-foreground" onClick={() => navigateToSession(task.projectId, sessionId)}>
 			{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
-			<span className="text-2xs">{critic ? t("lado.planWorker.openCritic") : t("lado.planWorker.openDesigner")}</span>
+			<span className="text-caption">{critic ? t("lado.planWorker.openCritic") : t("lado.planWorker.openDesigner")}</span>
 		</SessionButton>
 	);
 }

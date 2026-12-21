@@ -11,6 +11,7 @@ import type { MessageKey } from "../../../i18n/messages";
 import { ladoErrorText } from "../../../lib/lado-errors";
 import { cn } from "../../../lib/utils";
 import { Dialog, DialogClose, DialogContent, DialogTitle, settingsDialogBodyClass, settingsDialogHeaderClass } from "../../ui/dialog";
+import { Pressable } from "../../ui/pressable";
 import { LadoSetupFileList, ladoSetupWideDialogClass } from "./LadoSetupContent";
 import { ladoSetupFolderContent } from "./lado-setup-view";
 import { CloseButton } from "../../ui/close-button";
@@ -79,12 +80,11 @@ export function LadoSetupHistoryDialog({
 							<ul aria-label={t("lado.rules.history.versions")} className="settings-grouped-rows flex w-full flex-col">
 								{[...versions].reverse().map(({ version }) => (
 									<li key={version.id} data-testid="lado-setup-version">
-										<button
-											type="button"
+										<Pressable
 											aria-pressed={version.id === shown?.version.id}
 											onClick={() => setSelected(version.id)}
 											className={cn(
-												"flex w-full items-center justify-between gap-3 px-(--settings-row-inset) py-2.5 text-left outline-none transition-colors duration-fast hover:bg-interactive-hover focus-visible:bg-interactive-hover",
+												"flex w-full items-center justify-between gap-3 px-(--settings-row-inset) py-2.5 transition-colors duration-fast hover:bg-interactive-hover focus-visible:bg-interactive-hover",
 												version.id === shown?.version.id && "bg-interactive-active",
 											)}
 										>
@@ -97,7 +97,7 @@ export function LadoSetupHistoryDialog({
 											<span className="shrink-0 text-xs tabular-nums text-settings-muted">
 												{time(version.createdAt)} · {actorLabel(t, version.actor)}
 											</span>
-										</button>
+										</Pressable>
 									</li>
 								))}
 							</ul>

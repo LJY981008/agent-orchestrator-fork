@@ -266,7 +266,7 @@ function RowMenu({ name, busy = false, children }: { name: string; busy?: boolea
 					className="shrink-0"
 					aria-label={t("lado.rules.actions", { name })}
 				>
-					<MoreHorizontal aria-hidden="true" className="size-4" />
+					<MoreHorizontal aria-hidden="true" className="size-icon-md" />
 				</Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="min-w-40">

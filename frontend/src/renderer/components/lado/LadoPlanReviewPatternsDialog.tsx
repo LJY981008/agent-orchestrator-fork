@@ -14,7 +14,6 @@ import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import {
 	Dialog,
-	DialogClose,
 	DialogContent,
 	DialogTitle,
 	settingsDialogBodyClass,
@@ -23,7 +22,6 @@ import {
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
 import { ladoValidAffectedPath } from "./LadoProtectedPathsDialog";
-import { CloseButton } from "../ui/close-button";
 
 /** The most patterns a change kind holds (domain.LadoProtectedPathsMax). */
 const MAX_PATTERNS = 50;
@@ -124,10 +122,7 @@ export function LadoPlanReviewPatternsDialog({
 				}}
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
-				<DialogClose asChild>
-					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
-				</DialogClose>
-				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
+				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.runs.reviewPatterns")}</DialogTitle>
 				</div>
 				<form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>

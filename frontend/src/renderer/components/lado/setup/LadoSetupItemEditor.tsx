@@ -26,7 +26,6 @@ import { cn } from "../../../lib/utils";
 import { Button } from "../../ui/button";
 import {
 	Dialog,
-	DialogClose,
 	DialogContent,
 	DialogTitle,
 	settingsDialogBodyClass,
@@ -42,7 +41,6 @@ import {
 	ladoSetupWideDialogClass,
 } from "./LadoSetupContent";
 import { ladoSetupFolderContent } from "./lado-setup-view";
-import { CloseButton } from "../../ui/close-button";
 
 
 // Where the daemon's refusals of an edit belong: under the content, or the
@@ -206,10 +204,7 @@ export function LadoSetupItemEditor({
 				data-testid="lado-setup-editor"
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
-				<DialogClose asChild>
-					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
-				</DialogClose>
-				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
+				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.setup.editor.title", { name })}</DialogTitle>
 				</div>
 				<div className={cn(settingsDialogBodyClass, "min-w-0 gap-(--size-settings-section-inner-gap) px-5 pt-0 pb-4")}>

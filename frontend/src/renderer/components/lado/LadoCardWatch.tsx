@@ -44,8 +44,8 @@ export function LadoCardWatch({
 	const label = t("lado.card.alerts", { alerts: watch.unseen });
 	// The app styles buttons outside Tailwind's layers, so the type sits on the span.
 	const badge = (
-		<span className="inline-flex items-center gap-0.5 text-2xs font-medium text-[var(--color-status-in-review)]">
-			<Bell className="size-icon-2xs" aria-hidden="true" />
+		<span className="inline-flex items-center gap-0.5 text-caption font-medium text-[var(--color-status-in-review)]">
+			<Bell className="size-icon-xs" aria-hidden="true" />
 			<span className="tabular-nums">{watch.unseen}</span>
 		</span>
 	);
@@ -54,7 +54,7 @@ export function LadoCardWatch({
 		<span className={cn("inline-flex min-w-0 shrink-0 items-center gap-1.5", className)} data-testid="lado-card-watch">
 			{watch.costNanos !== undefined ? (
 				<span
-					className="shrink-0 font-sans tabular-nums text-2xs text-muted-foreground"
+					className="shrink-0 font-sans tabular-nums text-caption text-muted-foreground"
 					title={t("lado.card.costHint")}
 					data-testid="lado-card-cost"
 				>

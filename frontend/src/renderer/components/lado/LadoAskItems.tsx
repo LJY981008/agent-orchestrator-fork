@@ -76,7 +76,7 @@ function LadoAskNeedsInputQuestion({ text }: { text: string }) {
 			{parts.body.trim() ? <ChatMarkdown inertImages remarkPlugins={LADO_QUESTION_REMARK_PLUGINS} text={parts.body} /> : null}
 			{parts.background.trim() ? (
 				<details className="min-w-0 text-xs text-settings-muted" data-lado-ask-background="">
-					<summary className="cursor-pointer select-none">{t("lado.ask.background")}</summary>
+					<summary className="select-none">{t("lado.ask.background")}</summary>
 					<div className="mt-1">
 						<ChatMarkdown inertImages remarkPlugins={LADO_QUESTION_REMARK_PLUGINS} text={parts.background} />
 					</div>
@@ -97,7 +97,7 @@ function LadoAskChatQuestion({ text }: { text: string }) {
 			</p>
 			{parts.original ? (
 				<details className="min-w-0 text-xs text-settings-muted" data-lado-ask-original="">
-					<summary className="cursor-pointer select-none">{t("lado.ask.fullText")}</summary>
+					<summary className="select-none">{t("lado.ask.fullText")}</summary>
 					<div className="mt-1 flex min-w-0 items-start gap-1 rounded-(--radius-control) border border-border bg-background py-1 pr-1 pl-2">
 						<pre className="m-0 max-h-48 min-w-0 flex-1 select-text overflow-auto whitespace-pre-wrap break-words py-1 font-mono text-xs text-foreground">
 							{parts.original}

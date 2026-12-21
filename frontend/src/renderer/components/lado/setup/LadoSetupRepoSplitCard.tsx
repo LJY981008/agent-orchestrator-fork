@@ -175,7 +175,7 @@ function Content({ text, truncated = false }: { text: string; truncated?: boolea
 	const { t } = useTranslation();
 	return (
 		<>
-			<pre className="settings-thin-scrollbar max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-(--color-bg-secondary) px-2.5 py-2 font-mono text-2xs leading-4 text-foreground">
+			<pre className="settings-thin-scrollbar max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-(--color-bg-secondary) px-2.5 py-2 font-mono text-caption leading-4 text-foreground">
 				{text}
 			</pre>
 			{truncated ? <p className="text-caption leading-4 text-settings-muted">{t("lado.setup.repoSplit.truncated")}</p> : null}

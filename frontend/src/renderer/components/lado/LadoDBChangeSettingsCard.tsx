@@ -186,7 +186,7 @@ function RepoSettings({ projectId, repo, named }: { projectId: string; repo: Lad
 							className="flex items-start gap-1.5 rounded-md bg-[var(--color-bg-settings-input)] px-2.5 py-2 text-caption leading-4 text-settings-label"
 							role="note"
 						>
-							<ShieldAlert className="mt-px size-3.5 shrink-0 text-[var(--color-status-needs-you)]" aria-hidden="true" />
+							<ShieldAlert className="mt-px size-icon-sm shrink-0 text-[var(--color-status-needs-you)]" aria-hidden="true" />
 							<span>{t("lado.dbChanges.warning")}</span>
 						</p>
 						<div className="flex flex-col gap-1">
@@ -355,7 +355,7 @@ function SecretRows({
 								onClick={() => onChange(draft.secrets.filter((entry) => entry.key !== secret.key))}
 								className="size-7 shrink-0 p-0 text-settings-muted hover:text-destructive"
 							>
-								<Trash2 className="size-3.5" aria-hidden="true" />
+								<Trash2 className="size-icon-sm" aria-hidden="true" />
 							</Button>
 						</div>
 						{badName ? <p className="text-caption leading-4 text-error">{t("lado.dbChanges.secretNameInvalid")}</p> : null}

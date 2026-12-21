@@ -28,7 +28,6 @@ import { Button } from "../../ui/button";
 import { Checkbox } from "../../ui/checkbox";
 import {
 	Dialog,
-	DialogClose,
 	DialogContent,
 	DialogTitle,
 	settingsDialogBodyClass,
@@ -46,7 +45,6 @@ import {
 	ladoSetupSeverityKeys,
 	ladoSetupShortPath,
 } from "./lado-setup-view";
-import { CloseButton } from "../../ui/close-button";
 
 
 // A command, or a setting left in place, that names a moved file LADO cannot
@@ -223,10 +221,7 @@ export function LadoSetupAdoptDialog({
 				}}
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
-				<DialogClose asChild>
-					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
-				</DialogClose>
-				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
+				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.setup.adopt.title")}</DialogTitle>
 				</div>
 				{outcome?.kind === "adopted" ? (

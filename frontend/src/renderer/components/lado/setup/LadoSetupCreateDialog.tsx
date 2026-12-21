@@ -21,11 +21,10 @@ import {
 import { cn } from "../../../lib/utils";
 import { SettingsOptionMenu } from "../../settings/SettingsOptionMenu";
 import { Button } from "../../ui/button";
-import { Dialog, DialogClose, DialogContent, DialogTitle, settingsDialogBodyClass, settingsDialogFooterClass, settingsDialogHeaderClass } from "../../ui/dialog";
+import { Dialog, DialogContent, DialogTitle, settingsDialogBodyClass, settingsDialogFooterClass, settingsDialogHeaderClass } from "../../ui/dialog";
 import { LadoRuleImpactDialog } from "../LadoRuleImpactDialog";
 import { LadoSetupChangeReview, LadoSetupContentField, ladoSetupContentValue, ladoSetupWideDialogClass } from "./LadoSetupContent";
 import { ladoSetupCreatableKinds, ladoSetupTools } from "./lado-setup-view";
-import { CloseButton } from "../../ui/close-button";
 
 
 type Kind = LadoSetupCreateInput["kind"];
@@ -169,10 +168,7 @@ export function LadoSetupCreateDialog({ open, onOpenChange }: { open: boolean; o
 				}}
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
-				<DialogClose asChild>
-					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
-				</DialogClose>
-				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
+				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.setup.create.title")}</DialogTitle>
 				</div>
 				<div className={cn(settingsDialogBodyClass, "min-w-0 gap-(--size-settings-section-inner-gap) px-5 pt-0 pb-4")}>

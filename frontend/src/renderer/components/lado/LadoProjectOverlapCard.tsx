@@ -15,7 +15,6 @@ import { SettingsSection } from "../settings/SettingsSection";
 import { Button } from "../ui/button";
 import {
 	Dialog,
-	DialogClose,
 	DialogContent,
 	DialogTitle,
 	settingsDialogBodyClass,
@@ -24,7 +23,6 @@ import {
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
 import { Switch } from "../ui/switch";
-import { CloseButton } from "../ui/close-button";
 
 
 /** The most globs the daemon takes. */
@@ -151,10 +149,7 @@ function OverlapIgnoreDialog({
 				}}
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
-				<DialogClose asChild>
-					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
-				</DialogClose>
-				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
+				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.project.overlapIgnore")}</DialogTitle>
 				</div>
 				<form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>

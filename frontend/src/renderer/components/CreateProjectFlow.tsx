@@ -1993,7 +1993,7 @@ function ImportSourcePicker({
 		// LADO fork: LADO connects repositories of this computer only.
 		...(hostId ? [] : [{
 			source: "lado-connect" as const,
-			icon: <KeyRound className="size-5" aria-hidden="true" strokeWidth={1.8} />,
+			icon: <KeyRound className="size-icon-display" aria-hidden="true" />,
 			label: t("lado.connect.source"),
 			description: t("lado.connect.sourceDescription"),
 		}]),
@@ -2673,7 +2673,7 @@ function GitLfsMissingNotes({ names }: { names: readonly string[] }) {
 	const { t } = useTranslation();
 	if (names.length === 0) return null;
 	return <div className="space-y-1" data-testid="import-git-lfs-missing">
-		{names.map((name) => <p key={name} role="note" className="border-l-2 border-amber-500/60 pl-3 text-[12px] leading-5 text-muted-foreground">{t("createProject.gitLfsMissing", { name })}</p>)}
+		{names.map((name) => <p key={name} role="note" className="border-l-2 border-caution/60 pl-3 text-xs leading-5 text-muted-foreground">{t("createProject.gitLfsMissing", { name })}</p>)}
 	</div>;
 }
 

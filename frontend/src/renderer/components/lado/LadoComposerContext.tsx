@@ -59,7 +59,7 @@ export function LadoComposerContext({
 	const { query, repositories, selected, choose } = issueRepository;
 	return (
 		<div
-			className={cn("flex min-w-0 items-center gap-2 text-2xs text-muted-foreground", placement === "tray" ? "flex-1 px-2" : "px-4 pt-3")}
+			className={cn("flex min-w-0 items-center gap-2 text-caption text-muted-foreground", placement === "tray" ? "flex-1 px-2" : "px-4 pt-3")}
 			data-testid="lado-composer-context"
 		>
 			{query.isError ? (
@@ -73,7 +73,7 @@ export function LadoComposerContext({
 						<SelectTrigger
 							size="auto"
 							aria-label={t("lado.task.issueRepository")}
-							className="h-6 min-w-0 gap-1 rounded-md bg-transparent px-1.5 py-0 text-2xs font-medium text-foreground hover:bg-interactive-hover"
+							className="h-6 min-w-0 gap-1 rounded-md bg-transparent px-1.5 py-0 text-caption font-medium text-foreground hover:bg-interactive-hover"
 						>
 							<SelectValue placeholder={t("lado.task.chooseRepository")} />
 						</SelectTrigger>

@@ -166,7 +166,7 @@ function LogWatchForm({ projectId, saved }: { projectId: string; saved: LadoLogW
 					role="note"
 					data-testid="lado-log-watch-readonly-warning"
 				>
-					<ShieldAlert className="mt-px size-3.5 shrink-0 text-[var(--color-status-needs-you)]" aria-hidden="true" />
+					<ShieldAlert className="mt-px size-icon-sm shrink-0 text-[var(--color-status-needs-you)]" aria-hidden="true" />
 					<span>{t("lado.logWatch.readonlyWarning")}</span>
 				</p>
 				<div className="flex items-center justify-between gap-2">

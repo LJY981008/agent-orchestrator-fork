@@ -73,7 +73,7 @@ export function LadoSessionLine({ session }: { session: WorkspaceSession }) {
 			? ladoEffortText(t, execution.sessionEffort)
 			: "";
 	return (
-		<p className="flex min-w-0 items-center gap-1.5 truncate py-0.5 text-2xs text-muted-foreground" data-testid="lado-session-line">
+		<p className="flex min-w-0 items-center gap-1.5 truncate py-0.5 text-caption text-muted-foreground" data-testid="lado-session-line">
 			<span className="min-w-0 truncate">
 				<span className="font-medium">{LADO}</span>
 				{revision !== undefined ? ` · ${t("lado.card.plan", { number: revision })}` : null}

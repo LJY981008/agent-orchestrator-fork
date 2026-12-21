@@ -45,7 +45,7 @@ export function LadoPartWorkerCardLink({ task }: { task: LadoTask }) {
 				onClick={() => navigateToSession(task.projectId, worker.sessionId)}
 			>
 				{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
-				<span className="text-2xs">{t("lado.task.partWorker.open")}</span>
+				<span className="text-caption">{t("lado.task.partWorker.open")}</span>
 			</button>
 		);
 	}
@@ -53,8 +53,8 @@ export function LadoPartWorkerCardLink({ task }: { task: LadoTask }) {
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
 				<button type="button" className={cn(linkClass, "flex items-center gap-0.5")}>
-					<span className="text-2xs">{t("lado.task.partWorker.menu", { count: live.length })}</span>
-					<ChevronDown className="size-icon-2xs" aria-hidden="true" />
+					<span className="text-caption">{t("lado.task.partWorker.menu", { count: live.length })}</span>
+					<ChevronDown className="size-icon-xs" aria-hidden="true" />
 				</button>
 			</DropdownMenuTrigger>
 			{/* React sends the menu's clicks up through the portal to the card, which would open the task view. */}

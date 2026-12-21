@@ -23,6 +23,7 @@ import {
 	settingsDialogContentClass,
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
+import { Pressable } from "../ui/pressable";
 import { Button } from "../ui/button";
 import { ladoCategoryLabel, ladoCeilingModeLabel, ladoOperationLabel } from "./LadoRuleRows";
 import { CloseButton } from "../ui/close-button";
@@ -103,12 +104,11 @@ export function LadoRuleHistoryDialog({
 							<ul aria-label={t("lado.rules.history.versions")} className="settings-grouped-rows flex w-full flex-col">
 								{[...versions].reverse().map((version) => (
 									<li key={version.id}>
-										<button
-											type="button"
+										<Pressable
 											aria-pressed={version.id === shown?.id}
 											onClick={() => setSelected(version.id)}
 											className={cn(
-												"flex w-full items-center justify-between gap-3 px-(--settings-row-inset) py-2.5 text-left outline-none transition-colors duration-fast hover:bg-interactive-hover focus-visible:bg-interactive-hover",
+												"flex w-full items-center justify-between gap-3 px-(--settings-row-inset) py-2.5 transition-colors duration-fast hover:bg-interactive-hover focus-visible:bg-interactive-hover",
 												version.id === shown?.id && "bg-interactive-active",
 											)}
 										>
@@ -121,7 +121,7 @@ export function LadoRuleHistoryDialog({
 											<span className="shrink-0 text-xs tabular-nums text-settings-muted">
 												{time(version.createdAt)} · {actorLabel(t, version.actor)}
 											</span>
-										</button>
+										</Pressable>
 									</li>
 								))}
 							</ul>
