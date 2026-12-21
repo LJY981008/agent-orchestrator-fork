@@ -221,6 +221,7 @@ type conversation struct {
 	unofferedModel    string
 	permissionMode    ports.PermissionMode
 	permissionFor     PermissionPolicy
+	permissionHook    SessionPermissionHook // LADO fork (#196); nil keeps the approval flow
 	initialPermission ports.PermissionMode
 	validateSettings  TurnSettingsValidator
 	extensionFor      ClientExtensionHandler
@@ -582,6 +583,14 @@ func (c *conversation) start(
 	c.legacyMode = modes != nil
 	c.mu.Unlock()
 	c.emit(ports.ChatEvent{Kind: ports.ChatEventControllerState, ControllerState: ports.ChatControllerReady})
+}
+
+// setPermissionHook sets the LADO fork's SessionPermissionHook (#196) the
+// session's permission requests go through; nil removes it.
+func (c *conversation) setPermissionHook(hook SessionPermissionHook) {
+	c.mu.Lock()
+	c.permissionHook = hook
+	c.mu.Unlock()
 }
 
 func (c *conversation) ProviderConversationID() string {

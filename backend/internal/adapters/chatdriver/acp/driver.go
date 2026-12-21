@@ -165,6 +165,11 @@ type Config struct {
 	// PermissionPolicy for them; the binding's SessionMeta restricts the tools.
 	// Without it a read-only launch that has tools is refused.
 	ReadOnly func(LaunchConfig) ReadOnlySession
+	// SessionPermissionHook (LADO fork, #196) builds, per launch, the hook that
+	// answers a permission request PermissionPolicy left unhandled before AO
+	// parks it for a person. Read-only launches never get one; nil keeps the
+	// ordinary approval flow.
+	SessionPermissionHook func(LaunchConfig) SessionPermissionHook
 	// ClientExtension handles provider-defined agent-to-client JSON-RPC methods.
 	ClientExtension ClientExtensionHandler
 	// ClientExtensionAliases maps explicitly supported legacy wire methods onto
@@ -327,6 +332,24 @@ type PermissionPolicy func(
 	ports.PermissionMode,
 	acpsdk.RequestPermissionRequest,
 ) (acpsdk.PermissionOptionId, bool)
+
+// SessionPermissionHook answers a permission request after the read-only
+// policy and Config.PermissionPolicy left it, before AO parks it for a person
+// (LADO fork, #196). handled=true answers with selected, which must be an
+// offered option, or CancelPermission. handled=false parks the request as
+// before, with note on its approval Detail.
+type SessionPermissionHook func(
+	ports.PermissionMode,
+	acpsdk.RequestPermissionRequest,
+) (selected acpsdk.PermissionOptionId, handled bool, note PermissionNote)
+
+// PermissionNote says why a SessionPermissionHook left a request for a person.
+// Its fields go on the approval Detail as ladoRoutineReason and
+// ladoRoutineCategory; empty fields are left out.
+type PermissionNote struct {
+	Reason   string
+	Category string
+}
 
 // CancelPermission is the PermissionPolicy selection for a cancelled outcome,
 // for a policy that must answer a request offering nothing it can select.
@@ -555,6 +578,15 @@ func (d *Driver) sessionPolicy(
 	return func(ports.PermissionMode) string { return session.Mode }, session.PermissionPolicy
 }
 
+// sessionPermissionHook is a launch's SessionPermissionHook: nil for a
+// read-only launch, whose policy answers every request itself.
+func (d *Driver) sessionPermissionHook(cfg LaunchConfig) SessionPermissionHook {
+	if cfg.ReadOnly || d.cfg.SessionPermissionHook == nil {
+		return nil
+	}
+	return d.cfg.SessionPermissionHook(cfg)
+}
+
 // checkReadOnly refuses a read-only launch the binding cannot honor. A launch
 // with its tools disabled has nothing left to restrict.
 func (d *Driver) checkReadOnly(cfg LaunchConfig) error {
@@ -697,6 +729,7 @@ func (d *Driver) openNewSession(
 		return errors.New("ACP session/new returned no session id")
 	}
 	modeFor, permissionFor := d.sessionPolicy(launchCfg, init)
+	conv.setPermissionHook(d.sessionPermissionHook(launchCfg))
 	conv.start(
 		string(resp.SessionId), conversationCapabilities(d.cfg.Capabilities, init, steeringFor(d.cfg)),
 		modeFor, d.cfg.SessionOptions, permissionFor,
@@ -849,6 +882,7 @@ func (d *Driver) Resume(ctx context.Context, cfg ports.ChatResumeConfig) (ports.
 		// gate opens, ahead of any frame.
 		conv.restoreAnnouncedSubagents(live.ClientState)
 		modeFor, permissionFor := d.sessionPolicy(launchCfg, init)
+		conv.setPermissionHook(d.sessionPermissionHook(launchCfg))
 		conv.start(
 			cfg.ProviderConversationID, conversationCapabilities(d.cfg.Capabilities, init, steeringFor(d.cfg)),
 			modeFor, d.cfg.SessionOptions, permissionFor,
@@ -951,6 +985,7 @@ func (d *Driver) resumeSession(
 	}
 	conv.hasDurableTurns = cfg.HasPriorTurns
 	modeFor, permissionFor := d.sessionPolicy(launchCfg, init)
+	conv.setPermissionHook(d.sessionPermissionHook(launchCfg))
 	conv.start(
 		cfg.ProviderConversationID, conversationCapabilities(d.cfg.Capabilities, init, steeringFor(d.cfg)),
 		modeFor, d.cfg.SessionOptions, permissionFor,

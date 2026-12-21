@@ -48,6 +48,8 @@ var ladoSafeErrorCodes = map[string]struct{}{
 	"LADO_PLAN_SUBMIT_FAILED":              {},
 	"LADO_PROJECT_LOAD_FAILED":             {},
 	"LADO_QUEUE_LOAD_FAILED":               {},
+	"LADO_ROUTINE_READ_FAILED":             {},
+	"LADO_ROUTINE_SAVE_FAILED":             {},
 	"LADO_RULES_LOAD_FAILED":               {},
 	"LADO_RULES_SAVE_FAILED":               {},
 	"LADO_RULES_UNAVAILABLE":               {},

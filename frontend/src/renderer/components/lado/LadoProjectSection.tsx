@@ -30,6 +30,7 @@ import { LadoProjectOrchestratorAutoClearCard } from "./LadoProjectOrchestratorA
 import { LadoProjectReviewStartCard } from "./LadoProjectReviewStartCard";
 import { LadoProjectProtectionCard } from "./LadoProjectProtectionCard";
 import { LadoReviewMetricsCard } from "./LadoReviewMetricsCard";
+import { LadoRoutineSection } from "./LadoRoutineSection";
 import { LadoSelfWatchCard } from "./LadoSelfWatchCard";
 import { LadoStageAgentsCard } from "./LadoStageAgentsCard";
 import { LadoUpstreamSyncCard } from "./LadoUpstreamSyncCard";
@@ -129,6 +130,7 @@ export function LadoProjectSection({ projectId }: { projectId: string }) {
 			<LadoProjectProtectionCard projectId={projectId} />
 			<LadoVerifySkillCard projectId={projectId} />
 			<LadoStageAgentsCard projectId={projectId} />
+			<LadoRoutineSection projectId={projectId} />
 			<LadoWatchSettingsCard projectId={projectId} />
 			<LadoProjectKnowledgeCard projectId={projectId} />
 			<LadoLogWatchCard projectId={projectId} />

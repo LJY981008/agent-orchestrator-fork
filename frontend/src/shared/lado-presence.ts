@@ -9,7 +9,9 @@
 // (#164), or an approval bundle's items and released waits (#141), or a
 // project's repository harness entries to move to LADO and a split to put
 // back (#119), or a completion check whose session's work to accept or the
-// completion settings as they should be (#122), and nothing else.
+// completion settings as they should be (#122), or a project's automatic
+// approval settings for its run workers' routine commands (#196), and
+// nothing else.
 // Main reads the subject from the daemon, asks the human in a native dialog,
 // and signs the request itself, so the renderer never holds the key.
 import type { components } from "../api/schema";
@@ -32,6 +34,7 @@ export const LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL = "lado:presence:splitRepoSe
 export const LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL = "lado:presence:revertRepoSplit";
 export const LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL = "lado:presence:acceptCompletion";
 export const LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL = "lado:presence:changeCompletionSettings";
+export const LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL = "lado:presence:changeRoutineSettings";
 
 /**
  * acceptIssueChanges asks main to approve while accepting the issue's changes
@@ -502,5 +505,39 @@ export type LadoPresenceAcceptCompletionRequest = { taskId: string; checkId: str
 
 export type LadoPresenceAcceptCompletionResult =
 	| { status: "accepted"; check: LadoPresenceCompletionCheck }
+	| { status: "cancelled" }
+	| LadoPresenceFailure;
+
+/**
+ * The bounds of a project's extra routine commands (#196,
+ * domain.LadoRoutineSettings): at most 20, each one line of at most 512
+ * characters, as the automation allowances' commands (#135).
+ */
+export const LADO_ROUTINE_MAX_EXTRA_COMMANDS = 20;
+export const LADO_ROUTINE_MAX_EXTRA_COMMAND = 512;
+
+/**
+ * A project's automatic approval settings for its LADO run workers' routine
+ * commands (#196) as they should be: whether automatic approval is off, and
+ * the commands the developer allows besides the built-in list. Turning it on
+ * or adding a command lets workers run more without asking, so the renderer
+ * sends such a change here (presence action
+ * project.routine_settings); turning it
+ * off or removing commands needs no proof and goes to the daemon directly.
+ * Main reads the project's settings itself, names what changes, and signs
+ * the change against the settings' hash it read.
+ */
+export type LadoPresenceRoutineSettingsRequest = { projectId: string; disabled: boolean; extraCommands: string[] };
+
+/**
+ * A project's automatic approval settings as the daemon shows them
+ * (GET /api/v1/lado/projects/{projectId}/routine). sha256 is the settings'
+ * hash a change names as baseSha256. Only the fields main reads are
+ * typed; the daemon sends more.
+ */
+export type LadoPresenceRoutineSettings = { projectId: string; disabled: boolean; extraCommands: string[]; sha256: string };
+
+export type LadoPresenceRoutineSettingsResult =
+	| { status: "changed"; settings: LadoPresenceRoutineSettings }
 	| { status: "cancelled" }
 	| LadoPresenceFailure;
