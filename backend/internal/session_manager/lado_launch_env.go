@@ -42,6 +42,22 @@ func (m *Manager) SetLadoLaunchValues(values LadoLaunchValues) {
 	m.ladoLaunchValues = values
 }
 
+// LadoBrowserSettings reads a project's LADO settings, for its choice of the
+// execution workers that may open the isolated browser (issue #193). It is
+// not a LadoLaunchValues source: that one only adds values and leaves a start
+// it cannot read without them, while an inherited domain.LadoBrowserEnv has
+// to go when the role is off or the settings cannot be read.
+type LadoBrowserSettings interface {
+	LadoProjectSettings(ctx context.Context, projectID domain.ProjectID) (domain.LadoProjectSettings, error)
+}
+
+// SetLadoBrowserSettings installs the source of the browser roles. The daemon
+// calls it before anything can spawn; nil keeps the browser on for every role
+// domain.LadoBrowserEnabledFor names.
+func (m *Manager) SetLadoBrowserSettings(settings LadoBrowserSettings) {
+	m.ladoBrowserSettings = settings
+}
+
 // LadoReadDirectories returns the folders outside the workspace a Chat
 // session of rec may read without asking: the folder of a LADO run's pinned
 // plan file (ladotask.PlanDirResolver), nil for any other session.

@@ -103,6 +103,8 @@ func wireLadoGate(store *sqlite.Store, sessions ladoSessionTarget, chat ladoGate
 	// skill under the data folder; without one the section stays out.
 	sessions.SetLadoPrompt(ladotask.PromptSource{Settings: store, Sessions: store, Policies: store, Rules: store, Knowledge: knowledge, DBChanges: store, Log: log, Automations: gate,
 		BrowserSkill: domain.LadoBrowserSkillPath(dataDir)}.Standing)
+	// Issue #193: the launch environment follows the same project settings.
+	wireLadoBrowserSettings(sessions, store)
 	return ladoproject.New(ladoproject.Deps{Store: store, Projects: store}), gate
 }
 

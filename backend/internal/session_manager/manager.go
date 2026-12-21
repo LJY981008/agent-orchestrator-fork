@@ -550,6 +550,8 @@ type Manager struct {
 	// lado_launch_env.go.
 	ladoLaunchValues LadoLaunchValues
 	ladoReadDirs     LadoReadDirectories
+	// LADO fork: which roles the browser is on for, see lado_launch_env.go.
+	ladoBrowserSettings LadoBrowserSettings
 	// lookPath is exec.LookPath in production; tests substitute a stub so
 	// they don't need real binaries on PATH. Returns ports.ErrAgentBinaryNotFound
 	// when the binary is missing so the sentinel propagates through toAPIError.

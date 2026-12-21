@@ -5,7 +5,9 @@ package daemon
 // which the Standing section of a single, part or integration worker points
 // at. A loop then sweeps <DataDir>/lado/browser once right away and every ten
 // minutes: it closes and removes the browser folders of sessions that ended,
-// and keeps any folder a process still uses.
+// and keeps any folder a process still uses. The session manager reads which
+// of a project's roles the browser is on for (issue #193) from the project's
+// LADO settings at every start.
 
 import (
 	"bytes"
@@ -20,6 +22,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladobrowser"
+	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
 )
 
@@ -28,6 +31,20 @@ const ladoBrowserSweepInterval = 10 * time.Minute
 
 // The store lists AO's sessions for the sweep.
 var _ ladobrowser.Sessions = (*sqlite.Store)(nil)
+
+// ladoBrowserSessions is the session manager's browser role hook. Test
+// doubles of the session manager need not have it.
+type ladoBrowserSessions interface {
+	SetLadoBrowserSettings(sessionmanager.LadoBrowserSettings)
+}
+
+// wireLadoBrowserSettings installs settings as the source of the browser
+// roles (issue #193) when sessions is the session manager.
+func wireLadoBrowserSettings(sessions any, settings sessionmanager.LadoBrowserSettings) {
+	if hook, ok := sessions.(ladoBrowserSessions); ok {
+		hook.SetLadoBrowserSettings(settings)
+	}
+}
 
 // startLadoBrowser installs the lado-browser skill and starts the sweep loop.
 // The returned channel closes once ctx ends and a sweep in progress has

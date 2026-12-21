@@ -948,7 +948,9 @@ func (s *Service) startIntegration(ctx context.Context, r *partRun, settings dom
 	}
 	r.run.IntegrationAttempts = attempt
 	req := domain.LadoRunRequest{Entry: r.entry.ID, Role: domain.LadoRoleIntegration, Attempt: attempt}
-	prompt := integrationPrompt(r.task, in, checks, r.run, r.parts, r.repos, s.runKnowledge(ctx, r), s.integrationVerifySkills(ctx, r.repos), r.reviewHandoffs()) +
+	skills := s.integrationVerifySkills(ctx, r.repos)
+	skills.browserOff = s.verifyBrowserOff(ctx, r.task.ProjectID, domain.LadoRoleIntegration)
+	prompt := integrationPrompt(r.task, in, checks, r.run, r.parts, r.repos, s.runKnowledge(ctx, r), skills, r.reviewHandoffs()) +
 		s.completionPrompt(ctx, planOf(in), domain.LadoRoleIntegration, "", r.multi()) // #122
 	started, err := s.startRunWorker(ctx, r, req, in, r.run.Branch, r.run.HeadSHA, nil, prompt, settings, nil, "")
 	if started {

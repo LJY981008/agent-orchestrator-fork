@@ -20,7 +20,9 @@ import (
 // default check time limit, overlap wait off (#101; the queries that create
 // a row store overlap_wait 0 to match) and the review starting with the
 // checks (#107; the column default matches) and the orchestrator auto clear
-// on with its default limits (#186; the column defaults match).
+// on with its default limits (#186; the column defaults match) and the
+// isolated browser on for every execution worker (#193, the zero
+// BrowserRoles; the column defaults match).
 func (s *Store) LadoProjectSettings(ctx context.Context, projectID domain.ProjectID) (domain.LadoProjectSettings, error) {
 	row, err := s.qr.GetLadoProjectSettings(ctx, string(projectID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -172,7 +174,8 @@ func ladoProjectSettingsFromGen(row gen.LadoProjectSetting) (domain.LadoProjectS
 			IdleMinutes:   int(row.OrchestratorAutoClearIdleMinutes),
 			ContextTokens: row.OrchestratorAutoClearContextTokens,
 		},
-		UpdatedAt: row.UpdatedAt,
+		BrowserRoles: domain.NewLadoBrowserRoles(row.BrowserSingle == 1, row.BrowserPart == 1, row.BrowserIntegration == 1),
+		UpdatedAt:    row.UpdatedAt,
 	}, nil
 }
 
@@ -254,6 +257,36 @@ func (s *Store) SetLadoProjectOrchestratorAutoClear(ctx context.Context, project
 		_, err := appendLadoAuditEventTx(ctx, q, event)
 		return err
 	})
+}
+
+// SetLadoProjectBrowserRoles stores which execution workers of the project may
+// open the isolated browser (#193) with the presence proof that allowed the
+// change and the audit event, in one transaction; the change takes the
+// event's time. A proof used before is refused with
+// domain.ErrLadoPresenceReplayed. A project without LADO settings gets them
+// with LADO mode off.
+func (s *Store) SetLadoProjectBrowserRoles(ctx context.Context, projectID domain.ProjectID, roles domain.LadoBrowserRoles, proof domain.LadoPresenceProof, event domain.LadoAuditEvent) error {
+	if err := s.writeMu.LockContext(ctx); err != nil {
+		return err
+	}
+	defer s.writeMu.Unlock()
+	err := s.inTx(ctx, "set LADO project browser roles", func(q *gen.Queries) error {
+		if err := insertLadoPresenceProof(ctx, q, proof); err != nil {
+			return err
+		}
+		if err := q.UpsertLadoProjectBrowserRoles(ctx, gen.UpsertLadoProjectBrowserRolesParams{
+			ProjectID:          string(projectID),
+			BrowserSingle:      boolInt(roles.Single()),
+			BrowserPart:        boolInt(roles.Part()),
+			BrowserIntegration: boolInt(roles.Integration()),
+			UpdatedAt:          event.At.UTC(),
+		}); err != nil {
+			return err
+		}
+		_, err := appendLadoAuditEventTx(ctx, q, event)
+		return err
+	})
+	return unwrapLadoSentinel(err)
 }
 
 // ladoCheckCommandsFromJSON decodes a project's stored check commands; none

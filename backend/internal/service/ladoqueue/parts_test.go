@@ -790,6 +790,42 @@ func TestAMergeWorkersMoveIsRecordedAfterARestart(t *testing.T) {
 	}
 }
 
+// #193: the integration worker's prompt points at the browser unless its
+// project turned it off for the integration role.
+func TestTheIntegrationPromptFollowsTheBrowserSetting(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		t.Run(map[bool]string{true: "on", false: "off"}[on], func(t *testing.T) {
+			pf := newPartsFixture(t)
+			// The other two roles are off either way; they are not its own.
+			proof := domain.LadoPresenceProof{Nonce: "nonce-1", Action: domain.LadoPresenceBrowserRoles, SubjectID: "proj-1", UsedAt: t0}
+			event := domain.LadoAuditEvent{Actor: "human", Action: "project.browser_roles_changed", SubjectKind: "project", SubjectID: "proj-1", Payload: []byte("{}"), At: t0}
+			if err := pf.db.SetLadoProjectBrowserRoles(context.Background(), "proj-1", domain.NewLadoBrowserRoles(false, false, on), proof, event); err != nil {
+				t.Fatalf("SetLadoProjectBrowserRoles: %v", err)
+			}
+			pf.tick(t, t0)
+			parts := pf.parts(t, storeEntry)
+			pf.commitParts(t, "a", "b")
+			pf.reportDone(t, parts["a"].SessionID, "nothing")
+			pf.reportDone(t, parts["b"].SessionID, "nothing")
+			pf.tick(t, t0.Add(time.Minute))
+			pf.commitParts(t, "c")
+			pf.reportDone(t, pf.parts(t, storeEntry)["c"].SessionID, "nothing")
+			pf.tick(t, t0.Add(2*time.Minute))
+			spawns := pf.sessions.spawned()
+			last := spawns[len(spawns)-1]
+			if last.ClientRequestID != "lado:lado-queue-1/integration/1" {
+				t.Fatalf("spawned %v, want the integration worker last", spawnIDs(spawns))
+			}
+			if got := strings.Contains(last.Prompt, "ao lado browser"); got != on {
+				t.Fatalf("the prompt points at the browser = %v, want %v:\n%s", got, on, last.Prompt)
+			}
+			if !strings.Contains(last.Prompt, "End the note of `ao report --done` with `verify:") {
+				t.Fatalf("the prompt lost its verify paragraph:\n%s", last.Prompt)
+			}
+		})
+	}
+}
+
 // An integration worker AO could not start is started again only after its
 // wait, in a new session.
 func TestAnIntegrationWorkerThatDoesNotStartWaitsBeforeItTriesAgain(t *testing.T) {

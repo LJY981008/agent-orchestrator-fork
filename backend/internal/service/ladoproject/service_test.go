@@ -23,8 +23,8 @@ type fakeStore struct {
 	readErr  error
 	writeErr error
 	writes   int
-	// proofs are what SetLadoModeWithProof and SetLadoProjectCheckCommands
-	// recorded; events are the audit events of every write that has one.
+	// proofs are what SetLadoModeWithProof, SetLadoProjectCheckCommands and
+	// SetLadoProjectBrowserRoles recorded; events are the audit events of every write that has one.
 	proofs map[string]bool
 	events []domain.LadoAuditEvent
 	// beforeWrite runs inside SetLadoProjectCheckCommands, as another write
@@ -172,6 +172,25 @@ func (f *fakeStore) SetLadoProjectOrchestratorAutoClear(_ context.Context, proje
 	}
 	settings := f.stored(projectID)
 	settings.OrchestratorAutoClear, settings.UpdatedAt = value, event.At
+	f.save(settings)
+	f.events = append(f.events, event)
+	return nil
+}
+
+func (f *fakeStore) SetLadoProjectBrowserRoles(_ context.Context, projectID domain.ProjectID, roles domain.LadoBrowserRoles, proof domain.LadoPresenceProof, event domain.LadoAuditEvent) error {
+	if f.proofs[proof.Nonce] {
+		return domain.ErrLadoPresenceReplayed
+	}
+	f.writes++
+	if f.writeErr != nil {
+		return f.writeErr
+	}
+	if f.proofs == nil {
+		f.proofs = map[string]bool{}
+	}
+	f.proofs[proof.Nonce] = true
+	settings := f.stored(projectID)
+	settings.BrowserRoles, settings.UpdatedAt = roles, event.At
 	f.save(settings)
 	f.events = append(f.events, event)
 	return nil
@@ -821,4 +840,71 @@ func TestUpdateSettingsRejectsAnOutOfRangeOrchestratorAutoClear(t *testing.T) {
 	if store.writes != 0 {
 		t.Fatalf("a refused value wrote: %d writes", store.writes)
 	}
+}
+
+// #193: the browser roles start all on. A change either way needs presence
+// for the project, asked before anything of the request is written, and is
+// audited as the human's; the current value needs none and writes nothing.
+func TestBrowserRolesChangeNeedsPresence(t *testing.T) {
+	ctx := context.Background()
+	store := &fakeStore{}
+	svc := newService(store)
+	allOn := domain.NewLadoBrowserRoles(true, true, true)
+	partOff := domain.NewLadoBrowserRoles(true, false, true)
+	if got, err := svc.Settings(ctx, "mer"); err != nil || got.BrowserRoles != allOn {
+		t.Fatalf("defaults = %+v, %v; want every role on", got, err)
+	}
+	if _, err := svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{BrowserRoles: &allOn, Presence: noPresence(t)}); err != nil || store.writes != 0 {
+		t.Fatalf("the current value = %v after %d writes, want no write", err, store.writes)
+	}
+
+	refused := func(string, string) (domain.LadoPresenceProof, error) {
+		return domain.LadoPresenceProof{}, apierr.Forbidden("LADO_PRESENCE_INVALID", "bad proof")
+	}
+	_, err := svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{BrowserRoles: &partOff, MaxConcurrent: intPtr(3)})
+	requireAPIError(t, err, apierr.KindForbidden, "LADO_PRESENCE_REQUIRED")
+	_, err = svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{BrowserRoles: &partOff, MaxConcurrent: intPtr(3), Presence: refused})
+	requireAPIError(t, err, apierr.KindForbidden, "LADO_PRESENCE_INVALID")
+	if settings := store.stored("mer"); store.writes != 0 || len(store.events) != 0 || settings.BrowserRoles != allOn || settings.MaxConcurrent != 1 {
+		t.Fatalf("settings %+v after %d writes and events %+v, want nothing written", settings, store.writes, store.events)
+	}
+
+	var asked []string
+	got, err := svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{BrowserRoles: &partOff, Presence: func(action, subject string) (domain.LadoPresenceProof, error) {
+		asked = append(asked, action+" "+subject)
+		return presence("nonce-1")(action, subject)
+	}})
+	if err != nil || got.BrowserRoles != partOff || store.writes != 1 {
+		t.Fatalf("change with presence = %+v, %v after %d writes", got, err, store.writes)
+	}
+	if !slices.Equal(asked, []string{"project.browser_roles mer"}) || !store.proofs["nonce-1"] {
+		t.Fatalf("asked %v with proofs %v, want one browser roles proof for mer, recorded", asked, store.proofs)
+	}
+	event := store.events[0]
+	if event.Action != "project.browser_roles_changed" || event.Actor != "human" || event.SubjectKind != "project" || event.SubjectID != "mer" || !event.At.Equal(now) ||
+		string(event.Payload) != `{"dev":false,"from":{"integration":true,"part":true,"single":true},"proof":"nonce-1","to":{"integration":true,"part":false,"single":true}}` {
+		t.Fatalf("audit event = %+v with payload %s", event, event.Payload)
+	}
+
+	// Turning it back on needs presence too, a used proof is refused, and a
+	// dev-presence proof is audited as one.
+	_, err = svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{BrowserRoles: &allOn})
+	requireAPIError(t, err, apierr.KindForbidden, "LADO_PRESENCE_REQUIRED")
+	_, err = svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{BrowserRoles: &allOn, Presence: presence("nonce-1")})
+	requireAPIError(t, err, apierr.KindForbidden, "LADO_PRESENCE_REPLAYED")
+	if store.writes != 1 || store.stored("mer").BrowserRoles != partOff {
+		t.Fatalf("refused changes wrote: %d writes, %+v", store.writes, store.stored("mer").BrowserRoles)
+	}
+	got, err = svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{BrowserRoles: &allOn, Presence: func(action, subject string) (domain.LadoPresenceProof, error) {
+		proof, err := presence("nonce-2")(action, subject)
+		proof.Dev = true
+		return proof, err
+	}})
+	if err != nil || got.BrowserRoles != allOn || len(store.events) != 2 || store.events[1].Actor != "human:dev-presence" || auditPayload(t, store.events[1])["dev"] != true {
+		t.Fatalf("back on = %+v, %v with events %+v", got, err, store.events)
+	}
+
+	store.writeErr = errors.New("database is locked")
+	_, err = svc.UpdateSettings(ctx, "mer", ladoproject.UpdateInput{BrowserRoles: &partOff, Presence: presence("nonce-3")})
+	requireAPIError(t, err, apierr.KindInternal, "LADO_SETTINGS_UPDATE_FAILED")
 }

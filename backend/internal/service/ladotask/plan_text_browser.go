@@ -22,7 +22,8 @@ const BrowserSandboxSentence = "A sandboxed Codex session (accept-edits or auto 
 
 // BrowserSection is the browser section of skillPath for a worker whose role
 // may open the isolated browser (domain.LadoBrowserEnabledFor: single, part
-// and integration workers), or "".
+// and integration workers), or "". Whether the worker's project turned it off
+// is PromptSource.BrowserSection's to ask.
 func BrowserSection(skillPath string) string {
 	if strings.TrimSpace(skillPath) == "" {
 		return ""
@@ -39,13 +40,14 @@ func BrowserSection(skillPath string) string {
 
 // BrowserSection is the browser section of sessionID's standing
 // instructions: BrowserSection(p.BrowserSkill) for a worker whose role may
-// open the browser, "" for any other session or without BrowserSkill.
+// open the browser and whose project keeps it on for that role (issue #193),
+// "" for any other session or without BrowserSkill. A session or settings
+// LADO cannot read leave the section out.
 func (p PromptSource) BrowserSection(ctx context.Context, kind domain.SessionKind, sessionID domain.SessionID) string {
 	if p.BrowserSkill == "" || kind != domain.KindWorker || p.Sessions == nil {
 		return ""
 	}
-	rec, found, err := p.Sessions.GetSession(ctx, sessionID)
-	if err != nil {
+	leftOut := func(err error) string {
 		log := p.Log
 		if log == nil {
 			log = slog.Default()
@@ -53,7 +55,22 @@ func (p PromptSource) BrowserSection(ctx context.Context, kind domain.SessionKin
 		log.Warn("LADO left the browser section out of a session's instructions", "session", sessionID, "err", err)
 		return ""
 	}
+	rec, found, err := p.Sessions.GetSession(ctx, sessionID)
+	if err != nil {
+		return leftOut(err)
+	}
 	if !found || !domain.LadoBrowserEnabledFor(rec.ClientRequestID) {
+		return ""
+	}
+	var roles domain.LadoBrowserRoles
+	if p.Settings != nil {
+		settings, err := p.Settings.LadoProjectSettings(ctx, rec.ProjectID)
+		if err != nil {
+			return leftOut(err)
+		}
+		roles = settings.BrowserRoles
+	}
+	if !domain.LadoBrowserEnabledWith(rec.ClientRequestID, roles) {
 		return ""
 	}
 	return BrowserSection(p.BrowserSkill)

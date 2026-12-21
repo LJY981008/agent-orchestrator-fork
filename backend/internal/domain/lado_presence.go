@@ -54,6 +54,8 @@ type LadoPresenceProof struct {
 // LadoPresenceCompletionSettings changes the completion settings (mode,
 // parts, maximum checks), its subject LadoCompletionSettingsSubject of the
 // new settings (#122).
+// LadoPresenceBrowserRoles changes which execution workers of a project may
+// open the isolated browser, on or off, its subject the project id (#193).
 const (
 	LadoPresencePlanApprove          = "plan.approve"
 	LadoPresenceModeOff              = "project.lado_mode_off"
@@ -73,6 +75,7 @@ const (
 	LadoPresenceSetupRepoSplitRevert = "setup.repo_split_revert"
 	LadoPresenceCompletionAccept     = "completion.accept"
 	LadoPresenceCompletionSettings   = "completion.settings"
+	LadoPresenceBrowserRoles         = "project.browser_roles"
 )
 
 // ErrLadoPresenceReplayed means the proof's nonce was already used.
