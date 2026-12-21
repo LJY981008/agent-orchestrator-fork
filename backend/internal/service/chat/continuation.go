@@ -244,6 +244,10 @@ func withUnansweredRequest(ctx context.Context, store Store, reader SnapshotRead
 		}
 		if message.Role == domain.MessageRoleUser && request == "" {
 			request = message.Text
+			// LADO fork: /clear leaves the stopped request behind (#214).
+			if ladoClearedAfter(rows.Activities, message.Sequence) {
+				return msg
+			}
 		}
 	}
 	if strings.TrimSpace(request) == "" {

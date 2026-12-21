@@ -482,12 +482,7 @@ func TestAutoClearSecondMessageDuringClearIsCarried(t *testing.T) {
 	close(release)
 
 	fresh := awaitFreshConversation(t, h.drv)
-	sent := awaitSentCount(t, fresh, 2)
-	if sent[0].Text != "first" || sent[1].Text != "second" {
-		t.Fatalf("fresh provider order = %v", fresh.sentTexts())
-	}
-	requireMemoResource(t, sent[0], "carried memo")
-	requireNoMemoResource(t, sent[1])
+	requireHeldBatch(t, awaitSentCount(t, fresh, 1), "carried memo", "first", "second")
 	if got := h.conv.sentTexts(); len(got) != 2 {
 		t.Fatalf("source got held messages: %v", got)
 	}

@@ -37,6 +37,9 @@ func withLadoPlanWorkerTools(cfg acpdriver.LaunchConfig, meta map[string]any) ma
 		allowed, disallowed = ladoPlanWorkerToolLists(cfg)
 		options["allowedTools"] = allowed
 	} else {
+		// Issue #214: LADO refuses AO's subagents, so its sessions do not get
+		// the agent tool that starts them pre-approved.
+		withoutAllowedTool(options, ladoSubagentStartTool)
 		// Issue #164: a worker automation keeps AO's allowed tools and gets
 		// its refused tools on top of any the meta already names. A LADO
 		// worker does the same with its trimmed tools.
@@ -51,6 +54,24 @@ func withLadoPlanWorkerTools(cfg acpdriver.LaunchConfig, meta map[string]any) ma
 	}
 	options["disallowedTools"] = disallowed
 	return meta
+}
+
+// ladoSubagentStartTool is the tool upstream allows every working session.
+const ladoSubagentStartTool = "mcp__ao__subagent_start"
+
+// withoutAllowedTool takes tool out of options' allowed tools, and the list
+// with it once it is empty.
+func withoutAllowedTool(options map[string]any, tool string) {
+	allowed, _ := options["allowedTools"].([]string)
+	if !slices.Contains(allowed, tool) {
+		return
+	}
+	kept := slices.DeleteFunc(slices.Clone(allowed), func(name string) bool { return name == tool })
+	if len(kept) == 0 {
+		delete(options, "allowedTools")
+		return
+	}
+	options["allowedTools"] = kept
 }
 
 // withTools adds each of tools that list lacks, in order.
