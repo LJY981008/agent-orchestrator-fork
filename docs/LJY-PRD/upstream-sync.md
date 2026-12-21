@@ -185,7 +185,7 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 
 | | 파일 수 |
 |---|---|
-| 포크가 고친 upstream 파일 | 267행. 지금 upstream 과 다른 파일은 255개(이번에 upstream 도 바꾼 파일 210개, 그대로인 파일 45개)다. 나머지 12행은 이제 upstream 과 같거나(7) 이미 지운(5) 파일로, 이유를 남기려고 둔다 |
+| 포크가 고친 upstream 파일 | 268행. 지금 upstream 과 다른 파일은 256개(이번에 upstream 도 바꾼 파일 210개, 그대로인 파일 46개)다. 나머지 12행은 이제 upstream 과 같거나(7) 이미 지운(5) 파일로, 이유를 남기려고 둔다 |
 | 포크가 더한 lado 접두어 없는 파일 | 121행, 파일 199개(`docs/work-history` 등은 한 행으로 묶음) |
 
 ### PR 마다 CI 가 검사한다 (#184)
@@ -214,7 +214,7 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 - **마이그레이션 0216**: `storage/sqlite/migrations/0216_conversation_turn_lookup_indexes.sql` 과 그 테스트는 storage 파트(6단계)가 지운다(upstream 의 216 금지 번호).
 - **CI**: `.github/scripts/sqlite-race-shard.sh`·`.github/sqlite-race-weights.tsv`(#100)는 upstream storage-race 로 대체하며 지운다(merge 파트, 5단계).
 
-### 포크가 고친 upstream 파일 (267)
+### 포크가 고친 upstream 파일 (268)
 
 `httpd/router.go`·`service/chat/queue.go` 두 행은 #130 뒤 #143(PR #180)이 처음 고친 파일이라 #119(PR #181)에서 더했다. `frontend/src/preload.test.ts` 행은 #130 뒤 #124(PR #200)가 처음 고친 파일이라 PR #200 에서 더했다. `cli/report.go`·`httpd/controllers/reports.go`·`service/report/service.go`·`storage/sqlite/store/report_store.go`·`skillassets/using-ao/commands/report.md` 다섯 행은 #130 뒤 #191(PR #205)이 처음 고친 파일이라 PR #205 에서 더했다. `i18n/ru.json`·`tr.json` 두 행은 공통 조상에 없고 upstream(117d16aa17)이 더한 파일인데, #130(PR #131)이 포크 LADO 키를 더해 그 뒤 PR 마다 고쳐 왔다. 위 목록 명령(`--diff-filter=M $B`)에는 잡히지 않아 #184 에서 더했다. `service/session/kept_artifacts_test.go` 행도 공통 조상에 없고 upstream 이 더한 테스트를 #131 이 그대로 받은 파일인데, #106(PR #197)이 날짜 시한폭탄을 고치려고 처음 고쳤고 같은 까닭으로 목록 명령에 잡히지 않아 #201 에서 더했다. `frontend/src/renderer/components/chat/ChatTimelineItems.test.tsx` 행은 #130 뒤 #192(PR #207)가 처음 고친 파일이라 PR #207 에서 더했다. `.gitignore` 행은 #130 뒤 #194(PR #213)가 처음 고친 파일이라 PR #213 에서 더했다. 이 행들의 upstream 쪽 열은 #130 기준으로 재지 않았다. `chatdriver/acp/client.go`·`conversation.go`·`driver.go`·`chatdriver/registry/registry.go`·`registry_test.go` 다섯 행은 #130 뒤 #196(PR #215)이 처음 고친 파일이라 PR #215 에서 더했다. `.github/workflows/ci.yml`·`CONTRIBUTING.md`·`botrepos/workspace_test.go`·`cli/bot_test.go`·`cli/dto_drift_e2e_test.go`·`cli/serve.go`·`scripts/ci-lanes.test.mjs` 일곱 행은 #130 뒤 #222(PR #223)가 처음 고친 파일이라 PR #223 에서 더했다. #214 는 두 표를 고정 커밋과의 diff 로 다시 계산해, #130 뒤 처음 고친 파일과 upstream 이 공통 조상 뒤 더한 파일까지 빠진 행을 모두 더했다. upstream 쪽 열도 이번 범위(`117d16aa17..95c23fa329`)의 값으로 바꿨다.
 
@@ -321,6 +321,7 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 | `backend/internal/service/chat/history.go` | #55, #68, #143, #226 | 포크 버그 수정·TDD §1.2 훅 | 수정(+24/-4) | session | R4: upstream 쪽 + 포크 훅 재적용; 세 곳에서 `replacement.memo = source.memo`; 포크 #68 `ActivatedChatBranch` 유지(upstream AgentSessionID 수정과 같은 뜻); #143 `EditMessage` 첫 줄 `s.authorizeLadoMessage(ctx, id, msg)`(80행); #214: 충돌, upstream 쪽 + 포크 훅 |
 | `backend/internal/service/chat/provider_switch.go` | #131, #226 | 포크 기능(§1.2 밖) | 수정(+335/-15) | 통합 | #214: 충돌, upstream 쪽 + 포크 훅 |
 | `backend/internal/service/chat/queue.go` | #143 | TDD §1.2 훅 | 그대로 | 통합 | 다음 동기화: `EditQueuedTurn` 첫 줄 `s.authorizeLadoMessage(ctx, id, ports.ChatUserMessage{Origin: domain.MessageOriginHuman})` 이 남았는지 80행으로 본다; #214: upstream 변경 없음 |
+| `backend/internal/service/chat/render_test.go` | #226 | 포크 버그 수정 (테스트) | 그대로 | 통합 | #214: 병합 뒤 보정. `TestPublishRenderStopsWaitingForAMeasureAtTheTimeout` 의 기준 시각을 publish 앞이 아니라 측정이 시작된 순간으로 옮겼다(느린 race 러너에서 publish 만 3초 걸려 실패함). upstream 이 고치면 upstream 쪽을 받는다 |
 | `backend/internal/service/chat/service.go` | #5, #13, #37, #55, #58, #171, #143, #206, #226 | TDD §1.2 훅 | 수정(+359/-92) | session | R4: upstream 쪽 + 포크 훅 재적용; workGate·메모 필드 + upstream 필드; `startLocked` 의 `ladoStartsReadOnly`(#171: 시작 env 의 읽기 전용 표시도 보는 닫힌 판정, 79행); #58 relay 이름은 upstream `SenderName` 으로(`firstNonEmpty`); #143 `Resolve`·`ResolveInput` 첫 줄 `s.authorizeLadoAnswer(ctx, id)`(80행); #214: 충돌, upstream 쪽 + 포크 훅 |
 | `backend/internal/service/chat/steer.go` | #5, #55 | TDD §1.2 훅 | 수정(+31/-6) | session | 자동 병합 + 컴파일 수정(4단계); `sendLocked(..., nil, nil)`; #214: 자동 병합 |
 | `backend/internal/service/importer/importer.go` | #81 | 포크 기능(§1.2 밖) | 수정(+30/-2) | adapters | 자동 병합(포크 줄 + upstream 쪽); #214: 자동 병합 |
