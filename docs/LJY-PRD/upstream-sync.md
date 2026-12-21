@@ -61,8 +61,8 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 
 | | 파일 수 |
 |---|---|
-| 포크가 고친 upstream 파일 | 200 (upstream 수정 173, 삭제 5, 그대로 10, #130 뒤 #143 이 처음 고친 2, #130 뒤 #124 가 처음 고친 1, upstream 이 더하고 #131 이 LADO 키를 더한 2, upstream 이 더하고 #197 이 처음 고친 1, #130 뒤 #191 이 처음 고친 5, #130 뒤 #192 가 처음 고친 1) |
-| 포크가 더한 lado 접두어 없는 파일 | 191 (그중 `docs/work-history` 82개는 한 행으로 묶음, upstream 에 같은 경로 없음) |
+| 포크가 고친 upstream 파일 | 201 (upstream 수정 173, 삭제 5, 그대로 10, #130 뒤 #143 이 처음 고친 2, #130 뒤 #124 가 처음 고친 1, upstream 이 더하고 #131 이 LADO 키를 더한 2, upstream 이 더하고 #197 이 처음 고친 1, #130 뒤 #191 이 처음 고친 5, #130 뒤 #192 가 처음 고친 1, #130 뒤 #194 가 처음 고친 1) |
+| 포크가 더한 lado 접두어 없는 파일 | 193 (그중 `docs/work-history` 82개는 한 행으로 묶음, upstream 에 같은 경로 없음) |
 
 ### PR 마다 CI 가 검사한다 (#184)
 
@@ -90,9 +90,9 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 - **마이그레이션 0216**: `storage/sqlite/migrations/0216_conversation_turn_lookup_indexes.sql` 과 그 테스트는 storage 파트(6단계)가 지운다(upstream 의 216 금지 번호).
 - **CI**: `.github/scripts/sqlite-race-shard.sh`·`.github/sqlite-race-weights.tsv`(#100)는 upstream storage-race 로 대체하며 지운다(merge 파트, 5단계).
 
-### 포크가 고친 upstream 파일 (200)
+### 포크가 고친 upstream 파일 (201)
 
-`httpd/router.go`·`service/chat/queue.go` 두 행은 #130 뒤 #143(PR #180)이 처음 고친 파일이라 #119(PR #181)에서 더했다. `frontend/src/preload.test.ts` 행은 #130 뒤 #124(PR #200)가 처음 고친 파일이라 PR #200 에서 더했다. `cli/report.go`·`httpd/controllers/reports.go`·`service/report/service.go`·`storage/sqlite/store/report_store.go`·`skillassets/using-ao/commands/report.md` 다섯 행은 #130 뒤 #191(PR #205)이 처음 고친 파일이라 PR #205 에서 더했다. `i18n/ru.json`·`tr.json` 두 행은 공통 조상에 없고 upstream(117d16aa17)이 더한 파일인데, #130(PR #131)이 포크 LADO 키를 더해 그 뒤 PR 마다 고쳐 왔다. 위 목록 명령(`--diff-filter=M $B`)에는 잡히지 않아 #184 에서 더했다. `service/session/kept_artifacts_test.go` 행도 공통 조상에 없고 upstream 이 더한 테스트를 #131 이 그대로 받은 파일인데, #106(PR #197)이 날짜 시한폭탄을 고치려고 처음 고쳤고 같은 까닭으로 목록 명령에 잡히지 않아 #201 에서 더했다. `frontend/src/renderer/components/chat/ChatTimelineItems.test.tsx` 행은 #130 뒤 #192(PR #207)가 처음 고친 파일이라 PR #207 에서 더했다. 이 여섯 행의 upstream 쪽 열은 #130 기준으로 재지 않았다.
+`httpd/router.go`·`service/chat/queue.go` 두 행은 #130 뒤 #143(PR #180)이 처음 고친 파일이라 #119(PR #181)에서 더했다. `frontend/src/preload.test.ts` 행은 #130 뒤 #124(PR #200)가 처음 고친 파일이라 PR #200 에서 더했다. `cli/report.go`·`httpd/controllers/reports.go`·`service/report/service.go`·`storage/sqlite/store/report_store.go`·`skillassets/using-ao/commands/report.md` 다섯 행은 #130 뒤 #191(PR #205)이 처음 고친 파일이라 PR #205 에서 더했다. `i18n/ru.json`·`tr.json` 두 행은 공통 조상에 없고 upstream(117d16aa17)이 더한 파일인데, #130(PR #131)이 포크 LADO 키를 더해 그 뒤 PR 마다 고쳐 왔다. 위 목록 명령(`--diff-filter=M $B`)에는 잡히지 않아 #184 에서 더했다. `service/session/kept_artifacts_test.go` 행도 공통 조상에 없고 upstream 이 더한 테스트를 #131 이 그대로 받은 파일인데, #106(PR #197)이 날짜 시한폭탄을 고치려고 처음 고쳤고 같은 까닭으로 목록 명령에 잡히지 않아 #201 에서 더했다. `frontend/src/renderer/components/chat/ChatTimelineItems.test.tsx` 행은 #130 뒤 #192(PR #207)가 처음 고친 파일이라 PR #207 에서 더했다. `.gitignore` 행은 #130 뒤 #194(PR #213)가 처음 고친 파일이라 PR #213 에서 더했다. 이 행들의 upstream 쪽 열은 #130 기준으로 재지 않았다.
 
 | 파일 | 포크 커밋(PR) | 종류 | upstream 쪽 | 맡을 파트 | 처리(3단계) |
 |---|---|---|---|---|---|
@@ -100,6 +100,7 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `.github/workflows/cli-e2e.yml` | #115 | CI | 수정(+19/-11) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); #114 macOS exclude 를 upstream 의 `inputs.native` 행렬 아래에 다시 넣음 |
 | `.github/workflows/frontend.yml` | #115 | CI | 수정(+317/-50) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); #114 저장소 조건을 upstream 의 mac-update-helper·mac-dmg-layout 두 작업의 `if` 에 더함 |
 | `.github/workflows/go.yml` | #31, #100 | CI | 수정(+130/-160) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); Windows ladoverify 단계를 windows-workspace 에 다시 넣음; #99/#100 sqlite-race 6샤드는 upstream storage-race 로 대체 |
+| `.gitignore` | #213 | 설정(포크 줄) | 해당 없음(#130 뒤 #213(#194) 이 처음 고침) | 통합 | 다음 동기화도 포크 허용 줄 유지: `# Locally-added agent skills` 목록의 `!.agents/skills/verify/`·`!.agents/skills/verify/**` 두 줄이 빠지면 새로 받은 verify 스킬 파일이 추적되지 않는다 |
 | `AGENTS.md` | #3, #128, #204 | 문서(포크 줄) | 수정(+33/-13) | merge(R7) | R7: upstream 쪽 + 포크 줄; 포크의 로그인 시 시작 쓰기 예외 줄 유지. #128(동기화 뒤): 'API contract changes' 의 함께 커밋 줄 아래 'LADO fork:' 한 줄(파트 워커는 생성 파일을 커밋하지 않고 통합 워커가 다시 만든다) — 다음 동기화도 포크 줄로 유지 |
 | `CLAUDE.md` | #3, #204 | 문서(포크 줄) | 수정(+13/-2) | merge(R7) | R7: upstream 쪽 + 포크 줄; 포크의 로그인 시 시작 쓰기 예외 줄 유지 |
 | `DESIGN.md` | #6, #8, #11, #13, #14, #31, #37, #38, #45, #72, #88, #183 | 문서 | 수정(+81/-20) | merge(R7) | R7: upstream 쪽 + 포크 줄; 결정 기록 행은 양쪽 모두(포크 행 뒤 upstream 행) |
@@ -297,10 +298,12 @@ git -c diff.renameLimit=20000 diff --name-status -M $B $U
 | `packages/product-ui/src/SessionsBoardView.tsx` | #6, #8, #72 | TDD §1.2 훅 | 수정(+322/-239) | feboard | 자동 병합(포크 줄 + upstream 쪽) |
 | `translations/README.ko.md` | #9 | 문서 | 수정(+111/-119) | merge(R7 문서) | 자동 병합(포크 줄 + upstream 쪽) |
 
-### 포크가 더한 lado 접두어 없는 파일 (191)
+### 포크가 더한 lado 접두어 없는 파일 (193)
 
 | 파일 | 포크 커밋(PR) | 종류 | upstream 쪽 | 맡을 파트 | 처리(3단계) |
 |---|---|---|---|---|---|
+| `.agents/skills/verify/SKILL.md` | #213 | 문서(스킬) | 없음(포크만) | 통합 | 포크 파일 그대로 |
+| `.claude/skills/verify/SKILL.md` | #213 | 문서(스킬) | 없음(포크만) | 통합 | 포크 파일 그대로 |
 | `.github/scripts/sqlite-race-shard.sh` | #100 | CI | 없음(포크만) | merge | 삭제(5단계): upstream storage-race 로 대체 |
 | `.github/sqlite-race-weights.tsv` | #100 | CI | 없음(포크만) | merge | 삭제(5단계): upstream storage-race 로 대체 |
 | `backend/internal/adapters/agent/binaryutil/cached.go` | #47 | 포크 기능(§1.2 밖) | 없음(포크만) | adapters | 포크 파일 그대로 |
