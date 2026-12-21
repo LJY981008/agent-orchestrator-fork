@@ -524,13 +524,17 @@ const (
 	// Level the escalation's number in the session and Value the reason
 	// (LadoCompletionEscalation.AlertValue).
 	LadoAlertCompletionEscalated LadoAlertKind = "completion_escalated"
+	// LadoAlertCloseFailed: LADO keeps failing to close a worker that
+	// reported done, which holds its worker slot (#216). Value is the failed
+	// closes so far.
+	LadoAlertCloseFailed LadoAlertKind = "close_failed"
 )
 
 // LadoAlertKinds lists the alert kinds.
 var LadoAlertKinds = []LadoAlertKind{
 	LadoAlertTaskCost, LadoAlertSessionCost, LadoAlertSessionCompactions, LadoAlertLimited,
 	LadoAlertLimitResumed, LadoAlertStallNudged, LadoAlertStalled, LadoAlertAgentUnavailable,
-	LadoAlertConflictUnresolved, LadoAlertCompletionEscalated,
+	LadoAlertConflictUnresolved, LadoAlertCompletionEscalated, LadoAlertCloseFailed,
 }
 
 // Valid reports whether k is a known kind.
@@ -589,6 +593,7 @@ const (
 	ladoAlertUnknown            = "#%d 세션 %s 알림 %s"
 
 	ladoAlertCompletionEscalated = "#%d 실행 %s 의 완료 판정이 멈춤(%s) — 받아들이거나 직접 확인하세요"
+	ladoAlertCloseFailed         = "#%d 완료를 보고한 세션 %s 를 %d번 시도해도 닫지 못함 — 직접 닫으세요"
 )
 
 // ladoAlertLinesEn are the alert lines in English, by their Korean line.
@@ -607,6 +612,7 @@ var ladoAlertLinesEn = map[string]string{
 	ladoAlertUnknown:            "#%d session %s alert %s",
 
 	ladoAlertCompletionEscalated: "#%d the completion check of run %s stopped (%s) — accept it or check it yourself",
+	ladoAlertCloseFailed:         "#%d session %s reported done but could not be closed in %d attempts — close it yourself",
 }
 
 // Line is the alert's one line for the orchestrator and the desktop:
@@ -651,6 +657,8 @@ func (a LadoAlert) LineIn(lang LadoResponseLanguage, issue int) string {
 	case LadoAlertCompletionEscalated:
 		return line(ladoAlertCompletionEscalated, issue, session,
 			LadoCompletionEscalationFromAlertValue(a.Value).text(lang))
+	case LadoAlertCloseFailed:
+		return line(ladoAlertCloseFailed, issue, session, a.Value)
 	}
 	return line(ladoAlertUnknown, issue, session, a.Kind)
 }

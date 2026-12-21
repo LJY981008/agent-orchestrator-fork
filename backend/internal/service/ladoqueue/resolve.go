@@ -151,11 +151,21 @@ func (s *Service) resolveOne(ctx context.Context, c domain.LadoResolveCandidate,
 }
 
 // stopLeftoverResolver stops the live resolve worker of a PR whose resolve
-// holds no state; one that could not be stopped is tried again on the next
+// holds no state; one that could not be stopped is tried again on a later
 // pass.
 func (s *Service) stopLeftoverResolver(ctx context.Context, c domain.LadoResolveCandidate) error {
 	r := c.Resolve
-	if _, err := s.deps.Sessions.RequestKill(ctx, r.SessionID); err != nil {
+	_, finished, err := s.deps.Store.LadoFinishedWorker(ctx, r.SessionID)
+	if err != nil {
+		return err
+	}
+	if finished {
+		// A worker that reported done has one pace and one record of its
+		// failed closes, whichever part of the pass closes it (finished.go).
+		if !s.finishedDue(r.SessionID, s.deps.Clock()) || !s.closeFinished(ctx, r.TaskID, r.SessionID) {
+			return nil
+		}
+	} else if _, err := s.deps.Sessions.RequestKill(ctx, r.SessionID); err != nil {
 		s.deps.Log.Warn("LADO could not stop a resolve worker left from a cleared resolve", "task", r.TaskID, "session", r.SessionID,
 			"problem", problem(err, "the session could not be stopped"))
 		return nil

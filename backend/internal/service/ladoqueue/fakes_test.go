@@ -369,6 +369,27 @@ func (f *fakeStore) AddLadoAlert(_ context.Context, a domain.LadoAlert) (domain.
 	return domain.LadoAlertID(len(f.alerts)), true, nil
 }
 
+// LadoFinishedWorkers and LadoFinishedWorker know no worker that reported
+// done: the tests of closing them run on a real store (finished_test.go).
+func (f *fakeStore) LadoFinishedWorkers(context.Context) ([]domain.LadoFinishedWorker, error) {
+	return nil, nil
+}
+
+func (f *fakeStore) LadoFinishedWorker(context.Context, domain.SessionID) (domain.LadoFinishedWorker, bool, error) {
+	return domain.LadoFinishedWorker{}, false, nil
+}
+
+func (f *fakeStore) GetSession(_ context.Context, id domain.SessionID) (domain.SessionRecord, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, rec := range f.sessions {
+		if rec.ID == id {
+			return rec, true, nil
+		}
+	}
+	return domain.SessionRecord{}, false, nil
+}
+
 func (f *fakeStore) raised() []domain.LadoAlert {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -1067,7 +1088,8 @@ func (f *fakePolicy) CurrentSHA256(context.Context, domain.LadoTask) (string, er
 // fakeSessions records each spawn and answers with errs in turn, then with a
 // new session, the one start makes when set. onSpawn runs inside the spawn,
 // as AO starts the worker. A kill fails with killErrs' error for its
-// session; one that succeeds tells ended.
+// session, at killStages' stage; one that succeeds tells ended. onKill runs
+// inside every kill, before its outcome.
 type fakeSessions struct {
 	mu       sync.Mutex
 	configs  []ports.SpawnConfig
@@ -1076,7 +1098,10 @@ type fakeSessions struct {
 	start    func(cfg ports.SpawnConfig) (domain.SessionID, error)
 	kills    []domain.SessionID
 	killErrs map[domain.SessionID]error
-	ended    func(domain.SessionID)
+	// killStages are the stages killErrs' errors come from.
+	killStages map[domain.SessionID]sessionmanager.KillStage
+	onKill     func(domain.SessionID)
+	ended      func(domain.SessionID)
 }
 
 func (f *fakeSessions) Spawn(_ context.Context, cfg ports.SpawnConfig) (domain.Session, int, int, error) {
@@ -1107,12 +1132,14 @@ func (f *fakeSessions) Spawn(_ context.Context, cfg ports.SpawnConfig) (domain.S
 func (f *fakeSessions) RequestKill(_ context.Context, id domain.SessionID) (sessionmanager.KillResult, error) {
 	f.mu.Lock()
 	f.kills = append(f.kills, id)
-	if err := f.killErrs[id]; err != nil {
-		f.mu.Unlock()
-		return sessionmanager.KillResult{}, err
-	}
-	ended := f.ended
+	err, stage, hook, ended := f.killErrs[id], f.killStages[id], f.onKill, f.ended
 	f.mu.Unlock()
+	if hook != nil {
+		hook(id)
+	}
+	if err != nil {
+		return sessionmanager.KillResult{FailedStage: stage}, err
+	}
 	if ended != nil {
 		ended(id)
 	}
@@ -1126,6 +1153,17 @@ func (f *fakeSessions) setKillErr(id domain.SessionID, err error) {
 		f.killErrs = map[domain.SessionID]error{}
 	}
 	f.killErrs[id] = err
+}
+
+// failKills makes every kill of id fail with err at stage.
+func (f *fakeSessions) failKills(id domain.SessionID, stage sessionmanager.KillStage, err error) {
+	f.setKillErr(id, err)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.killStages == nil {
+		f.killStages = map[domain.SessionID]sessionmanager.KillStage{}
+	}
+	f.killStages[id] = stage
 }
 
 func (f *fakeSessions) spawned() []ports.SpawnConfig {
