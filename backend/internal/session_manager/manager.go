@@ -3688,7 +3688,7 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, cleanup killCle
 		return KillResult{}, nil // already gone: benign race
 	}
 	if err := m.EndSubagents(ctx, id); err != nil {
-		return KillResult{}, errors.Errorf("kill %s: end subagents: %w", id, err)
+		return killFailed(KillStageEndSubagents, errors.Errorf("kill %s: end subagents: %w", id, err))
 	}
 	if m.isBotSession(rec) {
 		return m.killBot(ctx, rec)
@@ -3766,7 +3766,7 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, cleanup killCle
 			}
 			repoCleanup, err := m.reposWithCleanup(ctx, project)
 			if err != nil {
-				return KillResult{}, err
+				return killFailed(KillStageLoadProject, err)
 			}
 			if project.Kind.WithDefault() != domain.ProjectKindScratch && (len(project.Config.PreRemove) > 0 || len(repoCleanup) > 0) {
 				if err := m.recordWorkspaceCleanup(ctx, rec, domain.DispositionPending, "", false); err != nil {
@@ -6706,6 +6706,10 @@ func (m *Manager) SendWithOptions(ctx context.Context, id domain.SessionID, mess
 // caller can later read whether that exact message reached the agent, was
 // queued for a sleeping session, or failed. Terminal sessions deliver as Send.
 func (m *Manager) SendWithClientMessageID(ctx context.Context, id domain.SessionID, message, clientMessageID string) error {
+	// LADO fork: AO's own nudges pass the worker gate too, as SendWithOptions does (#214).
+	if err := m.authorizeLadoSend(ctx, id, message, ports.MessageDeliveryOptions{}); err != nil {
+		return errors.Errorf("send %s: %w", id, err)
+	}
 	return m.send(ctx, id, message, clientMessageID, ports.MessageDeliveryOptions{InteractionAt: m.clock()})
 }
 
