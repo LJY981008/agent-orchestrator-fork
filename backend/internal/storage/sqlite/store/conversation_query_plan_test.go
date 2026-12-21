@@ -75,9 +75,16 @@ var turnQueryPlans = map[string]turnQueryPlan{
 	"SettleRunningConversationActivitiesForTurn": {searches: map[string]string{
 		"conversation_activities": activitiesTurnIndex,
 	}},
-	"SettleStrandedConversationActivities": {searches: map[string]string{
-		"conversation_activities": activitiesTurnIndex,
+	// Compactions without a turn are settled too, so it reads the conversation's
+	// rows once, by the conversation index.
+	"SettleStrandedConversationActivities": noScan,
+	"ListSubagentOutcomes": {searches: map[string]string{
+		"asked": messagesTurnIndex,
+		"said":  messagesTurnIndex,
 	}},
+	"RetireRolledBackMessageProviderItems":  noScan,
+	"RetireRolledBackActivityProviderItems": noScan,
+	"HasDispatchedConversationTurn":         lineageSearch,
 	"SelectConversationSteerRetryInputs": {searches: map[string]string{
 		"conversation_activities": activitiesTurnIndex,
 	}},

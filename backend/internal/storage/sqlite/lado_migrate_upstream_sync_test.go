@@ -11,11 +11,15 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"io/fs"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
+
+	"github.com/pressly/goose/v3"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	sqlitestore "github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/store"
@@ -263,5 +267,228 @@ func TestTimestampRepairLeavesLadoTablesAlone(t *testing.T) {
 	}
 	if got := ladoTimestampTriggers(t, db); len(got) != 0 {
 		t.Fatalf("timestamp repair triggers on LADO tables: %v", got)
+	}
+}
+
+// The upstream sync to 95c23fa (issue #214). A fork database stands at the
+// fork's main before it (c517a60b4a): upstream's migrations through
+// 20261208081618535 and the LADO track through 0042.
+
+// syncedMigrations95c23fa lists the upstream migrations that sync brought in.
+// Two are numbered below the fork database's newest version, so goose applies
+// them only because the open allows missing versions.
+var syncedMigrations95c23fa = []string{
+	"20261107222615402_session_transfers.sql",
+	"20261202090404360_pr_detail_cdc.sql",
+	"20261208094931183_session_owner.sql",
+	"20261208095001276_report_target_session.sql",
+	"20261208165929682_queued_turn_provider_switch.sql",
+	"20261208193803682_usage_bindings_cdc_state_guard.sql",
+	"20261209221500000_app_settings_claude_in_chrome.sql",
+	"20261210073958715_default_worker_terminate_on_pr_merge.sql",
+	"20261210221132980_session_subagents.sql",
+	"20261213094616272_automation_owner.sql",
+	"20261213124755171_conversation_settings_cdc.sql",
+	"20261213153049918_report_delivered_turn.sql",
+	"20261213211941578_pr_comment_location_cdc.sql",
+	"20261213213340892_pr_check_url_cdc.sql",
+	"20261214200000000_project_repos_columns.sql",
+	"20261214200100000_orchestrator_identity_columns.sql",
+	"20261214200200000_orchestrator_wake_filter.sql",
+	"20261214200300000_orchestrator_watch_conditions.sql",
+	"20261214200400000_worker_silent_stops.sql",
+	"20261214200500000_orchestrator_routine_runs.sql",
+	"20261214200600000_orchestrator_routine_missed.sql",
+	"20261215065337461_reviewer_workspace_checkout.sql",
+	"20261215102110633_orchestrator_wake_outcomes.sql",
+	"20261216132855659_retire_browser_approval_notifications.sql",
+	"20261216135312664_session_engaged_at.sql",
+}
+
+const (
+	forkMainUpstreamVersion = 20261208081618535
+	forkMainLadoVersion     = 42
+)
+
+func migrationVersion(t *testing.T, name string) int64 {
+	t.Helper()
+	version, err := goose.NumericComponent(name)
+	if err != nil {
+		t.Fatalf("version of %s: %v", name, err)
+	}
+	return version
+}
+
+// upgradeToForkMain applies to db, which stands at an earlier upstream
+// migration, the upstream migrations the fork's main had before the sync.
+func upgradeToForkMain(t *testing.T, db *sql.DB) {
+	t.Helper()
+	entries, err := fs.ReadDir(migrationsFS, "migrations")
+	if err != nil {
+		t.Fatalf("read migrations: %v", err)
+	}
+	forkMain := fstest.MapFS{}
+	left := slices.Clone(syncedMigrations95c23fa)
+	for _, entry := range entries {
+		if i := slices.Index(left, entry.Name()); i >= 0 {
+			left = slices.Delete(left, i, i+1)
+			continue
+		}
+		if migrationVersion(t, entry.Name()) > forkMainUpstreamVersion {
+			continue // A later sync's migration.
+		}
+		data, err := fs.ReadFile(migrationsFS, "migrations/"+entry.Name())
+		if err != nil {
+			t.Fatalf("read %s: %v", entry.Name(), err)
+		}
+		forkMain[entry.Name()] = &fstest.MapFile{Data: data}
+	}
+	if len(left) != 0 {
+		t.Fatalf("migrations of the sync are not embedded: %v", left)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, forkMain, goose.WithLogger(goose.NopLogger()))
+	if err != nil {
+		t.Fatalf("create the fork main provider: %v", err)
+	}
+	if _, err := provider.Up(context.Background()); err != nil {
+		t.Fatalf("migrate to the fork's main: %v", err)
+	}
+	if got := appliedVersion(t, db, "goose_db_version"); got != forkMainUpstreamVersion {
+		t.Fatalf("fork main database at %d, want %d", got, int64(forkMainUpstreamVersion))
+	}
+}
+
+// wantSyncedDatabase fails unless db has every migration of the sync and of the
+// LADO track recorded exactly once.
+func wantSyncedDatabase(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for _, name := range syncedMigrations95c23fa {
+		if got := historyRows(t, db, migrationVersion(t, name)); got != 1 {
+			t.Errorf("%d history rows of %s, want 1", got, name)
+		}
+	}
+	upstream, err := expectedMigrationVersion()
+	if err != nil {
+		t.Fatalf("expected migration version: %v", err)
+	}
+	if got := appliedVersion(t, db, "goose_db_version"); got != upstream {
+		t.Errorf("goose_db_version = %d, want %d", got, upstream)
+	}
+	for version := range int64(forkMainLadoVersion) + 1 {
+		var rows int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM lado_goose_db_version WHERE version_id = ? AND is_applied = 1`, version).Scan(&rows); err != nil || rows != 1 {
+			t.Errorf("%d LADO history rows of %d (err %v), want 1", rows, version, err)
+		}
+	}
+	// One object of the first, a middle and the last of them, so a history row
+	// without its schema fails too.
+	for table, column := range map[string]string{
+		"sessions":     "engaged_at",
+		"app_settings": "archive_on_merge",
+	} {
+		if !slices.Contains(tableColumns(t, db, table), column) {
+			t.Errorf("%s.%s missing after the sync", table, column)
+		}
+	}
+	if !tableExists(t, db, "session_transfers") {
+		t.Error("session_transfers missing after the sync")
+	}
+}
+
+func TestSyncedBuildCreatesANewDatabase(t *testing.T) {
+	dir := t.TempDir()
+	openAndClose(t, dir)
+	db := openLadoInspection(t, dir)
+	wantSyncedDatabase(t, db)
+	if triggers := querySQLiteNames(t, db, `SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'lado_cdc_*'`); len(triggers) != len(ladoCDCTriggers) {
+		t.Fatalf("%d LADO change triggers, want %d", len(triggers), len(ladoCDCTriggers))
+	}
+}
+
+func TestSyncedBuildOpensForkMainDatabase(t *testing.T) {
+	dir := t.TempDir()
+	db := openMigratedDatabaseCopyAt(t, dir, 212, pragmas)
+	upgradeToForkMain(t, db)
+	if err := migrateLado(db); err != nil {
+		t.Fatalf("apply the LADO track: %v", err)
+	}
+	if got := appliedVersion(t, db, ladoVersionTable); got < forkMainLadoVersion {
+		t.Fatalf("LADO track at %d, want %d", got, forkMainLadoVersion)
+	}
+	mustExec(t, db, `INSERT INTO projects (id, path, registered_at) VALUES ('p', '/p', CURRENT_TIMESTAMP)`)
+	mustExec(t, db, `INSERT INTO sessions (id, project_id, num, kind, client_request_id, created_at, updated_at, activity_last_at)
+		VALUES ('session', 'p', 1, 'worker', 'lado:exec-entry-1', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`)
+	insertLadoExecutionFixture(t, db)
+	insertLadoVerifyRow(t, db, "lado_verifications")
+	// A notification of each kind the fork's sessions wrote, among them the
+	// kind the sync retires.
+	for i, kind := range []string{"needs_input", "ready_to_merge", "pr_merged", "pr_closed_unmerged",
+		"review_completed", "review_changes_requested", "browser_approval"} {
+		mustExec(t, db, `INSERT INTO notifications (id, session_id, project_id, pr_url, type, title, body, status, created_at)
+			VALUES (?, 'session', 'p', ?, ?, '제목', '본문', 'read', CURRENT_TIMESTAMP)`, kind, "https://example.com/"+strconv.Itoa(i), kind)
+	}
+	st := sqlitestore.NewStore(db, db)
+	for i := range forkAuditEvents {
+		if _, err := st.AppendLadoAuditEvent(context.Background(), domain.LadoAuditEvent{
+			At: time.Date(2026, 12, 21, 8, i, 0, 0, time.UTC), Actor: "human", Action: "plan.approve",
+			SubjectKind: "task", SubjectID: "task", Payload: []byte(`{"n":` + strconv.Itoa(i) + `}`),
+		}); err != nil {
+			t.Fatalf("append fork audit event: %v", err)
+		}
+	}
+	const keptNotifications = `SELECT id || quote(session_id) || quote(project_id) || quote(pr_url) || quote(type) || quote(title) ||
+		quote(body) || quote(status) || quote(resolved_at) || quote(dismissed_at) || quote(source_key)
+		FROM notifications WHERE type <> 'browser_approval' ORDER BY id`
+	notificationsBefore := querySQLiteNames(t, db, keptNotifications)
+	ladoBefore := ladoDump(t, db)
+	ladoVersionsBefore := querySQLiteNames(t, db, `SELECT version_id || ',' || is_applied FROM lado_goose_db_version ORDER BY id`)
+	if err := db.Close(); err != nil {
+		t.Fatalf("close fork database: %v", err)
+	}
+
+	for open := range 2 {
+		repaired := make(chan struct{})
+		st, err := openWithTimestampOptions(dir, timestampOpenOptions{fenceBudget: time.Minute, repairDone: repaired})
+		if err != nil {
+			t.Fatalf("open %d of the fork main database: %v", open+1, err)
+		}
+		select {
+		case <-repaired:
+		case <-time.After(time.Minute):
+			t.Fatal("background timestamp repair did not finish")
+		}
+		if broken, err := st.VerifyLadoAuditChain(context.Background()); err != nil || broken != 0 {
+			t.Fatalf("audit chain after open %d: broken at %d, err %v", open+1, broken, err)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatalf("close store: %v", err)
+		}
+	}
+
+	db = openLadoInspection(t, dir)
+	wantSyncedDatabase(t, db)
+	if got := querySQLiteNames(t, db, `SELECT version_id || ',' || is_applied FROM lado_goose_db_version ORDER BY id`); !slices.Equal(got, ladoVersionsBefore) {
+		t.Fatalf("lado_goose_db_version changed:\n  before %v\n  after  %v", ladoVersionsBefore, got)
+	}
+	if after := ladoDump(t, db); !slices.Equal(after, ladoBefore) {
+		t.Fatalf("LADO rows changed:\n  before %q\n  after  %q", ladoBefore, after)
+	}
+	if got := querySQLiteNames(t, db, `SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'lado_cdc_*'`); len(got) != len(ladoCDCTriggers) {
+		t.Fatalf("%d LADO change triggers after the upgrade, want %d", len(got), len(ladoCDCTriggers))
+	}
+
+	// The sync rebuilds the notification table: only the retired browser
+	// approvals go.
+	if after := querySQLiteNames(t, db, keptNotifications); len(after) != 6 || !slices.Equal(after, notificationsBefore) {
+		t.Fatalf("notifications changed:\n  before %q\n  after  %q", notificationsBefore, after)
+	}
+	if got := querySQLiteNames(t, db, `SELECT id FROM notifications WHERE type = 'browser_approval'`); len(got) != 0 {
+		t.Fatalf("browser approval notifications left: %v", got)
+	}
+	// It also turns on archiving for live workers, LADO's among them, so the
+	// stored value cannot be what keeps a LADO worker open: the lifecycle's
+	// check by client request id is.
+	if got := querySQLiteNames(t, db, `SELECT terminate_on_pr_merge FROM sessions WHERE id = 'session'`); !slices.Equal(got, []string{"1"}) {
+		t.Fatalf("terminate_on_pr_merge = %v, want the sync's migration to have set it", got)
 	}
 }

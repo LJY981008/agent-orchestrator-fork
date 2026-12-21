@@ -28,6 +28,7 @@ var (
 
 var rowUpdatesWithoutRevision = map[string]string{
 	"SetConversationMessageDeliveryContent":  "retargets excerpts while a session adopts its provisioning queue; rows that stay behind are in a conversation detached from the session in the same transaction",
+	"ClearLadoRetentionActivityOutput":       "LADO chat retention empties the stored output of old settled rows: a client that keeps its copy keeps the full text, and no change event may go out per cleaned row (#110)",
 	"MoveConversationMessages":               "moves rows to another conversation at new sequences, so a client holding them holds another conversation",
 	"MoveConversationActivities":             "moves rows to another conversation at new sequences, so a client holding them holds another conversation",
 	"MoveUndispatchedTurnMessagesToBranch":   "changes only branch_id, together with the conversation's active branch, which every tail merge compares",
