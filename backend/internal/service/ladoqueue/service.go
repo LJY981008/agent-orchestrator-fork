@@ -85,6 +85,7 @@ type Store interface {
 	EnsureLadoMigrations(ctx context.Context, taskID domain.LadoTaskID, requests []domain.LadoMigrationRequest, at time.Time) ([]domain.LadoMigrationReservation, error)
 	PartStore
 	ResolveStore
+	FinishedStore
 }
 
 // ResolveStore keeps the resolve workers of executions' PRs (resolve.go).
@@ -272,6 +273,12 @@ type Service struct {
 	// report done again (#122, completion.go). It starts again empty when
 	// the daemon does, which asks once more.
 	staleNudged map[domain.LadoCompletionCheckID]bool
+	// finished is, by session, the closes of workers that reported done
+	// which failed (finished.go). It starts again empty when the daemon
+	// does; which workers to close comes from the store.
+	finished map[domain.SessionID]finishedClose
+	// tick counts the passes, so that a pass closes no worker twice.
+	tick uint64
 }
 
 // New returns a Service.
@@ -301,7 +308,8 @@ func New(deps Deps) *Service {
 		deps.Lease = defaultLease
 	}
 	return &Service{deps: deps, issueMisses: map[domain.LadoQueueEntryID]int{}, resolveRecheck: map[domain.SessionID]time.Time{},
-		reviewReminders: map[domain.LadoPartReviewID]time.Time{}, wake: make(chan struct{}, 1)}
+		reviewReminders: map[domain.LadoPartReviewID]time.Time{}, wake: make(chan struct{}, 1),
+		finished: map[domain.SessionID]finishedClose{}}
 }
 
 // Start dispatches at once and then every Interval until ctx is done. The
@@ -331,7 +339,9 @@ func (s *Service) Start(ctx context.Context) <-chan struct{} {
 // dispatch that stopped midway, stops the runs past their deadline and the
 // runs their task no longer wants; then it moves the parts runs on, and,
 // while task and worker slots are free and memory and disk allow, it claims
-// entries one at a time, oldest first, and dispatches each.
+// entries one at a time, oldest first, and dispatches each. Last, so that a
+// slow stop delays none of that, it closes the workers that reported done and
+// were left running (finished.go).
 // No entry is claimed while a lease could not be settled, because the lease
 // may hide a worker, nor while the dispatch settings cannot be read; the
 // rest of the pass does not wait for them. What an entry waits for or why it
@@ -339,6 +349,7 @@ func (s *Service) Start(ctx context.Context) <-chan struct{} {
 // writes that failed, joined.
 func (s *Service) Tick(ctx context.Context, now time.Time) error {
 	now = now.UTC()
+	s.nextTick()
 	var problems []error
 	settings, err := s.deps.Store.LadoDispatchSettings(ctx)
 	known := &settings
@@ -372,6 +383,9 @@ func (s *Service) Tick(ctx context.Context, now time.Time) error {
 		if err := s.partsPass(ctx, now, settings); err != nil {
 			problems = append(problems, err)
 		}
+	}
+	if err := s.stopLeftFinished(ctx); err != nil {
+		problems = append(problems, err)
 	}
 	return errors.Join(problems...)
 }

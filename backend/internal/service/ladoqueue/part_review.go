@@ -280,6 +280,9 @@ func (s *Service) reviewDone(ctx context.Context, r *partRun, i int) error {
 // launch holds, memory or disk keep back waits, with the reason on the part.
 func (s *Service) startReview(ctx context.Context, r *partRun, i, round, attempt int, ranges []domain.LadoPartReviewRange, partDoneAt time.Time) error {
 	part := &r.parts[i]
+	// The worker may have to fix what the review finds, so a close of it that
+	// failed before no longer counts (finished.go).
+	s.forgetFinished(part.SessionID)
 	ranges = checkedRanges(ranges, r.checkedHeads[part.PartID])
 	in, err := s.input(ctx, r)
 	if err != nil {
@@ -570,9 +573,11 @@ func (s *Service) reviewChanges(ctx context.Context, r *partRun, i int, row doma
 }
 
 // runAgain moves a done part back to running while its worker fixes the
-// findings.
+// findings. LADO uses the worker again, so a close of it that failed before
+// no longer counts (finished.go).
 func (s *Service) runAgain(ctx context.Context, r *partRun, i int) error {
 	part := &r.parts[i]
+	s.forgetFinished(part.SessionID)
 	next := *part
 	next.State, next.WaitingReason, next.WaitingDetail = domain.LadoPartRunning, "", ""
 	return s.writePart(ctx, part, next)

@@ -326,16 +326,6 @@ func (s *Service) workerOutcome(ctx context.Context, r *partRun, session domain.
 	return false, "", !ok || exec.SessionTerminated, nil
 }
 
-// stopFinished stops a part or merge worker that reported done, so that it
-// frees its worker slot and adds nothing after its branch was read. A stop
-// that failed is logged: the branch is read now either way.
-func (s *Service) stopFinished(ctx context.Context, task domain.LadoTaskID, session domain.SessionID) {
-	if _, err := s.deps.Sessions.RequestKill(ctx, session); err != nil {
-		s.deps.Log.Warn("LADO could not stop a worker that reported done", "task", task, "session", session,
-			"problem", problem(err, "the session could not be stopped"))
-	}
-}
-
 // writePart writes next over part when the stored state is still part's.
 func (s *Service) writePart(ctx context.Context, part *domain.LadoTaskPart, next domain.LadoTaskPart) error {
 	next.UpdatedAt = s.deps.Clock().UTC()
