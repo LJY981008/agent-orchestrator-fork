@@ -55,10 +55,13 @@ func (execGit) TreePaths(ctx context.Context, dir, rev string, paths []string) (
 // verifySkills is what LADO read of the verify skill in the trees a worker
 // starts from. known says LADO could read every tree; paths are the verify
 // skills they hold, each the first of domain.LadoVerifySkillPaths a tree
-// holds, prefixed with its repository's folder in a workspace.
+// holds, prefixed with its repository's folder in a workspace. browserOff
+// says the worker's role has no browser (verifyBrowserOff); the zero value
+// keeps the browser sentence.
 type verifySkills struct {
-	known bool
-	paths []string
+	known      bool
+	paths      []string
+	browserOff bool
 }
 
 // singleVerifySkills reads the verify skill of a single worker's tree: the
@@ -103,6 +106,20 @@ func (s *Service) integrationVerifySkills(ctx context.Context, repos []domain.La
 		skills.paths = append(skills.paths, path)
 	}
 	return skills
+}
+
+// verifyBrowserOff says the project turned the isolated browser off for the
+// workers of role (#193), so their verify paragraph must not point at it.
+// Settings LADO cannot read count as off: the worker's own launch would find
+// no browser either.
+func (s *Service) verifyBrowserOff(ctx context.Context, projectID domain.ProjectID, role string) bool {
+	settings, err := s.deps.Store.LadoProjectSettings(ctx, projectID)
+	if err != nil {
+		s.deps.Log.Warn("LADO could not read a project's browser roles; it leaves the browser out of a worker's verify paragraph",
+			"project", projectID, "role", role, "err", err)
+		return true
+	}
+	return !settings.BrowserRoles.Allows(role)
 }
 
 // verifySkillAt returns the first verify skill path the commit sha of the
@@ -155,7 +172,9 @@ func verifySkillParagraph(skills verifySkills) string {
 		fmt.Fprintf(&b, "Without one, do not write a verify skill unless the plan asks for one. In the evidence file's `run:` section %s", statuses)
 		b.WriteString("Add the skill you ran, the steps you took, the result and the paths of the attachments when you ran it. ")
 	}
-	b.WriteString(verifyBrowserSentence)
+	if !skills.browserOff {
+		b.WriteString(verifyBrowserSentence)
+	}
 	b.WriteString("Write every attachment first and the evidence file last. ")
 	b.WriteString("LADO records the run section on the head and shows it to the developer for information; it does not hold the integration. " +
 		"End the note of `ao report --done` with `verify: <status> — <the result in one line>`.")
@@ -164,7 +183,8 @@ func verifySkillParagraph(skills verifySkills) string {
 
 // verifyBrowserSentence points the worker at its own isolated browser for
 // the pages it checks (#189) and keeps the screenshots it takes with the
-// rest of the verify run's attachments.
+// rest of the verify run's attachments. A role whose browser is off (#193)
+// does not get it.
 const verifyBrowserSentence = "To open and check pages, use `ao lado browser`, your session's own isolated browser: " +
 	"save each screenshot with `--filename` set to an absolute path under `" + verifyArtifactDir + "` in your session artifact directory, " +
 	"then register it with `ao artifact add <path>`. "

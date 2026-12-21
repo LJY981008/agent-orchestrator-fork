@@ -28,6 +28,16 @@ type LadoProjectSettingsResponse struct {
 	OverlapIgnoreIsDefault bool                          `json:"overlapIgnoreIsDefault" description:"overlapIgnore is LADO's default list."`
 	ReviewStart            string                        `json:"reviewStart" enum:"with_checks,after_checks" description:"When LADO starts its AO review round on a PR head: with_checks (the default) waits only for the commit message and path checks and runs the review alongside the required CI checks and the check commands; after_checks waits until every check passes."`
 	OrchestratorAutoClear  LadoOrchestratorAutoClearBody `json:"orchestratorAutoClear" description:"When the project's orchestrator chat writes the project memo and clears itself before a human message (#186)."`
+	BrowserRoles           LadoBrowserRolesBody          `json:"browserRoles" description:"Which of the project's execution workers may open the isolated browser (#193)."`
+}
+
+// LadoBrowserRolesBody is which execution workers of a project may open the
+// isolated browser, `ao lado browser` (#189, #193). A read-only role, such as
+// planning and review, never has it and has no field here.
+type LadoBrowserRolesBody struct {
+	Single      bool `json:"single" description:"Whether workers that run a whole task have the browser; on by default."`
+	Part        bool `json:"part" description:"Whether workers of one part of a task have the browser; on by default."`
+	Integration bool `json:"integration" description:"Whether workers that put a task's parts together have the browser; on by default."`
 }
 
 // LadoOrchestratorAutoClearBody is when a LADO-mode project's Claude
@@ -54,4 +64,5 @@ type UpdateLadoProjectSettingsRequest struct {
 	OverlapIgnoreDefaults bool                           `json:"overlapIgnoreDefaults,omitempty" description:"Go back to LADO's default list of globs whose overlap does not count."`
 	ReviewStart           *string                        `json:"reviewStart,omitempty" enum:"with_checks,after_checks" description:"When LADO starts its AO review round on a PR head: with_checks or after_checks. Another value refuses with LADO_REVIEW_START_INVALID. It changes without a presence proof."`
 	OrchestratorAutoClear *LadoOrchestratorAutoClearBody `json:"orchestratorAutoClear,omitempty" description:"When the project's orchestrator chat writes the project memo and clears itself before a human message; all three fields are required. Limits out of range refuse with LADO_ORCHESTRATOR_AUTO_CLEAR_INVALID. It changes without a presence proof."`
+	BrowserRoles          *LadoBrowserRolesBody          `json:"browserRoles,omitempty" description:"Which of the project's execution workers may open the isolated browser; all three fields are required, and a missing one refuses with LADO_BROWSER_ROLES_INVALID. A change either way needs a human-presence proof. It applies in full to runs dispatched after it."`
 }

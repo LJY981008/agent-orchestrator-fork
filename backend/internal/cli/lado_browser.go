@@ -41,8 +41,10 @@ const ladoBrowserSetupLock = ".setup.lock"
 const ladoBrowserSandboxed = "this session runs in a sandbox, so it cannot use the LADO browser: the browser writes outside the worktree and starts its own processes. " +
 	"Do not work around it. Write the verify run as `status: none` with this reason"
 
-// errLadoBrowserOff is the answer outside a role the browser is on for.
-var errLadoBrowserOff = errors.New("the browser is off for this session's role")
+// errLadoBrowserOff is the answer outside a role the browser is on for. It
+// names the project's settings (#193) too: a worker restarted after they
+// changed may still have a prompt that points at the browser.
+var errLadoBrowserOff = errors.New("the browser is off for this session's role or by this project's LADO settings")
 
 // ladoBrowserCall is one program the wrapper runs.
 type ladoBrowserCall struct {

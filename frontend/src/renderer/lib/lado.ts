@@ -317,6 +317,26 @@ export async function updateLadoCheckTimeout(projectId: string, minutes: number)
 	return putLadoProjectSettings(projectId, { checkTimeoutMinutes: minutes }, "Could not change the check time limit");
 }
 
+/** Which of the project's execution workers get the isolated worker browser (#193). */
+export type LadoBrowserRoles = LadoProjectSettings["browserRoles"];
+
+/**
+ * Changes which execution workers get the isolated worker browser. In the
+ * desktop app the main process names the change, asks the developer to
+ * confirm and signs it; null means the developer cancelled. In a browser the
+ * call goes to the daemon directly, which accepts it only in development.
+ */
+export async function updateLadoBrowserRoles(projectId: string, roles: LadoBrowserRoles): Promise<LadoProjectSettings | null> {
+	// The bridge answers null when there is no desktop main process to ask.
+	const result = (await aoBridge.lado?.presence?.changeBrowserRoles(projectId, roles)) ?? null;
+	if (result) {
+		if (result.status === "cancelled") return null;
+		if (result.status === "error") throw new LadoApiError(result.message, result.code, result.details);
+		return result.settings;
+	}
+	return putLadoProjectSettings(projectId, { browserRoles: roles }, "Could not change the worker browser");
+}
+
 /** Changes how many executions run at once in the project; it needs no confirmation. */
 export async function updateLadoProjectSettings(projectId: string, input: { maxConcurrent: number }): Promise<LadoProjectSettings> {
 	return putLadoProjectSettings(projectId, { maxConcurrent: input.maxConcurrent }, "Could not change the project's LADO settings");

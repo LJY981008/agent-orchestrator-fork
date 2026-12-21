@@ -38,6 +38,7 @@ import {
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
+	LADO_PRESENCE_CHANGE_BROWSER_ROLES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
 	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
@@ -57,6 +58,8 @@ import {
 	type LadoCeilingMode,
 	type LadoCompletionMode,
 	type LadoPresenceAcceptCompletionResult,
+	type LadoPresenceBrowserRoles,
+	type LadoPresenceBrowserRolesResult,
 	type LadoPresenceCompletionCheck,
 	type LadoPresenceCompletionSettings,
 	type LadoPresenceCompletionSettingsResult,
@@ -531,6 +534,7 @@ export function registerLadoPresenceIpc(deps: LadoPresenceDeps): void {
 	handle(LADO_PRESENCE_CHANGE_SETUP_CHANNEL, changeSetup, "The setup change failed.");
 	handle(LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL, approveIntegration, "The integration approval failed.");
 	handle(LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL, changeProjectChecks, "The check commands change failed.");
+	handle(LADO_PRESENCE_CHANGE_BROWSER_ROLES_CHANNEL, changeBrowserRoles, "The worker browser change failed.");
 	handle(LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL, changeClaudeChrome, "Turning on Claude in Chrome failed.");
 	handle(LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL, changeDbChanges, "The database change settings change failed.");
 	handle(LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL, applyDbChanges, "Applying the database changes failed.");
@@ -1413,6 +1417,65 @@ async function changeProjectChecks(
 	const changed = projectSettings(sent.body, projectId);
 	if (!changed) return failure(ANSWER_UNREADABLE, "The check commands were changed, but the AO daemon's answer could not be read.");
 	return { status: "changed", settings: changed };
+}
+
+const BROWSER_ROLES = ["single", "part", "integration"] as const;
+
+// Which execution workers get the isolated browser (#193) decides what LADO's
+// unattended workers can do, so only the human may change it, whether a role
+// turns on or off. Main reads the project's settings, names the roles that
+// turn on and off, then signs a settings change that holds only the roles.
+async function changeBrowserRoles(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceBrowserRolesResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can change the worker browser.");
+	}
+	// The project id and the three switches are all the renderer gives; anything else it sends is ignored.
+	const request = record(input);
+	const projectId = request?.projectId;
+	if (typeof projectId !== "string" || !PROJECT_ID.test(projectId) || projectId.includes("..")) {
+		return failure("LADO_PROJECT_ID_INVALID", "Invalid project id.");
+	}
+	const roles = browserRoles(request);
+	if (!roles) return failure("LADO_BROWSER_ROLES_INVALID", "Send single, part and integration.");
+	const settingsPath = `/api/v1/lado/projects/${encodeURIComponent(projectId)}/settings`;
+	const read = await callDaemon(deps, settingsPath, { method: "GET", headers: { accept: "application/json" } });
+	if (!read.ok) return read.failure;
+	const settings = projectSettings(read.body, projectId);
+	const current = browserRoles(record(settings?.browserRoles));
+	if (!settings || !current) {
+		return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this project's LADO settings could not be read.");
+	}
+	const changed = BROWSER_ROLES.filter((role) => roles[role] !== current[role]);
+	// Nothing would change, so there is nothing to confirm.
+	if (changed.length === 0) return { status: "changed", settings };
+	const t = await translator(deps);
+	const names = (on: boolean) =>
+		changed
+			.filter((role) => roles[role] === on)
+			.map((role) => t(`lado.presence.browserRoles.${role}`))
+			.join(", ");
+	const turningOn = names(true);
+	const turningOff = names(false);
+	const lines = [
+		...(turningOn ? [t("lado.presence.browserRoles.turnOn", { names: turningOn })] : []),
+		...(turningOff ? [t("lado.presence.browserRoles.turnOff", { names: turningOff })] : []),
+	];
+	const detail = [lines.join("\n"), t("lado.presence.browserRoles.detail", { id: projectId })].join("\n\n");
+	if (!(await confirm(deps, t, t("lado.presence.browserRoles.title"), detail, t("lado.presence.change")))) {
+		return { status: "cancelled" };
+	}
+
+	// The daemon checks the proof against exactly these bytes.
+	const body = JSON.stringify({ browserRoles: roles });
+	const sent = await callDaemon(deps, settingsPath, signed(deps, "PUT", settingsPath, body));
+	if (!sent.ok) return sent.failure;
+	const saved = projectSettings(sent.body, projectId);
+	if (!saved) return failure(ANSWER_UNREADABLE, "The worker browser was changed, but the AO daemon's answer could not be read.");
+	return { status: "changed", settings: saved };
 }
 
 // Claude in Chrome lets agents control the Chrome the developer is signed in
@@ -2563,6 +2626,13 @@ function projectSettings(body: unknown, projectId: string): LadoPresenceProjectS
 		return null;
 	}
 	return settings as LadoPresenceProjectSettings;
+}
+
+// The three worker browser switches, from a request or the daemon's settings (#193).
+function browserRoles(value: Record<string, unknown> | null): LadoPresenceBrowserRoles | null {
+	const { single, part, integration } = value ?? {};
+	if (typeof single !== "boolean" || typeof part !== "boolean" || typeof integration !== "boolean") return null;
+	return { single, part, integration };
 }
 
 // The Claude in Chrome setting, from LadoClaudeChromeSettingsResponse.

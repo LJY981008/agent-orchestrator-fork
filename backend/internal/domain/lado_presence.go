@@ -57,6 +57,8 @@ type LadoPresenceProof struct {
 // routine auto-approval settings, turning it on or adding extra commands, its
 // subject LadoRoutineSettingsSubject of the new settings (#196); narrowing
 // needs none.
+// LadoPresenceBrowserRoles changes which execution workers of a project may
+// open the isolated browser, on or off, its subject the project id (#193).
 const (
 	LadoPresencePlanApprove          = "plan.approve"
 	LadoPresenceModeOff              = "project.lado_mode_off"
@@ -77,6 +79,7 @@ const (
 	LadoPresenceCompletionAccept     = "completion.accept"
 	LadoPresenceCompletionSettings   = "completion.settings"
 	LadoPresenceRoutineSettings      = "project.routine_settings"
+	LadoPresenceBrowserRoles         = "project.browser_roles"
 )
 
 // ErrLadoPresenceReplayed means the proof's nonce was already used.

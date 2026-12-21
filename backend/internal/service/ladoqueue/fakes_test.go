@@ -267,6 +267,9 @@ type fakeStore struct {
 	liveTasks    []domain.LadoLiveRunTask
 	extraWorkers int
 	overlapOff   bool
+	// browserRoles are the projects' browser roles (#193); the zero value
+	// leaves every role on.
+	browserRoles domain.LadoBrowserRoles
 	// runs are other tasks' live runs with their execution: each takes a
 	// worker slot, and its task a task slot unless the execution releases
 	// it (#190).
@@ -583,7 +586,7 @@ func (f *fakeStore) LinkLadoResolveExecution(context.Context, string, domain.Lad
 func (f *fakeStore) LadoProjectSettings(_ context.Context, project domain.ProjectID) (domain.LadoProjectSettings, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	settings := domain.LadoProjectSettings{ProjectID: project, LadoMode: !f.modeOff[project], OverlapWait: !f.overlapOff}
+	settings := domain.LadoProjectSettings{ProjectID: project, LadoMode: !f.modeOff[project], OverlapWait: !f.overlapOff, BrowserRoles: f.browserRoles}
 	return settings, nil
 }
 

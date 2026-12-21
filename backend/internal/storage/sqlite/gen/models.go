@@ -1220,6 +1220,9 @@ type LadoProjectSetting struct {
 	OrchestratorAutoClear              int64
 	OrchestratorAutoClearIdleMinutes   int64
 	OrchestratorAutoClearContextTokens int64
+	BrowserSingle                      int64
+	BrowserPart                        int64
+	BrowserIntegration                 int64
 }
 
 type LadoQueueEntry struct {

@@ -120,7 +120,7 @@ func TestLadoBrowserRefusesOutsideAWorkerItIsOnFor(t *testing.T) {
 			if err == nil || ExitCode(err) == 0 {
 				t.Fatalf("err = %v (exit %d), want a failure", err, ExitCode(err))
 			}
-			if missing == domain.LadoBrowserEnv && !strings.Contains(err.Error(), "the browser is off for this session's role") {
+			if missing == domain.LadoBrowserEnv && !strings.Contains(err.Error(), "the browser is off for this session's role or by this project's LADO settings") {
 				t.Fatalf("err = %v", err)
 			}
 			if len(*calls) != 0 {
@@ -298,7 +298,7 @@ func TestLadoBrowserSetupRefusesARoleTheBrowserIsOffFor(t *testing.T) {
 	calls := ladoBrowserCalls(t, nil)
 	for _, sub := range []string{"setup", "status"} {
 		_, _, err := executeCLI(t, ladoBrowserDeps(), "lado", "browser", sub)
-		if err == nil || !strings.Contains(err.Error(), "the browser is off for this session's role") {
+		if err == nil || !strings.Contains(err.Error(), "the browser is off for this session's role or by this project's LADO settings") {
 			t.Fatalf("%s: err = %v", sub, err)
 		}
 	}

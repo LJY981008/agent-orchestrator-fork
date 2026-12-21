@@ -9883,5 +9883,18 @@
 	"lado.rules.history.operation": "运行模式：{{mode}}",
 	"lado.verify.ruleObserved": "仅观察，不阻止（原判定：{{code}}）",
 	"lado.verify.ruleBlockLimit": "在 {{limit}} 次修复请求后再次被阻止：已交给你",
-	"lado.error.ruleOperationInvalid": "只有带验证器、工具策略或工作流关卡的未受保护规则才有运行模式，且须单独切换为观察或执行。"
+	"lado.error.ruleOperationInvalid": "只有带验证器、工具策略或工作流关卡的未受保护规则才有运行模式，且须单独切换为观察或执行。",
+	"lado.presence.browserRoles.title": "更改工作者浏览器设置？",
+	"lado.presence.browserRoles.turnOn": "开启：{{names}}",
+	"lado.presence.browserRoles.turnOff": "关闭：{{names}}",
+	"lado.presence.browserRoles.detail": "更改从此后分派的运行起完全生效。\n项目 ID：{{id}}",
+	"lado.presence.browserRoles.single": "执行工作者",
+	"lado.presence.browserRoles.part": "分块工作者",
+	"lado.presence.browserRoles.integration": "集成工作者",
+	"lado.project.browser.title": "工作者浏览器",
+	"lado.project.browser.note": "让工作者在独立的浏览器中打开并检查界面，不会使用您的 Chrome 及其登录状态。更改从之后分派的运行起完全生效。计划、计划审查、知识园丁、完成判定等只读角色始终无法使用。",
+	"lado.project.browser.singleHint": "在一个会话中完成整个计划。",
+	"lado.project.browser.partHint": "完成拆分计划中的一个分块。",
+	"lado.project.browser.integrationHint": "合并各分块并创建拉取请求。",
+	"lado.project.browser.unavailable": "更改工作者浏览器设置需要 AO 桌面应用。请打开应用并在其中更改。"
 }

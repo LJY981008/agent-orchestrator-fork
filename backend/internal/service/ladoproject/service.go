@@ -36,6 +36,10 @@ type Store interface {
 	// SetLadoProjectOrchestratorAutoClear stores when the project's
 	// orchestrator chat clears itself before a human message (#186).
 	SetLadoProjectOrchestratorAutoClear(ctx context.Context, projectID domain.ProjectID, value domain.LadoOrchestratorAutoClear, event domain.LadoAuditEvent) error
+	// SetLadoProjectBrowserRoles stores which execution workers of the
+	// project may open the isolated browser (#193), with the presence proof
+	// that allowed the change.
+	SetLadoProjectBrowserRoles(ctx context.Context, projectID domain.ProjectID, roles domain.LadoBrowserRoles, proof domain.LadoPresenceProof, event domain.LadoAuditEvent) error
 }
 
 // Projects reads AO's project registry.
@@ -111,10 +115,13 @@ type UpdateInput struct {
 	// OrchestratorAutoClear is when the project's orchestrator chat writes
 	// the project memo and clears itself before a human message (#186).
 	OrchestratorAutoClear *domain.LadoOrchestratorAutoClear
+	// BrowserRoles is which execution workers of the project may open the
+	// isolated browser (#193, docs/LJY-PRD/TDD.md §5.16).
+	BrowserRoles *domain.LadoBrowserRoles
 	// Presence checks the request's human-presence proof for an action. The
-	// service calls it only when the change turns LADO mode off or changes
-	// the check commands, which the daemon runs outside any agent sandbox
-	// (docs/LJY-PRD/TDD.md §13).
+	// service calls it only when the change turns LADO mode off, changes the
+	// check commands, which the daemon runs outside any agent sandbox, or
+	// changes the browser roles (docs/LJY-PRD/TDD.md §13).
 	Presence func(action, subject string) (domain.LadoPresenceProof, error)
 }
 
@@ -128,17 +135,18 @@ func (s *Service) Settings(ctx context.Context, projectID domain.ProjectID) (dom
 
 // UpdateSettings changes the project's LADO mode, its cap on running
 // executions, its check time limit, its overlap wait, its review start, its
-// orchestrator auto clear and its check commands, in that order: a
-// refused change leaves the ones after it as they were, and one that fails
-// to save after others leaves those. Every value is checked before anything
-// is written, and so is the presence a change of the check commands needs.
+// orchestrator auto clear, its check commands and its browser roles, in that
+// order: a refused change leaves the ones after it as they were, and one that
+// fails to save after others leaves those. Every value is checked before
+// anything is written, and so is the presence a change of the check commands
+// or the browser roles needs.
 // Sending a current value changes nothing. The cap and the time limit change
 // without presence, audited as the API's.
 func (s *Service) UpdateSettings(ctx context.Context, projectID domain.ProjectID, in UpdateInput) (domain.LadoProjectSettings, error) {
 	if in.LadoMode == nil && in.MaxConcurrent == nil && in.CheckCommands == nil && in.CheckTimeoutMinutes == nil &&
 		in.OverlapWait == nil && in.OverlapIgnore == nil && !in.OverlapIgnoreDefaults && in.ReviewStart == nil &&
-		in.OrchestratorAutoClear == nil {
-		return domain.LadoProjectSettings{}, apierr.Invalid("LADO_SETTINGS_EMPTY", "Send ladoMode, maxConcurrent, checkTimeoutMinutes, checkCommands, overlapWait, overlapIgnore, reviewStart or orchestratorAutoClear.", nil)
+		in.OrchestratorAutoClear == nil && in.BrowserRoles == nil {
+		return domain.LadoProjectSettings{}, apierr.Invalid("LADO_SETTINGS_EMPTY", "Send ladoMode, maxConcurrent, checkTimeoutMinutes, checkCommands, overlapWait, overlapIgnore, reviewStart, orchestratorAutoClear or browserRoles.", nil)
 	}
 	if err := validate(in); err != nil {
 		return domain.LadoProjectSettings{}, err
@@ -157,6 +165,12 @@ func (s *Service) UpdateSettings(ctx context.Context, projectID domain.ProjectID
 			return domain.LadoProjectSettings{}, err
 		}
 		if err := checkCommandsBase(in.CheckCommandsBase, current.CheckCommands); err != nil {
+			return domain.LadoProjectSettings{}, err
+		}
+	}
+	var browserProof *domain.LadoPresenceProof
+	if in.BrowserRoles != nil && *in.BrowserRoles != current.BrowserRoles {
+		if browserProof, err = browserRolesPresence(projectID, in.Presence); err != nil {
 			return domain.LadoProjectSettings{}, err
 		}
 	}
@@ -224,6 +238,12 @@ func (s *Service) UpdateSettings(ctx context.Context, projectID domain.ProjectID
 	}
 	if commandsProof != nil {
 		if err := s.setCheckCommands(ctx, projectID, current.CheckCommands, *in.CheckCommands, in.CheckCommandsBase, *commandsProof); err != nil {
+			return domain.LadoProjectSettings{}, err
+		}
+		wrote = true
+	}
+	if browserProof != nil {
+		if err := s.setBrowserRoles(ctx, projectID, current.BrowserRoles, *in.BrowserRoles, *browserProof); err != nil {
 			return domain.LadoProjectSettings{}, err
 		}
 		wrote = true
@@ -364,6 +384,22 @@ func checkCommandsPresence(projectID domain.ProjectID, presence func(action, sub
 	return &proof, nil
 }
 
+// browserRolesPresence asks for the presence a change of the browser roles
+// needs, with the project as its subject. Turning a role off needs it like
+// turning one on: a worker must not be able to drop its own way to check a
+// screen.
+func browserRolesPresence(projectID domain.ProjectID, presence func(action, subject string) (domain.LadoPresenceProof, error)) (*domain.LadoPresenceProof, error) {
+	if presence == nil {
+		return nil, apierr.Forbidden("LADO_PRESENCE_REQUIRED",
+			"Change the browser roles in the AO desktop app. It asks you to confirm, then sends the change itself.")
+	}
+	proof, err := presence(domain.LadoPresenceBrowserRoles, string(projectID))
+	if err != nil {
+		return nil, err
+	}
+	return &proof, nil
+}
+
 // setMode turns LADO mode on or off. Turning it on refuses while tracker
 // intake is on, because LADO projects take issues by import.
 func (s *Service) setMode(ctx context.Context, project domain.ProjectRecord, on bool, in UpdateInput) (domain.LadoProjectSettings, error) {
@@ -485,6 +521,43 @@ func (s *Service) setCheckCommands(ctx context.Context, projectID domain.Project
 		return apierr.Internal("LADO_SETTINGS_UPDATE_FAILED", "Failed to update LADO project settings")
 	}
 	return nil
+}
+
+// setBrowserRoles stores which execution workers of the project may open the
+// isolated browser with the presence proof that allowed the change and its
+// audit event.
+func (s *Service) setBrowserRoles(ctx context.Context, projectID domain.ProjectID, from, to domain.LadoBrowserRoles, proof domain.LadoPresenceProof) error {
+	actor := "human"
+	if proof.Dev {
+		actor = "human:dev-presence"
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"from":  browserRolesPayload(from),
+		"to":    browserRolesPayload(to),
+		"proof": proof.Nonce,
+		"dev":   proof.Dev,
+	})
+	err := s.deps.Store.SetLadoProjectBrowserRoles(ctx, projectID, to, proof, domain.LadoAuditEvent{
+		At:          s.deps.Clock().UTC(),
+		Actor:       actor,
+		Action:      "project.browser_roles_changed",
+		SubjectKind: "project",
+		SubjectID:   string(projectID),
+		Payload:     payload,
+	})
+	if errors.Is(err, domain.ErrLadoPresenceReplayed) {
+		return ladopresence.Replayed()
+	}
+	if err != nil {
+		return apierr.Internal("LADO_SETTINGS_UPDATE_FAILED", "Failed to update LADO project settings")
+	}
+	return nil
+}
+
+// browserRolesPayload is the browser roles as their audit event shows them:
+// true for a role that has the browser.
+func browserRolesPayload(r domain.LadoBrowserRoles) map[string]bool {
+	return map[string]bool{"single": r.Single(), "part": r.Part(), "integration": r.Integration()}
 }
 
 func (s *Service) project(ctx context.Context, projectID domain.ProjectID) (domain.ProjectRecord, error) {

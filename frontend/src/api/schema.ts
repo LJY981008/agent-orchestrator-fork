@@ -13525,6 +13525,14 @@ export interface components {
              */
             state: "protected" | "unprotected" | "unknown" | "unsupported";
         };
+        LadoBrowserRolesBody: {
+            /** @description Whether workers that put a task's parts together have the browser; on by default. */
+            integration: boolean;
+            /** @description Whether workers of one part of a task have the browser; on by default. */
+            part: boolean;
+            /** @description Whether workers that run a whole task have the browser; on by default. */
+            single: boolean;
+        };
         LadoCapabilityResponse: {
             /** @enum {string} */
             class: "prompt" | "permission_mode";
@@ -15243,6 +15251,8 @@ export interface components {
             repositories: components["schemas"]["LadoRepositoryResponse"][];
         };
         LadoProjectSettingsResponse: {
+            /** @description Which of the project's execution workers may open the isolated browser (#193). */
+            browserRoles: components["schemas"]["LadoBrowserRolesBody"];
             /** @description The commands LADO runs, in order, on each head of an execution's PR. */
             checkCommands: components["schemas"]["LadoCheckCommandBody"][];
             /** @description The hash of the check commands, which a change sends back as checkCommandsBase. */
@@ -20329,6 +20339,8 @@ export interface components {
             sources: components["schemas"]["UpdateLadoLogSourceRequest"][];
         };
         UpdateLadoProjectSettingsRequest: {
+            /** @description Which of the project's execution workers may open the isolated browser; all three fields are required, and a missing one refuses with LADO_BROWSER_ROLES_INVALID. A change either way needs a human-presence proof. It applies in full to runs dispatched after it. */
+            browserRoles?: components["schemas"]["LadoBrowserRolesBody"];
             /** @description Replace the check commands, 0 to 10. A change needs a human-presence proof, because the daemon runs them outside any agent sandbox, and checkCommandsBase; an invalid list refuses with LADO_CHECK_COMMANDS_INVALID and its index, field and reason (a command with a control character, such as a line break, or a bidirectional control also with its position and the character as U+XXXX); a list that moved on since checkCommandsBase refuses with 409 LADO_CHECK_COMMANDS_CHANGED and the current checkCommandsSha256. */
             checkCommands?: null | components["schemas"]["LadoCheckCommandBody"][];
             /** @description The checkCommandsSha256 of the list the change starts from; a change of checkCommands needs it. */

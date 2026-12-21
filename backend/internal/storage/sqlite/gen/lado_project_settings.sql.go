@@ -32,7 +32,8 @@ func (q *Queries) GetLadoProjectChecks(ctx context.Context, projectID string) (G
 const getLadoProjectSettings = `-- name: GetLadoProjectSettings :one
 SELECT project_id, lado_mode, updated_at, max_concurrent, check_commands, check_timeout_minutes,
     overlap_wait, overlap_ignore_json, review_start, orchestrator_auto_clear,
-    orchestrator_auto_clear_idle_minutes, orchestrator_auto_clear_context_tokens
+    orchestrator_auto_clear_idle_minutes, orchestrator_auto_clear_context_tokens,
+    browser_single, browser_part, browser_integration
 FROM lado_project_settings
 WHERE project_id = ?
 `
@@ -53,8 +54,44 @@ func (q *Queries) GetLadoProjectSettings(ctx context.Context, projectID string) 
 		&i.OrchestratorAutoClear,
 		&i.OrchestratorAutoClearIdleMinutes,
 		&i.OrchestratorAutoClearContextTokens,
+		&i.BrowserSingle,
+		&i.BrowserPart,
+		&i.BrowserIntegration,
 	)
 	return i, err
+}
+
+const upsertLadoProjectBrowserRoles = `-- name: UpsertLadoProjectBrowserRoles :exec
+INSERT INTO lado_project_settings (project_id, lado_mode, overlap_wait, browser_single, browser_part,
+    browser_integration, updated_at)
+VALUES (?, 0, 0, ?, ?, ?, ?)
+ON CONFLICT (project_id) DO UPDATE SET
+    browser_single = excluded.browser_single,
+    browser_part = excluded.browser_part,
+    browser_integration = excluded.browser_integration,
+    updated_at = excluded.updated_at
+`
+
+type UpsertLadoProjectBrowserRolesParams struct {
+	ProjectID          string
+	BrowserSingle      int64
+	BrowserPart        int64
+	BrowserIntegration int64
+	UpdatedAt          time.Time
+}
+
+// Which execution workers may open the isolated browser (#193). A project
+// without a settings row gets one with LADO mode off and overlap_wait 0
+// (#101).
+func (q *Queries) UpsertLadoProjectBrowserRoles(ctx context.Context, arg UpsertLadoProjectBrowserRolesParams) error {
+	_, err := q.db.ExecContext(ctx, upsertLadoProjectBrowserRoles,
+		arg.ProjectID,
+		arg.BrowserSingle,
+		arg.BrowserPart,
+		arg.BrowserIntegration,
+		arg.UpdatedAt,
+	)
+	return err
 }
 
 const upsertLadoProjectCheckCommands = `-- name: UpsertLadoProjectCheckCommands :exec
@@ -182,7 +219,8 @@ ON CONFLICT (project_id) DO UPDATE SET
     updated_at = excluded.updated_at
 RETURNING project_id, lado_mode, updated_at, max_concurrent, check_commands, check_timeout_minutes,
     overlap_wait, overlap_ignore_json, review_start, orchestrator_auto_clear,
-    orchestrator_auto_clear_idle_minutes, orchestrator_auto_clear_context_tokens
+    orchestrator_auto_clear_idle_minutes, orchestrator_auto_clear_context_tokens,
+    browser_single, browser_part, browser_integration
 `
 
 type UpsertLadoProjectSettingsParams struct {
@@ -209,6 +247,9 @@ func (q *Queries) UpsertLadoProjectSettings(ctx context.Context, arg UpsertLadoP
 		&i.OrchestratorAutoClear,
 		&i.OrchestratorAutoClearIdleMinutes,
 		&i.OrchestratorAutoClearContextTokens,
+		&i.BrowserSingle,
+		&i.BrowserPart,
+		&i.BrowserIntegration,
 	)
 	return i, err
 }

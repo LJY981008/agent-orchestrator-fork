@@ -10204,5 +10204,18 @@
 	"lado.rules.history.operation": "Mode de fonctionnement : {{mode}}",
 	"lado.verify.ruleObserved": "Observé, non bloquant (aurait été {{code}})",
 	"lado.verify.ruleBlockLimit": "Bloqué de nouveau après {{limit}} demandes de correction : confié à vous",
-	"lado.error.ruleOperationInvalid": "Seule une règle non protégée avec un validateur, une politique d'outils ou une porte de workflow a un mode de fonctionnement, qui se change séparément : observer ou appliquer."
+	"lado.error.ruleOperationInvalid": "Seule une règle non protégée avec un validateur, une politique d'outils ou une porte de workflow a un mode de fonctionnement, qui se change séparément : observer ou appliquer.",
+	"lado.presence.browserRoles.title": "Modifier le navigateur des workers ?",
+	"lado.presence.browserRoles.turnOn": "Activer : {{names}}",
+	"lado.presence.browserRoles.turnOff": "Désactiver : {{names}}",
+	"lado.presence.browserRoles.detail": "Le changement s'applique pleinement aux exécutions lancées à partir de maintenant.\nID du projet : {{id}}",
+	"lado.presence.browserRoles.single": "Worker d'exécution",
+	"lado.presence.browserRoles.part": "Worker de partie",
+	"lado.presence.browserRoles.integration": "Worker d'intégration",
+	"lado.project.browser.title": "Navigateur des workers",
+	"lado.project.browser.note": "Permet aux workers d'ouvrir et de vérifier des écrans dans un navigateur séparé, qui n'utilise jamais votre Chrome ni ses connexions. Un changement s'applique pleinement aux exécutions lancées ensuite. Les rôles en lecture seule, comme la planification, la relecture du plan, le jardinier des connaissances et le juge d'achèvement, ne peuvent jamais l'utiliser.",
+	"lado.project.browser.singleHint": "Réalise tout le plan en une seule session.",
+	"lado.project.browser.partHint": "Réalise une partie d'un plan divisé en parties.",
+	"lado.project.browser.integrationHint": "Fusionne les parties et ouvre la pull request.",
+	"lado.project.browser.unavailable": "Modifier le navigateur des workers nécessite l'application de bureau AO. Ouvrez-la, puis modifiez-le depuis l'application."
 }

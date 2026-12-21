@@ -16,6 +16,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/procmem"
 	reviewcore "github.com/aoagents/agent-orchestrator/backend/internal/review"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladobrowser"
+	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/ladoblob"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/sqlitetest"
 )
@@ -97,6 +98,63 @@ func TestWireLadoGivesBothPromptSourcesTheBrowserSection(t *testing.T) {
 	check("wireLadoSetup", func(id domain.SessionID) (domain.LadoStandingSection, error) {
 		return setupSessions.prompt(ctx, domain.KindWorker, "mer", id, domain.HarnessClaudeCode)
 	}, true)
+}
+
+// browserHookSessions is a session manager fake that also takes the browser
+// role settings (issue #193).
+type browserHookSessions struct {
+	ladoGateSink
+	settings sessionmanager.LadoBrowserSettings
+}
+
+func (s *browserHookSessions) SetLadoBrowserSettings(settings sessionmanager.LadoBrowserSettings) {
+	s.settings = settings
+}
+
+// The session manager has the hook wireLadoBrowserSettings looks for.
+var _ ladoBrowserSessions = (*sessionmanager.Manager)(nil)
+
+// wireLadoGate installs the project settings as the source of the browser
+// roles, and the standing instructions follow the same settings (issue #193).
+// Session doubles without the hook still wire (the test above).
+func TestWireLadoInstallsTheBrowserRoleSettings(t *testing.T) {
+	ctx := context.Background()
+	store := sqlitetest.MustOpen(t)
+	at := time.Now().UTC().Truncate(time.Second)
+	if err := store.UpsertProject(ctx, domain.ProjectRecord{ID: "mer", Path: t.TempDir(), RegisteredAt: at}); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	const crid = "lado:lado-queue-1/1"
+	rec, err := store.CreateSession(ctx, domain.SessionRecord{
+		ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessClaudeCode,
+		ClientRequestID: crid, ClientRequestHash: domain.LadoPlanWorkerHash(crid), CreatedAt: at, UpdatedAt: at,
+	})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	sessions := &browserHookSessions{}
+	wireLadoGate(store, sessions, &ladoGateSink{}, nil, t.TempDir(), slog.New(slog.DiscardHandler))
+	if sessions.gate == nil || sessions.settings == nil {
+		t.Fatalf("gate installed = %v, browser settings installed = %v; want both", sessions.gate != nil, sessions.settings != nil)
+	}
+	check := func(want bool) {
+		t.Helper()
+		settings, err := sessions.settings.LadoProjectSettings(ctx, "mer")
+		if err != nil || settings.BrowserRoles.Single() != want {
+			t.Fatalf("single role through the installed source = %v, %v; want %v", settings.BrowserRoles.Single(), err, want)
+		}
+		section, err := sessions.prompt(ctx, domain.KindWorker, "mer", rec.ID, domain.HarnessClaudeCode)
+		if err != nil || strings.Contains(section.Text, "## Browser (LADO)") != want {
+			t.Fatalf("browser section present, want %v (err %v):\n%s", want, err, section.Text)
+		}
+	}
+	check(true)
+	proof := domain.LadoPresenceProof{Nonce: "nonce-1", Action: domain.LadoPresenceBrowserRoles, SubjectID: "mer", UsedAt: at}
+	event := domain.LadoAuditEvent{Actor: "human", Action: "project.browser_roles_changed", SubjectKind: "project", SubjectID: "mer", Payload: []byte("{}"), At: at}
+	if err := store.SetLadoProjectBrowserRoles(ctx, "mer", domain.NewLadoBrowserRoles(false, true, true), proof, event); err != nil {
+		t.Fatalf("turn single off: %v", err)
+	}
+	check(false)
 }
 
 // startLadoBrowser writes the skill the browser section points at before it

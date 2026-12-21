@@ -34,7 +34,10 @@ type LadoProjectSettings struct {
 	// OrchestratorAutoClear is when the project's orchestrator chat writes
 	// the project memo and clears itself before a human message (#186).
 	OrchestratorAutoClear LadoOrchestratorAutoClear
-	UpdatedAt             time.Time
+	// BrowserRoles is which execution workers may open the isolated browser
+	// (#193). The zero value leaves it on for all three roles.
+	BrowserRoles LadoBrowserRoles
+	UpdatedAt    time.Time
 }
 
 // LadoOrchestratorAutoClear says when a LADO-mode project's orchestrator

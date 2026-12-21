@@ -11,6 +11,7 @@ import {
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
+	LADO_PRESENCE_CHANGE_BROWSER_ROLES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
 	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
@@ -32,6 +33,8 @@ import {
 	type LadoPresenceAutomationAccess,
 	type LadoPresenceAutomationAccessResult,
 	type LadoPresenceAutomationAllowancesResult,
+	type LadoPresenceBrowserRoles,
+	type LadoPresenceBrowserRolesResult,
 	type LadoPresenceChecksResult,
 	type LadoPresenceClaudeChromeResult,
 	type LadoPresenceCompletionCheck,
@@ -206,7 +209,7 @@ const changedCeiling = ceilingRule({ ceiling: { mode: "bypass-permissions" }, ve
 const NO_COMMANDS_SHA = "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945";
 
 function settingsResponse(ladoMode = true): LadoPresenceProjectSettings {
-	return { projectId: "demo", ladoMode, maxConcurrent: 1, checkCommands: [], checkCommandsSha256: NO_COMMANDS_SHA, checkTimeoutMinutes: 30, overlapWait: true, overlapIgnore: [], overlapIgnoreIsDefault: true, reviewStart: "with_checks", orchestratorAutoClear: { enabled: true, idleMinutes: 60, contextTokens: 80000 } };
+	return { projectId: "demo", ladoMode, maxConcurrent: 1, checkCommands: [], checkCommandsSha256: NO_COMMANDS_SHA, checkTimeoutMinutes: 30, overlapWait: true, overlapIgnore: [], overlapIgnoreIsDefault: true, reviewStart: "with_checks", orchestratorAutoClear: { enabled: true, idleMinutes: 60, contextTokens: 80000 }, browserRoles: { single: true, part: true, integration: true } };
 }
 
 function projectResponse(name = "Demo app"): components["schemas"]["ProjectGetResponse"] {
@@ -794,6 +797,7 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 	const changeSetupHandler = handlers.get(LADO_PRESENCE_CHANGE_SETUP_CHANNEL);
 	const integrationHandler = handlers.get(LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL);
 	const checksHandler = handlers.get(LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL);
+	const browserRolesHandler = handlers.get(LADO_PRESENCE_CHANGE_BROWSER_ROLES_CHANNEL);
 	const chromeHandler = handlers.get(LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL);
 	const dbChangesHandler = handlers.get(LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL);
 	const dbApplyHandler = handlers.get(LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL);
@@ -811,6 +815,7 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 		!changeSetupHandler ||
 		!integrationHandler ||
 		!checksHandler ||
+		!browserRolesHandler ||
 		!chromeHandler ||
 		!dbChangesHandler ||
 		!dbApplyHandler ||
@@ -839,6 +844,8 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			integrationHandler({ sender }, input) as Promise<LadoPresenceIntegrationResult>,
 		changeChecks: (input: unknown, sender: unknown = shell) =>
 			checksHandler({ sender }, input) as Promise<LadoPresenceChecksResult>,
+		changeBrowserRoles: (input: unknown, sender: unknown = shell) =>
+			browserRolesHandler({ sender }, input) as Promise<LadoPresenceBrowserRolesResult>,
 		changeChrome: (input: unknown, sender: unknown = shell) =>
 			chromeHandler({ sender }, input) as Promise<LadoPresenceClaudeChromeResult>,
 		changeDbChanges: (input: unknown, sender: unknown = shell) =>
@@ -3139,6 +3146,107 @@ describe("changing check commands", () => {
 			await expect(changeChecks(input, sender ?? undefined), code).resolves.toMatchObject({ status: "error", code });
 			expect(fetch).not.toHaveBeenCalled();
 		}
+	});
+});
+
+// LADO fork: which execution workers get the isolated browser (#193) decides
+// what unattended workers can do, so only the human may change it.
+describe("changing the worker browser", () => {
+	const settingsPath = "/api/v1/lado/projects/demo/settings";
+	const withRoles = (single: boolean, part: boolean, integration: boolean) => ({
+		...settingsResponse(),
+		browserRoles: { single, part, integration } satisfies LadoPresenceBrowserRoles,
+	});
+
+	it("names the roles that turn on and off, then signs a change of the roles only", async () => {
+		const saved = withRoles(true, false, false);
+		const { changeBrowserRoles, calls, dialog, window } = setup({}, {
+			settings: () => json(200, withRoles(false, true, true)),
+			put: () => json(200, saved),
+		});
+		// The renderer cannot add a role or another setting to the change.
+		const result = await changeBrowserRoles({
+			projectId: "demo",
+			single: true,
+			part: false,
+			integration: false,
+			plan: true,
+			ladoMode: false,
+		});
+
+		expect(result).toEqual({ status: "changed", settings: saved });
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({ message: "Change the worker browser?", buttons: ["Cancel", "Change"] }),
+		);
+		expect(dialogOptions(dialog).detail).toBe(
+			[
+				"Turn on: Execution worker",
+				"Turn off: Part worker, Integration worker",
+				"",
+				"The change fully applies to runs dispatched from now on.",
+				"Project ID: demo",
+			].join("\n"),
+		);
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["GET", `${BASE}${settingsPath}`],
+			["PUT", `${BASE}${settingsPath}`],
+		]);
+		expectSigned(calls[1]!, "PUT", JSON.stringify({ browserRoles: { single: true, part: false, integration: false } }));
+	});
+
+	it("asks for a change that only turns a role off", async () => {
+		const { changeBrowserRoles, dialog } = setup({}, { put: () => json(200, withRoles(true, true, false)) });
+		await expect(
+			changeBrowserRoles({ projectId: "demo", single: true, part: true, integration: false }),
+		).resolves.toMatchObject({ status: "changed" });
+		expect(dialogOptions(dialog).detail?.split("\n\n")[0]).toBe("Turn off: Integration worker");
+	});
+
+	it("sends nothing when the human cancels or nothing would change", async () => {
+		const cancelled = setup();
+		cancelled.dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(
+			cancelled.changeBrowserRoles({ projectId: "demo", single: false, part: true, integration: true }),
+		).resolves.toEqual({ status: "cancelled" });
+		expect(cancelled.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+
+		const same = setup();
+		await expect(
+			same.changeBrowserRoles({ projectId: "demo", single: true, part: true, integration: true }),
+		).resolves.toEqual({ status: "changed", settings: settingsResponse() });
+		expect(same.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(same.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+	});
+
+	it("refuses an untrusted sender, a bad project id and missing roles before reading anything", async () => {
+		const roles = { single: true, part: true, integration: true };
+		for (const [input, sender, code] of [
+			[{ projectId: "demo", ...roles }, { id: 99 }, "LADO_PRESENCE_UNTRUSTED_SENDER"],
+			[{ projectId: "../demo", ...roles }, undefined, "LADO_PROJECT_ID_INVALID"],
+			[{ projectId: "demo", single: true, part: true }, undefined, "LADO_BROWSER_ROLES_INVALID"],
+			[{ projectId: "demo", ...roles, part: "false" }, undefined, "LADO_BROWSER_ROLES_INVALID"],
+		] as const) {
+			const { changeBrowserRoles, dialog, fetch } = setup();
+			await expect(changeBrowserRoles(input, sender ?? undefined), code).resolves.toMatchObject({ status: "error", code });
+			expect(fetch).not.toHaveBeenCalled();
+			expect(dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not ask over settings it cannot read, and passes on the daemon's refusal", async () => {
+		const { browserRoles: _roles, ...older } = settingsResponse();
+		const unreadable = setup({}, { settings: () => json(200, older) });
+		await expect(
+			unreadable.changeBrowserRoles({ projectId: "demo", single: false, part: true, integration: true }),
+		).resolves.toMatchObject({ status: "error", code: UNREADABLE });
+		expect(unreadable.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(unreadable.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+
+		const refused = setup({}, { put: () => json(403, { code: "LADO_PRESENCE_REPLAYED", message: "used" }) });
+		await expect(
+			refused.changeBrowserRoles({ projectId: "demo", single: false, part: true, integration: true }),
+		).resolves.toMatchObject({ status: "error", code: "LADO_PRESENCE_REPLAYED" });
 	});
 });
 

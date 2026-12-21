@@ -447,6 +447,8 @@ func TestLadoAPI_ProjectSettingsMaxConcurrent(t *testing.T) {
 			Enabled: true, IdleMinutes: domain.LadoOrchestratorAutoClearDefaultIdleMinutes,
 			ContextTokens: domain.LadoOrchestratorAutoClearDefaultContextTokens,
 		}
+		// Every execution worker has the browser by default (#193).
+		want.BrowserRoles = controllers.LadoBrowserRolesBody{Single: true, Part: true, Integration: true}
 		return reflect.DeepEqual(got, want)
 	}
 	if got := current(); !sameSettings(got, controllers.LadoProjectSettingsResponse{ProjectID: "mer", MaxConcurrent: 1}) {
