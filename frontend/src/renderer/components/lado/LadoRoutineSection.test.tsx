@@ -91,7 +91,7 @@ describe("LadoRoutineSection", () => {
 		await waitFor(() => expect(screen.getByRole("switch", { name: "Approve routine commands" })).not.toBeChecked());
 		expect(put).toHaveBeenCalledWith("/api/v1/lado/projects/{projectId}/routine", {
 			params: { path: { projectId: "demo" } },
-			body: { disabled: true, extraCommands: ["make lint"], expectedSha256: settings.sha256 },
+			body: { disabled: true, extraCommands: ["make lint"], baseSha256: settings.sha256 },
 		});
 		expect(changeRoutineSettings).not.toHaveBeenCalled();
 	});
@@ -107,7 +107,8 @@ describe("LadoRoutineSection", () => {
 		const card = await screen.findByTestId("lado-routine-card");
 		await user.click(await within(card).findByRole("button", { name: "Edit" }));
 		await user.click(within(card).getByRole("button", { name: "Add command" }));
-		const inputs = within(card).getAllByRole("textbox", { name: "Extra command" });
+		const inputs = within(card).getAllByRole("textbox", { name: /^Extra command, line/ });
+		expect(inputs[1]).toHaveFocus();
 		await user.type(inputs[1], "  make check ");
 		await user.click(within(card).getByTestId("lado-routine-extra-save"));
 		await waitFor(() => expect(within(card).getByTestId("lado-routine-extra-list")).toHaveTextContent("make check"));
@@ -134,13 +135,59 @@ describe("LadoRoutineSection", () => {
 		renderSection();
 		const card = await screen.findByTestId("lado-routine-card");
 		await user.click(await within(card).findByRole("button", { name: "Edit" }));
-		await user.click(within(card).getByRole("button", { name: "Remove command" }));
+		await user.click(within(card).getByRole("button", { name: "Remove line 1" }));
 		await user.click(within(card).getByTestId("lado-routine-extra-save"));
 		expect(await within(card).findByText("No extra commands.")).toBeInTheDocument();
 		expect(put).toHaveBeenCalledWith("/api/v1/lado/projects/{projectId}/routine", {
 			params: { path: { projectId: "demo" } },
-			body: { disabled: false, extraCommands: [], expectedSha256: settings.sha256 },
+			body: { disabled: false, extraCommands: [], baseSha256: settings.sha256 },
 		});
 		expect(changeRoutineSettings).not.toHaveBeenCalled();
+	});
+
+	it("does not overwrite a change made elsewhere while editing: it joins the draft for another look", async () => {
+		const user = userEvent.setup();
+		serve(settings);
+		put.mockImplementation((async () => {
+			// Somebody added a command after the editing started.
+			serve({ ...settings, extraCommands: ["make lint", "make docs"], sha256: "e".repeat(64) });
+			return { data: undefined, error: { code: "LADO_ROUTINE_SETTINGS_CHANGED", message: "changed" }, response: new Response(null, { status: 409 }) };
+		}) as never);
+		renderSection();
+		const card = await screen.findByTestId("lado-routine-card");
+		await user.click(await within(card).findByRole("button", { name: "Edit" }));
+		await user.click(within(card).getByRole("button", { name: "Remove line 1" }));
+		await user.click(within(card).getByTestId("lado-routine-extra-save"));
+		expect(await within(card).findByTestId("lado-routine-error")).toHaveTextContent("The settings changed since you opened them.");
+		// The removal stays, the other change is there, and nothing was saved.
+		expect(within(card).getAllByRole("textbox").map((input) => (input as HTMLInputElement).value)).toEqual(["make docs"]);
+
+		put.mockResolvedValue(ok({ ...settings, extraCommands: ["make docs"], sha256: "f".repeat(64) }));
+		await user.click(within(card).getByTestId("lado-routine-extra-save"));
+		await waitFor(() => expect(within(card).getByTestId("lado-routine-extra-list")).toHaveTextContent(/^make docs$/));
+		expect(put).toHaveBeenLastCalledWith("/api/v1/lado/projects/{projectId}/routine", {
+			params: { path: { projectId: "demo" } },
+			body: { disabled: false, extraCommands: ["make docs"], baseSha256: "e".repeat(64) },
+		});
+	});
+
+	it("names the refused line as it shows it, without the blank lines above", async () => {
+		const user = userEvent.setup();
+		serve(settings);
+		changeRoutineSettings.mockResolvedValue({
+			status: "error",
+			code: "LADO_ROUTINE_SETTINGS_INVALID",
+			message: "bad",
+			details: { problems: [{ index: 1, field: "value", reason: "denied" }] },
+		});
+		renderSection();
+		const card = await screen.findByTestId("lado-routine-card");
+		await user.click(await within(card).findByRole("button", { name: "Edit" }));
+		await user.click(within(card).getByRole("button", { name: "Add command" }));
+		await user.click(within(card).getByRole("button", { name: "Add command" }));
+		await user.type(within(card).getByRole("textbox", { name: "Extra command, line 3" }), "git push");
+		await user.click(within(card).getByTestId("lado-routine-extra-save"));
+		expect(await within(card).findByTestId("lado-routine-error")).toHaveTextContent("Line 2: This command cannot be approved automatically");
+		expect(within(card).getByRole("textbox", { name: "Extra command, line 2" })).toHaveValue("git push");
 	});
 });

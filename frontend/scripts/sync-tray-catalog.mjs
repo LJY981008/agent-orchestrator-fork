@@ -277,7 +277,6 @@ const KEYS = [
 	// without asking (#196).
 	"lado.presence.routineSettings.title",
 	"lado.presence.routineSettings.turnOn",
-	"lado.presence.routineSettings.turnOff",
 	"lado.presence.routineSettings.added",
 	"lado.presence.routineSettings.removed",
 	"lado.presence.routineSettings.kept",

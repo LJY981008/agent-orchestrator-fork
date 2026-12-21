@@ -12,12 +12,9 @@
 // (docs/LJY-PRD/adr/0002-human-presence-approval-channel.md); turning it off
 // or removing commands is a plain call. A worker reads the settings when it
 // starts or resumes, so a change reaches a running worker at its next start.
-//
-// The routes are not in api/schema.ts yet: the types below are declared here
-// and the client is called without its path types until the schema is made
-// again (the integration step replaces them with the schema's types).
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
+import type { components } from "../../api/schema";
 import {
 	LADO_ROUTINE_MAX_EXTRA_COMMAND,
 	LADO_ROUTINE_MAX_EXTRA_COMMANDS,
@@ -46,25 +43,15 @@ export const LADO_ROUTINE_BUILT_IN_CATEGORIES: readonly LadoRoutineCategory[] = 
  * A project's routine settings as the daemon shows them
  * (GET /api/v1/lado/projects/{projectId}/routine): whether automatic approval
  * is off, the developer's extra commands, and the settings' hash a change
- * names as expectedSha256.
+ * names as baseSha256.
  */
 export type LadoRoutineSettings = LadoPresenceRoutineSettings;
 
 /** What a change sets: the whole settings, as the daemon stores them. */
 export type LadoRoutineChange = { disabled: boolean; extraCommands: string[] };
 
-/** One request LADO allowed without asking (domain.LadoAutoApproval). */
-export type LadoAutoApproval = {
-	id: number;
-	projectId: string;
-	sessionId: string;
-	harness: string;
-	category: LadoRoutineCategory;
-	/** The command, or the tool and its path for a tool call, cut to 2048 bytes. */
-	command: string;
-	cwd: string;
-	createdAt: string;
-};
+/** One request LADO allowed without asking (domain.LadoAutoApproval), its command cut to 2048 bytes. */
+export type LadoAutoApproval = Omit<components["schemas"]["LadoAutoApprovalBody"], "category"> & { category: LadoRoutineCategory };
 
 /** How many records the settings list by default, and the most the daemon returns. */
 export const LADO_AUTO_APPROVALS_LIMIT = 100;
@@ -77,11 +64,6 @@ export const ladoRoutineQueryRoot = ["lado", "routine"] as const;
 export const ladoRoutineQueryKey = (projectId: string) => ["lado", "routine", projectId] as const;
 export const ladoAutoApprovalsQueryKey = (projectId: string, sessionId: string | undefined, limit: number) =>
 	["lado", "routine", projectId, "auto-approvals", sessionId ?? null, limit] as const;
-
-// The routes have no path types until api/schema.ts is made again; the client
-// still fills the path parameters, uses the daemon's address and reports errors.
-type UntypedCall = (url: string, init?: Record<string, unknown>) => Promise<{ data?: unknown; error?: unknown }>;
-const client = apiClient as unknown as { GET: UntypedCall; PUT: UntypedCall };
 
 const ROUTINE_PATH = "/api/v1/lado/projects/{projectId}/routine";
 const AUTO_APPROVALS_PATH = "/api/v1/lado/projects/{projectId}/auto-approvals";
@@ -111,7 +93,7 @@ export function readLadoRoutineSettings(body: unknown): LadoRoutineSettings | un
 
 /** The records in a daemon answer: its items, newest first as the daemon sends them. */
 export function readLadoAutoApprovals(body: unknown): LadoAutoApproval[] | undefined {
-	const items = Array.isArray(body) ? body : record(body)?.items;
+	const items = record(body)?.items;
 	if (!Array.isArray(items)) return undefined;
 	const approvals: LadoAutoApproval[] = [];
 	for (const item of items) {
@@ -140,7 +122,7 @@ export function readLadoAutoApprovals(body: unknown): LadoAutoApproval[] | undef
 }
 
 export async function fetchLadoRoutineSettings(projectId: string, signal?: AbortSignal): Promise<LadoRoutineSettings> {
-	const { data, error } = await client.GET(ROUTINE_PATH, { params: { path: { projectId } }, signal });
+	const { data, error } = await apiClient.GET(ROUTINE_PATH, { params: { path: { projectId } }, signal });
 	if (error) throw ladoError(error, "Could not load the automatic approval settings");
 	const settings = readLadoRoutineSettings(data);
 	if (!settings) throw unreadable();
@@ -155,11 +137,11 @@ export async function fetchLadoRoutineSettings(projectId: string, signal?: Abort
 export async function updateLadoRoutineSettings(
 	projectId: string,
 	change: LadoRoutineChange,
-	expectedSha256: string,
+	baseSha256: string,
 ): Promise<LadoRoutineSettings> {
-	const { data, error } = await client.PUT(ROUTINE_PATH, {
+	const { data, error } = await apiClient.PUT(ROUTINE_PATH, {
 		params: { path: { projectId } },
-		body: { disabled: change.disabled, extraCommands: change.extraCommands, expectedSha256 },
+		body: { disabled: change.disabled, extraCommands: change.extraCommands, baseSha256 },
 	});
 	if (error) throw ladoError(error, "Could not change the automatic approval settings");
 	const settings = readLadoRoutineSettings(data);
@@ -173,9 +155,8 @@ export async function fetchLadoAutoApprovals(
 	{ sessionId, limit = LADO_AUTO_APPROVALS_LIMIT }: { sessionId?: string; limit?: number } = {},
 	signal?: AbortSignal,
 ): Promise<LadoAutoApproval[]> {
-	const query: Record<string, string | number> = { limit: Math.min(Math.max(1, limit), LADO_AUTO_APPROVALS_MAX_LIMIT) };
-	if (sessionId) query.sessionId = sessionId;
-	const { data, error } = await client.GET(AUTO_APPROVALS_PATH, { params: { path: { projectId }, query }, signal });
+	const query = { limit: Math.min(Math.max(1, limit), LADO_AUTO_APPROVALS_MAX_LIMIT), ...(sessionId ? { sessionId } : {}) };
+	const { data, error } = await apiClient.GET(AUTO_APPROVALS_PATH, { params: { path: { projectId }, query }, signal });
 	if (error) throw ladoError(error, "Could not load the automatic approvals");
 	const approvals = readLadoAutoApprovals(data);
 	if (!approvals) throw unreadable();
@@ -194,12 +175,14 @@ export function ladoRoutineWidens(saved: LadoRoutineChange, change: LadoRoutineC
 	return change.extraCommands.some((command) => !saved.extraCommands.includes(command));
 }
 
-/** The extra commands as the editor holds them, one per line: trimmed, blank lines dropped. */
-export function ladoRoutineCommandLines(text: string): string[] {
-	return text
-		.split("\n")
-		.map((line) => line.trim())
-		.filter((line) => line !== "");
+/**
+ * An edited list brought up to settings that changed after the editing
+ * started: the edits stay, commands removed elsewhere go and commands added
+ * elsewhere come last, so saving again undoes nobody's change.
+ */
+export function ladoRoutineRebase(draft: readonly string[], base: readonly string[], current: readonly string[]): string[] {
+	const kept = draft.filter((command) => current.includes(command) || !base.includes(command));
+	return [...kept, ...current.filter((command) => !base.includes(command) && !kept.includes(command))];
 }
 
 /** Whether two settings are the same change: on or off, and the same commands in order. */
@@ -209,21 +192,40 @@ export function ladoRoutineSameChange(a: LadoRoutineChange, b: LadoRoutineChange
 
 /**
  * What came of a change: saved (the daemon's view), cancelled in the desktop
- * confirmation (nothing changed), refused or failed with the words to show,
+ * confirmation (nothing changed), refused or failed with the words to show
+ * (and the settings as they are now, when the refusal means they moved on),
  * or not possible here because only the desktop app can widen the list.
  */
 export type LadoRoutineOutcome =
 	| { status: "changed"; settings: LadoRoutineSettings }
 	| { status: "cancelled" }
-	| { status: "error"; message: string; code?: string }
+	| { status: "error"; message: string; code?: string; current?: LadoRoutineSettings }
 	| { status: "desktop_only"; message: string };
+
+/**
+ * The refusals that mean the settings are not the ones the card read: the
+ * hash moved on, a change that was not widening became one, or a widening
+ * change no longer is one (main then refuses it without naming a command).
+ */
+function settingsMovedOn(error: LadoApiError): boolean {
+	return (
+		error.code === "LADO_ROUTINE_SETTINGS_CHANGED" ||
+		error.code === "LADO_PRESENCE_REQUIRED" ||
+		(error.code === "LADO_ROUTINE_SETTINGS_INVALID" && !firstProblem(error))
+	);
+}
+
+/** The first refused command an error names, when it names one. */
+function firstProblem(error: LadoApiError): Record<string, unknown> | undefined {
+	return Array.isArray(error.details?.problems) ? record(error.details.problems[0]) : undefined;
+}
 
 /**
  * Changes a project's routine settings. A widening change goes only through
  * the desktop main process, which reads the settings again, names what
  * changes, asks the developer and signs it; any other change is a plain call
  * against the settings' hash the card read. A saved change replaces the
- * settings query; settings that moved on since the card read them refresh it.
+ * settings query; a refusal because the settings moved on reads them again.
  */
 export async function changeLadoRoutineSettings(
 	projectId: string,
@@ -232,9 +234,11 @@ export async function changeLadoRoutineSettings(
 	{ queryClient, t }: { queryClient: QueryClient; t: TFunction },
 ): Promise<LadoRoutineOutcome> {
 	const queryKey = ladoRoutineQueryKey(projectId);
-	const failed = (error: LadoApiError): LadoRoutineOutcome => {
-		if (error.code === "LADO_ROUTINE_SETTINGS_CHANGED") void queryClient.invalidateQueries({ queryKey });
-		return { status: "error", message: ladoRoutineErrorText(t, error), ...(error.code ? { code: error.code } : {}) };
+	const failed = async (error: LadoApiError): Promise<LadoRoutineOutcome> => {
+		const outcome = { status: "error" as const, message: ladoRoutineErrorText(t, error), ...(error.code ? { code: error.code } : {}) };
+		if (!settingsMovedOn(error)) return outcome;
+		await queryClient.invalidateQueries({ queryKey });
+		return { ...outcome, current: queryClient.getQueryData<LadoRoutineSettings>(queryKey) };
 	};
 	if (!ladoRoutineWidens(saved, change)) {
 		try {
@@ -286,10 +290,11 @@ export function ladoRoutineErrorText(t: TFunction, error: unknown): string {
 			case "LADO_ROUTINE_SETTINGS_CHANGED":
 				return t("lado.routine.error.changed");
 			case "LADO_ROUTINE_SETTINGS_INVALID": {
-				const problems = Array.isArray(error.details?.problems) ? error.details.problems : [];
-				const first = record(problems[0]);
-				const reason = typeof first?.reason === "string" ? problemKeys[first.reason] : undefined;
-				const index = typeof first?.index === "number" ? first.index : -1;
+				const first = firstProblem(error);
+				// No command is wrong: main refused a change that no longer allows more.
+				if (!first) return t("lado.routine.error.changed");
+				const reason = typeof first.reason === "string" ? problemKeys[first.reason] : undefined;
+				const index = typeof first.index === "number" ? first.index : -1;
 				const why = t(reason ?? "lado.routine.problem.command", { max: LADO_ROUTINE_MAX_EXTRA_COMMANDS, length: LADO_ROUTINE_MAX_EXTRA_COMMAND });
 				return index >= 0 && index < LADO_ROUTINE_MAX_EXTRA_COMMANDS && reason !== problemKeys.too_many
 					? t("lado.routine.error.invalidLine", { line: index + 1, reason: why })

@@ -104,6 +104,7 @@ import {
 	type LadoRepoSplitInstructionTarget,
 	type LadoRuleOperation,
 } from "../shared/lado-presence";
+import type { components } from "../api/schema";
 import type { AppLocale } from "../shared/ui-locale";
 // Main's own catalog: the dialog's words never come from the renderer.
 import { trayCatalogs, type TrayMessageKey } from "./tray-catalog.generated";
@@ -1830,10 +1831,10 @@ async function changeAutomationAllowances(
 // extra commands the developer added without asking (#196), and any local
 // process can call the daemon, so only the human may let them run more: turn
 // automatic approval on or add a command. Main reads the project's settings
-// from the daemon, names what changes with a warning when the workers may
-// run more, then signs the change against the settings' hash it read. The
-// renderer sends only widening changes here; one that only narrows reaches
-// main too when the renderer sends it, and asks the same way.
+// from the daemon, names what changes with a warning, then signs the change
+// against the settings' hash it read. A change that lets the workers run
+// nothing more (domain.LadoRoutineSettings.Widens) needs no proof and is
+// refused here; one that adds and removes names both.
 async function changeRoutineSettings(
 	deps: LadoPresenceDeps,
 	sender: WebContents,
@@ -1868,14 +1869,15 @@ async function changeRoutineSettings(
 	const added = commands.commands.filter((command) => !before.has(command));
 	const removed = current.extraCommands.filter((command) => !after.has(command));
 	const turnsOn = current.disabled && !disabled;
-	const turnsOff = !current.disabled && disabled;
 	// Nothing is turned or added or removed, so there is nothing to confirm.
-	if (!turnsOn && !turnsOff && added.length === 0 && removed.length === 0) return { status: "changed", settings: current };
+	if (current.disabled === disabled && added.length === 0 && removed.length === 0) return { status: "changed", settings: current };
+	if (disabled || (!turnsOn && added.length === 0)) {
+		return failure("LADO_ROUTINE_SETTINGS_INVALID", "Only a change that lets the workers run more needs the desktop app.");
+	}
 	const t = await translator(deps);
 	const command = (key: PresenceMessageKey, value: string) => t(key, { command: excerpt(value, LADO_ROUTINE_MAX_EXTRA_COMMAND) });
 	const lines = [
 		...(turnsOn ? [t("lado.presence.routineSettings.turnOn")] : []),
-		...(turnsOff ? [t("lado.presence.routineSettings.turnOff")] : []),
 		...added.map((value) => command("lado.presence.routineSettings.added", value)),
 		...removed.map((value) => command("lado.presence.routineSettings.removed", value)),
 		// Turning it on brings back the commands already in the list: name them too.
@@ -1884,8 +1886,7 @@ async function changeRoutineSettings(
 	const blocks = [
 		lines.join("\n"),
 		t("lado.presence.routineSettings.detail", { project: projectId }),
-		// What the workers may then run needs saying only when they may run more.
-		...(turnsOn || added.length > 0 ? [t("lado.presence.routineSettings.warning")] : []),
+		t("lado.presence.routineSettings.warning"),
 	];
 	if (!(await confirm(deps, t, t("lado.presence.routineSettings.title"), blocks.join("\n\n"), t("lado.presence.change")))) {
 		return { status: "cancelled" };
@@ -1893,7 +1894,11 @@ async function changeRoutineSettings(
 
 	// The daemon checks the proof against exactly these bytes, and refuses the
 	// change when the settings are no longer the ones this dialog compared with.
-	const body = JSON.stringify({ disabled, extraCommands: commands.commands, expectedSha256: current.sha256 });
+	const body = JSON.stringify({
+		disabled,
+		extraCommands: commands.commands,
+		baseSha256: current.sha256,
+	} satisfies components["schemas"]["UpdateLadoRoutineSettingsRequest"]);
 	const sent = await callDaemon(deps, routinePath, signed(deps, "PUT", routinePath, body));
 	if (!sent.ok) return sent.failure;
 	const changed = routineSettings(sent.body, projectId);

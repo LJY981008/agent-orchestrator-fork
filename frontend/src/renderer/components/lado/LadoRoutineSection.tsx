@@ -20,11 +20,11 @@ import {
 	ladoRoutineCategoryKeys,
 	ladoRoutineCategoryText,
 	ladoRoutineErrorText,
+	ladoRoutineRebase,
 	ladoRoutineSameChange,
 	useChangeLadoRoutineSettings,
 	useLadoAutoApprovals,
 	useLadoRoutineSettings,
-	type LadoRoutineChange,
 	type LadoRoutineSettings,
 } from "../../lib/lado-routine";
 import { SettingsRow } from "../settings/SettingsRow";
@@ -36,6 +36,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { MetricsTableFrame, metricsCellClass, metricsHeadClass } from "./LadoReviewMetricsCardParts";
 
 type DraftRow = { key: number; value: string };
+
+/** The extra commands being edited, and the settings the editing started from. */
+type Draft = { base: LadoRoutineSettings; rows: DraftRow[]; nextKey: number; added: number | null };
+
+function draftOf(base: LadoRoutineSettings, commands: string[]): Draft {
+	return { base, rows: commands.map((value, key) => ({ key, value })), nextKey: commands.length, added: null };
+}
 
 export function LadoRoutineSection({ projectId }: { projectId: string }) {
 	const { t } = useTranslation();
@@ -52,7 +59,7 @@ export function LadoRoutineSection({ projectId }: { projectId: string }) {
 			}
 		>
 			{settings.data ? (
-				<RoutineForm projectId={projectId} saved={settings.data} />
+				<RoutineForm key={projectId} projectId={projectId} saved={settings.data} />
 			) : settings.isPending ? (
 				<p className="px-(--settings-row-inset) text-sm text-settings-muted" role="status">
 					{t("common.loading")}
@@ -70,31 +77,44 @@ export function LadoRoutineSection({ projectId }: { projectId: string }) {
 function RoutineForm({ projectId, saved }: { projectId: string; saved: LadoRoutineSettings }) {
 	const { t } = useTranslation();
 	const change = useChangeLadoRoutineSettings(projectId, t);
-	const [rows, setRows] = useState<DraftRow[] | null>(null);
-	const [nextKey, setNextKey] = useState(0);
+	const [draft, setDraft] = useState<Draft | null>(null);
 	const [message, setMessage] = useState<string | null>(null);
 	const busy = change.isPending;
-	const editing = rows !== null;
+	const editing = draft !== null;
+	const patchDraft = (patch: (current: Draft) => Partial<Draft>) => setDraft((current) => (current ? { ...current, ...patch(current) } : current));
 
-	async function apply(next: LadoRoutineChange): Promise<boolean> {
+	async function toggle(on: boolean) {
 		setMessage(null);
-		if (ladoRoutineSameChange(saved, next)) return true;
-		const outcome = await change.mutateAsync({ saved, change: next });
-		if (outcome.status === "changed") return true;
-		if (outcome.status !== "cancelled") setMessage(outcome.message);
-		return false;
+		const outcome = await change.mutateAsync({ saved, change: { disabled: !on, extraCommands: saved.extraCommands } });
+		if (outcome.status === "error" || outcome.status === "desktop_only") setMessage(outcome.message);
 	}
 
-	function startEditing() {
-		setRows(saved.extraCommands.map((value, index) => ({ key: index, value })));
-		setNextKey(saved.extraCommands.length);
-		setMessage(null);
-	}
-
+	// Saves against the settings the editing started from, not the latest
+	// ones: a change made elsewhere meanwhile is then refused, and joins the
+	// draft for the developer to look at instead of being overwritten.
 	async function save() {
-		if (!rows) return;
-		const extraCommands = rows.map((row) => row.value.trim()).filter((value) => value !== "");
-		if (await apply({ disabled: saved.disabled, extraCommands })) setRows(null);
+		if (!draft) return;
+		setMessage(null);
+		const { base } = draft;
+		const rows = draft.rows.map((row) => ({ ...row, value: row.value.trim() })).filter((row) => row.value !== "");
+		const extraCommands = rows.map((row) => row.value);
+		const next = { disabled: base.disabled, extraCommands };
+		if (ladoRoutineSameChange(base, next)) {
+			setDraft(null);
+			return;
+		}
+		// Without the blank lines, a refusal's line number is the line shown.
+		patchDraft(() => ({ rows }));
+		const outcome = await change.mutateAsync({ saved: base, change: next });
+		if (outcome.status === "changed") {
+			setDraft(null);
+			return;
+		}
+		if (outcome.status === "cancelled") return;
+		setMessage(outcome.message);
+		if (outcome.status === "error" && outcome.current) {
+			setDraft(draftOf(outcome.current, ladoRoutineRebase(extraCommands, base.extraCommands, outcome.current.extraCommands)));
+		}
 	}
 
 	return (
@@ -105,7 +125,7 @@ function RoutineForm({ projectId, saved }: { projectId: string; saved: LadoRouti
 					checked={!saved.disabled}
 					disabled={busy || editing}
 					data-testid="lado-routine-enabled"
-					onCheckedChange={(on) => void apply({ disabled: !on, extraCommands: saved.extraCommands })}
+					onCheckedChange={(on) => void toggle(on)}
 				/>
 			</SettingsRow>
 			<div className="settings-content-row flex flex-col gap-1.5" data-testid="lado-routine-built-in">
@@ -123,24 +143,32 @@ function RoutineForm({ projectId, saved }: { projectId: string; saved: LadoRouti
 				<div className="flex min-h-control-sm items-center gap-2">
 					<span className="min-w-0 flex-1 text-sm font-medium text-settings-label">{t("lado.routine.extra")}</span>
 					{editing ? null : (
-						<Button type="button" size="sm" variant="quiet" className="-me-2" disabled={busy} onClick={startEditing}>
+						<Button
+							type="button"
+							size="sm"
+							variant="quiet"
+							className="-me-2"
+							disabled={busy}
+							onClick={() => {
+								setDraft(draftOf(saved, saved.extraCommands));
+								setMessage(null);
+							}}
+						>
 							<Pencil aria-hidden="true" className="size-icon-sm" />
 							{t("lado.routine.extraEdit")}
 						</Button>
 					)}
 				</div>
-				{rows ? (
+				{draft ? (
 					<ExtraEditor
-						rows={rows}
+						rows={draft.rows}
+						added={draft.added}
 						saving={busy}
-						onPatch={(key, value) => setRows((current) => current?.map((row) => (row.key === key ? { ...row, value } : row)) ?? current)}
-						onRemove={(key) => setRows((current) => current?.filter((row) => row.key !== key) ?? current)}
-						onAdd={() => {
-							setRows((current) => [...(current ?? []), { key: nextKey, value: "" }]);
-							setNextKey(nextKey + 1);
-						}}
+						onPatch={(key, value) => patchDraft(({ rows }) => ({ rows: rows.map((row) => (row.key === key ? { ...row, value } : row)) }))}
+						onRemove={(key) => patchDraft(({ rows }) => ({ rows: rows.filter((row) => row.key !== key) }))}
+						onAdd={() => patchDraft(({ rows, nextKey }) => ({ rows: [...rows, { key: nextKey, value: "" }], nextKey: nextKey + 1, added: nextKey }))}
 						onCancel={() => {
-							setRows(null);
+							setDraft(null);
 							setMessage(null);
 						}}
 						onSave={() => void save()}
@@ -171,6 +199,7 @@ function RoutineForm({ projectId, saved }: { projectId: string; saved: LadoRouti
 
 function ExtraEditor({
 	rows,
+	added,
 	saving,
 	onPatch,
 	onRemove,
@@ -179,6 +208,8 @@ function ExtraEditor({
 	onSave,
 }: {
 	rows: DraftRow[];
+	/** The row just added, which takes the focus. */
+	added: number | null;
 	saving: boolean;
 	onPatch: (key: number, value: string) => void;
 	onRemove: (key: number) => void;
@@ -190,16 +221,17 @@ function ExtraEditor({
 	const atLimit = rows.length >= LADO_ROUTINE_MAX_EXTRA_COMMANDS;
 	return (
 		<div className="flex flex-col gap-2" data-testid="lado-routine-extra-editor">
-			{rows.map((row) => (
+			{rows.map((row, index) => (
 				<div key={row.key} className="flex min-w-0 items-center gap-1.5">
 					<Input
 						value={row.value}
 						disabled={saving}
 						autoComplete="off"
+						autoFocus={row.key === added}
 						spellCheck={false}
 						maxLength={LADO_ROUTINE_MAX_EXTRA_COMMAND}
 						placeholder={t("lado.routine.extraPlaceholder")}
-						aria-label={t("lado.routine.extraCommand")}
+						aria-label={t("lado.routine.extraCommand", { line: index + 1 })}
 						className="min-w-0 flex-1 font-mono"
 						onChange={(event) => onPatch(row.key, event.target.value)}
 					/>
@@ -208,8 +240,8 @@ function ExtraEditor({
 						size="icon-sm"
 						variant="destructive-ghost"
 						disabled={saving}
-						aria-label={t("lado.routine.extraRemove")}
-						title={t("lado.routine.extraRemove")}
+						aria-label={t("lado.routine.extraRemove", { line: index + 1 })}
+						title={t("lado.routine.extraRemove", { line: index + 1 })}
 						onClick={() => onRemove(row.key)}
 					>
 						<Trash2 aria-hidden="true" className="size-icon-sm" />
@@ -246,30 +278,33 @@ function AutoApprovals({ projectId }: { projectId: string }) {
 					<p className="text-caption leading-4 text-settings-muted">{t("lado.routine.historyEmpty", { days: LADO_AUTO_APPROVAL_RETENTION_DAYS })}</p>
 				) : (
 					<MetricsTableFrame>
-						<Table className="text-xs" data-testid="lado-routine-history-table">
-							<TableHeader>
-								<TableRow>
-									<TableHead className={metricsHeadClass}>{t("lado.routine.column.time")}</TableHead>
-									<TableHead className={metricsHeadClass}>{t("lado.routine.column.category")}</TableHead>
-									<TableHead className={metricsHeadClass}>{t("lado.routine.column.command")}</TableHead>
-									<TableHead className={metricsHeadClass}>{t("lado.routine.column.session")}</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{approvals.data.map((approval) => (
-									<TableRow key={approval.id} data-lado-auto-approval={approval.id}>
-										<TableCell className={`${metricsCellClass} whitespace-nowrap tabular-nums`}>{time(approval.createdAt)}</TableCell>
-										<TableCell className={`${metricsCellClass} whitespace-nowrap`}>{ladoRoutineCategoryText(t, approval.category)}</TableCell>
-										<TableCell className={`${metricsCellClass} max-w-64`}>
-											<code className="block truncate font-mono" title={approval.cwd ? `${approval.command}\n${approval.cwd}` : approval.command}>
-												{approval.command}
-											</code>
-										</TableCell>
-										<TableCell className={`${metricsCellClass} whitespace-nowrap font-mono`}>{approval.sessionId}</TableCell>
+						{/* Up to 100 records: the table scrolls so the settings below stay near. */}
+						<div className="max-h-80 overflow-y-auto">
+							<Table className="text-xs" data-testid="lado-routine-history-table">
+								<TableHeader>
+									<TableRow>
+										<TableHead className={metricsHeadClass}>{t("lado.routine.column.time")}</TableHead>
+										<TableHead className={metricsHeadClass}>{t("lado.routine.column.category")}</TableHead>
+										<TableHead className={metricsHeadClass}>{t("lado.routine.column.command")}</TableHead>
+										<TableHead className={metricsHeadClass}>{t("lado.routine.column.session")}</TableHead>
 									</TableRow>
-								))}
-							</TableBody>
-						</Table>
+								</TableHeader>
+								<TableBody>
+									{approvals.data.map((approval) => (
+										<TableRow key={approval.id} data-lado-auto-approval={approval.id}>
+											<TableCell className={`${metricsCellClass} whitespace-nowrap tabular-nums`}>{time(approval.createdAt)}</TableCell>
+											<TableCell className={`${metricsCellClass} whitespace-nowrap`}>{ladoRoutineCategoryText(t, approval.category)}</TableCell>
+											<TableCell className={`${metricsCellClass} max-w-64`}>
+												<code className="block truncate font-mono" title={approval.cwd ? `${approval.command}\n${approval.cwd}` : approval.command}>
+													{approval.command}
+												</code>
+											</TableCell>
+											<TableCell className={`${metricsCellClass} whitespace-nowrap font-mono`}>{approval.sessionId}</TableCell>
+										</TableRow>
+									))}
+								</TableBody>
+							</Table>
+						</div>
 					</MetricsTableFrame>
 				)
 			) : approvals.isPending ? (

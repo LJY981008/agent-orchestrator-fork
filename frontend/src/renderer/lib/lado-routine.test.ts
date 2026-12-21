@@ -7,10 +7,10 @@ import {
 	changeLadoRoutineSettings,
 	fetchLadoAutoApprovals,
 	fetchLadoRoutineSettings,
-	ladoRoutineCommandLines,
 	ladoRoutineErrorText,
 	ladoRoutineQueryKey,
 	ladoRoutineReasonOf,
+	ladoRoutineRebase,
 	ladoRoutineWidens,
 	updateLadoRoutineSettings,
 	type LadoRoutineSettings,
@@ -51,7 +51,7 @@ describe("lado routine calls", () => {
 		await expect(updateLadoRoutineSettings("demo", { disabled: false, extraCommands: [] }, saved.sha256)).resolves.toMatchObject({ extraCommands: [] });
 		expect(put).toHaveBeenCalledWith(ROUTINE, {
 			params: { path: { projectId: "demo" } },
-			body: { disabled: false, extraCommands: [], expectedSha256: saved.sha256 },
+			body: { disabled: false, extraCommands: [], baseSha256: saved.sha256 },
 		});
 	});
 
@@ -78,12 +78,16 @@ describe("lado routine calls", () => {
 			signal: undefined,
 		});
 
-		get.mockResolvedValueOnce({ data: [item] });
-		await expect(fetchLadoAutoApprovals("demo")).resolves.toEqual([item]);
+		get.mockResolvedValueOnce({ data: { items: [] } });
+		await expect(fetchLadoAutoApprovals("demo")).resolves.toEqual([]);
 		expect(get).toHaveBeenLastCalledWith("/api/v1/lado/projects/{projectId}/auto-approvals", {
 			params: { path: { projectId: "demo" }, query: { limit: 100 } },
 			signal: undefined,
 		});
+
+		// The records come in items, never as a bare list.
+		get.mockResolvedValueOnce({ data: [item] });
+		await expect(fetchLadoAutoApprovals("demo")).rejects.toBeInstanceOf(LadoApiError);
 	});
 });
 
@@ -98,8 +102,10 @@ describe("ladoRoutineWidens", () => {
 		expect(ladoRoutineWidens(off, { disabled: true, extraCommands: ["make lint", "make check"] })).toBe(false);
 	});
 
-	it("reads the editor's lines trimmed, without blank lines", () => {
-		expect(ladoRoutineCommandLines("  make lint \n\n make check\n")).toEqual(["make lint", "make check"]);
+	it("brings an edited list up to settings changed elsewhere, without undoing either change", () => {
+		// The draft added "c" and removed "b"; meanwhile "a" went and "d" came.
+		expect(ladoRoutineRebase(["a", "c"], ["a", "b"], ["b", "d"])).toEqual(["c", "d"]);
+		expect(ladoRoutineRebase(["a", "c"], ["a"], ["a", "c"])).toEqual(["a", "c"]);
 	});
 });
 
@@ -149,6 +155,26 @@ describe("changeLadoRoutineSettings", () => {
 		const outcome = await changeLadoRoutineSettings("demo", saved, { disabled: true, extraCommands: [] }, { queryClient, t });
 		expect(outcome).toEqual({ status: "error", code: "LADO_ROUTINE_SETTINGS_CHANGED", message: "lado.routine.error.changed" });
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: ladoRoutineQueryKey("demo") });
+	});
+
+	it("reads the settings again when a refusal means they moved on, and hands them back", async () => {
+		const now = { ...saved, disabled: true, sha256: "e".repeat(64) };
+		const invalidate = vi.spyOn(queryClient, "invalidateQueries").mockImplementation(async () => {
+			queryClient.setQueryData(ladoRoutineQueryKey("demo"), now);
+		});
+		put.mockResolvedValueOnce({ error: { code: "LADO_PRESENCE_REQUIRED", message: "proof" } });
+		await expect(changeLadoRoutineSettings("demo", saved, { disabled: false, extraCommands: [] }, { queryClient, t })).resolves.toMatchObject({
+			status: "error",
+			code: "LADO_PRESENCE_REQUIRED",
+			current: now,
+		});
+
+		// Main refuses a change that no longer widens, without naming a command.
+		changeRoutineSettingsMock.mockResolvedValueOnce({ status: "error", code: "LADO_ROUTINE_SETTINGS_INVALID", message: "not wider" });
+		await expect(
+			changeLadoRoutineSettings("demo", saved, { disabled: false, extraCommands: ["make lint", "make check"] }, { queryClient, t }),
+		).resolves.toMatchObject({ status: "error", message: "lado.routine.error.changed", current: now });
+		expect(invalidate).toHaveBeenCalledTimes(2);
 	});
 
 	it("names the refused line from the desktop's answer", async () => {

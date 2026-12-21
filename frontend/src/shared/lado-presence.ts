@@ -521,7 +521,8 @@ export const LADO_ROUTINE_MAX_EXTRA_COMMAND = 512;
  * commands (#196) as they should be: whether automatic approval is off, and
  * the commands the developer allows besides the built-in list. Turning it on
  * or adding a command lets workers run more without asking, so the renderer
- * sends such a change here (presence action routine.settings); turning it
+ * sends such a change here (presence action
+ * project.routine_settings); turning it
  * off or removing commands needs no proof and goes to the daemon directly.
  * Main reads the project's settings itself, names what changes, and signs
  * the change against the settings' hash it read.
@@ -531,7 +532,7 @@ export type LadoPresenceRoutineSettingsRequest = { projectId: string; disabled: 
 /**
  * A project's automatic approval settings as the daemon shows them
  * (GET /api/v1/lado/projects/{projectId}/routine). sha256 is the settings'
- * hash a change names as expectedSha256. Only the fields main reads are
+ * hash a change names as baseSha256. Only the fields main reads are
  * typed; the daemon sends more.
  */
 export type LadoPresenceRoutineSettings = { projectId: string; disabled: boolean; extraCommands: string[]; sha256: string };

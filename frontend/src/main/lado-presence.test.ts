@@ -4533,7 +4533,7 @@ describe("changing the automatic approval settings", () => {
 		expectSigned(
 			calls[1]!,
 			"PUT",
-			JSON.stringify({ disabled: false, extraCommands: ["./gradlew test", "ruff check"], expectedSha256: "a".repeat(64) }),
+			JSON.stringify({ disabled: false, extraCommands: ["./gradlew test", "ruff check"], baseSha256: "a".repeat(64) }),
 		);
 	});
 
@@ -4551,20 +4551,40 @@ describe("changing the automatic approval settings", () => {
 				en["lado.presence.routineSettings.warning"],
 			].join("\n\n"),
 		);
-		expectSigned(calls[1]!, "PUT", JSON.stringify({ disabled: false, extraCommands: ["./gradlew test"], expectedSha256: "a".repeat(64) }));
+		expectSigned(calls[1]!, "PUT", JSON.stringify({ disabled: false, extraCommands: ["./gradlew test"], baseSha256: "a".repeat(64) }));
 	});
 
-	it("asks without the warning for a change that only narrows, when the renderer sends one", async () => {
+	it("refuses a change that lets the workers run nothing more, without asking or sending it", async () => {
+		const off = () => json(200, routineSettingsView({ disabled: true }));
+		for (const [name, change, route] of [
+			["turning it off", { disabled: true, extraCommands: ["./gradlew test"] }, undefined],
+			["removing a command", { disabled: false, extraCommands: [] }, undefined],
+			["turning it off while adding", { disabled: true, extraCommands: ["./gradlew test", "pytest"] }, undefined],
+			["adding while it is off", { disabled: true, extraCommands: ["./gradlew test", "pytest"] }, off],
+		] as const) {
+			const { changeRoutineSettings, calls, dialog } = setup({}, route ? { routineSettings: route } : {});
+			await expect(changeRoutineSettings({ projectId: "demo", ...change }), name).resolves.toEqual({
+				status: "error",
+				code: "LADO_ROUTINE_SETTINGS_INVALID",
+				message: "Only a change that lets the workers run more needs the desktop app.",
+			});
+			expect(dialog.showMessageBox, name).not.toHaveBeenCalled();
+			expect(calls.map(({ init }) => init.method), name).toEqual(["GET"]);
+		}
+	});
+
+	it("names both what a change adds and what it removes", async () => {
 		const { changeRoutineSettings, calls, dialog } = setup();
-		await changeRoutineSettings({ projectId: "demo", disabled: true, extraCommands: [] });
+		await expect(changeRoutineSettings({ projectId: "demo", disabled: false, extraCommands: ["ruff check"] })).resolves.toMatchObject({ status: "changed" });
 		const en = trayCatalogs.en;
 		expect(dialogOptions(dialog).detail).toBe(
 			[
-				[en["lado.presence.routineSettings.turnOff"], "No longer allow: ./gradlew test"].join("\n"),
+				["Also allow: ruff check", "No longer allow: ./gradlew test"].join("\n"),
 				en["lado.presence.routineSettings.detail"].replace("{{project}}", "demo"),
+				en["lado.presence.routineSettings.warning"],
 			].join("\n\n"),
 		);
-		expectSigned(calls[1]!, "PUT", JSON.stringify({ disabled: true, extraCommands: [], expectedSha256: "a".repeat(64) }));
+		expectSigned(calls[1]!, "PUT", JSON.stringify({ disabled: false, extraCommands: ["ruff check"], baseSha256: "a".repeat(64) }));
 	});
 
 	it("shows a command as one line, so it cannot fake the dialog's other lines", async () => {
