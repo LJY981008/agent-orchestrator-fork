@@ -2,6 +2,7 @@ package ladoroutine
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -196,6 +197,27 @@ var grepSpec = flagSpec{
 	},
 }
 
+// rgIncludes checks rg's file filters. A filter that includes files also
+// brings back the hidden and ignored ones it matches: -g '.env', and just as
+// well -g '*.ts' or -t ts for .env.ts. So only filters that leave files out
+// pass, unless rg prints names only (--files).
+func rgIncludes(a parsedArgs) string {
+	if a.has("--files") {
+		return ""
+	}
+	for _, f := range a.Flags {
+		switch f.Name {
+		case "-g", "--glob", "--iglob":
+			if !strings.HasPrefix(f.Value.Text, "!") {
+				return fmt.Sprintf("'rg %s %s' 는 숨김·무시된 파일(.env 등)까지 읽을 수 있음 (제외 glob '!…' 만 허용)", f.Name, clip(f.Value.Text, 80))
+			}
+		case "-t", "--type":
+			return fmt.Sprintf("'rg %s %s' 는 그 종류의 숨김 파일(.env.ts 등)까지 읽을 수 있음", f.Name, clip(f.Value.Text, 80))
+		}
+	}
+	return ""
+}
+
 // searcher judges rg, grep and their pattern files.
 func searcher(spec flagSpec, files string) rule {
 	return func(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
@@ -203,9 +225,17 @@ func searcher(spec flagSpec, files string) rule {
 		if r != "" {
 			return read, r, true
 		}
-		for _, f := range a.values("-f", "--file") {
-			if r := c.j.checkPath(f.Value.Text, c.cwd, secretAlways); r != "" {
+		if c.name == "rg" {
+			if r := rgIncludes(a); r != "" {
 				return read, r, true
+			}
+		}
+		for _, f := range a.values("-f", "--file") {
+			// rg reads "-f=FILE" as FILE, grep as "=FILE": check both.
+			for _, p := range []string{f.Value.Text, strings.TrimPrefix(f.Value.Text, "=")} {
+				if r := c.j.checkPath(p, c.cwd, secretAlways); r != "" {
+					return read, r, true
+				}
 			}
 		}
 		pos := a.Pos
@@ -409,6 +439,13 @@ var jqSpec = flagSpec{
 	},
 }
 
+// jqReaches matches the words with which a jq filter reads something other
+// than its input: the environment (env, $ENV) and module files (import,
+// include, modulemeta). It matches them anywhere, also in a string or as a
+// field name (.env): telling those apart needs jq's parser, and asking once
+// too often is the safe side.
+var jqReaches = regexp.MustCompile(`(?:^|[^A-Za-z_])(env|ENV|import|include|modulemeta)(?:$|[^A-Za-z0-9_])`)
+
 func ruleJq(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
 	a, r := parseFlags(c.name, c.args, jqSpec)
 	if r != "" {
@@ -416,6 +453,9 @@ func ruleJq(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
 	}
 	pos := a.Pos
 	if len(pos) > 0 {
+		if m := jqReaches.FindStringSubmatch(pos[0].Text); m != nil {
+			return read, fmt.Sprintf("jq 필터의 '%s' 는 환경 변수나 다른 파일을 읽을 수 있음", m[1]), true
+		}
 		pos = pos[1:] // the filter
 	}
 	return read, c.j.checkPaths(pos, c.cwd, secretAlways), true

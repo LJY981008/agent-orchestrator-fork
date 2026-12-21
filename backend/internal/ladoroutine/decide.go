@@ -223,6 +223,7 @@ func decideCommand(in Input) Decision {
 		return askf("", "%s", reason)
 	}
 	cwd := j.worktree
+	start := in.Worktree
 	if in.Cwd != "" {
 		if !filepath.IsAbs(in.Cwd) {
 			return askf("", "작업 폴더가 절대 경로가 아님")
@@ -232,7 +233,9 @@ func decideCommand(in Input) Decision {
 			return askf("", "작업 폴더가 워크트리 밖")
 		}
 		cwd = c
+		start = in.Cwd
 	}
+	linked := filepath.Clean(start) != cwd
 	if strings.TrimSpace(in.Command) == "" {
 		return askf("", "빈 명령")
 	}
@@ -244,19 +247,17 @@ func decideCommand(in Input) Decision {
 		return askf("", "명령을 안전하게 나눌 수 없음: %s", err.Error())
 	}
 	var best domain.LadoRoutineCategory
-	afterPipe := false
 	for i := range pieces {
 		p := &pieces[i]
 		if isCd(p) {
-			if afterPipe || p.Op == "|" || p.Op == "||" {
-				return askf("", "파이프·'||' 와 섞인 cd 는 작업 폴더를 알 수 없음")
+			if r := cdRuns(pieces, i); r != "" {
+				return askf("", "%s", r)
 			}
-			next, r := j.cd(p, cwd)
+			next, viaLink, r := j.cd(p, cwd, linked)
 			if r != "" {
 				return askf("", "%s", r)
 			}
-			cwd = next
-			afterPipe = false
+			cwd, linked = next, viaLink
 			continue
 		}
 		pipeToAO := p.Op == "|" && i+1 < len(pieces) && len(pieces[i+1].Words) > 0 && pieces[i+1].Words[0].Text == "ao"
@@ -267,7 +268,6 @@ func decideCommand(in Input) Decision {
 		if categoryRank[c] > categoryRank[best] {
 			best = c
 		}
-		afterPipe = p.Op == "|"
 	}
 	if best == "" {
 		best = domain.LadoRoutineRead
@@ -279,19 +279,57 @@ func isCd(p *Piece) bool {
 	return len(p.Words) > 0 && p.Words[0].Text == "cd" && !p.Words[0].Quoted
 }
 
-// cd checks "cd DIR": an existing folder in the worktree.
-func (j *judge) cd(p *Piece, cwd string) (string, string) {
+// cdRuns checks that the pieces after the cd at i run only in its folder. A
+// cd that starts a list always runs. One after "&&" may be skipped, so
+// everything after it must be skipped with it: "&&" and pipes to the end. One
+// after "||", or in a pipe, leaves the folder unknown.
+func cdRuns(pieces []Piece, i int) string {
+	before := ""
+	if i > 0 {
+		before = pieces[i-1].Op
+	}
+	if before == "|" || before == "||" || pieces[i].Op == "|" || pieces[i].Op == "||" {
+		return "파이프·'||' 와 섞인 cd 는 작업 폴더를 알 수 없음"
+	}
+	if before != "&&" {
+		return ""
+	}
+	for _, p := range pieces[i:] {
+		if p.Op != "&&" && p.Op != "|" && p.Op != "" {
+			return "'&&' 뒤의 cd 는 실행되지 않을 수 있어, 그 뒤가 끝까지 '&&' 로 이어질 때만 작업 폴더를 알 수 있음"
+		}
+	}
+	return ""
+}
+
+// cd checks "cd DIR": an existing folder in the worktree. linked says the
+// shell's $PWD may name cwd through a symbolic link; the shell takes ".."
+// from $PWD, not from the real folder, so the two together ask. It returns
+// the real folder and linked for the pieces after it.
+func (j *judge) cd(p *Piece, cwd string, linked bool) (string, bool, string) {
 	if len(p.Env) > 0 || len(p.Redirects) > 0 || p.Stdin != nil {
-		return "", "cd 에 변수·리다이렉트가 붙음"
+		return "", false, "cd 에 변수·리다이렉트가 붙음"
 	}
 	if len(p.Words) != 2 || p.Words[1].Expanded || strings.HasPrefix(p.Words[1].Text, "-") {
-		return "", "cd 는 폴더 하나만 허용"
+		return "", false, "cd 는 폴더 하나만 허용"
 	}
-	r, exists := resolvePath(p.Words[1].Text, cwd)
-	if r == "" || !exists || !within(r, j.worktree) {
-		return "", fmt.Sprintf("cd '%s' 는 워크트리 안의 있는 폴더가 아님", p.Words[1].Text)
+	dir := p.Words[1].Text
+	r, exists := resolvePath(dir, cwd)
+	if r == "" || !exists || !within(r, j.worktree) || !isDir(r) {
+		return "", false, fmt.Sprintf("cd '%s' 는 워크트리 안의 있는 폴더가 아님", dir)
 	}
-	return r, ""
+	if secretPath(r) {
+		return "", false, fmt.Sprintf("cd '%s' 는 비밀 폴더로 보임", dir)
+	}
+	if filepath.IsAbs(dir) {
+		linked = filepath.Clean(dir) != r
+	} else {
+		linked = linked || filepath.Join(cwd, dir) != r
+	}
+	if linked && contains(strings.Split(filepath.ToSlash(dir), "/"), "..") {
+		return "", false, fmt.Sprintf("심볼릭 링크를 거친 cd '%s' 는 셸이 '..' 를 다르게 읽어 작업 폴더를 알 수 없음", dir)
+	}
+	return r, linked, ""
 }
 
 // pieceCtx is one simple command being judged.

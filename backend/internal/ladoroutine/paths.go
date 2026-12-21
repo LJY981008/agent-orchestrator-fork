@@ -57,6 +57,11 @@ func resolvePath(p, cwd string) (resolved string, exists bool) {
 	return cur, !missing
 }
 
+func isDir(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
+}
+
 // within reports whether path is root or below it; both resolved.
 func within(path, root string) bool {
 	if root == "" || path == "" {
@@ -98,8 +103,8 @@ func secretName(name string) bool {
 	return false
 }
 
-// secretPath reports a secret file name or a file in a secret folder, in the
-// path as written or as resolved.
+// secretPath reports a secret file name, a secret folder or a file in one, in
+// the path as written or as resolved.
 func secretPath(paths ...string) bool {
 	for _, p := range paths {
 		if p == "" {
@@ -109,7 +114,7 @@ func secretPath(paths ...string) bool {
 		if secretName(parts[len(parts)-1]) {
 			return true
 		}
-		for _, part := range parts[:len(parts)-1] {
+		for _, part := range parts {
 			if secretDirs[strings.ToLower(part)] {
 				return true
 			}
