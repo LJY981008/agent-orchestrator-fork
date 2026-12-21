@@ -9881,5 +9881,18 @@
 	"lado.rules.history.operation": "Çalışma modu: {{mode}}",
 	"lado.verify.ruleObserved": "Gözlendi, engellenmedi (sonuç {{code}} olurdu)",
 	"lado.verify.ruleBlockLimit": "{{limit}} düzeltme isteğinden sonra yine engellendi: size devredildi",
-	"lado.error.ruleOperationInvalid": "Çalışma modu yalnızca doğrulayıcı, araç politikası veya iş akışı kapısı olan korumasız bir kuralda vardır ve ayrı değiştirilir: gözlem veya uygulama."
+	"lado.error.ruleOperationInvalid": "Çalışma modu yalnızca doğrulayıcı, araç politikası veya iş akışı kapısı olan korumasız bir kuralda vardır ve ayrı değiştirilir: gözlem veya uygulama.",
+	"lado.presence.browserRoles.title": "Çalışan tarayıcısı değiştirilsin mi?",
+	"lado.presence.browserRoles.turnOn": "Aç: {{names}}",
+	"lado.presence.browserRoles.turnOff": "Kapat: {{names}}",
+	"lado.presence.browserRoles.detail": "Değişiklik, bundan sonra gönderilen çalıştırmalarda tam olarak geçerli olur.\nProje kimliği: {{id}}",
+	"lado.presence.browserRoles.single": "Yürütme çalışanı",
+	"lado.presence.browserRoles.part": "Parça çalışanı",
+	"lado.presence.browserRoles.integration": "Bütünleştirme çalışanı",
+	"lado.project.browser.title": "Çalışan tarayıcısı",
+	"lado.project.browser.note": "Çalışanların ekranları ayrı bir tarayıcıda açıp denetlemesini sağlar; Chrome'unuzu veya oturumlarınızı asla kullanmaz. Değişiklik, sonradan gönderilen çalıştırmalarda tam olarak geçerli olur. Planlama, plan incelemesi, bilgi bahçıvanı ve tamamlama denetçisi gibi salt okunur roller bunu hiçbir zaman kullanamaz.",
+	"lado.project.browser.singleHint": "Planın tamamını tek oturumda yapar.",
+	"lado.project.browser.partHint": "Parçalara bölünmüş planın bir parçasını yapar.",
+	"lado.project.browser.integrationHint": "Parçaları birleştirir ve pull request açar.",
+	"lado.project.browser.unavailable": "Çalışan tarayıcısını değiştirmek için AO masaüstü uygulaması gerekir. Uygulamayı açın ve orada değiştirin."
 }

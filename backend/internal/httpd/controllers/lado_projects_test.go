@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -17,6 +18,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/controllers"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/envelope"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoproject"
+	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/sqlitetest"
 )
 
 type fakeLadoProjectService struct {
@@ -66,7 +68,7 @@ func TestLadoAPI_GetProjectSettings(t *testing.T) {
 	}
 	if got := decodeLadoSettings(t, body); !reflect.DeepEqual(got, controllers.LadoProjectSettingsResponse{ProjectID: "mer", LadoMode: true, CheckCommands: []controllers.LadoCheckCommandBody{},
 		CheckCommandsSHA256: domain.LadoCheckCommandsSHA256(nil), OverlapIgnore: domain.LadoDefaultOverlapIgnore, OverlapIgnoreIsDefault: true,
-		ReviewStart: "with_checks"}) {
+		ReviewStart: "with_checks", BrowserRoles: controllers.LadoBrowserRolesBody{Single: true, Part: true, Integration: true}}) {
 		t.Fatalf("response = %+v", got)
 	}
 	if svc.gotID != "mer" {
@@ -153,6 +155,71 @@ func TestLadoAPI_PutProjectOrchestratorAutoClear(t *testing.T) {
 	if status != http.StatusBadRequest || ladoErrorCode(t, body) != "LADO_ORCHESTRATOR_AUTO_CLEAR_INVALID" {
 		t.Fatalf("out of range: status = %d, body %s", status, body)
 	}
+}
+
+// #193: a project without a settings row, and one whose row another setting
+// created, answer every browser role on. A change needs the app's proof over
+// the exact body and is stored; a partial object is a 400 that writes nothing.
+func TestLadoAPI_ProjectBrowserRolesNeedPresence(t *testing.T) {
+	ctx := context.Background()
+	store := sqlitetest.MustOpen(t)
+	if err := store.UpsertProject(ctx, domain.ProjectRecord{ID: "mer", Path: "/tmp/mer", RegisteredAt: time.Now().UTC().Truncate(time.Second)}); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	srv := newLadoTestServer(t, httpd.APIDeps{LadoProjects: ladoproject.New(ladoproject.Deps{Store: store, Projects: store}), LadoPresence: presenceVerifier()})
+	path := "/api/v1/lado/projects/mer/settings"
+	allOn := controllers.LadoBrowserRolesBody{Single: true, Part: true, Integration: true}
+	expect := func(step string, want controllers.LadoBrowserRolesBody) {
+		t.Helper()
+		body, status, _ := doRequest(t, srv, "GET", path, "")
+		if status != http.StatusOK {
+			t.Fatalf("%s: status = %d, body %s", step, status, body)
+		}
+		if got := decodeLadoSettings(t, body).BrowserRoles; got != want {
+			t.Fatalf("%s: browserRoles = %+v, want %+v", step, got, want)
+		}
+	}
+	expect("no row", allOn)
+	if body, status, _ := doRequest(t, srv, "PUT", path, `{"maxConcurrent":2}`); status != http.StatusOK {
+		t.Fatalf("create the row: status = %d, body %s", status, body)
+	}
+	expect("another setting's row", allOn)
+
+	for _, partial := range []string{
+		`{"browserRoles":{}}`,
+		`{"browserRoles":{"single":true,"part":true}}`,
+		`{"browserRoles":{"single":true,"integration":true}}`,
+		`{"browserRoles":{"part":true,"integration":true}}`,
+		`{"browserRoles":{"single":true,"part":null,"integration":true}}`,
+	} {
+		body, status := signedRequest(t, srv, "PUT", path, partial, partial)
+		wantLadoErrorCode(t, body, status, http.StatusBadRequest, "LADO_BROWSER_ROLES_INVALID")
+	}
+
+	// The current value needs no proof.
+	if body, status, _ := doRequest(t, srv, "PUT", path, `{"browserRoles":{"single":true,"part":true,"integration":true}}`); status != http.StatusOK {
+		t.Fatalf("the current value: status = %d, body %s", status, body)
+	}
+	change := `{"browserRoles":{"single":false,"part":true,"integration":false}}`
+	body, status, _ := doRequest(t, srv, "PUT", path, change)
+	wantLadoErrorCode(t, body, status, http.StatusForbidden, "LADO_PRESENCE_REQUIRED")
+	body, status = signedRequest(t, srv, "PUT", path, `{"browserRoles":{"single":true,"part":false,"integration":true}}`, change)
+	wantLadoErrorCode(t, body, status, http.StatusForbidden, "LADO_PRESENCE_INVALID")
+	expect("after refused changes", allOn)
+
+	want := controllers.LadoBrowserRolesBody{Part: true}
+	body, status = signedRequest(t, srv, "PUT", path, change, change)
+	if status != http.StatusOK {
+		t.Fatalf("signed change: status = %d, body %s", status, body)
+	}
+	if got := decodeLadoSettings(t, body); got.BrowserRoles != want || got.MaxConcurrent != 2 {
+		t.Fatalf("settings = %+v, want browserRoles %+v and the cap kept", got, want)
+	}
+	expect("after the change", want)
+	back := `{"browserRoles":{"single":true,"part":true,"integration":true}}`
+	body, status = signedRequest(t, srv, "PUT", path, back, back)
+	wantLadoErrorCode(t, body, status, http.StatusForbidden, "LADO_PRESENCE_REPLAYED")
+	expect("after a used proof", want)
 }
 
 func TestLadoAPI_PutLeavesAMissingLadoModeToTheService(t *testing.T) {

@@ -242,6 +242,7 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 		return s.startParts(ctx, entry, task, in, plan, repos)
 	}
 	skills := s.singleVerifySkills(ctx, dir, dispatchSHA, children != nil)
+	skills.browserOff = s.verifyBrowserOff(ctx, task.ProjectID, domain.LadoRoleSingle)
 	cfg := spawnConfig(task, entry, in, content, base.Branch, children != nil, checks, skills)
 	// #122: the conditions a separate model checks the worker's done against.
 	cfg.Prompt += s.completionPrompt(ctx, plan, domain.LadoRoleSingle, "", len(plan.Repos) > 1)

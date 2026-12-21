@@ -110,6 +110,19 @@ func TestVerifySkillParagraph(t *testing.T) {
 		noSkill,
 	}, run...), statuses...), recording...), []string{"The commit you start from keeps"})
 
+	// A role whose browser is off (#193) loses that sentence and nothing else.
+	for name, skills := range map[string]verifySkills{
+		"found":   {known: true, paths: []string{".claude/skills/verify/SKILL.md"}},
+		"none":    {known: true},
+		"unknown": {},
+	} {
+		with := verifySkillParagraph(skills)
+		skills.browserOff = true
+		if got, want := verifySkillParagraph(skills), strings.Replace(with, browser+" ", "", 1); got != want || got == with {
+			t.Errorf("%s with the browser off = %q, want %q", name, got, want)
+		}
+	}
+
 	task, in := testTask(), mrRunInput(mrPlanText)
 	run1 := domain.LadoPartRun{Branch: "lado/abc/integration", HeadSHA: testDispatchSHA}
 	part := domain.LadoTaskPart{PartID: "a", Title: "A", Steps: []int{1}}
@@ -250,5 +263,66 @@ func TestIntegrationVerifySkills(t *testing.T) {
 	f.git.treeErr = errors.New("ls-tree failed")
 	if got := f.svc.integrationVerifySkills(ctx, single); got.known {
 		t.Fatalf("a git failure = %+v, want unknown", got)
+	}
+}
+
+// failingSettingsStore is a store whose project settings cannot be read.
+type failingSettingsStore struct{ Store }
+
+func (failingSettingsStore) LadoProjectSettings(context.Context, domain.ProjectID) (domain.LadoProjectSettings, error) {
+	return domain.LadoProjectSettings{}, errors.New("database is locked")
+}
+
+// #193: a single worker's prompt points at the browser unless its project
+// turned it off for that role; the other roles do not matter to it.
+func TestDispatchLeavesTheBrowserOutWhereItIsOff(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		roles domain.LadoBrowserRoles
+		want  bool
+	}{
+		{"the default", domain.LadoBrowserRoles{}, true},
+		{"single off", domain.NewLadoBrowserRoles(false, true, true), false},
+		{"only single on", domain.NewLadoBrowserRoles(true, false, false), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.store.browserRoles = c.roles
+			f.store.add(testEntry("entry-1", t0.Add(-10*time.Minute)))
+			f.tick(t, t0)
+			spawned := f.sessions.spawned()
+			if len(spawned) != 1 {
+				t.Fatalf("spawned %v, want the worker", spawnIDs(spawned))
+			}
+			if got := strings.Contains(spawned[0].Prompt, "ao lado browser"); got != c.want {
+				t.Fatalf("the prompt points at the browser = %v, want %v:\n%s", got, c.want, spawned[0].Prompt)
+			}
+			wantAll(t, c.name, spawned[0].Prompt, []string{"The commit you start from keeps no verify skill", "\nrun:\n"}, nil)
+		})
+	}
+}
+
+// Settings LADO cannot read count as off for every role, and are logged.
+func TestVerifyBrowserOffFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	for _, role := range []string{domain.LadoRoleSingle, domain.LadoRoleIntegration} {
+		if f.svc.verifyBrowserOff(ctx, "proj-1", role) {
+			t.Errorf("%s: off by default, want on", role)
+		}
+	}
+	f.store.browserRoles = domain.NewLadoBrowserRoles(true, true, false)
+	if f.svc.verifyBrowserOff(ctx, "proj-1", domain.LadoRoleSingle) || !f.svc.verifyBrowserOff(ctx, "proj-1", domain.LadoRoleIntegration) {
+		t.Error("the roles do not follow their own setting")
+	}
+	f.store.browserRoles = domain.LadoBrowserRoles{}
+	f.svc.deps.Store = failingSettingsStore{f.svc.deps.Store}
+	for _, role := range []string{domain.LadoRoleSingle, domain.LadoRoleIntegration} {
+		if !f.svc.verifyBrowserOff(ctx, "proj-1", role) {
+			t.Errorf("%s: on although the settings cannot be read", role)
+		}
+	}
+	if logs := f.logs.String(); strings.Count(logs, "level=WARN") != 2 || !strings.Contains(logs, "browser roles") {
+		t.Errorf("logs = %s, want a warning for each read", logs)
 	}
 }

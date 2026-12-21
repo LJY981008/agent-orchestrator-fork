@@ -33,6 +33,50 @@ func TestLadoBrowserEnabledFor(t *testing.T) {
 	}
 }
 
+// A project's setting turns the browser off role by role, starts with all
+// three on, and cannot turn it on for any other role (#193).
+func TestLadoBrowserEnabledWith(t *testing.T) {
+	const entry = LadoQueueEntryID("lado-queue-1")
+	single := LadoClientRequestID(entry, 1)
+	part := LadoRunClientRequestID(LadoRunRequest{Entry: entry, Role: LadoRolePart, Part: "scm", Attempt: 1})
+	integration := LadoRunClientRequestID(LadoRunRequest{Entry: entry, Role: LadoRoleIntegration, Attempt: 2})
+	if (LadoBrowserRoles{}) != NewLadoBrowserRoles(true, true, true) {
+		t.Fatal("the zero setting is not all three roles on")
+	}
+	for _, roles := range []LadoBrowserRoles{
+		{},
+		NewLadoBrowserRoles(false, true, true),
+		NewLadoBrowserRoles(true, false, true),
+		NewLadoBrowserRoles(true, true, false),
+		NewLadoBrowserRoles(false, false, false),
+	} {
+		for id, want := range map[string]bool{single: roles.Single(), part: roles.Part(), integration: roles.Integration()} {
+			if got := LadoBrowserEnabledWith(id, roles); got != want {
+				t.Errorf("%+v, %q: LadoBrowserEnabledWith = %v, want %v", roles, id, got, want)
+			}
+		}
+	}
+	if r := NewLadoBrowserRoles(false, true, false); r != (LadoBrowserRoles{SingleOff: true, IntegrationOff: true}) {
+		t.Fatalf("NewLadoBrowserRoles(false, true, false) = %+v", r)
+	}
+	for name, id := range map[string]string{
+		"merge":              LadoRunClientRequestID(LadoRunRequest{Entry: entry, Role: LadoRoleMerge, Part: "scm", Attempt: 1}),
+		"resolve":            LadoResolveClientRequestID(entry, 1),
+		"designer":           LadoPlanWorkerClientRequestID("req-1", LadoPlanRoleDesigner, 1),
+		"critic":             LadoPlanWorkerClientRequestID("req-1", LadoPlanRoleCritic, 1),
+		"gardener":           LadoGardenerClientRequestID("mer", "run-1", 1),
+		"judge":              LadoJudgeClientRequestID("check-1", 1),
+		"part reviewer":      LadoPartReviewerClientRequestID("review-1"),
+		"self-watch analyst": LadoSelfAnalystClientRequestID("mer", 7, 1),
+		"empty":              "",
+		"not LADO":           "client-7",
+	} {
+		if LadoBrowserEnabledWith(id, NewLadoBrowserRoles(true, true, true)) {
+			t.Errorf("%s (%q) got the browser from a setting with every role on", name, id)
+		}
+	}
+}
+
 func TestLadoBrowserSessionKeyAndPaths(t *testing.T) {
 	if got := LadoBrowserSessionKey(""); got != "" {
 		t.Fatalf("empty id key = %q", got)

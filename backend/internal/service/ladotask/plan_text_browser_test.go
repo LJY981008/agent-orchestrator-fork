@@ -1,7 +1,11 @@
 package ladotask
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,6 +85,56 @@ func TestBrowserSectionReachesOnlyExecutionWorkers(t *testing.T) {
 	}
 	if got := source.BrowserSection(ctx, domain.KindWorker, "missing"); got != "" {
 		t.Fatalf("a missing session got a browser section:\n%s", got)
+	}
+}
+
+// browserSettings answers every project's LADO settings with roles, or err.
+type browserSettings struct {
+	roles domain.LadoBrowserRoles
+	err   error
+}
+
+func (s browserSettings) LadoProjectSettings(_ context.Context, projectID domain.ProjectID) (domain.LadoProjectSettings, error) {
+	return domain.LadoProjectSettings{ProjectID: projectID, LadoMode: true, BrowserRoles: s.roles}, s.err
+}
+
+// #193: a role the worker's project turned off gets no browser section, no
+// setting gives one to another role, and settings LADO cannot read leave the
+// section out with a warning. A source without settings keeps it.
+func TestBrowserSectionFollowsTheProjectSettings(t *testing.T) {
+	ctx := context.Background()
+	store := newLanguageStore(domain.HarnessClaudeCode)
+	roles := browserRoles(store)
+	for _, tc := range []struct {
+		name     string
+		settings *browserSettings
+		on       string
+	}{
+		{"no settings", nil, "single part integration"},
+		{"all on", &browserSettings{roles: domain.NewLadoBrowserRoles(true, true, true)}, "single part integration"},
+		{"single off", &browserSettings{roles: domain.NewLadoBrowserRoles(false, true, true)}, "part integration"},
+		{"part off", &browserSettings{roles: domain.NewLadoBrowserRoles(true, false, true)}, "single integration"},
+		{"integration off", &browserSettings{roles: domain.NewLadoBrowserRoles(true, true, false)}, "single part"},
+		{"unreadable", &browserSettings{err: errors.New("database is locked")}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			source := PromptSource{Sessions: store, Policies: store, BrowserSkill: browserTestSkill, Log: slog.New(slog.NewTextHandler(&logs, nil))}
+			if tc.settings != nil {
+				source.Settings = tc.settings
+			}
+			on := strings.Fields(tc.on)
+			for id := range roles {
+				want := slices.Contains(on, string(id))
+				if got := source.BrowserSection(ctx, domain.KindWorker, id) != ""; got != want {
+					t.Errorf("%s: browser section present = %v, want %v", id, got, want)
+				}
+			}
+			warned := strings.Count(logs.String(), "level=WARN")
+			if unreadable := tc.settings != nil && tc.settings.err != nil; (unreadable && warned != 3) || (!unreadable && warned != 0) {
+				t.Errorf("%d warnings, logs:\n%s", warned, logs.String())
+			}
+		})
 	}
 }
 

@@ -599,6 +599,7 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 						acceptCompletion: async () => null,
 						changeCompletionSettings: async () => null,
 						changeRoutineSettings: async () => null,
+						changeBrowserRoles: async () => null,
 					},
 				},
 			} satisfies AoBridge;
@@ -1700,6 +1701,7 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 						acceptCompletion: async () => null,
 						changeCompletionSettings: async () => null,
 						changeRoutineSettings: async () => null,
+						changeBrowserRoles: async () => null,
 					},
 				},
 			} satisfies AoBridge;

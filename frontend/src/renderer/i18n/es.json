@@ -10204,5 +10204,18 @@
 	"lado.rules.history.operation": "Modo de operación: {{mode}}",
 	"lado.verify.ruleObserved": "Observado, sin bloquear (habría sido {{code}})",
 	"lado.verify.ruleBlockLimit": "Bloqueado de nuevo tras {{limit}} solicitudes de corrección: te lo pasa a ti",
-	"lado.error.ruleOperationInvalid": "Solo una regla no protegida con validador, política de herramientas o puerta de flujo tiene modo de operación, y se cambia por separado: observar o aplicar."
+	"lado.error.ruleOperationInvalid": "Solo una regla no protegida con validador, política de herramientas o puerta de flujo tiene modo de operación, y se cambia por separado: observar o aplicar.",
+	"lado.presence.browserRoles.title": "¿Cambiar el navegador de los workers?",
+	"lado.presence.browserRoles.turnOn": "Activar: {{names}}",
+	"lado.presence.browserRoles.turnOff": "Desactivar: {{names}}",
+	"lado.presence.browserRoles.detail": "El cambio se aplica por completo a las ejecuciones enviadas a partir de ahora.\nID del proyecto: {{id}}",
+	"lado.presence.browserRoles.single": "Worker de ejecución",
+	"lado.presence.browserRoles.part": "Worker de parte",
+	"lado.presence.browserRoles.integration": "Worker de integración",
+	"lado.project.browser.title": "Navegador de los workers",
+	"lado.project.browser.note": "Permite que los workers abran y comprueben pantallas en un navegador aparte, que nunca usa tu Chrome ni sus sesiones iniciadas. Un cambio se aplica por completo a las ejecuciones enviadas después. Los roles de solo lectura, como la planificación, la revisión del plan, el jardinero de conocimiento y el juez de finalización, nunca pueden usarlo.",
+	"lado.project.browser.singleHint": "Hace el plan completo en una sola sesión.",
+	"lado.project.browser.partHint": "Hace una parte de un plan dividido en partes.",
+	"lado.project.browser.integrationHint": "Une las partes y abre el pull request.",
+	"lado.project.browser.unavailable": "Para cambiar el navegador de los workers hace falta la app de escritorio de AO. Ábrela y cámbialo allí."
 }

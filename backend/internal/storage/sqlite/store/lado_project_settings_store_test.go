@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -85,6 +86,67 @@ func TestSetLadoProjectOrchestratorAutoClear(t *testing.T) {
 	if got, err := s.LadoProjectSettings(ctx, "mer"); err != nil || got.OrchestratorAutoClear != on {
 		t.Fatalf("auto clear after refused writes = %+v (%v), want %+v", got.OrchestratorAutoClear, err, on)
 	}
+}
+
+// #193: a project without a row, and a row another setting created, leave the
+// browser on for every execution worker. The setting round-trips with its
+// proof and audit event, another setting keeps it, and a used proof changes
+// nothing.
+func TestSetLadoProjectBrowserRoles(t *testing.T) {
+	s, raw := openLadoQueueStore(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+	allOn := domain.NewLadoBrowserRoles(true, true, true)
+	expect := func(step string, project domain.ProjectID, want domain.LadoBrowserRoles) {
+		t.Helper()
+		if got, err := s.LadoProjectSettings(ctx, project); err != nil || got.BrowserRoles != want {
+			t.Fatalf("%s: browser roles = %+v (%v), want %+v", step, got.BrowserRoles, err, want)
+		}
+	}
+	expect("no row", "mer", allOn)
+	if stored, err := s.SetLadoMode(ctx, "other", true, at); err != nil || stored.BrowserRoles != allOn {
+		t.Fatalf("browser roles of a new row = %+v (%v), want all on", stored.BrowserRoles, err)
+	}
+
+	event := domain.LadoAuditEvent{At: at, Actor: "human", Action: "project.browser_roles_changed", SubjectKind: "project", SubjectID: "mer"}
+	proof := func(nonce string) domain.LadoPresenceProof {
+		return domain.LadoPresenceProof{Nonce: nonce, Action: domain.LadoPresenceBrowserRoles, SubjectID: "mer", ExpiresAt: at.Add(time.Minute), UsedAt: at}
+	}
+	audits := func(want int) {
+		t.Helper()
+		var events int
+		if err := raw.QueryRowContext(ctx, `SELECT COUNT(*) FROM lado_audit_events WHERE action = 'project.browser_roles_changed' AND subject_id = 'mer'`).Scan(&events); err != nil || events != want {
+			t.Fatalf("audit events = %d (%v), want %d", events, err, want)
+		}
+	}
+	for i, roles := range []domain.LadoBrowserRoles{
+		domain.NewLadoBrowserRoles(false, true, true),
+		domain.NewLadoBrowserRoles(true, false, true),
+		domain.NewLadoBrowserRoles(true, true, false),
+	} {
+		if err := s.SetLadoProjectBrowserRoles(ctx, "mer", roles, proof(fmt.Sprintf("nonce-roles-%d", i)), event); err != nil {
+			t.Fatalf("SetLadoProjectBrowserRoles %+v: %v", roles, err)
+		}
+		expect("round trip", "mer", roles)
+	}
+	got, err := s.LadoProjectSettings(ctx, "mer")
+	if err != nil || got.LadoMode || got.OverlapWait || !got.UpdatedAt.Equal(at) {
+		t.Fatalf("settings = %+v (%v), want LADO mode and overlap wait off at %v", got, err, at)
+	}
+	audits(3)
+
+	integrationOff := domain.NewLadoBrowserRoles(true, true, false)
+	if err := s.SetLadoProjectReviewStart(ctx, "mer", domain.LadoReviewStartAfterChecks, domain.LadoAuditEvent{At: at, Actor: "human", Action: "project.review_start_changed", SubjectKind: "project", SubjectID: "mer"}); err != nil {
+		t.Fatalf("SetLadoProjectReviewStart: %v", err)
+	}
+	expect("after another setting", "mer", integrationOff)
+	expect("another project", "other", allOn)
+
+	if err := s.SetLadoProjectBrowserRoles(ctx, "mer", allOn, proof("nonce-roles-0"), event); !errors.Is(err, domain.ErrLadoPresenceReplayed) {
+		t.Fatalf("a used proof: err = %v, want ErrLadoPresenceReplayed", err)
+	}
+	expect("after a used proof", "mer", integrationOff)
+	audits(3)
 }
 
 // #107: the review start round-trips with its audit event, a row another
@@ -174,7 +236,7 @@ func TestLadoOverlapWaitDefaultsOffForNewProjects(t *testing.T) {
 		return domain.LadoAuditEvent{At: at, Actor: "human", Action: action, SubjectKind: "project", SubjectID: project}
 	}
 	nonce := 0
-	// paths are the seven writes that create a settings row for a project
+	// paths are the eight writes that create a settings row for a project
 	// without one.
 	paths := []struct {
 		name  string
@@ -218,6 +280,13 @@ func TestLadoOverlapWaitDefaultsOffForNewProjects(t *testing.T) {
 		{"SetLadoProjectOrchestratorAutoClear", func(t *testing.T, s *sqlite.Store, project string) {
 			if err := s.SetLadoProjectOrchestratorAutoClear(ctx, domain.ProjectID(project), domain.LadoOrchestratorAutoClear{IdleMinutes: 30, ContextTokens: 50000}, event(project, "project.orchestrator_auto_clear_changed")); err != nil {
 				t.Fatalf("SetLadoProjectOrchestratorAutoClear: %v", err)
+			}
+		}},
+		{"SetLadoProjectBrowserRoles", func(t *testing.T, s *sqlite.Store, project string) {
+			nonce++
+			proof := domain.LadoPresenceProof{Nonce: fmt.Sprintf("nonce-overlap-%d", nonce), Action: domain.LadoPresenceBrowserRoles, SubjectID: project, ExpiresAt: at.Add(time.Minute), UsedAt: at}
+			if err := s.SetLadoProjectBrowserRoles(ctx, domain.ProjectID(project), domain.NewLadoBrowserRoles(false, true, true), proof, event(project, "project.browser_roles_changed")); err != nil {
+				t.Fatalf("SetLadoProjectBrowserRoles: %v", err)
 			}
 		}},
 	}

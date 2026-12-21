@@ -39992,6 +39992,25 @@ components:
       - missing
       - requiredChecks
       type: object
+    LadoBrowserRolesBody:
+      properties:
+        integration:
+          description: Whether workers that put a task's parts together have the browser;
+            on by default.
+          type: boolean
+        part:
+          description: Whether workers of one part of a task have the browser; on
+            by default.
+          type: boolean
+        single:
+          description: Whether workers that run a whole task have the browser; on
+            by default.
+          type: boolean
+      required:
+      - single
+      - part
+      - integration
+      type: object
     LadoCapabilityResponse:
       properties:
         class:
@@ -44088,6 +44107,10 @@ components:
       type: object
     LadoProjectSettingsResponse:
       properties:
+        browserRoles:
+          $ref: '#/components/schemas/LadoBrowserRolesBody'
+          description: Which of the project's execution workers may open the isolated
+            browser (#193).
         checkCommands:
           description: The commands LADO runs, in order, on each head of an execution's
             PR.
@@ -44148,6 +44171,7 @@ components:
       - overlapIgnoreIsDefault
       - reviewStart
       - orchestratorAutoClear
+      - browserRoles
       type: object
     LadoProjectStageAgentResponse:
       properties:
@@ -56946,6 +56970,12 @@ components:
       type: object
     UpdateLadoProjectSettingsRequest:
       properties:
+        browserRoles:
+          $ref: '#/components/schemas/LadoBrowserRolesBody'
+          description: Which of the project's execution workers may open the isolated
+            browser; all three fields are required, and a missing one refuses with
+            LADO_BROWSER_ROLES_INVALID. A change either way needs a human-presence
+            proof. It applies in full to runs dispatched after it.
         checkCommands:
           description: Replace the check commands, 0 to 10. A change needs a human-presence
             proof, because the daemon runs them outside any agent sandbox, and checkCommandsBase;

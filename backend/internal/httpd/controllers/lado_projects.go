@@ -187,8 +187,8 @@ func (c *LadoController) putProjectSettings(w http.ResponseWriter, r *http.Reque
 		apispec.NotImplemented(w, r, "PUT", ladoProjectSettingsPath)
 		return
 	}
-	// Turning LADO mode off and changing the check commands need a presence
-	// proof over these exact bytes.
+	// Turning LADO mode off, changing the check commands and changing the
+	// browser roles need a presence proof over these exact bytes.
 	body, ok := readLadoPresenceBody(w, r, maxLadoSettingsBody)
 	if !ok {
 		return
@@ -223,6 +223,15 @@ func (c *LadoController) putProjectSettings(w http.ResponseWriter, r *http.Reque
 			ContextTokens: req.OrchestratorAutoClear.ContextTokens,
 		}
 	}
+	if req.BrowserRoles != nil {
+		if !ladoBrowserRolesComplete(body) {
+			envelope.WriteError(w, r, apierr.Invalid("LADO_BROWSER_ROLES_INVALID",
+				"browserRoles needs single, part and integration", nil))
+			return
+		}
+		roles := domain.NewLadoBrowserRoles(req.BrowserRoles.Single, req.BrowserRoles.Part, req.BrowserRoles.Integration)
+		in.BrowserRoles = &roles
+	}
 	if req.CheckCommands != nil {
 		commands := make([]domain.LadoCheckCommand, 0, len(*req.CheckCommands))
 		for _, command := range *req.CheckCommands {
@@ -256,6 +265,24 @@ func ladoAutoClearComplete(body []byte) bool {
 	return true
 }
 
+// ladoBrowserRolesComplete says the request's browserRoles names all three of
+// its fields, so a partial object does not turn off the ones it left out
+// (#193).
+func ladoBrowserRolesComplete(body []byte) bool {
+	var raw struct {
+		BrowserRoles map[string]json.RawMessage `json:"browserRoles"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return false
+	}
+	for _, field := range []string{"single", "part", "integration"} {
+		if value, ok := raw.BrowserRoles[field]; !ok || string(value) == "null" {
+			return false
+		}
+	}
+	return true
+}
+
 func ladoProjectID(r *http.Request) domain.ProjectID {
 	return domain.ProjectID(chi.URLParam(r, "projectId"))
 }
@@ -280,6 +307,11 @@ func ladoProjectSettingsResponse(settings domain.LadoProjectSettings) LadoProjec
 			Enabled:       settings.OrchestratorAutoClear.Enabled,
 			IdleMinutes:   settings.OrchestratorAutoClear.IdleMinutes,
 			ContextTokens: settings.OrchestratorAutoClear.ContextTokens,
+		},
+		BrowserRoles: LadoBrowserRolesBody{
+			Single:      settings.BrowserRoles.Single(),
+			Part:        settings.BrowserRoles.Part(),
+			Integration: settings.BrowserRoles.Integration(),
 		},
 	}
 }

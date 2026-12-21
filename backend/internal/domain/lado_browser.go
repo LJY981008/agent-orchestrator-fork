@@ -53,6 +53,58 @@ func LadoBrowserEnabledFor(clientRequestID string) bool {
 	return false
 }
 
+// LadoBrowserRoles is a project's setting of the isolated browser for its
+// execution workers (issue #193), stored with its LADO settings. The fields
+// say which roles are off, so the zero value keeps the browser on for all
+// three, as LadoBrowserEnabledFor has it. No read-only role has a field here:
+// the setting only narrows that table.
+type LadoBrowserRoles struct {
+	SingleOff      bool
+	PartOff        bool
+	IntegrationOff bool
+}
+
+// NewLadoBrowserRoles is the setting that turns the browser on for the roles
+// given as true.
+func NewLadoBrowserRoles(single, part, integration bool) LadoBrowserRoles {
+	return LadoBrowserRoles{SingleOff: !single, PartOff: !part, IntegrationOff: !integration}
+}
+
+// Single says the browser is on for single workers.
+func (r LadoBrowserRoles) Single() bool { return !r.SingleOff }
+
+// Part says the browser is on for part workers.
+func (r LadoBrowserRoles) Part() bool { return !r.PartOff }
+
+// Integration says the browser is on for integration workers.
+func (r LadoBrowserRoles) Integration() bool { return !r.IntegrationOff }
+
+// Allows says the setting leaves the browser on for role, one of
+// LadoRoleSingle, LadoRolePart and LadoRoleIntegration; it is off for every
+// other role.
+func (r LadoBrowserRoles) Allows(role string) bool {
+	switch role {
+	case LadoRoleSingle:
+		return r.Single()
+	case LadoRolePart:
+		return r.Part()
+	case LadoRoleIntegration:
+		return r.Integration()
+	}
+	return false
+}
+
+// LadoBrowserEnabledWith reports whether the session with clientRequestID
+// may open the isolated browser in a project set to roles: its role must have
+// the browser (LadoBrowserEnabledFor) and the project must leave it on.
+func LadoBrowserEnabledWith(clientRequestID string, roles LadoBrowserRoles) bool {
+	if !LadoBrowserEnabledFor(clientRequestID) {
+		return false
+	}
+	r, ok := ParseLadoRunClientRequestID(clientRequestID)
+	return ok && roles.Allows(r.Role)
+}
+
 // LadoBrowserSessionKey is the folder name of a session's browser state: the
 // first 12 hex digits of the sha256 of its id. An empty id gives "".
 func LadoBrowserSessionKey(id SessionID) string {

@@ -64,7 +64,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	if err := m.markLadoAutomationEnvFor(ctx, id, env); err != nil {
 		return err
 	}
-	if m.ladoSetupHome == nil && m.ladoClaudeChrome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil {
+	if m.ladoSetupHome == nil && m.ladoClaudeChrome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil {
 		return nil
 	}
 	// Issue #120: before the record is read, so a start whose record cannot
@@ -81,9 +81,9 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 		return errors.Errorf("LADO setup home: %w", err)
 	}
 	m.applyLadoLaunchEnv(ctx, rec, domain.HarnessClaudeCode, env)
-	m.applyLadoWorkerEnv(ctx, rec, env) // issue #44: base branch push guard
-	applyLadoBrowserEnv(rec, env)       // issue #189: the isolated browser's role mark
-	applyLadoWorkerContextEnv(env, rec) // issue #187: a LADO worker's first context
+	m.applyLadoWorkerEnv(ctx, rec, env)  // issue #44: base branch push guard
+	m.applyLadoBrowserEnv(ctx, rec, env) // issues #189, #193: the isolated browser's role mark
+	applyLadoWorkerContextEnv(env, rec)  // issue #187: a LADO worker's first context
 	if m.ladoSetupHome == nil {
 		return nil
 	}
@@ -114,7 +114,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 // rather than start a read-only session unmarked; launch values alone never
 // fail a launch.
 func (m *Manager) applyLadoCodexSetup(ctx context.Context, id domain.SessionID, env map[string]string) error {
-	if m.ladoSetupHome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil {
+	if m.ladoSetupHome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil {
 		return nil
 	}
 	rec, err := m.getRecord(ctx, id)
@@ -129,7 +129,7 @@ func (m *Manager) applyLadoCodexSetup(ctx context.Context, id domain.SessionID, 
 	}
 	m.applyLadoWorkerEnv(ctx, rec, env) // issue #196: the routine settings
 	markLadoReadOnlyEnv(rec, env)
-	applyLadoBrowserEnv(rec, env) // issue #189
+	m.applyLadoBrowserEnv(ctx, rec, env) // issues #189, #193
 	return nil
 }
 
