@@ -3454,6 +3454,7 @@ func (m *Manager) recordTermination(ctx context.Context, id domain.SessionID, dr
 type KillResult struct {
 	Freed          bool
 	CleanupPending bool
+	FailedStage    KillStage // LADO: the step a failed kill stopped at
 }
 
 // Kill waits for workspace retirement for internal callers that depend on it.
@@ -3507,14 +3508,14 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, backgroundClean
 	ctx, cancelTeardown := context.WithTimeout(context.WithoutCancel(ctx), budget)
 	defer cancelTeardown()
 	if err := m.cancelAsyncChatSpawn(ctx, id); err != nil {
-		return KillResult{}, errors.Errorf("kill %s: cancel provisioning: %w", id, err)
+		return killFailed(KillStageCancelProvisioning, errors.Errorf("kill %s: cancel provisioning: %w", id, err))
 	}
 
 	if err := m.beginKillOperation(ctx, id); err != nil {
 		if errors.Is(err, errAgentOperationInProgress) {
 			err = ErrOperationInProgress
 		}
-		return KillResult{}, errors.Errorf("kill %s: %w", id, err)
+		return killFailed(KillStageOperationGuard, errors.Errorf("kill %s: %w", id, err))
 	}
 	releaseOperation := func() { m.endAgentOperation(id, agentOperationKill) }
 	defer func() {
@@ -3524,13 +3525,13 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, backgroundClean
 	}()
 
 	if active, err := m.hasActiveInterfaceTransition(ctx, id); err != nil {
-		return KillResult{}, errors.Errorf("kill %s: interface transition: %w", id, err)
+		return killFailed(KillStageInterfaceTransition, errors.Errorf("kill %s: interface transition: %w", id, err))
 	} else if active {
-		return KillResult{}, errors.Errorf("kill %s: %w", id, ErrInterfaceTransitionInProgress)
+		return killFailed(KillStageInterfaceTransition, errors.Errorf("kill %s: %w", id, ErrInterfaceTransitionInProgress))
 	}
 	rec, ok, err := m.store.GetSession(ctx, id)
 	if err != nil {
-		return KillResult{}, errors.Errorf("kill %s: %w", id, err)
+		return killFailed(KillStageReadSession, errors.Errorf("kill %s: %w", id, err))
 	}
 	if !ok {
 		return KillResult{}, nil // already gone: benign race
@@ -3545,26 +3546,26 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, backgroundClean
 	var workspaceProjectRows []ports.WorkspaceRepoInfo
 	workspaceProject := false
 	if rows, ok, rowErr := m.workspaceProjectRows(ctx, rec); rowErr != nil {
-		return KillResult{}, errors.Errorf("kill %s: workspace rows: %w", id, rowErr)
+		return killFailed(KillStageWorkspaceRows, errors.Errorf("kill %s: workspace rows: %w", id, rowErr))
 	} else if ok {
 		workspaceProjectRows = rows
 		workspaceProject = true
 	}
 	if err := m.terminateNativeSession(ctx, rec); err != nil {
-		return KillResult{}, errors.Errorf("kill %s: native session: %w", id, err)
+		return killFailed(KillStageNativeSession, errors.Errorf("kill %s: native session: %w", id, err))
 	}
 	// Attachments are deliberately ignored by git, so stash cannot preserve
 	// legacy worktree-only files. Import them before any controller or worktree
 	// teardown; a failed import leaves the live session intact.
 	if err := m.importAttachments(ctx, rec); err != nil {
-		return KillResult{}, errors.Errorf("kill %s: preserve attachments: %w", id, err)
+		return killFailed(KillStagePreserveAttachments, errors.Errorf("kill %s: preserve attachments: %w", id, err))
 	}
 
 	if err := m.stopSessionController(ctx, rec); err != nil {
-		return KillResult{}, errors.Errorf("kill %s: runtime: %w", id, err)
+		return killFailed(KillStageRuntime, errors.Errorf("kill %s: runtime: %w", id, err))
 	}
 	if err := m.terminateReviewer(ctx, id, "cancelled by worker session termination"); err != nil {
-		return KillResult{}, errors.Errorf("kill %s: reviewer: %w", id, err)
+		return killFailed(KillStageReviewer, errors.Errorf("kill %s: reviewer: %w", id, err))
 	}
 	// Gate shut any shell terminal scoped to this session BEFORE the worktree
 	// goes away: an open shell whose cwd is that directory can otherwise
@@ -3584,7 +3585,7 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, backgroundClean
 		if err != nil {
 			// Same shape as the dirty-workspace refusal below: the worktree is
 			// left alone and the session is still terminated.
-			return KillResult{}, m.terminateWithPreservedWorkspace(ctx, rec, refusedShellTerminalOpen, err, true)
+			return killFailed(KillStageRecordTermination, m.terminateWithPreservedWorkspace(ctx, rec, refusedShellTerminalOpen, err, true))
 		}
 		releaseTerminals = release
 	}
@@ -3598,16 +3599,16 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, backgroundClean
 		// Persist terminal intent before user commands can wait indefinitely.
 		// Workspace-project rows remain inventory for a later cleanup retry.
 		if err := m.recordTermination(ctx, id, !workspaceProject); err != nil {
-			return KillResult{}, err
+			return killFailed(KillStageRecordTermination, err)
 		}
 		if backgroundCleanup {
 			project, err := m.loadProject(ctx, rec.ProjectID)
 			if err != nil {
-				return KillResult{}, err
+				return killFailed(KillStageLoadProject, err)
 			}
 			if project.Kind.WithDefault() != domain.ProjectKindScratch && len(project.Config.PreRemove) > 0 {
 				if err := m.recordWorkspaceCleanup(ctx, rec, domain.DispositionPending, "", false); err != nil {
-					return KillResult{}, err
+					return killFailed(KillStageRecordCleanup, err)
 				}
 				// cleanupOne takes its own terminal guard. Keep the agent-operation
 				// guard throughout so neither restore nor retry can overlap this job.
@@ -3634,7 +3635,7 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, backgroundClean
 			}
 		}
 		if err := m.runPreRemove(rec.ProjectID, ws.Path); err != nil {
-			return KillResult{}, err
+			return killFailed(KillStagePreRemove, err)
 		}
 		// Give workspace removal its own budget after untimed user commands.
 		cancelTeardown()
@@ -3647,7 +3648,7 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, backgroundClean
 	if workspaceProject {
 		reclaim, err := m.destroyWorkspaceProjectRows(ctx, workspaceProjectRows)
 		if err != nil {
-			return KillResult{}, m.terminateWithPreservedWorkspace(ctx, rec, cleanupRefusalFor(err), err, false)
+			return killFailed(KillStageWorkspace, m.terminateWithPreservedWorkspace(ctx, rec, cleanupRefusalFor(err), err, false))
 		}
 		freed = reclaim != ""
 		if freed {
@@ -3655,7 +3656,7 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, backgroundClean
 		}
 	} else if ws.Path != "" {
 		if err := m.workspace.Destroy(ctx, ws); err != nil {
-			return KillResult{}, m.terminateWithPreservedWorkspace(ctx, rec, cleanupRefusalFor(err), err, true)
+			return killFailed(KillStageWorkspace, m.terminateWithPreservedWorkspace(ctx, rec, cleanupRefusalFor(err), err, true))
 		}
 		freed = true
 		m.cleanupAgentWorkspace(ctx, rec, ws.Path)
@@ -3666,7 +3667,7 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, backgroundClean
 	// and are left as non-restorable inventory.
 	if ws.Path == "" || workspaceProject {
 		if err := m.recordTermination(ctx, id, true); err != nil {
-			return KillResult{}, err
+			return killFailed(KillStageRecordTermination, err)
 		}
 	}
 	// Record the outcome so `ao session cleanup` and its dry-run skip a
