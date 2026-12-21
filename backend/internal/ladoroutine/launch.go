@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -106,6 +107,22 @@ func SetSink(s Sink) {
 	sinkMu.Lock()
 	defer sinkMu.Unlock()
 	sink = s
+}
+
+// daemonPort is the port the AO daemon serves its API on; 0 means unknown.
+var daemonPort atomic.Int64
+
+// SetDaemonPort tells the rules which local port is the AO daemon's, so a
+// worker's browser does not open the daemon's API without a question. The
+// daemon sets it at start, next to SetSink, and again when its server bound
+// another port than the configured one; while it is unknown every address
+// asks.
+func SetDaemonPort(port int) {
+	daemonPort.Store(int64(port))
+}
+
+func currentDaemonPort() int {
+	return int(daemonPort.Load())
 }
 
 // recordTimeout bounds one store write so a slow store never holds up the

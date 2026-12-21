@@ -91,6 +91,12 @@ func routinePromptCommands(artifacts string) map[string][]string {
 			`ao artifact add ` + artifacts + `/lado/verify/test-log.md`,
 			`mkdir -p ` + artifacts + `/lado/verify && ao artifact add ` + artifacts + `/lado/verify/test-log.md 2>&1 | tail -2`,
 		},
+		"ao lado browser": {
+			`ao lado browser snapshot`,
+			`ao lado browser click e3`,
+			`ao lado browser screenshot --filename ` + artifacts + `/lado/verify/after.png`,
+			`ao lado browser screenshot --full-page --filename=` + artifacts + `/lado/verify/after.png`,
+		},
 	}
 }
 

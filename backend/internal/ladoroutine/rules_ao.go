@@ -2,6 +2,10 @@ package ladoroutine
 
 import (
 	"fmt"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -180,13 +184,17 @@ func (c *pieceCtx) aoClaimPR(path string, args []Word) string {
 	return ""
 }
 
-// aoLado allows the submit commands LADO's instructions give its workers;
-// they read their body from a here-document.
+// aoLado allows the submit commands LADO's instructions give its workers,
+// which read their body from a here-document, and the worker's own isolated
+// browser (aoLadoBrowser).
 func (c *pieceCtx) aoLado(args []Word) string {
 	if len(args) == 0 {
 		return "'ao lado' 는 하위 명령 없이 허용하지 않음"
 	}
 	group, rest := args[0].Text, args[1:]
+	if group == "browser" {
+		return c.aoLadoBrowser(rest)
+	}
 	path := "ao lado " + group
 	sub := ""
 	if len(rest) > 0 {
@@ -220,6 +228,136 @@ func (c *pieceCtx) aoLado(args []Word) string {
 		return fmt.Sprintf("'%s' 에 위치 인자는 허용하지 않음", path)
 	}
 	c.stdinOK = !contains(aoKnowledgeNoBody, sub)
+	return ""
+}
+
+// aoLadoBrowserCommands are the ao lado browser commands a worker may run:
+// looking at a page and using it as a person would. Anything else asks, such
+// as setup (downloads a browser), eval and run-code (run any script), upload,
+// and state-save (writes the browser's sign-ins).
+var aoLadoBrowserCommands = map[string]bool{
+	"status": true, "list": true, "open": true, "goto": true, "snapshot": true, "screenshot": true,
+	"click": true, "dblclick": true, "hover": true, "fill": true, "type": true, "press": true,
+	"select": true, "check": true, "uncheck": true, "console": true, "reload": true,
+	"go-back": true, "go-forward": true, "resize": true, "close": true, "close-all": true,
+}
+
+// aoLadoBrowserSession is a session name -s= takes (service/ladobrowser).
+var aoLadoBrowserSession = regexp.MustCompile(`^[a-z0-9-]{1,16}$`)
+
+// aoLadoBrowser allows a few commands of the session's own isolated browser
+// (#189, #210). ladobrowser.CheckArgs is a guard against mistakes, not a
+// security boundary, so this reads the words itself and takes only
+// -s=<name>, --filename, --full-page, --submit and --headed; a flag it does
+// not know, "--" included, asks.
+//
+// --filename is checked here for every command alike: given once, an
+// absolute path, and in the worker's artifact folder after following links.
+// A relative path asks because the command runs in the session's browser
+// folder, not in the directory this package sees.
+func (c *pieceCtx) aoLadoBrowser(args []Word) string {
+	const path = "ao lado browser"
+	var pos []Word
+	var filename *Word
+	session := false
+	for i := 0; i < len(args); i++ {
+		w := args[i]
+		flag, value, hasValue := strings.Cut(w.Text, "=")
+		switch {
+		case w.HeredocSubst:
+			return fmt.Sprintf("'%s' 의 인자에 명령 치환은 허용하지 않음", path)
+		case !strings.HasPrefix(w.Text, "-"):
+			pos = append(pos, w)
+		case flag == "-s" && hasValue:
+			if session {
+				return fmt.Sprintf("'%s -s' 를 두 번 줌", path)
+			}
+			if !aoLadoBrowserSession.MatchString(value) {
+				return fmt.Sprintf("'%s -s=%s' 는 쓸 수 없는 세션 이름", path, value)
+			}
+			session = true
+		case flag == "--filename":
+			if filename != nil {
+				return fmt.Sprintf("'%s --filename' 을 두 번 줌", path)
+			}
+			file := Word{Text: value, Quoted: w.Quoted, Expanded: w.Expanded}
+			if !hasValue && i+1 < len(args) {
+				i++
+				file = args[i]
+			}
+			// Playwright does not take a word that starts a flag as the value.
+			if file.Text == "" || strings.HasPrefix(file.Text, "-") {
+				return fmt.Sprintf("'%s --filename' 의 값이 없음", path)
+			}
+			filename = &file
+		case w.Text == "--full-page" || w.Text == "--submit" || w.Text == "--headed":
+		default:
+			return unknownFlag(path, flag)
+		}
+	}
+	if filename != nil {
+		if filename.HeredocSubst || filename.Expanded || !filepath.IsAbs(filename.Text) {
+			return fmt.Sprintf("'%s --filename %s' 는 절대 경로가 아니라 어디에 쓰는지 모름", path, filename.Text)
+		}
+		if r := c.j.artifactTarget(filename.Text, c.cwd); r != "" {
+			return r
+		}
+	}
+	if len(pos) == 0 {
+		return fmt.Sprintf("'%s' 는 하위 명령 없이 허용하지 않음", path)
+	}
+	sub, rest := pos[0].Text, pos[1:]
+	if !aoLadoBrowserCommands[sub] {
+		return fmt.Sprintf("'%s %s' 는 자동 허용 목록에 없음", path, sub)
+	}
+	if sub != "open" && sub != "goto" {
+		return ""
+	}
+	switch {
+	case len(rest) > 1:
+		return fmt.Sprintf("'%s %s' 의 인자가 너무 많음", path, sub)
+	case len(rest) == 1:
+		return localPageURL(path+" "+sub, rest[0])
+	case sub == "goto":
+		return fmt.Sprintf("'%s goto' 의 주소가 없음", path)
+	}
+	return "" // open without an address shows an empty page.
+}
+
+// localPageURL allows the address of a page on this computer that is not the
+// AO daemon's own: http or https, no user information, the host exactly
+// 127.0.0.1, localhost or ::1. It compares the parsed address, not its text,
+// so http://127.0.0.1@evil.com and http://localhost.evil.com ask. While the
+// daemon's port is unknown every address asks.
+func localPageURL(cmd string, w Word) string {
+	outside := fmt.Sprintf("'%s %s' 는 이 컴퓨터의 페이지 주소가 아니라 묻는다", cmd, w.Text)
+	if w.Expanded || (!strings.HasPrefix(w.Text, "http://") && !strings.HasPrefix(w.Text, "https://")) {
+		return outside
+	}
+	u, err := url.Parse(w.Text)
+	if err != nil || u.User != nil {
+		return outside
+	}
+	switch u.Hostname() {
+	case "127.0.0.1", "localhost", "::1":
+	default:
+		return outside
+	}
+	port := 80
+	if u.Scheme == "https" {
+		port = 443
+	}
+	if p := u.Port(); p != "" {
+		if port, err = strconv.Atoi(p); err != nil {
+			return outside
+		}
+	}
+	switch daemon := currentDaemonPort(); {
+	case daemon == 0:
+		return fmt.Sprintf("'%s %s' 가 AO 데몬의 주소인지 알 수 없어 묻는다", cmd, w.Text)
+	case port == daemon:
+		return fmt.Sprintf("'%s %s' 는 AO 데몬의 주소", cmd, w.Text)
+	}
 	return ""
 }
 
