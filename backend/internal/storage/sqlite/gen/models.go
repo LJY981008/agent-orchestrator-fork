@@ -605,6 +605,17 @@ type LadoAuditEvent struct {
 	PrevSha256  string
 }
 
+type LadoAutoApproval struct {
+	ID        int64
+	ProjectID string
+	SessionID string
+	Harness   string
+	Category  string
+	Command   string
+	Cwd       string
+	CreatedAt time.Time
+}
+
 type LadoAutomationAccess struct {
 	AutomationID string
 	Access       string
@@ -1275,6 +1286,13 @@ type LadoReportedPRRefusal struct {
 	PRURL              string
 	Reason             string
 	RefusedAt          time.Time
+}
+
+type LadoRoutineSetting struct {
+	ProjectID         string
+	Disabled          int64
+	ExtraCommandsJson string
+	UpdatedAt         time.Time
 }
 
 type LadoRule struct {
