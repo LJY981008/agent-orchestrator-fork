@@ -8,14 +8,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	moderncsqlite "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -38,7 +37,7 @@ func (s *Store) CreateLadoPlanRequest(ctx context.Context, req domain.LadoPlanRe
 		Kind:                string(cmp.Or(req.Kind, domain.LadoPlanRequestOrchestrator)),
 	})
 	if err != nil {
-		return domain.LadoPlanRequest{}, fmt.Errorf("create LADO plan request: %w", err)
+		return domain.LadoPlanRequest{}, errors.Errorf("create LADO plan request: %w", err)
 	}
 	return ladoPlanRequestFromGen(row), nil
 }
@@ -50,7 +49,7 @@ func (s *Store) LadoPlanRequest(ctx context.Context, id domain.LadoPlanRequestID
 		return domain.LadoPlanRequest{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoPlanRequest{}, false, fmt.Errorf("read LADO plan request: %w", err)
+		return domain.LadoPlanRequest{}, false, errors.Errorf("read LADO plan request: %w", err)
 	}
 	return ladoPlanRequestFromGen(row), true, nil
 }
@@ -59,7 +58,7 @@ func (s *Store) LadoPlanRequest(ctx context.Context, id domain.LadoPlanRequestID
 func (s *Store) ListLadoPlanRequests(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoPlanRequest, error) {
 	rows, err := s.qr.ListLadoPlanRequestsByTask(ctx, string(taskID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO plan requests: %w", err)
+		return nil, errors.Errorf("list LADO plan requests: %w", err)
 	}
 	return ladoPlanRequestsFromGen(rows), nil
 }
@@ -69,7 +68,7 @@ func (s *Store) ListLadoPlanRequests(ctx context.Context, taskID domain.LadoTask
 func (s *Store) ListLadoPlanRequestsForLiveTasks(ctx context.Context) ([]domain.LadoPlanRequest, error) {
 	rows, err := s.qr.ListLadoPlanRequestsForLiveTasks(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO plan requests: %w", err)
+		return nil, errors.Errorf("list LADO plan requests: %w", err)
 	}
 	return ladoPlanRequestsFromGen(rows), nil
 }
@@ -85,7 +84,7 @@ func (s *Store) MarkLadoPlanRequestDelivered(ctx context.Context, id domain.Lado
 		DeliveredAt: ladoNullTime(at),
 		ID:          string(id),
 	}); err != nil {
-		return fmt.Errorf("mark LADO plan request delivered: %w", err)
+		return errors.Errorf("mark LADO plan request delivered: %w", err)
 	}
 	return nil
 }
@@ -100,7 +99,7 @@ func (s *Store) RecordLadoPlanRequestAttempt(ctx context.Context, id domain.Lado
 		DeliveryError: problem,
 		ID:            string(id),
 	}); err != nil {
-		return fmt.Errorf("record LADO plan request attempt: %w", err)
+		return errors.Errorf("record LADO plan request attempt: %w", err)
 	}
 	return nil
 }
@@ -116,7 +115,7 @@ func (s *Store) FailLadoPlanRequest(ctx context.Context, id domain.LadoPlanReque
 		DeliveryError: problem,
 		ID:            string(id),
 	}); err != nil {
-		return fmt.Errorf("fail LADO plan request: %w", err)
+		return errors.Errorf("fail LADO plan request: %w", err)
 	}
 	return nil
 }
@@ -131,7 +130,7 @@ func (s *Store) LadoArtifactVersionPinned(ctx context.Context, sessionID domain.
 		Sha256:          sha256,
 	})
 	if err != nil {
-		return false, fmt.Errorf("read LADO plan revisions: %w", err)
+		return false, errors.Errorf("read LADO plan revisions: %w", err)
 	}
 	return n > 0, nil
 }
@@ -142,7 +141,7 @@ func (s *Store) LadoArtifactVersionPinned(ctx context.Context, sessionID domain.
 func (s *Store) PinLadoPlanRevision(ctx context.Context, rev domain.LadoPlanRevision) (domain.LadoPlanRevision, bool, error) {
 	problems, err := json.Marshal(nonNilLadoPlanProblems(rev.Problems))
 	if err != nil {
-		return domain.LadoPlanRevision{}, false, fmt.Errorf("pin LADO plan revision: %w", err)
+		return domain.LadoPlanRevision{}, false, errors.Errorf("pin LADO plan revision: %w", err)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return domain.LadoPlanRevision{}, false, err
@@ -202,7 +201,7 @@ func (s *Store) LadoPlanRevision(ctx context.Context, id domain.LadoPlanRevision
 		return domain.LadoPlanRevision{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoPlanRevision{}, false, fmt.Errorf("read LADO plan revision: %w", err)
+		return domain.LadoPlanRevision{}, false, errors.Errorf("read LADO plan revision: %w", err)
 	}
 	return ladoPlanRevisionFromGen(row), true, nil
 }
@@ -211,7 +210,7 @@ func (s *Store) LadoPlanRevision(ctx context.Context, id domain.LadoPlanRevision
 func (s *Store) ListLadoPlanRevisions(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoPlanRevision, error) {
 	rows, err := s.qr.ListLadoPlanRevisionsByTask(ctx, string(taskID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO plan revisions: %w", err)
+		return nil, errors.Errorf("list LADO plan revisions: %w", err)
 	}
 	revisions := make([]domain.LadoPlanRevision, 0, len(rows))
 	for _, row := range rows {
@@ -224,7 +223,7 @@ func (s *Store) ListLadoPlanRevisions(ctx context.Context, taskID domain.LadoTas
 func (s *Store) ListLadoPlanApprovals(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoPlanApproval, error) {
 	rows, err := s.qr.ListLadoPlanApprovalsByTask(ctx, string(taskID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO plan approvals: %w", err)
+		return nil, errors.Errorf("list LADO plan approvals: %w", err)
 	}
 	approvals := make([]domain.LadoPlanApproval, 0, len(rows))
 	for _, row := range rows {
@@ -329,16 +328,16 @@ func (s *Store) LadoPolicySnapshot(ctx context.Context, approvalID domain.LadoPl
 		return domain.LadoPolicySnapshot{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoPolicySnapshot{}, false, fmt.Errorf("read LADO rule snapshot: %w", err)
+		return domain.LadoPolicySnapshot{}, false, errors.Errorf("read LADO rule snapshot: %w", err)
 	}
 	// The rule rows commit with the snapshot row and never change.
 	rules, err := s.qr.ListLadoPolicySnapshotRules(ctx, row.ID)
 	if err != nil {
-		return domain.LadoPolicySnapshot{}, false, fmt.Errorf("read LADO rule snapshot rules: %w", err)
+		return domain.LadoPolicySnapshot{}, false, errors.Errorf("read LADO rule snapshot rules: %w", err)
 	}
 	setup, err := s.qr.ListLadoPolicySnapshotSetupVersions(ctx, row.ID)
 	if err != nil {
-		return domain.LadoPolicySnapshot{}, false, fmt.Errorf("read LADO rule snapshot setup versions: %w", err)
+		return domain.LadoPolicySnapshot{}, false, errors.Errorf("read LADO rule snapshot setup versions: %w", err)
 	}
 	snapshot := ladoPolicySnapshotFromGen(row)
 	snapshot.Rules = make([]domain.LadoPolicySnapshotRule, 0, len(rules))
@@ -509,13 +508,13 @@ func (s *Store) ladoTaskPlan(ctx context.Context, id domain.LadoTaskID) (domain.
 	var plan domain.LadoTaskPlan
 	requests, err := s.qr.ListLadoPlanRequestsByTask(ctx, string(id))
 	if err != nil {
-		return plan, fmt.Errorf("read LADO plan requests: %w", err)
+		return plan, errors.Errorf("read LADO plan requests: %w", err)
 	}
 	if len(requests) > 0 {
 		plan.Request = ladoPlanRequestFromGen(requests[len(requests)-1])
 		critiques, err := s.qr.ListLadoPlanCritiquesByRequest(ctx, string(plan.Request.ID))
 		if err != nil {
-			return plan, fmt.Errorf("read LADO plan critiques: %w", err)
+			return plan, errors.Errorf("read LADO plan critiques: %w", err)
 		}
 		if len(critiques) > 0 {
 			plan.Critique = ladoPlanCritiqueFromGen(critiques[len(critiques)-1])
@@ -525,7 +524,7 @@ func (s *Store) ladoTaskPlan(ctx context.Context, id domain.LadoTaskID) (domain.
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
-		return plan, fmt.Errorf("read LADO plan revision: %w", err)
+		return plan, errors.Errorf("read LADO plan revision: %w", err)
 	default:
 		plan.Latest = ladoPlanRevisionFromGen(latest)
 	}
@@ -534,14 +533,14 @@ func (s *Store) ladoTaskPlan(ctx context.Context, id domain.LadoTaskID) (domain.
 	case errors.Is(err, sql.ErrNoRows):
 		return plan, nil
 	case err != nil:
-		return plan, fmt.Errorf("read LADO plan approval: %w", err)
+		return plan, errors.Errorf("read LADO plan approval: %w", err)
 	}
 	plan.Approval = ladoPlanApprovalFromGen(approval)
 	snapshot, err := s.qr.GetLadoPolicySnapshotByApproval(ctx, approval.ID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
-		return plan, fmt.Errorf("read LADO rule snapshot: %w", err)
+		return plan, errors.Errorf("read LADO rule snapshot: %w", err)
 	default:
 		plan.Snapshot = ladoPolicySnapshotRefFromGen(snapshot)
 	}
@@ -553,7 +552,7 @@ func (s *Store) ladoProjectPlans(ctx context.Context, projectID domain.ProjectID
 	plans := map[domain.LadoTaskID]domain.LadoTaskPlan{}
 	requests, err := s.qr.ListLadoPlanRequestsByProject(ctx, string(projectID))
 	if err != nil {
-		return nil, fmt.Errorf("read LADO plan requests: %w", err)
+		return nil, errors.Errorf("read LADO plan requests: %w", err)
 	}
 	for _, row := range requests {
 		id := domain.LadoTaskID(row.TaskID)
@@ -563,7 +562,7 @@ func (s *Store) ladoProjectPlans(ctx context.Context, projectID domain.ProjectID
 	}
 	critiques, err := s.qr.ListLatestLadoPlanCritiquesByProject(ctx, string(projectID))
 	if err != nil {
-		return nil, fmt.Errorf("read LADO plan critiques: %w", err)
+		return nil, errors.Errorf("read LADO plan critiques: %w", err)
 	}
 	byRequest := make(map[domain.LadoPlanRequestID]gen.LadoPlanCritique, len(critiques))
 	for _, row := range critiques {
@@ -577,7 +576,7 @@ func (s *Store) ladoProjectPlans(ctx context.Context, projectID domain.ProjectID
 	}
 	revisions, err := s.qr.ListLatestLadoPlanRevisionsByProject(ctx, string(projectID))
 	if err != nil {
-		return nil, fmt.Errorf("read LADO plan revisions: %w", err)
+		return nil, errors.Errorf("read LADO plan revisions: %w", err)
 	}
 	for _, row := range revisions {
 		id := domain.LadoTaskID(row.TaskID)
@@ -587,7 +586,7 @@ func (s *Store) ladoProjectPlans(ctx context.Context, projectID domain.ProjectID
 	}
 	approvals, err := s.qr.ListLadoPlanApprovalsByProject(ctx, string(projectID))
 	if err != nil {
-		return nil, fmt.Errorf("read LADO plan approvals: %w", err)
+		return nil, errors.Errorf("read LADO plan approvals: %w", err)
 	}
 	for _, row := range approvals {
 		id := domain.LadoTaskID(row.TaskID)
@@ -597,7 +596,7 @@ func (s *Store) ladoProjectPlans(ctx context.Context, projectID domain.ProjectID
 	}
 	snapshots, err := s.qr.ListLadoPolicySnapshotsByProject(ctx, string(projectID))
 	if err != nil {
-		return nil, fmt.Errorf("read LADO rule snapshots: %w", err)
+		return nil, errors.Errorf("read LADO rule snapshots: %w", err)
 	}
 	// A task carries the snapshot of its newest approval, which may have none.
 	byApproval := make(map[domain.LadoPlanApprovalID]gen.LadoPolicySnapshot, len(snapshots))

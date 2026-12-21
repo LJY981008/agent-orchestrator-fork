@@ -7,11 +7,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -55,15 +54,15 @@ func (s *Store) EnsureLadoBuiltinRules(ctx context.Context, seeds []domain.LadoR
 func (s *Store) ListLadoRules(ctx context.Context, includeArchived bool) ([]domain.LadoRule, error) {
 	rows, err := s.qr.ListLadoRuleRows(ctx, includeArchived)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO rules: %w", err)
+		return nil, errors.Errorf("list LADO rules: %w", err)
 	}
 	versions, err := s.qr.ListLatestLadoRuleVersions(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO rule versions: %w", err)
+		return nil, errors.Errorf("list LADO rule versions: %w", err)
 	}
 	bindings, err := s.qr.ListLadoRuleBindings(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO rule bindings: %w", err)
+		return nil, errors.Errorf("list LADO rule bindings: %w", err)
 	}
 	active := make(map[string]gen.LadoRuleVersion, len(versions))
 	for _, row := range versions {
@@ -90,7 +89,7 @@ func (s *Store) ListLadoRules(ctx context.Context, includeArchived bool) ([]doma
 func (s *Store) LadoRule(ctx context.Context, id domain.LadoRuleID) (domain.LadoRule, bool, error) {
 	rule, ok, err := readLadoRule(ctx, s.qr, id)
 	if err != nil {
-		return domain.LadoRule{}, false, fmt.Errorf("read LADO rule: %w", err)
+		return domain.LadoRule{}, false, errors.Errorf("read LADO rule: %w", err)
 	}
 	return rule, ok, nil
 }
@@ -99,7 +98,7 @@ func (s *Store) LadoRule(ctx context.Context, id domain.LadoRuleID) (domain.Lado
 func (s *Store) ListLadoRuleVersions(ctx context.Context, id domain.LadoRuleID) ([]domain.LadoRuleVersion, error) {
 	rows, err := s.qr.ListLadoRuleVersions(ctx, string(id))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO rule versions: %w", err)
+		return nil, errors.Errorf("list LADO rule versions: %w", err)
 	}
 	versions := make([]domain.LadoRuleVersion, 0, len(rows))
 	for _, row := range rows {
@@ -197,7 +196,7 @@ func (s *Store) SetLadoRuleArchived(ctx context.Context, id domain.LadoRuleID, a
 			return err
 		}
 		if n == 0 {
-			return fmt.Errorf("LADO rule %s does not exist", id)
+			return errors.Errorf("LADO rule %s does not exist", id)
 		}
 		if _, err := appendLadoAuditEventTx(ctx, q, event); err != nil {
 			return err
@@ -238,7 +237,7 @@ func (s *Store) DeleteLadoRule(ctx context.Context, id domain.LadoRuleID, event 
 			return err
 		}
 		if n == 0 {
-			return fmt.Errorf("LADO rule %s does not exist", id)
+			return errors.Errorf("LADO rule %s does not exist", id)
 		}
 		_, err = appendLadoAuditEventTx(ctx, q, event)
 		return err
@@ -268,7 +267,7 @@ func (s *Store) SetLadoRuleBinding(ctx context.Context, b domain.LadoRuleBinding
 func (s *Store) ListLadoModeProjectIDs(ctx context.Context) ([]domain.ProjectID, error) {
 	rows, err := s.qr.ListLadoModeProjectIDs(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO mode projects: %w", err)
+		return nil, errors.Errorf("list LADO mode projects: %w", err)
 	}
 	ids := make([]domain.ProjectID, 0, len(rows))
 	for _, id := range rows {
@@ -378,7 +377,7 @@ func readLadoRule(ctx context.Context, q *gen.Queries, id domain.LadoRuleID) (do
 func mustReadLadoRuleTx(ctx context.Context, q *gen.Queries, id domain.LadoRuleID) (domain.LadoRule, error) {
 	rule, ok, err := readLadoRule(ctx, q, id)
 	if err == nil && !ok {
-		err = fmt.Errorf("LADO rule %s does not exist", id)
+		err = errors.Errorf("LADO rule %s does not exist", id)
 	}
 	return rule, err
 }

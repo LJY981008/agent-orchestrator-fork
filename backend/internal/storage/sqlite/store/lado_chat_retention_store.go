@@ -9,11 +9,10 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -54,7 +53,7 @@ func (s *Store) LadoChatRetention(ctx context.Context) (domain.LadoChatRetention
 		return domain.DefaultLadoChatRetention(), nil
 	}
 	if err != nil {
-		return domain.LadoChatRetention{}, fmt.Errorf("read LADO chat retention: %w", err)
+		return domain.LadoChatRetention{}, errors.Errorf("read LADO chat retention: %w", err)
 	}
 	return ladoChatRetentionFromGen(row), nil
 }
@@ -132,7 +131,7 @@ func (s *Store) TakeLadoCompactRequest(ctx context.Context, audit domain.LadoAud
 func (s *Store) LadoRetentionRuns(ctx context.Context) (map[domain.LadoRetentionRunKind]domain.LadoRetentionRun, error) {
 	rows, err := s.qr.ListLadoRetentionRuns(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("read LADO retention runs: %w", err)
+		return nil, errors.Errorf("read LADO retention runs: %w", err)
 	}
 	runs := make(map[domain.LadoRetentionRunKind]domain.LadoRetentionRun, len(rows))
 	for _, row := range rows {
@@ -188,7 +187,7 @@ func (s *Store) SaveLadoRetentionRun(ctx context.Context, run domain.LadoRetenti
 func (s *Store) LadoRetentionConversations(ctx context.Context) ([]string, error) {
 	ids, err := s.qr.ListLadoRetentionConversations(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list conversations for LADO retention: %w", err)
+		return nil, errors.Errorf("list conversations for LADO retention: %w", err)
 	}
 	return ids, nil
 }
@@ -198,7 +197,7 @@ func (s *Store) LadoRetentionConversations(ctx context.Context) ([]string, error
 func (s *Store) LadoRetentionBusy(ctx context.Context) (bool, error) {
 	running, err := s.qr.HasRunningConversationTurnForLado(ctx)
 	if err != nil {
-		return false, fmt.Errorf("read running turns for LADO retention: %w", err)
+		return false, errors.Errorf("read running turns for LADO retention: %w", err)
 	}
 	return running, nil
 }
@@ -208,11 +207,11 @@ func (s *Store) LadoRetentionBusy(ctx context.Context) (bool, error) {
 func (s *Store) LadoRetentionProtection(ctx context.Context, conversationID string) (domain.LadoChatRetentionProtection, error) {
 	open, err := s.qr.ListLadoRetentionOpenTurns(ctx, conversationID)
 	if err != nil {
-		return domain.LadoChatRetentionProtection{}, fmt.Errorf("read open turns of %s: %w", conversationID, err)
+		return domain.LadoChatRetentionProtection{}, errors.Errorf("read open turns of %s: %w", conversationID, err)
 	}
 	sent, err := s.qr.ListLadoRetentionSentTurns(ctx, conversationID)
 	if err != nil {
-		return domain.LadoChatRetentionProtection{}, fmt.Errorf("read sent turns of %s: %w", conversationID, err)
+		return domain.LadoChatRetentionProtection{}, errors.Errorf("read sent turns of %s: %w", conversationID, err)
 	}
 	var protection domain.LadoChatRetentionProtection
 	for _, at := range open {
@@ -271,7 +270,7 @@ func (s *Store) LadoRetentionEventBatch(ctx context.Context, conversationID stri
 		return true, nil
 	})
 	if err != nil {
-		return domain.LadoRetentionBatch{}, fmt.Errorf("read provider events of %s: %w", conversationID, err)
+		return domain.LadoRetentionBatch{}, errors.Errorf("read provider events of %s: %w", conversationID, err)
 	}
 	return batch, nil
 }
@@ -324,7 +323,7 @@ func (s *Store) LadoRetentionOutputBatch(ctx context.Context, conversationID str
 		return true, nil
 	})
 	if err != nil {
-		return domain.LadoRetentionBatch{}, fmt.Errorf("read activities of %s: %w", conversationID, err)
+		return domain.LadoRetentionBatch{}, errors.Errorf("read activities of %s: %w", conversationID, err)
 	}
 	return batch, nil
 }

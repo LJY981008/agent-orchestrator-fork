@@ -679,7 +679,7 @@ func (s *Store) ClearedConversationBranchUntouched(
 		BoundaryProviderItemID:         domain.ConversationClearBoundaryProviderItemID(sessionID, branchID),
 	})
 	if err != nil {
-		return false, fmt.Errorf("check cleared branch %s: %w", branchID, err)
+		return false, errors.Errorf("check cleared branch %s: %w", branchID, err)
 	}
 	return untouched, nil
 }

@@ -13,12 +13,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -32,7 +31,7 @@ const ladoRoutineSubjectKind = "project"
 func (s *Store) GetLadoRoutineSettings(ctx context.Context, project domain.ProjectID) (domain.LadoRoutineSettings, error) {
 	settings, err := getLadoRoutineSettingsTx(ctx, s.qr, project)
 	if err != nil {
-		return domain.LadoRoutineSettings{}, fmt.Errorf("read LADO routine settings: %w", err)
+		return domain.LadoRoutineSettings{}, errors.Errorf("read LADO routine settings: %w", err)
 	}
 	return settings, nil
 }
@@ -53,7 +52,7 @@ func getLadoRoutineSettingsTx(ctx context.Context, q ladoRoutineSettingsReader, 
 	}
 	var extra []string
 	if err := json.Unmarshal([]byte(row.ExtraCommandsJson), &extra); err != nil {
-		return domain.LadoRoutineSettings{}, fmt.Errorf("decode the extra commands of project %s: %w", project, err)
+		return domain.LadoRoutineSettings{}, errors.Errorf("decode the extra commands of project %s: %w", project, err)
 	}
 	return domain.LadoRoutineSettings{Disabled: row.Disabled != 0, ExtraCommands: extra}.Normalized(), nil
 }
@@ -90,7 +89,7 @@ func (s *Store) PutLadoRoutineSettings(ctx context.Context, project domain.Proje
 	}
 	settings = settings.Normalized()
 	if problems := settings.Validate(); len(problems) > 0 {
-		return false, fmt.Errorf("save LADO routine settings: %d invalid extra commands, the first %+v", len(problems), problems[0])
+		return false, errors.Errorf("save LADO routine settings: %d invalid extra commands, the first %+v", len(problems), problems[0])
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return false, err
@@ -169,7 +168,7 @@ func (s *Store) InsertLadoAutoApproval(ctx context.Context, a domain.LadoAutoApp
 		return 0, errors.New("record LADO auto-approval: a project and a session are required")
 	}
 	if !a.Category.Valid() {
-		return 0, fmt.Errorf("record LADO auto-approval: unknown category %q", a.Category)
+		return 0, errors.Errorf("record LADO auto-approval: unknown category %q", a.Category)
 	}
 	created := a.CreatedAt
 	if created.IsZero() {
@@ -189,7 +188,7 @@ func (s *Store) InsertLadoAutoApproval(ctx context.Context, a domain.LadoAutoApp
 		CreatedAt: created.UTC(),
 	})
 	if err != nil {
-		return 0, fmt.Errorf("record LADO auto-approval: %w", err)
+		return 0, errors.Errorf("record LADO auto-approval: %w", err)
 	}
 	return id, nil
 }
@@ -209,7 +208,7 @@ func (s *Store) ListLadoAutoApprovals(ctx context.Context, project domain.Projec
 		return nil, errors.New("list LADO auto-approvals: a project is required")
 	}
 	if limit <= 0 {
-		return nil, fmt.Errorf("list LADO auto-approvals: limit %d is not positive", limit)
+		return nil, errors.Errorf("list LADO auto-approvals: limit %d is not positive", limit)
 	}
 	var (
 		rows []gen.LadoAutoApproval
@@ -225,7 +224,7 @@ func (s *Store) ListLadoAutoApprovals(ctx context.Context, project domain.Projec
 		})
 	}
 	if err != nil {
-		return nil, fmt.Errorf("list LADO auto-approvals: %w", err)
+		return nil, errors.Errorf("list LADO auto-approvals: %w", err)
 	}
 	out := make([]domain.LadoAutoApproval, 0, len(rows))
 	for _, row := range rows {
@@ -256,7 +255,7 @@ func (s *Store) PruneLadoAutoApprovals(ctx context.Context, now time.Time) (int6
 	defer s.writeMu.Unlock()
 	n, err := s.qw.PruneLadoAutoApprovals(ctx, now.Add(-domain.LadoAutoApprovalRetention).UTC())
 	if err != nil {
-		return 0, fmt.Errorf("prune LADO auto-approvals: %w", err)
+		return 0, errors.Errorf("prune LADO auto-approvals: %w", err)
 	}
 	return n, nil
 }

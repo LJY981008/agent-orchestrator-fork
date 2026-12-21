@@ -9,7 +9,6 @@ package github
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/httpkit"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -64,18 +64,18 @@ func (w *LadoIssues) BranchRules(ctx context.Context, repo domain.TrackerRepo, b
 			return ports.LadoBranchRules{}, err
 		}
 		if !answer.ok() {
-			return ports.LadoBranchRules{}, fmt.Errorf("github tracker: read the rules of %s: %w", branch, answer.httpError())
+			return ports.LadoBranchRules{}, errors.Errorf("github tracker: read the rules of %s: %w", branch, answer.httpError())
 		}
 		var raw []ghLadoBranchRule
 		if err := json.Unmarshal(answer.body, &raw); err != nil {
-			return ports.LadoBranchRules{}, fmt.Errorf("github tracker: decode branch rules: %w", err)
+			return ports.LadoBranchRules{}, errors.Errorf("github tracker: decode branch rules: %w", err)
 		}
 		for _, r := range raw {
 			rule := ports.LadoBranchRule{Type: r.Type}
 			if r.Type == ports.LadoBranchRuleRequiredStatusChecks && len(r.Parameters) > 0 {
 				var params ghLadoStatusChecks
 				if err := json.Unmarshal(r.Parameters, &params); err != nil {
-					return ports.LadoBranchRules{}, fmt.Errorf("github tracker: decode required status checks: %w", err)
+					return ports.LadoBranchRules{}, errors.Errorf("github tracker: decode required status checks: %w", err)
 				}
 				rule.RequiredChecks = make([]ports.LadoRequiredCheck, 0, len(params.RequiredStatusChecks))
 				for _, check := range params.RequiredStatusChecks {
@@ -90,7 +90,7 @@ func (w *LadoIssues) BranchRules(ctx context.Context, repo domain.TrackerRepo, b
 		}
 		if page == ladoRuleMaxPages {
 			// A partial list could miss a rule, so it is no answer.
-			return ports.LadoBranchRules{}, fmt.Errorf("github tracker: the rules of %s run past %d pages", branch, ladoRuleMaxPages)
+			return ports.LadoBranchRules{}, errors.Errorf("github tracker: the rules of %s run past %d pages", branch, ladoRuleMaxPages)
 		}
 		path = next
 	}
@@ -112,7 +112,7 @@ func (w *LadoIssues) PostCommitStatus(ctx context.Context, repo domain.TrackerRe
 		return err
 	}
 	if !ladoCommitSHA.MatchString(sha) {
-		return fmt.Errorf("github tracker: %q is not a commit SHA", sha)
+		return errors.Errorf("github tracker: %q is not a commit SHA", sha)
 	}
 	body := ghLadoStatus{State: status.State, TargetURL: status.TargetURL, Description: status.Description, Context: status.Context}
 	answer, err := w.send(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/%s/statuses/%s", owner, name, sha), body)
@@ -120,7 +120,7 @@ func (w *LadoIssues) PostCommitStatus(ctx context.Context, repo domain.TrackerRe
 		return err
 	}
 	if answer.status != http.StatusCreated {
-		return fmt.Errorf("github tracker: post the %s status: %w", status.Context, answer.httpError())
+		return errors.Errorf("github tracker: post the %s status: %w", status.Context, answer.httpError())
 	}
 	return nil
 }

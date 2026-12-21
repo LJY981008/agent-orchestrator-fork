@@ -10,13 +10,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -32,7 +31,7 @@ import (
 // cancelled or unknown task gets an error and nothing changes.
 func (s *Store) EnsureLadoMigrations(ctx context.Context, taskID domain.LadoTaskID, requests []domain.LadoMigrationRequest, at time.Time) ([]domain.LadoMigrationReservation, error) {
 	if err := validLadoMigrationRequests(at, requests...); err != nil {
-		return nil, fmt.Errorf("ensure LADO migrations: %w", err)
+		return nil, errors.Errorf("ensure LADO migrations: %w", err)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return nil, err
@@ -93,7 +92,7 @@ func (s *Store) EnsureLadoMigrations(ctx context.Context, taskID domain.LadoTask
 // open reservation on the track.
 func (s *Store) RenumberLadoMigration(ctx context.Context, taskID domain.LadoTaskID, req domain.LadoMigrationRequest, at time.Time) (domain.LadoMigrationReservation, error) {
 	if err := validLadoMigrationRequests(at, req); err != nil {
-		return domain.LadoMigrationReservation{}, fmt.Errorf("renumber LADO migration: %w", err)
+		return domain.LadoMigrationReservation{}, errors.Errorf("renumber LADO migration: %w", err)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return domain.LadoMigrationReservation{}, err
@@ -160,7 +159,7 @@ func (s *Store) ListLadoMigrationReservations(ctx context.Context, projectID dom
 		return nil, errors.New("list LADO migration reservations: a project or a task is required")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("list LADO migration reservations: %w", err)
+		return nil, errors.Errorf("list LADO migration reservations: %w", err)
 	}
 	out := ladoMigrationReservationsFromGen(rows)
 	if taskID != "" && projectID != "" {
@@ -201,11 +200,11 @@ func validLadoMigrationRequests(at time.Time, requests ...domain.LadoMigrationRe
 		case req.Track == "":
 			return errors.New("a request names no track")
 		case req.Floor < 0:
-			return fmt.Errorf("track %s: floor %d is negative", req.Track, req.Floor)
+			return errors.Errorf("track %s: floor %d is negative", req.Track, req.Floor)
 		case req.Width <= 0:
-			return fmt.Errorf("track %s: width %d is not positive", req.Track, req.Width)
+			return errors.Errorf("track %s: width %d is not positive", req.Track, req.Width)
 		case seen[key]:
-			return fmt.Errorf("track %s of repository %q is requested twice", req.Track, req.Repo)
+			return errors.Errorf("track %s of repository %q is requested twice", req.Track, req.Repo)
 		}
 		seen[key] = true
 	}
@@ -217,13 +216,13 @@ func validLadoMigrationRequests(at time.Time, requests ...domain.LadoMigrationRe
 func ladoMigrationTaskProject(ctx context.Context, q *gen.Queries, taskID domain.LadoTaskID) (string, error) {
 	task, err := q.GetLadoTask(ctx, string(taskID))
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("LADO task %s does not exist", taskID)
+		return "", errors.Errorf("LADO task %s does not exist", taskID)
 	}
 	if err != nil {
 		return "", err
 	}
 	if task.CancelledAt.Valid {
-		return "", fmt.Errorf("LADO task %s is cancelled", taskID)
+		return "", errors.Errorf("LADO task %s is cancelled", taskID)
 	}
 	return task.ProjectID, nil
 }
@@ -278,7 +277,7 @@ func releaseLadoMigrationTx(ctx context.Context, q *gen.Queries, row gen.LadoMig
 		return err
 	}
 	if n != 1 {
-		return fmt.Errorf("reservation %s was released in the meantime", row.ID)
+		return errors.Errorf("reservation %s was released in the meantime", row.ID)
 	}
 	change.Released = append(change.Released, ladoMigrationAuditEntry{
 		Repo: row.Repo, Track: row.Track, Number: row.Number, Width: row.Width, Reason: string(reason),
@@ -310,7 +309,7 @@ func (c *ladoMigrationChange) audit(ctx context.Context, q *gen.Queries, taskID 
 	c.Task = taskID
 	payload, err := json.Marshal(c)
 	if err != nil {
-		return fmt.Errorf("encode the audit event: %w", err)
+		return errors.Errorf("encode the audit event: %w", err)
 	}
 	_, err = appendLadoAuditEventTx(ctx, q, domain.LadoAuditEvent{
 		At:          at,

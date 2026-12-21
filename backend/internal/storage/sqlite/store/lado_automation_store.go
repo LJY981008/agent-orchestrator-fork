@@ -10,12 +10,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -38,11 +37,11 @@ func ladoAutomationAccessTx(ctx context.Context, q *gen.Queries, id domain.Autom
 		}, nil
 	}
 	if err != nil {
-		return domain.LadoAutomationAccessRecord{}, fmt.Errorf("read LADO automation access: %w", err)
+		return domain.LadoAutomationAccessRecord{}, errors.Errorf("read LADO automation access: %w", err)
 	}
 	allowances, err := decodeLadoAutomationAllowances(row.Allowances)
 	if err != nil {
-		return domain.LadoAutomationAccessRecord{}, fmt.Errorf("read LADO automation access: %w", err)
+		return domain.LadoAutomationAccessRecord{}, errors.Errorf("read LADO automation access: %w", err)
 	}
 	return domain.LadoAutomationAccessRecord{
 		AutomationID: id,
@@ -54,7 +53,7 @@ func ladoAutomationAccessTx(ctx context.Context, q *gen.Queries, id domain.Autom
 func decodeLadoAutomationAllowances(text string) ([]domain.LadoAutomationAllowance, error) {
 	var allowances []domain.LadoAutomationAllowance
 	if err := json.Unmarshal([]byte(text), &allowances); err != nil {
-		return nil, fmt.Errorf("decode allowances: %w", err)
+		return nil, errors.Errorf("decode allowances: %w", err)
 	}
 	if allowances == nil {
 		allowances = []domain.LadoAutomationAllowance{}
@@ -79,7 +78,7 @@ func (s *Store) SetLadoAutomationAccess(ctx context.Context, id domain.Automatio
 		return false, errors.New("set LADO automation access: an automation is required")
 	}
 	if err := access.Validate(); err != nil {
-		return false, fmt.Errorf("set LADO automation access: %w", err)
+		return false, errors.Errorf("set LADO automation access: %w", err)
 	}
 	if audit.At.IsZero() {
 		return false, errors.New("set LADO automation access: a time is required")
@@ -155,7 +154,7 @@ func (s *Store) SetLadoAutomationAllowances(ctx context.Context, id domain.Autom
 		return errors.New("set LADO automation allowances: a presence proof is required")
 	}
 	if problems := domain.ValidateLadoAutomationAllowances(list); len(problems) > 0 {
-		return fmt.Errorf("set LADO automation allowances: %d invalid allowances, the first %+v", len(problems), problems[0])
+		return errors.Errorf("set LADO automation allowances: %d invalid allowances, the first %+v", len(problems), problems[0])
 	}
 	if audit.At.IsZero() {
 		audit.At = now
@@ -224,10 +223,10 @@ func (s *Store) RecordLadoAutomationLaunch(ctx context.Context, launch domain.La
 		launch.Access = domain.LadoAutomationReadOnly
 	}
 	if launch.Access != domain.LadoAutomationReadOnly && launch.Access != domain.LadoAutomationWorker {
-		return fmt.Errorf("record LADO automation launch: access %q does not start a session", launch.Access)
+		return errors.Errorf("record LADO automation launch: access %q does not start a session", launch.Access)
 	}
 	if len(launch.AllowancesSHA256) != 64 {
-		return fmt.Errorf("record LADO automation launch: allowances sha256 %q is not one", launch.AllowancesSHA256)
+		return errors.Errorf("record LADO automation launch: allowances sha256 %q is not one", launch.AllowancesSHA256)
 	}
 	if launch.LaunchedAt.IsZero() {
 		return errors.New("record LADO automation launch: a time is required")
@@ -243,7 +242,7 @@ func (s *Store) RecordLadoAutomationLaunch(ctx context.Context, launch domain.La
 		AllowancesSha256: strings.ToLower(launch.AllowancesSHA256),
 		LaunchedAt:       launch.LaunchedAt.UTC(),
 	}); err != nil {
-		return fmt.Errorf("record LADO automation launch: %w", err)
+		return errors.Errorf("record LADO automation launch: %w", err)
 	}
 	return nil
 }
@@ -256,7 +255,7 @@ func (s *Store) LadoAutomationLaunch(ctx context.Context, sessionID domain.Sessi
 		return domain.LadoAutomationLaunch{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoAutomationLaunch{}, false, fmt.Errorf("read LADO automation launch: %w", err)
+		return domain.LadoAutomationLaunch{}, false, errors.Errorf("read LADO automation launch: %w", err)
 	}
 	return domain.LadoAutomationLaunch{
 		SessionID:        domain.SessionID(row.SessionID),
@@ -279,7 +278,7 @@ func (s *Store) LadoAutomationSessionReport(ctx context.Context, sessionID domai
 		return domain.LadoAutomationRunReport{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoAutomationRunReport{}, false, fmt.Errorf("read LADO automation session report: %w", err)
+		return domain.LadoAutomationRunReport{}, false, errors.Errorf("read LADO automation session report: %w", err)
 	}
 	return domain.LadoAutomationRunReport{
 		SessionID:  sessionID,
@@ -298,7 +297,7 @@ func (s *Store) RecordLadoAutomationRunReport(ctx context.Context, report domain
 		return false, errors.New("record LADO automation run report: a run, an automation, a session and a report are required")
 	}
 	if !domain.LadoAutomationReportClosesRun(report.State) {
-		return false, fmt.Errorf("record LADO automation run report: state %q does not close a run", report.State)
+		return false, errors.Errorf("record LADO automation run report: state %q does not close a run", report.State)
 	}
 	if report.ReportedAt.IsZero() || report.SettledAt.IsZero() {
 		return false, errors.New("record LADO automation run report: the report and settle times are required")
@@ -318,7 +317,7 @@ func (s *Store) RecordLadoAutomationRunReport(ctx context.Context, report domain
 		SettledAt:    report.SettledAt.UTC(),
 	})
 	if err != nil {
-		return false, fmt.Errorf("record LADO automation run report: %w", err)
+		return false, errors.Errorf("record LADO automation run report: %w", err)
 	}
 	return n > 0, nil
 }
@@ -331,7 +330,7 @@ func (s *Store) ListLadoAutomationRunReports(ctx context.Context, id domain.Auto
 		RowLimit:     int64(max(limit, 1)),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO automation run reports: %w", err)
+		return nil, errors.Errorf("list LADO automation run reports: %w", err)
 	}
 	out := make([]domain.LadoAutomationRunReport, 0, len(rows))
 	for _, row := range rows {
@@ -359,7 +358,7 @@ func (s *Store) ListLadoAutomationFailureNoticeFacts(ctx context.Context, since 
 		SupersededMessage: sql.NullString{String: domain.AutomationSupersededMessage, Valid: true},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO automation failure notice facts: %w", err)
+		return nil, errors.Errorf("list LADO automation failure notice facts: %w", err)
 	}
 	facts := make([]domain.LadoAutomationFailureNoticeFact, 0, len(rows))
 	for _, row := range rows {

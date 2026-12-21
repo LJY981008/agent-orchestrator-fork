@@ -10,11 +10,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -106,7 +105,7 @@ func ladoNullInt(n *int) sql.NullInt64 {
 func (s *Store) ActiveLadoPartRuns(ctx context.Context) ([]domain.LadoActivePartRun, error) {
 	rows, err := s.qr.ListActiveLadoPartRuns(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list active LADO parts runs: %w", err)
+		return nil, errors.Errorf("list active LADO parts runs: %w", err)
 	}
 	runs := make([]domain.LadoActivePartRun, 0, len(rows))
 	for _, row := range rows {
@@ -122,7 +121,7 @@ func (s *Store) LadoPartRun(ctx context.Context, entryID domain.LadoQueueEntryID
 		return domain.LadoPartRun{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoPartRun{}, false, fmt.Errorf("read LADO parts run: %w", err)
+		return domain.LadoPartRun{}, false, errors.Errorf("read LADO parts run: %w", err)
 	}
 	return ladoPartRunFromGen(row), true, nil
 }
@@ -131,7 +130,7 @@ func (s *Store) LadoPartRun(ctx context.Context, entryID domain.LadoQueueEntryID
 func (s *Store) LadoTaskParts(ctx context.Context, entryID domain.LadoQueueEntryID) ([]domain.LadoTaskPart, error) {
 	rows, err := s.qr.ListLadoTaskParts(ctx, string(entryID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO task parts: %w", err)
+		return nil, errors.Errorf("list LADO task parts: %w", err)
 	}
 	parts := make([]domain.LadoTaskPart, 0, len(rows))
 	for _, row := range rows {
@@ -241,7 +240,7 @@ func (s *Store) ClearLadoPartSpawnRequest(ctx context.Context, entryID domain.La
 func (s *Store) LadoPartSpawnRequests(ctx context.Context) ([]domain.LadoQueueEntry, error) {
 	rows, err := s.qr.ListLadoPartSpawnRequests(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO part spawn requests: %w", err)
+		return nil, errors.Errorf("list LADO part spawn requests: %w", err)
 	}
 	entries := make([]domain.LadoQueueEntry, 0, len(rows))
 	for _, row := range rows {
@@ -265,7 +264,7 @@ func (s *Store) LadoPartSpawnGrant(ctx context.Context, clientRequestID string, 
 		return domain.LadoDispatchGrant{}, nil
 	}
 	if err != nil {
-		return domain.LadoDispatchGrant{}, fmt.Errorf("read LADO part spawn grant: %w", err)
+		return domain.LadoDispatchGrant{}, errors.Errorf("read LADO part spawn grant: %w", err)
 	}
 	entry := ladoQueueEntryFromGen(row.LadoQueueEntry)
 	if run.Resolve() {
@@ -292,7 +291,7 @@ func (s *Store) ladoResolveSpawnGrant(ctx context.Context, clientRequestID strin
 		return grant, nil
 	}
 	if err != nil {
-		return domain.LadoDispatchGrant{}, fmt.Errorf("read LADO resolve spawn grant: %w", err)
+		return domain.LadoDispatchGrant{}, errors.Errorf("read LADO resolve spawn grant: %w", err)
 	}
 	grant.Active = resolve.QueueEntryID == string(entry.ID) &&
 		ladoTimeFromNull(resolve.SpawnExpiresAt).After(now) && entry.CancelledAt.IsZero()
@@ -320,7 +319,7 @@ func (s *Store) LinkLadoPartExecution(ctx context.Context, request string, exec 
 		case err == nil && linked.LadoExecution.QueueEntryID == string(exec.QueueEntryID):
 			return nil
 		case err == nil:
-			return fmt.Errorf("session %s already runs queue entry %s", exec.SessionID, linked.LadoExecution.QueueEntryID)
+			return errors.Errorf("session %s already runs queue entry %s", exec.SessionID, linked.LadoExecution.QueueEntryID)
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
@@ -402,11 +401,11 @@ func (s *Store) LadoRunLoad(ctx context.Context, now time.Time) (domain.LadoRunL
 	// session, which then counts twice rather than not at all.
 	workers, err := s.qr.CountLiveLadoWorkers(ctx, ladoNullTime(now))
 	if err != nil {
-		return domain.LadoRunLoad{}, fmt.Errorf("count live LADO workers: %w", err)
+		return domain.LadoRunLoad{}, errors.Errorf("count live LADO workers: %w", err)
 	}
 	rows, err := s.qr.ListLiveLadoRunTasks(ctx, ladoNullTime(now))
 	if err != nil {
-		return domain.LadoRunLoad{}, fmt.Errorf("list running LADO tasks: %w", err)
+		return domain.LadoRunLoad{}, errors.Errorf("list running LADO tasks: %w", err)
 	}
 	released, err := s.ladoSlotReleasedTasks(ctx, now)
 	if err != nil {
@@ -437,7 +436,7 @@ func (s *Store) LadoRunLoad(ctx context.Context, now time.Time) (domain.LadoRunL
 func (s *Store) ladoSlotReleasedTasks(ctx context.Context, now time.Time) (map[domain.LadoTaskID]bool, error) {
 	rows, err := s.qr.ListLadoSlotReleaseCandidates(ctx, ladoNullTime(now))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO slot release candidates: %w", err)
+		return nil, errors.Errorf("list LADO slot release candidates: %w", err)
 	}
 	if len(rows) == 0 {
 		return nil, nil
@@ -471,7 +470,7 @@ func (s *Store) ladoSlotReleasedTasks(ctx context.Context, now time.Time) (map[d
 func (s *Store) LadoExecutionsForEntry(ctx context.Context, entryID domain.LadoQueueEntryID) ([]domain.LadoExecution, error) {
 	rows, err := s.qr.ListLadoExecutionsForEntry(ctx, string(entryID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO executions of an entry: %w", err)
+		return nil, errors.Errorf("list LADO executions of an entry: %w", err)
 	}
 	executions := make([]domain.LadoExecution, 0, len(rows))
 	for _, row := range rows {
@@ -490,7 +489,7 @@ func (s *Store) LatestSessionReport(ctx context.Context, sessionID domain.Sessio
 		return "", "", false, nil
 	}
 	if err != nil {
-		return "", "", false, fmt.Errorf("read the newest report of session %s: %w", sessionID, err)
+		return "", "", false, errors.Errorf("read the newest report of session %s: %w", sessionID, err)
 	}
 	return domain.ReportState(row.State), row.Note, true, nil
 }
@@ -501,7 +500,7 @@ func (s *Store) LatestSessionReport(ctx context.Context, sessionID domain.Sessio
 func (s *Store) LadoFinishedWorkers(ctx context.Context) ([]domain.LadoFinishedWorker, error) {
 	rows, err := s.qr.ListLadoFinishedWorkers(ctx, "")
 	if err != nil {
-		return nil, fmt.Errorf("list the LADO workers that reported done: %w", err)
+		return nil, errors.Errorf("list the LADO workers that reported done: %w", err)
 	}
 	workers := make([]domain.LadoFinishedWorker, 0, len(rows))
 	for _, row := range rows {
@@ -518,7 +517,7 @@ func (s *Store) LadoFinishedWorker(ctx context.Context, sessionID domain.Session
 	}
 	rows, err := s.qr.ListLadoFinishedWorkers(ctx, string(sessionID))
 	if err != nil {
-		return domain.LadoFinishedWorker{}, false, fmt.Errorf("read LADO worker %s that reported done: %w", sessionID, err)
+		return domain.LadoFinishedWorker{}, false, errors.Errorf("read LADO worker %s that reported done: %w", sessionID, err)
 	}
 	if len(rows) == 0 {
 		return domain.LadoFinishedWorker{}, false, nil

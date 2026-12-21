@@ -12,11 +12,10 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -28,7 +27,7 @@ func (s *Store) LadoPRResolve(ctx context.Context, executionSessionID domain.Ses
 		return domain.LadoPRResolve{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoPRResolve{}, false, fmt.Errorf("read LADO PR resolve: %w", err)
+		return domain.LadoPRResolve{}, false, errors.Errorf("read LADO PR resolve: %w", err)
 	}
 	return ladoPRResolveFromGen(row), true, nil
 }
@@ -48,7 +47,7 @@ func (s *Store) UpsertLadoPRResolve(ctx context.Context, r domain.LadoPRResolve)
 	switch r.State {
 	case domain.LadoResolveNone, domain.LadoResolveResolving, domain.LadoResolveNeedsHuman:
 	default:
-		return false, fmt.Errorf("upsert LADO PR resolve: unknown state %q", r.State)
+		return false, errors.Errorf("upsert LADO PR resolve: unknown state %q", r.State)
 	}
 	if r.Attempts < 0 {
 		return false, errors.New("upsert LADO PR resolve: attempts cannot be negative")
@@ -79,7 +78,7 @@ func (s *Store) UpsertLadoPRResolve(ctx context.Context, r domain.LadoPRResolve)
 		}
 		exec, err := q.GetLadoExecution(ctx, string(r.ExecutionSessionID))
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("session %s is not a LADO execution", r.ExecutionSessionID)
+			return errors.Errorf("session %s is not a LADO execution", r.ExecutionSessionID)
 		}
 		if err != nil {
 			return err
@@ -177,7 +176,7 @@ func (s *Store) ClearLadoResolveSpawnRequest(ctx context.Context, executionSessi
 func (s *Store) ListExpiredLadoResolveSpawns(ctx context.Context, now time.Time) ([]domain.LadoPRResolve, error) {
 	rows, err := s.qr.ListExpiredLadoResolveSpawns(ctx, ladoNullTime(now))
 	if err != nil {
-		return nil, fmt.Errorf("list expired LADO resolve spawns: %w", err)
+		return nil, errors.Errorf("list expired LADO resolve spawns: %w", err)
 	}
 	resolves := make([]domain.LadoPRResolve, 0, len(rows))
 	for _, row := range rows {
@@ -210,7 +209,7 @@ func (s *Store) LinkLadoResolveExecution(ctx context.Context, request string, ex
 			(exec.QueueEntryID == "" || linked.LadoExecution.QueueEntryID == string(exec.QueueEntryID)):
 			return nil
 		case err == nil:
-			return fmt.Errorf("session %s already runs queue entry %s", exec.SessionID, linked.LadoExecution.QueueEntryID)
+			return errors.Errorf("session %s already runs queue entry %s", exec.SessionID, linked.LadoExecution.QueueEntryID)
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
@@ -226,7 +225,7 @@ func (s *Store) LinkLadoResolveExecution(ctx context.Context, request string, ex
 		}
 		original, err := q.GetLadoExecution(ctx, row.ExecutionSessionID)
 		if err != nil {
-			return fmt.Errorf("read the execution resolved: %w", err)
+			return errors.Errorf("read the execution resolved: %w", err)
 		}
 		o := original.LadoExecution
 		if err := q.InsertLadoExecution(ctx, gen.InsertLadoExecutionParams{
@@ -287,7 +286,7 @@ func (s *Store) ListLadoExecutionsToResolve(ctx context.Context, limit int) ([]d
 	}
 	rows, err := s.qr.ListLadoExecutionsToResolve(ctx, int64(limit))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO executions to resolve: %w", err)
+		return nil, errors.Errorf("list LADO executions to resolve: %w", err)
 	}
 	executions := make([]domain.LadoExecution, 0, len(rows))
 	for _, row := range rows {
@@ -360,7 +359,7 @@ func resolvePR(execution domain.LadoExecution) (domain.LadoExecutionTrackedPR, b
 func (s *Store) LadoExecutionSessionsToObserve(ctx context.Context) ([]domain.SessionID, error) {
 	ids, err := s.qr.ListLadoExecutionSessionsToObserve(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO execution sessions to observe: %w", err)
+		return nil, errors.Errorf("list LADO execution sessions to observe: %w", err)
 	}
 	sessions := make([]domain.SessionID, 0, len(ids))
 	for _, id := range ids {
@@ -377,7 +376,7 @@ func (s *Store) LadoExecutionSessionsToObserve(ctx context.Context) ([]domain.Se
 func (s *Store) LadoOverlapHolders(ctx context.Context, now time.Time) ([]domain.LadoLiveRunTask, error) {
 	rows, err := s.qr.ListLadoOverlapHolders(ctx, ladoNullTime(now))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO overlap holders: %w", err)
+		return nil, errors.Errorf("list LADO overlap holders: %w", err)
 	}
 	tasks := make([]domain.LadoLiveRunTask, 0, len(rows))
 	for _, row := range rows {
@@ -400,7 +399,7 @@ func (s *Store) LadoOverlapHolders(ctx context.Context, now time.Time) ([]domain
 func (s *Store) ListLadoQueuedOverlapCandidates(ctx context.Context, entryID domain.LadoQueueEntryID) ([]domain.LadoLiveRunTask, error) {
 	rows, err := s.qr.ListLadoQueuedOverlapCandidates(ctx, string(entryID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO queued overlap candidates: %w", err)
+		return nil, errors.Errorf("list LADO queued overlap candidates: %w", err)
 	}
 	tasks := make([]domain.LadoLiveRunTask, 0, len(rows))
 	for _, row := range rows {
@@ -426,7 +425,7 @@ func (s *Store) fillLadoResolves(ctx context.Context, executions []domain.LadoEx
 	}
 	rows, err := s.qr.ListLadoPRResolvesForSessions(ctx, sessions)
 	if err != nil {
-		return nil, fmt.Errorf("read LADO PR resolves: %w", err)
+		return nil, errors.Errorf("read LADO PR resolves: %w", err)
 	}
 	resolves := make(map[domain.SessionID]domain.LadoPRResolve, len(rows))
 	for _, row := range rows {

@@ -10,11 +10,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -31,7 +30,7 @@ func (s *Store) InsertLadoRelay(ctx context.Context, r domain.LadoRelay) error {
 	}
 	reasonsJSON, err := json.Marshal(reasons)
 	if err != nil {
-		return fmt.Errorf("insert LADO relay: encode outside-plan reasons: %w", err)
+		return errors.Errorf("insert LADO relay: encode outside-plan reasons: %w", err)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -54,7 +53,7 @@ func (s *Store) InsertLadoRelay(ctx context.Context, r domain.LadoRelay) error {
 		OutsidePlanReasonsJson: string(reasonsJSON),
 		CreatedAt:              r.CreatedAt.UTC(),
 	}); err != nil {
-		return fmt.Errorf("insert LADO relay: %w", err)
+		return errors.Errorf("insert LADO relay: %w", err)
 	}
 	return nil
 }
@@ -74,7 +73,7 @@ func (s *Store) MarkLadoRelayDelivered(ctx context.Context, id domain.LadoRelayI
 		ID:          string(id),
 	})
 	if err != nil {
-		return false, fmt.Errorf("mark LADO relay delivered: %w", err)
+		return false, errors.Errorf("mark LADO relay delivered: %w", err)
 	}
 	return n == 1, nil
 }
@@ -88,7 +87,7 @@ func (s *Store) MarkLadoRelayFailed(ctx context.Context, id domain.LadoRelayID, 
 	defer s.writeMu.Unlock()
 	n, err := s.qw.MarkLadoRelayFailed(ctx, gen.MarkLadoRelayFailedParams{Failure: failure, ID: string(id)})
 	if err != nil {
-		return false, fmt.Errorf("mark LADO relay failed: %w", err)
+		return false, errors.Errorf("mark LADO relay failed: %w", err)
 	}
 	return n == 1, nil
 }
@@ -100,7 +99,7 @@ func (s *Store) LadoRelay(ctx context.Context, id domain.LadoRelayID) (domain.La
 		return domain.LadoRelay{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoRelay{}, false, fmt.Errorf("read LADO relay: %w", err)
+		return domain.LadoRelay{}, false, errors.Errorf("read LADO relay: %w", err)
 	}
 	return ladoRelayFromGen(row), true, nil
 }
@@ -109,7 +108,7 @@ func (s *Store) LadoRelay(ctx context.Context, id domain.LadoRelayID) (domain.La
 func (s *Store) LadoRelaysByTask(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoRelay, error) {
 	rows, err := s.qr.ListLadoRelaysByTask(ctx, string(taskID))
 	if err != nil {
-		return nil, fmt.Errorf("read LADO relays: %w", err)
+		return nil, errors.Errorf("read LADO relays: %w", err)
 	}
 	relays := make([]domain.LadoRelay, 0, len(rows))
 	for _, row := range rows {
@@ -125,7 +124,7 @@ func (s *Store) LadoRelaysByTask(ctx context.Context, taskID domain.LadoTaskID) 
 func (s *Store) LadoRelayExecutions(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoRelayExecution, error) {
 	rows, err := s.qr.ListLadoRelayExecutionsByTask(ctx, string(taskID))
 	if err != nil {
-		return nil, fmt.Errorf("read LADO relay executions: %w", err)
+		return nil, errors.Errorf("read LADO relay executions: %w", err)
 	}
 	executions := make([]domain.LadoRelayExecution, 0, len(rows))
 	for _, row := range rows {

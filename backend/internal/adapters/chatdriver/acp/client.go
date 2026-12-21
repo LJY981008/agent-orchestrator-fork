@@ -125,7 +125,7 @@ func policyPermissionResponse(
 			}, nil
 		}
 	}
-	return acpsdk.RequestPermissionResponse{}, fmt.Errorf("%s selected unoffered option %q", source, selected)
+	return acpsdk.RequestPermissionResponse{}, errors.Errorf("%s selected unoffered option %q", source, selected)
 }
 
 // RequestApproval parks a provider extension on AO's durable approval flow.

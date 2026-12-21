@@ -10,7 +10,6 @@ package gitlab
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/httpkit"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -82,7 +82,7 @@ func (w *LadoIssues) BranchRules(ctx context.Context, repo domain.TrackerRepo, b
 		return ports.LadoBranchRules{}, err
 	}
 	if !answer.ok() {
-		return ports.LadoBranchRules{}, fmt.Errorf("gitlab tracker: read project %s: %w", projectPath, answer.httpError())
+		return ports.LadoBranchRules{}, errors.Errorf("gitlab tracker: read project %s: %w", projectPath, answer.httpError())
 	}
 	scopes, scopesKnown, err := w.tokenScopes(ctx, host)
 	if err != nil {
@@ -132,11 +132,11 @@ func (w *LadoIssues) protectedBranches(ctx context.Context, host hostEntry, proj
 			return nil, err
 		}
 		if !answer.ok() {
-			return nil, fmt.Errorf("gitlab tracker: read the protected branches of %s: %w", projectPath, answer.httpError())
+			return nil, errors.Errorf("gitlab tracker: read the protected branches of %s: %w", projectPath, answer.httpError())
 		}
 		var raw []glLadoProtectedBranch
 		if err := json.Unmarshal(answer.body, &raw); err != nil {
-			return nil, fmt.Errorf("gitlab tracker: decode protected branches: %w", err)
+			return nil, errors.Errorf("gitlab tracker: decode protected branches: %w", err)
 		}
 		entries = append(entries, raw...)
 		next := ladoNextPage(answer.header, host.baseURL, first)
@@ -144,7 +144,7 @@ func (w *LadoIssues) protectedBranches(ctx context.Context, host hostEntry, proj
 			return entries, nil
 		}
 		if page == ladoProtectedMaxPages {
-			return nil, fmt.Errorf("gitlab tracker: the protected branches of %s run past %d pages", projectPath, ladoProtectedMaxPages)
+			return nil, errors.Errorf("gitlab tracker: the protected branches of %s run past %d pages", projectPath, ladoProtectedMaxPages)
 		}
 		path = next
 	}
@@ -215,7 +215,7 @@ func (w *LadoIssues) PostCommitStatus(ctx context.Context, repo domain.TrackerRe
 		return err
 	}
 	if !ladoCommitSHA.MatchString(sha) {
-		return fmt.Errorf("gitlab tracker: %q is not a commit SHA", sha)
+		return errors.Errorf("gitlab tracker: %q is not a commit SHA", sha)
 	}
 	if status.Ref == "" && status.MergeRequest <= 0 {
 		return errors.New("gitlab tracker: a commit status needs the merge request or its source branch")
@@ -233,7 +233,7 @@ func (w *LadoIssues) PostCommitStatus(ctx context.Context, repo domain.TrackerRe
 	}
 	if pipelineID == 0 {
 		if status.Ref == "" {
-			return fmt.Errorf("gitlab tracker: commit %s has no pipeline and the source branch is unknown", sha)
+			return errors.Errorf("gitlab tracker: commit %s has no pipeline and the source branch is unknown", sha)
 		}
 		body.Ref = status.Ref
 	}
@@ -247,7 +247,7 @@ func (w *LadoIssues) PostCommitStatus(ctx context.Context, repo domain.TrackerRe
 	case answer.status == http.StatusBadRequest && answer.alreadyInState():
 		return nil
 	}
-	return fmt.Errorf("gitlab tracker: post the %s status: %w", status.Context, answer.httpError())
+	return errors.Errorf("gitlab tracker: post the %s status: %w", status.Context, answer.httpError())
 }
 
 // statusPipeline picks the pipeline a status on sha joins, or 0 when the
@@ -259,13 +259,13 @@ func (w *LadoIssues) statusPipeline(ctx context.Context, host hostEntry, project
 			return 0, err
 		}
 		if !answer.ok() {
-			return 0, fmt.Errorf("gitlab tracker: read merge request !%d: %w", mergeRequest, answer.httpError())
+			return 0, errors.Errorf("gitlab tracker: read merge request !%d: %w", mergeRequest, answer.httpError())
 		}
 		var mr struct {
 			HeadPipeline *glLadoPipeline `json:"head_pipeline"`
 		}
 		if err := json.Unmarshal(answer.body, &mr); err != nil {
-			return 0, fmt.Errorf("gitlab tracker: decode merge request: %w", err)
+			return 0, errors.Errorf("gitlab tracker: decode merge request: %w", err)
 		}
 		if mr.HeadPipeline != nil && mr.HeadPipeline.ID > 0 && strings.EqualFold(mr.HeadPipeline.SHA, sha) {
 			return mr.HeadPipeline.ID, nil
@@ -281,11 +281,11 @@ func (w *LadoIssues) statusPipeline(ctx context.Context, host hostEntry, project
 		return 0, err
 	}
 	if !answer.ok() {
-		return 0, fmt.Errorf("gitlab tracker: read the pipelines of %s: %w", sha, answer.httpError())
+		return 0, errors.Errorf("gitlab tracker: read the pipelines of %s: %w", sha, answer.httpError())
 	}
 	var pipelines []glLadoPipeline
 	if err := json.Unmarshal(answer.body, &pipelines); err != nil {
-		return 0, fmt.Errorf("gitlab tracker: decode pipelines: %w", err)
+		return 0, errors.Errorf("gitlab tracker: decode pipelines: %w", err)
 	}
 	for _, pipeline := range pipelines {
 		if pipeline.ID > 0 && pipeline.Source != ladoExternalSource {

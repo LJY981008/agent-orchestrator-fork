@@ -8,13 +8,12 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -50,7 +49,7 @@ func (s *Store) fillLadoReportedPRs(ctx context.Context, executions []domain.Lad
 	}
 	reports, err := s.qr.ListLadoSessionReportedPRs(ctx, ids)
 	if err != nil {
-		return fmt.Errorf("read LADO reported PRs: %w", err)
+		return errors.Errorf("read LADO reported PRs: %w", err)
 	}
 	if len(reports) == 0 {
 		return nil
@@ -66,7 +65,7 @@ func (s *Store) fillLadoReportedPRs(ctx context.Context, executions []domain.Lad
 	}
 	refusalRows, err := s.qr.ListLadoReportedPRRefusals(ctx, reporting)
 	if err != nil {
-		return fmt.Errorf("read LADO reported PR refusals: %w", err)
+		return errors.Errorf("read LADO reported PR refusals: %w", err)
 	}
 	refused := make(map[ladoPRKey]string, len(refusalRows))
 	for _, row := range refusalRows {
@@ -161,7 +160,7 @@ func (s *Store) ladoReportedPROwner(ctx context.Context, reference string, ref d
 			continue
 		}
 		if err != nil {
-			return "", false, fmt.Errorf("read the PR of reported %s: %w", reference, err)
+			return "", false, errors.Errorf("read the PR of reported %s: %w", reference, err)
 		}
 		return row.SessionID, true, nil
 	}
@@ -179,7 +178,7 @@ func (s *Store) ListLadoExecutionsWithReportedPRs(ctx context.Context, limit int
 	}
 	rows, err := s.qr.ListLadoExecutionsWithReportedPRs(ctx, int64(limit))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO executions with reported PRs: %w", err)
+		return nil, errors.Errorf("list LADO executions with reported PRs: %w", err)
 	}
 	executions := make([]domain.LadoExecution, 0, len(rows))
 	for _, row := range rows {
@@ -201,7 +200,7 @@ func (s *Store) RefuseLadoReportedPR(ctx context.Context, session domain.Session
 		return errors.New("refuse LADO reported PR: a session, a PR and a time are required")
 	}
 	if !slices.Contains(domain.LadoReportedPRRefusalReasons, reason) {
-		return fmt.Errorf("refuse LADO reported PR: unknown reason %q", reason)
+		return errors.Errorf("refuse LADO reported PR: unknown reason %q", reason)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -209,7 +208,7 @@ func (s *Store) RefuseLadoReportedPR(ctx context.Context, session domain.Session
 	defer s.writeMu.Unlock()
 	return s.inTx(ctx, "refuse LADO reported PR", func(q *gen.Queries) error {
 		if _, err := q.GetLadoExecution(ctx, string(session)); errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("session %s is not a LADO execution", session)
+			return errors.Errorf("session %s is not a LADO execution", session)
 		} else if err != nil {
 			return err
 		}

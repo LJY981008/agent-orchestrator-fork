@@ -9,11 +9,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -26,7 +25,7 @@ func (s *Store) LadoLogWatchSettings(ctx context.Context, project domain.Project
 		return domain.LadoLogWatchSettings{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoLogWatchSettings{}, false, fmt.Errorf("read LADO log watch settings: %w", err)
+		return domain.LadoLogWatchSettings{}, false, errors.Errorf("read LADO log watch settings: %w", err)
 	}
 	settings, err := s.ladoLogWatchSettingsFromGen(ctx, s.qr, row)
 	if err != nil {
@@ -40,7 +39,7 @@ func (s *Store) LadoLogWatchSettings(ctx context.Context, project domain.Project
 func (s *Store) ListEnabledLadoLogWatchSettings(ctx context.Context) ([]domain.LadoLogWatchSettings, error) {
 	rows, err := s.qr.ListEnabledLadoLogWatchSettings(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO log watch settings: %w", err)
+		return nil, errors.Errorf("list LADO log watch settings: %w", err)
 	}
 	out := make([]domain.LadoLogWatchSettings, 0, len(rows))
 	for _, row := range rows {
@@ -64,7 +63,7 @@ func (s *Store) ListEnabledLadoLogWatchSettings(ctx context.Context) ([]domain.L
 // removed sources.
 func (s *Store) PutLadoLogWatchSettings(ctx context.Context, settings domain.LadoLogWatchSettings) ([]domain.LadoLogSourceID, error) {
 	if settings.ProjectID == "" {
-		return nil, fmt.Errorf("store LADO log watch settings: no project")
+		return nil, errors.Errorf("store LADO log watch settings: no project")
 	}
 	include, err := ladoLogPatternsJSON(settings.Include)
 	if err != nil {
@@ -78,12 +77,12 @@ func (s *Store) PutLadoLogWatchSettings(ctx context.Context, settings domain.Lad
 	keepTargets := map[string]bool{}
 	for _, src := range settings.Sources {
 		if src.ID == "" {
-			return nil, fmt.Errorf("store LADO log watch settings: a source has no id")
+			return nil, errors.Errorf("store LADO log watch settings: a source has no id")
 		}
 		keepSources[string(src.ID)] = true
 		for _, target := range src.Targets {
 			if target.ID == "" {
-				return nil, fmt.Errorf("store LADO log watch settings: a target of source %s has no id", src.ID)
+				return nil, errors.Errorf("store LADO log watch settings: a target of source %s has no id", src.ID)
 			}
 			keepTargets[string(target.ID)] = true
 		}
@@ -151,7 +150,7 @@ func (s *Store) PutLadoLogWatchSettings(ctx context.Context, settings domain.Lad
 				Paused: ladoBool(src.Paused), Position: int64(i), CreatedAt: at, UpdatedAt: at,
 			})
 			if isSQLiteUnique(err) {
-				return fmt.Errorf("source %s belongs to another project", src.ID)
+				return errors.Errorf("source %s belongs to another project", src.ID)
 			}
 			if err != nil {
 				return err
@@ -190,7 +189,7 @@ func (s *Store) PutLadoLogWatchSettings(ctx context.Context, settings domain.Lad
 					CreatedAt: at, UpdatedAt: at,
 				})
 				if isSQLiteUnique(err) {
-					return fmt.Errorf("target %s belongs to another project", target.ID)
+					return errors.Errorf("target %s belongs to another project", target.ID)
 				}
 				if err != nil {
 					return err
@@ -215,7 +214,7 @@ func (s *Store) SetLadoLogBurstNotified(ctx context.Context, project domain.Proj
 	if _, err := s.qw.SetLadoLogBurstNotified(ctx, gen.SetLadoLogBurstNotifiedParams{
 		BurstNotifiedAt: ladoNullTime(at), ProjectID: string(project),
 	}); err != nil {
-		return fmt.Errorf("record LADO log burst notice: %w", err)
+		return errors.Errorf("record LADO log burst notice: %w", err)
 	}
 	return nil
 }
@@ -232,7 +231,7 @@ func (s *Store) SetLadoLogSourceDown(ctx context.Context, source domain.LadoLogS
 		DownSince: ladoNullTime(downSince), DownNotifiedAt: ladoNullTime(notifiedAt), ID: string(source),
 	})
 	if err != nil {
-		return fmt.Errorf("record LADO log source state: %w", err)
+		return errors.Errorf("record LADO log source state: %w", err)
 	}
 	if n == 0 {
 		return domain.ErrLadoLogSourceNotFound
@@ -250,7 +249,7 @@ func (s *Store) SetLadoLogSourceCertKey(ctx context.Context, source domain.LadoL
 	defer s.writeMu.Unlock()
 	n, err := s.qw.SetLadoLogSourceCertKey(ctx, gen.SetLadoLogSourceCertKeyParams{CertKey: certKey, ID: string(source)})
 	if err != nil {
-		return fmt.Errorf("record LADO log source certificates: %w", err)
+		return errors.Errorf("record LADO log source certificates: %w", err)
 	}
 	if n == 0 {
 		return domain.ErrLadoLogSourceNotFound
@@ -265,7 +264,7 @@ func (s *Store) LadoLogSourceProject(ctx context.Context, source domain.LadoLogS
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("read LADO log source: %w", err)
+		return "", false, errors.Errorf("read LADO log source: %w", err)
 	}
 	return domain.ProjectID(project), true, nil
 }
@@ -277,7 +276,7 @@ func (s *Store) LadoLogCursor(ctx context.Context, target domain.LadoLogTargetID
 		return domain.LadoLogCursor{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoLogCursor{}, false, fmt.Errorf("read LADO log cursor: %w", err)
+		return domain.LadoLogCursor{}, false, errors.Errorf("read LADO log cursor: %w", err)
 	}
 	return domain.LadoLogCursor{
 		TargetID: domain.LadoLogTargetID(row.TargetID), Instance: row.Instance,
@@ -290,7 +289,7 @@ func (s *Store) LadoLogCursor(ctx context.Context, target domain.LadoLogTargetID
 // error. A zero UpdatedAt is now.
 func (s *Store) PutLadoLogCursor(ctx context.Context, c domain.LadoLogCursor) error {
 	if c.TargetID == "" || c.Instance == "" || c.Since.IsZero() {
-		return fmt.Errorf("store LADO log cursor: target, instance and time are required")
+		return errors.Errorf("store LADO log cursor: target, instance and time are required")
 	}
 	updated := c.UpdatedAt
 	if updated.IsZero() {
@@ -330,7 +329,7 @@ func (s *Store) ladoLogFingerprintRead(ctx context.Context, row gen.LadoLogFinge
 		return domain.LadoLogFingerprint{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoLogFingerprint{}, false, fmt.Errorf("read LADO log fingerprint: %w", err)
+		return domain.LadoLogFingerprint{}, false, errors.Errorf("read LADO log fingerprint: %w", err)
 	}
 	f, err := ladoLogFingerprintWithInstances(ctx, s.qr, row)
 	if err != nil {
@@ -346,7 +345,7 @@ func (s *Store) ladoLogFingerprintRead(ctx context.Context, row gen.LadoLogFinge
 // stored.
 func (s *Store) AddLadoLogOccurrences(ctx context.Context, d domain.LadoLogOccurrenceDelta) (domain.LadoLogFingerprint, error) {
 	if d.Project == "" || d.Fingerprint == "" || d.Delta < 0 || d.LastSeen.IsZero() {
-		return domain.LadoLogFingerprint{}, fmt.Errorf("add LADO log occurrences: project, fingerprint, a count of at least 0 and a time are required")
+		return domain.LadoLogFingerprint{}, errors.Errorf("add LADO log occurrences: project, fingerprint, a count of at least 0 and a time are required")
 	}
 	first, last := d.FirstSeen.UTC(), d.LastSeen.UTC()
 	if d.FirstSeen.IsZero() || first.After(last) {
@@ -426,7 +425,7 @@ func (s *Store) AddLadoLogOccurrences(ctx context.Context, d domain.LadoLogOccur
 // domain.ErrLadoLogFingerprintNotFound.
 func (s *Store) LinkLadoLogFingerprintTask(ctx context.Context, id domain.LadoLogFingerprintID, task domain.LadoTaskID, issueRef, previousIssueRef domain.IssueID, at time.Time) error {
 	if task == "" {
-		return fmt.Errorf("link LADO log fingerprint: no task")
+		return errors.Errorf("link LADO log fingerprint: no task")
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -507,7 +506,7 @@ func (s *Store) SetLadoLogAutoPlan(ctx context.Context, id domain.LadoLogFingerp
 		UpdatedAt: time.Now().UTC(), ID: int64(id),
 	})
 	if err != nil {
-		return fmt.Errorf("record LADO log plan request: %w", err)
+		return errors.Errorf("record LADO log plan request: %w", err)
 	}
 	if n == 0 {
 		return domain.ErrLadoLogFingerprintNotFound
@@ -531,7 +530,7 @@ func (s *Store) SetLadoLogFingerprintIgnored(ctx context.Context, id domain.Lado
 	})
 	s.writeMu.Unlock()
 	if err != nil {
-		return domain.LadoLogFingerprint{}, fmt.Errorf("record LADO log ignore: %w", err)
+		return domain.LadoLogFingerprint{}, errors.Errorf("record LADO log ignore: %w", err)
 	}
 	if n == 0 {
 		return domain.LadoLogFingerprint{}, domain.ErrLadoLogFingerprintNotFound
@@ -551,7 +550,7 @@ func (s *Store) SetLadoLogFingerprintIgnored(ctx context.Context, id domain.Lado
 func (s *Store) CountLadoLogIssuesSince(ctx context.Context, project domain.ProjectID, since time.Time) (int, error) {
 	n, err := s.qr.CountLadoLogIssuesSince(ctx, gen.CountLadoLogIssuesSinceParams{ProjectID: string(project), Since: ladoNullTime(since)})
 	if err != nil {
-		return 0, fmt.Errorf("count LADO log issues: %w", err)
+		return 0, errors.Errorf("count LADO log issues: %w", err)
 	}
 	return int(n), nil
 }
@@ -561,7 +560,7 @@ func (s *Store) CountLadoLogIssuesSince(ctx context.Context, project domain.Proj
 func (s *Store) CountLadoLogAutoPlansSince(ctx context.Context, project domain.ProjectID, since time.Time) (int, error) {
 	n, err := s.qr.CountLadoLogAutoPlansSince(ctx, gen.CountLadoLogAutoPlansSinceParams{ProjectID: string(project), Since: ladoNullTime(since)})
 	if err != nil {
-		return 0, fmt.Errorf("count LADO log plan requests: %w", err)
+		return 0, errors.Errorf("count LADO log plan requests: %w", err)
 	}
 	return int(n), nil
 }
@@ -573,19 +572,19 @@ func (s *Store) CountLadoLogAutoPlansSince(ctx context.Context, project domain.P
 func (s *Store) ListLadoLogIncidents(ctx context.Context, project domain.ProjectID, otherLimit int) ([]domain.LadoLogFingerprint, error) {
 	open, err := s.qr.ListLadoLogOpenIncidents(ctx, string(project))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO log incidents: %w", err)
+		return nil, errors.Errorf("list LADO log incidents: %w", err)
 	}
 	var others []gen.LadoLogFingerprint
 	if otherLimit > 0 {
 		if others, err = s.qr.ListLadoLogOtherIncidents(ctx, gen.ListLadoLogOtherIncidentsParams{
 			ProjectID: string(project), RowLimit: int64(otherLimit),
 		}); err != nil {
-			return nil, fmt.Errorf("list LADO log incidents: %w", err)
+			return nil, errors.Errorf("list LADO log incidents: %w", err)
 		}
 	}
 	counts, err := s.qr.ListLadoLogInstanceCountsByProject(ctx, string(project))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO log instance counts: %w", err)
+		return nil, errors.Errorf("list LADO log instance counts: %w", err)
 	}
 	byFingerprint := map[int64][]domain.LadoLogInstanceCount{}
 	for _, c := range counts {
@@ -617,10 +616,10 @@ func (s *Store) ladoLogWatchSettingsFromGen(ctx context.Context, q *gen.Queries,
 		UpdatedAt:              row.UpdatedAt.UTC(),
 	}
 	if err := json.Unmarshal([]byte(row.IncludeJson), &settings.Include); err != nil {
-		return domain.LadoLogWatchSettings{}, fmt.Errorf("read LADO log watch include patterns: %w", err)
+		return domain.LadoLogWatchSettings{}, errors.Errorf("read LADO log watch include patterns: %w", err)
 	}
 	if err := json.Unmarshal([]byte(row.ExcludeJson), &settings.Exclude); err != nil {
-		return domain.LadoLogWatchSettings{}, fmt.Errorf("read LADO log watch exclude patterns: %w", err)
+		return domain.LadoLogWatchSettings{}, errors.Errorf("read LADO log watch exclude patterns: %w", err)
 	}
 	if settings.Include == nil {
 		settings.Include = []string{}
@@ -630,11 +629,11 @@ func (s *Store) ladoLogWatchSettingsFromGen(ctx context.Context, q *gen.Queries,
 	}
 	sources, err := q.ListLadoLogSourcesByProject(ctx, row.ProjectID)
 	if err != nil {
-		return domain.LadoLogWatchSettings{}, fmt.Errorf("list LADO log sources: %w", err)
+		return domain.LadoLogWatchSettings{}, errors.Errorf("list LADO log sources: %w", err)
 	}
 	targets, err := q.ListLadoLogTargetsByProject(ctx, row.ProjectID)
 	if err != nil {
-		return domain.LadoLogWatchSettings{}, fmt.Errorf("list LADO log targets: %w", err)
+		return domain.LadoLogWatchSettings{}, errors.Errorf("list LADO log targets: %w", err)
 	}
 	bySource := map[string][]domain.LadoLogTarget{}
 	for _, t := range targets {
@@ -675,7 +674,7 @@ func ladoLogFingerprintWithInstances(ctx context.Context, q *gen.Queries, row ge
 	f := ladoLogFingerprintFromGen(row)
 	counts, err := q.ListLadoLogInstanceCounts(ctx, row.ID)
 	if err != nil {
-		return domain.LadoLogFingerprint{}, fmt.Errorf("list LADO log instance counts: %w", err)
+		return domain.LadoLogFingerprint{}, errors.Errorf("list LADO log instance counts: %w", err)
 	}
 	f.Instances = make([]domain.LadoLogInstanceCount, 0, len(counts))
 	for _, c := range counts {
@@ -718,7 +717,7 @@ func ladoLogPatternsJSON(patterns []string) (string, error) {
 	}
 	data, err := json.Marshal(patterns)
 	if err != nil {
-		return "", fmt.Errorf("encode LADO log watch patterns: %w", err)
+		return "", errors.Errorf("encode LADO log watch patterns: %w", err)
 	}
 	return string(data), nil
 }

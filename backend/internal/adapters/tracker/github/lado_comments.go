@@ -18,6 +18,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/httpkit"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 const (
@@ -52,7 +53,7 @@ func (w *LadoIssues) IssueComments(ctx context.Context, id domain.TrackerID) ([]
 	}
 	number := domain.LadoIssueNumber(id)
 	if number <= 0 {
-		return nil, fmt.Errorf("%w: no issue number in %q", ErrBadID, id.Native)
+		return nil, errors.Errorf("%w: no issue number in %q", ErrBadID, id.Native)
 	}
 	path := fmt.Sprintf("/repos/%s/%s/issues/%d/comments?per_page=%d", owner, name, number, ladoCommentPageSize)
 	page, link, err := w.commentPage(ctx, path)
@@ -91,7 +92,7 @@ func (w *LadoIssues) commentPage(ctx context.Context, path string) ([]ghLadoComm
 	}
 	var page []ghLadoComment
 	if err := json.Unmarshal(answer.body, &page); err != nil {
-		return nil, "", fmt.Errorf("github tracker: decode comments: %w", err)
+		return nil, "", errors.Errorf("github tracker: decode comments: %w", err)
 	}
 	return page, answer.header.Get("Link"), nil
 }

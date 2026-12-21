@@ -6,12 +6,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -37,7 +36,7 @@ func (s *Store) LadoProjectSettings(ctx context.Context, projectID domain.Projec
 		}, nil
 	}
 	if err != nil {
-		return domain.LadoProjectSettings{}, fmt.Errorf("read LADO project settings: %w", err)
+		return domain.LadoProjectSettings{}, errors.Errorf("read LADO project settings: %w", err)
 	}
 	return ladoProjectSettingsFromGen(row)
 }
@@ -58,7 +57,7 @@ func (s *Store) SetLadoMode(ctx context.Context, projectID domain.ProjectID, on 
 		UpdatedAt: at.UTC(),
 	})
 	if err != nil {
-		return domain.LadoProjectSettings{}, fmt.Errorf("set LADO mode: %w", err)
+		return domain.LadoProjectSettings{}, errors.Errorf("set LADO mode: %w", err)
 	}
 	return ladoProjectSettingsFromGen(row)
 }
@@ -72,7 +71,7 @@ func (s *Store) LadoProjectChecks(ctx context.Context, projectID domain.ProjectI
 		return []domain.LadoCheckCommand{}, domain.LadoCheckTimeoutDefault, nil
 	}
 	if err != nil {
-		return nil, 0, fmt.Errorf("read LADO project checks: %w", err)
+		return nil, 0, errors.Errorf("read LADO project checks: %w", err)
 	}
 	commands, err := ladoCheckCommandsFromJSON(row.CheckCommands)
 	if err != nil {
@@ -93,7 +92,7 @@ func (s *Store) SetLadoProjectCheckCommands(ctx context.Context, projectID domai
 	// A nil list stores as none.
 	commands, err := json.Marshal(append([]domain.LadoCheckCommand{}, cmds...))
 	if err != nil {
-		return fmt.Errorf("set LADO project check commands: %w", err)
+		return errors.Errorf("set LADO project check commands: %w", err)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -157,7 +156,7 @@ func ladoProjectSettingsFromGen(row gen.LadoProjectSetting) (domain.LadoProjectS
 	if row.OverlapIgnoreJson.Valid {
 		ignore = []string{}
 		if err := json.Unmarshal([]byte(row.OverlapIgnoreJson.String), &ignore); err != nil {
-			return domain.LadoProjectSettings{}, fmt.Errorf("decode LADO overlap ignore globs: %w", err)
+			return domain.LadoProjectSettings{}, errors.Errorf("decode LADO overlap ignore globs: %w", err)
 		}
 	}
 	return domain.LadoProjectSettings{
@@ -189,7 +188,7 @@ func (s *Store) SetLadoProjectOverlap(ctx context.Context, projectID domain.Proj
 	if ignore != nil {
 		data, err := json.Marshal(ignore)
 		if err != nil {
-			return fmt.Errorf("encode LADO overlap ignore globs: %w", err)
+			return errors.Errorf("encode LADO overlap ignore globs: %w", err)
 		}
 		stored = sql.NullString{String: string(data), Valid: true}
 	}
@@ -294,7 +293,7 @@ func (s *Store) SetLadoProjectBrowserRoles(ctx context.Context, projectID domain
 func ladoCheckCommandsFromJSON(raw string) ([]domain.LadoCheckCommand, error) {
 	commands := []domain.LadoCheckCommand{}
 	if err := json.Unmarshal([]byte(raw), &commands); err != nil {
-		return nil, fmt.Errorf("decode LADO project check commands: %w", err)
+		return nil, errors.Errorf("decode LADO project check commands: %w", err)
 	}
 	return commands, nil
 }
