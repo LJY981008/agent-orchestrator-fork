@@ -138,3 +138,15 @@ test('every always-run vitest file exists', () => {
     assert.doesNotThrow(() => readFileSync(new URL(`../frontend/${path}`, import.meta.url)), `missing ${path}`);
   }
 });
+
+// LADO fork: PRs of this fork run the Windows jobs without ci:full (#222).
+test('a backend PR of the LADO fork runs the Windows jobs', () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  for (const input of ['windows', 'native']) {
+    const line = `      ${input}: \${{ needs.changes.outputs.full == 'true' || github.repository == 'LJY981008/agent-orchestrator-fork' }}\n`;
+    assert.ok(ci.includes(line), `ci.yml does not turn on ${input} for the LADO fork`);
+  }
+  const pick = pickLanes(pr(['backend/a.go']));
+  assert.deepEqual(pick.lanes, ['go', 'cli-e2e']);
+  assert.equal(pick.full, false);
+});

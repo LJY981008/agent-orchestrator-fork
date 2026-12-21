@@ -48,14 +48,18 @@ jobs:
     if: contains(fromJSON(needs.changes.outputs.lanes), 'go')
     uses: ./.github/workflows/go.yml
     with:
-      windows: ${{ needs.changes.outputs.full == 'true' }}
+      # LADO fork: every PR of this fork that runs this lane also runs its Windows
+      # job, so a Windows break shows before the merge (#222).
+      windows: ${{ needs.changes.outputs.full == 'true' || github.repository == 'LJY981008/agent-orchestrator-fork' }}
 
   cli-e2e:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes), 'cli-e2e')
     uses: ./.github/workflows/cli-e2e.yml
     with:
-      native: ${{ needs.changes.outputs.full == 'true' }}
+      # LADO fork: every PR of this fork that runs this lane also runs its Windows
+      # job, so a Windows break shows before the merge (#222).
+      native: ${{ needs.changes.outputs.full == 'true' || github.repository == 'LJY981008/agent-orchestrator-fork' }}
 
   frontend:
     needs: changes
