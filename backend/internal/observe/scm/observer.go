@@ -1743,7 +1743,7 @@ func openTrackedPRs(prs []domain.PullRequest) []domain.PullRequest {
 }
 
 func (o *Observer) sessionTrackedPRs(sess domain.SessionRecord, prs []domain.PullRequest) []domain.PullRequest {
-	if sess.TerminateOnPRMerge {
+	if archivesOnPRMerge(sess) {
 		return trackedPRsForSession(sess, prs)
 	}
 	out := make([]domain.PullRequest, 0, len(prs))
@@ -1759,7 +1759,7 @@ func (o *Observer) sessionTrackedPRs(sess domain.SessionRecord, prs []domain.Pul
 // session remains live. If merge-driven teardown fails, the observer has not
 // acknowledged the terminal semantic hash, so a later poll can redeliver it.
 func trackedPRsForSession(sess domain.SessionRecord, prs []domain.PullRequest) []domain.PullRequest {
-	if !sess.TerminateOnPRMerge {
+	if !archivesOnPRMerge(sess) {
 		return openTrackedPRs(prs)
 	}
 	out := make([]domain.PullRequest, 0, len(prs))

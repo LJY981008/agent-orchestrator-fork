@@ -1647,6 +1647,14 @@ describe("HarnessSettingsSection", () => {
 		expect(await within(await findListRow("goose")).findByRole("status")).toHaveTextContent("Working…");
 	});
 
+	it("has no Abilities tab in the LADO fork, whose own card sets Claude in Chrome", async () => {
+		mockInstalledOperations("npm", catalogWithInstalled("claude-code"));
+		renderSection();
+		const page = await findAgentRow("claude-code");
+		expect(within(page).getByRole("tab", { name: "Models" })).toBeInTheDocument();
+		expect(within(page).queryByRole("tab", { name: "Abilities" })).toBeNull();
+	});
+
 	it("prioritizes login and never auto-updates", async () => {
 		const readiness = catalogWithInstalled("codex");
 		readiness.agents[1].authentication.state = "unauthorized";

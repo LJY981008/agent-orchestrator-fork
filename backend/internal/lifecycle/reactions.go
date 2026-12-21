@@ -443,8 +443,12 @@ func (m *Manager) dropResolvedThreads(ctx context.Context, scm *ports.SCMObserva
 	return kept, nil
 }
 
+// canAutoArchiveOnPRMerge leaves LADO sessions out: LADO closes its own
+// finished workers (ladoqueue) and still needs them after a merge, while their
+// stored TerminateOnPRMerge may be on.
 func canAutoArchiveOnPRMerge(rec domain.SessionRecord) bool {
-	return rec.TerminateOnPRMerge && rec.Kind != domain.KindOrchestrator && rec.Kind != domain.KindBot
+	return rec.TerminateOnPRMerge && rec.Kind != domain.KindOrchestrator && rec.Kind != domain.KindBot &&
+		!domain.IsLadoWorkerClientRequestID(rec.ClientRequestID)
 }
 
 // ArchiveMergedWorkers archives the open, idle workers whose pull requests all

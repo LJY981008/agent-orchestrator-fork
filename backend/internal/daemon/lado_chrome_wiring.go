@@ -5,9 +5,12 @@ package daemon
 // CLAUDE_CODE_ENABLE_CFC value of every Claude Code controller it starts.
 
 import (
+	"context"
 	"log/slog"
 
+	claudecodeagent "github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/claudecode"
 	"github.com/aoagents/agent-orchestrator/backend/internal/config"
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladochrome"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladosetup"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
@@ -33,4 +36,20 @@ func wireLadoClaudeChrome(cfg config.Config, store *sqlite.Store, sessions any, 
 		hook.SetLadoClaudeChrome(chrome)
 	}
 	return chrome
+}
+
+// ladoClaudeInChromeMode is the app-wide Claude in Chrome choice in the LADO
+// fork: always Claude's own setting. AO's choice (/settings/claude-in-chrome)
+// would be a second one next to LADO's per kind of session, and a saved value
+// would restart every open Claude chat, so the app hides it and nothing reads
+// what an API client saves.
+func ladoClaudeInChromeMode(context.Context) domain.ClaudeInChromeMode {
+	return domain.ClaudeInChromeFollow
+}
+
+// claudeInChromeEnabled reports whether a Claude launched in workDir with env
+// gets Claude in Chrome under mode, for the settings status.
+func claudeInChromeEnabled(mode domain.ClaudeInChromeMode, env map[string]string, workDir string) bool {
+	claudecodeagent.New().ApplyClaudeInChrome(env, mode)
+	return claudecodeagent.ClaudeInChromeEnabled(env, workDir)
 }

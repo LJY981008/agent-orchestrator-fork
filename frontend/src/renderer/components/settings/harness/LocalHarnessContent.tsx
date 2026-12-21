@@ -971,7 +971,8 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 	// Import reads this computer's chat files, so other hosts have no Import tab.
 	const importable = !hostId && selectedDetails !== null && IMPORTABLE_AGENTS.has(selectedDetails.agentId);
 	// Abilities are settings of this computer's Claude Code chats, so other hosts have no Abilities tab.
-	const hasAbilities = !hostId && selectedDetails?.agentId === "claude-code";
+	// LADO fork: none here either. Its one ability, Claude in Chrome, is set per kind of session in LADO's own card (#214).
+	const hasAbilities = false;
 	const hasOwnServers = developerMode && Boolean(selectedDetails?.isInstalled) &&(selectedDetails?.agentId === "claude-code" || selectedDetails?.agentId === "codex");
 	const detailsOpen = Boolean(selectedDetails);
 	// The list and the open page each scroll on their own, so the layout always
