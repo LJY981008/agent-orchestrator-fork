@@ -22,12 +22,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
+	"github.com/aoagents/agent-orchestrator/backend/internal/sessionartifacts"
 )
 
 // ladoExecutionWorkerSession reports whether the hook runs for a LADO
@@ -108,6 +110,12 @@ const ladoGitTimeout = 3 * time.Second
 type execLadoGit struct{}
 
 func (execLadoGit) run(dir string, args ...string) (string, bool) {
+	if runtime.GOOS == "windows" && dir != "" && os.IsPathSeparator(dir[0]) && filepath.VolumeName(dir) == "" {
+		// A Git Bash path with no drive, such as /tmp, is a mount whose
+		// Windows folder is not known here. git would read the folder of that
+		// name on the current drive, which may be another repository.
+		return "", false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), ladoGitTimeout)
 	defer cancel()
 	// The program is git; dir and the arguments go to it as arguments, with
@@ -284,11 +292,31 @@ func ladoProgram(word string) string {
 	return strings.TrimSuffix(name, ".exe")
 }
 
+// ladoJoinDir is the folder to names when the shell is in dir.
 func ladoJoinDir(dir, to string) string {
+	if runtime.GOOS == "windows" {
+		if root, ok := ladoWindowsShellRoot(to); ok {
+			return root
+		}
+	}
 	if filepath.IsAbs(to) || dir == "" {
 		return filepath.Clean(to)
 	}
 	return filepath.Join(dir, to)
+}
+
+// ladoWindowsShellRoot reads to as a rooted path of Git Bash on Windows, where
+// filepath.IsAbs is false for it: a drive path such as /c/repo becomes C:/repo,
+// and any other rooted path stays rooted with no drive, which execLadoGit
+// answers as unknown. It reports false for every other path: a relative one, a
+// Windows one with its drive, and a UNC one.
+func ladoWindowsShellRoot(to string) (string, bool) {
+	slashed := strings.ReplaceAll(to, `\`, "/")
+	if !strings.HasPrefix(slashed, "/") || strings.HasPrefix(slashed, "//") {
+		return "", false
+	}
+	// Clean first: /c/../other leaves the drive.
+	return sessionartifacts.WindowsDrivePath(path.Clean(slashed)), true
 }
 
 // ladoStripCommandPrefix drops what runs before the program: variable

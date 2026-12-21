@@ -379,3 +379,34 @@ func TestLadoPushGuardFollowsCdIntoAPathWithTilde(t *testing.T) {
 		t.Fatalf("cd ~/repo then git push: %q", why)
 	}
 }
+
+// Git Bash on Windows names a folder /c/repo. The drive paths become Windows
+// paths, the other rooted paths keep no drive, and the rest is left alone.
+func TestLadoWindowsShellRoot(t *testing.T) {
+	for _, tc := range []struct {
+		to, want string
+		ok       bool
+	}{
+		{"/c/repo", "C:/repo", true},
+		{"/cygdrive/c/repo", "C:/repo", true},
+		{"/c", "C:/", true},
+		{"/c/", "C:/", true},
+		{`\c\repo`, "C:/repo", true},
+		{"/other", "/other", true},
+		{`\folder`, "/folder", true},
+		{"/", "/", true},
+		{"/c/../other", "/other", true},
+		{"/other/../d/repo", "D:/repo", true},
+		{"//server/share", "", false},
+		{`\\server\share`, "", false},
+		{`C:\x`, "", false},
+		{"C:/x", "", false},
+		{"sub", "", false},
+		{"../x", "", false},
+		{"", "", false},
+	} {
+		if got, ok := ladoWindowsShellRoot(tc.to); got != tc.want || ok != tc.ok {
+			t.Errorf("ladoWindowsShellRoot(%q) = %q, %v, want %q, %v", tc.to, got, ok, tc.want, tc.ok)
+		}
+	}
+}

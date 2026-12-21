@@ -105,6 +105,9 @@ Label changes alone do not restart CI. CI reads the labels when it runs, so
 push again or re-run the latest CI run after changing them. Main pushes retain
 full native coverage.
 
+LADO fork: in `LJY981008/agent-orchestrator-fork`, every PR that runs the `go`
+or `cli-e2e` lane also runs that lane's Windows job, without a label.
+
 ### Weekly contributor call
 
 The weekly contributor call is open to everyone. Share your work, discuss PRs,
