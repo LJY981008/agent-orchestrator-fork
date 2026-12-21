@@ -495,6 +495,58 @@ func (s *Store) LatestSessionReport(ctx context.Context, sessionID domain.Sessio
 	return domain.ReportState(row.State), row.Note, true, nil
 }
 
+// LadoFinishedWorkers lists the live part and merge workers whose newest
+// report is done, oldest first, with what decides whether LADO may close
+// them (#216).
+func (s *Store) LadoFinishedWorkers(ctx context.Context) ([]domain.LadoFinishedWorker, error) {
+	rows, err := s.qr.ListLadoFinishedWorkers(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("list the LADO workers that reported done: %w", err)
+	}
+	workers := make([]domain.LadoFinishedWorker, 0, len(rows))
+	for _, row := range rows {
+		workers = append(workers, ladoFinishedWorkerFromGen(row))
+	}
+	return workers, nil
+}
+
+// LadoFinishedWorker reads one session as LadoFinishedWorkers lists it; false
+// once it is terminated or its newest report is no longer done.
+func (s *Store) LadoFinishedWorker(ctx context.Context, sessionID domain.SessionID) (domain.LadoFinishedWorker, bool, error) {
+	if sessionID == "" {
+		return domain.LadoFinishedWorker{}, false, nil
+	}
+	rows, err := s.qr.ListLadoFinishedWorkers(ctx, string(sessionID))
+	if err != nil {
+		return domain.LadoFinishedWorker{}, false, fmt.Errorf("read LADO worker %s that reported done: %w", sessionID, err)
+	}
+	if len(rows) == 0 {
+		return domain.LadoFinishedWorker{}, false, nil
+	}
+	return ladoFinishedWorkerFromGen(rows[0]), true, nil
+}
+
+func ladoFinishedWorkerFromGen(row gen.ListLadoFinishedWorkersRow) domain.LadoFinishedWorker {
+	return domain.LadoFinishedWorker{
+		SessionID:           domain.SessionID(row.SessionID),
+		TaskID:              domain.LadoTaskID(row.TaskID),
+		PlanApprovalID:      domain.LadoPlanApprovalID(row.PlanApprovalID),
+		Role:                row.Role,
+		PartID:              row.PartID,
+		PartState:           domain.LadoPartState(row.PartState.String),
+		PartSessionID:       domain.SessionID(row.PartSessionID.String),
+		PartMergeSessionID:  domain.SessionID(row.PartMergeSessionID.String),
+		Resolve:             row.ResolveState.Valid,
+		ResolveState:        domain.LadoResolveState(row.ResolveState.String),
+		ResolveAttempts:     int(row.ResolveAttempts.Int64),
+		FirstDoneAt:         row.FirstDoneAt.UTC(),
+		Activity:            row.ActivityState,
+		CleanupGeneration:   row.CleanupGeneration,
+		LatestUserPromptAt:  ladoTimeFromNull(row.LatestUserPromptAt),
+		LatestInteractionAt: ladoTimeFromNull(row.LatestInteractionAt),
+	}
+}
+
 func ladoPartRunFromGen(row gen.LadoPartRun) domain.LadoPartRun {
 	var ahead *int
 	if row.BaseCommitsAhead.Valid {

@@ -485,6 +485,100 @@ func (q *Queries) ListLadoExecutionsForEntry(ctx context.Context, queueEntryID s
 	return items, nil
 }
 
+const listLadoFinishedWorkers = `-- name: ListLadoFinishedWorkers :many
+SELECT e.session_id, e.task_id, e.role, e.part_id, e.plan_approval_id,
+    p.state AS part_state,
+    p.session_id AS part_session_id,
+    p.merge_session_id AS part_merge_session_id,
+    r.state AS resolve_state,
+    r.attempts AS resolve_attempts,
+    first_done.created_at AS first_done_at,
+    s.activity_state, s.cleanup_generation, s.latest_user_prompt_at, s.latest_interaction_at
+FROM lado_executions e
+JOIN sessions s ON s.id = e.session_id
+JOIN reports newest ON newest.id = (
+    SELECT n.id FROM reports n
+    WHERE n.session_id = e.session_id
+    ORDER BY n.created_at DESC, n.id DESC
+    LIMIT 1
+)
+JOIN reports first_done ON first_done.id = (
+    SELECT d.id FROM reports d
+    WHERE d.session_id = e.session_id AND d.state = 'done'
+    ORDER BY d.created_at, d.id
+    LIMIT 1
+)
+LEFT JOIN lado_task_parts p ON p.queue_entry_id = e.queue_entry_id AND p.part_id = e.part_id
+LEFT JOIN lado_pr_resolves r ON r.session_id = e.session_id
+WHERE s.is_terminated = 0
+  AND e.role IN ('part', 'merge')
+  AND newest.state = 'done'
+  AND (CAST(?1 AS TEXT) = '' OR e.session_id = CAST(?1 AS TEXT))
+ORDER BY e.started_at, e.session_id
+`
+
+type ListLadoFinishedWorkersRow struct {
+	SessionID           string
+	TaskID              string
+	Role                string
+	PartID              string
+	PlanApprovalID      string
+	PartState           sql.NullString
+	PartSessionID       sql.NullString
+	PartMergeSessionID  sql.NullString
+	ResolveState        sql.NullString
+	ResolveAttempts     sql.NullInt64
+	FirstDoneAt         time.Time
+	ActivityState       domain.ActivityState
+	CleanupGeneration   int64
+	LatestUserPromptAt  sql.NullTime
+	LatestInteractionAt sql.NullTime
+}
+
+// Live part and merge workers whose newest report is done, with what decides
+// whether LADO may close them (#216, domain.LadoFinishedWorker): where their
+// part or PR resolve stands, when they first reported done, and whether a
+// person or an orchestrator took them up since. An empty session id lists
+// them all; otherwise it is the one to read again.
+func (q *Queries) ListLadoFinishedWorkers(ctx context.Context, sessionID string) ([]ListLadoFinishedWorkersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLadoFinishedWorkers, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLadoFinishedWorkersRow{}
+	for rows.Next() {
+		var i ListLadoFinishedWorkersRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.TaskID,
+			&i.Role,
+			&i.PartID,
+			&i.PlanApprovalID,
+			&i.PartState,
+			&i.PartSessionID,
+			&i.PartMergeSessionID,
+			&i.ResolveState,
+			&i.ResolveAttempts,
+			&i.FirstDoneAt,
+			&i.ActivityState,
+			&i.CleanupGeneration,
+			&i.LatestUserPromptAt,
+			&i.LatestInteractionAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLadoPartSpawnRequests = `-- name: ListLadoPartSpawnRequests :many
 SELECT id, task_id, project_id, plan_approval_id, policy_snapshot_id, enqueued_at,
     attempt_count, next_attempt_at, lease_token, claimed_at, lease_expires_at,
