@@ -17,6 +17,7 @@ import (
 type Store interface {
 	GetSession(context.Context, domain.SessionID) (domain.SessionRecord, bool, error)
 	CreateReport(context.Context, domain.ReportRecord) (domain.ReportRecord, error)
+	GetReport(context.Context, string) (domain.ReportRecord, bool, error)
 }
 
 // CreateInput is the validated caller payload before AO-derived ownership and deadlines.
@@ -26,7 +27,9 @@ type CreateInput struct {
 	Note      string
 	Message   string
 	Outputs   []domain.ReportOutput
-	Questions []string // LADO fork (#191)
+	// FollowUpID confirms the condition of an open watch aimed at this worker.
+	FollowUpID string
+	Questions  []string // LADO fork (#191)
 }
 
 // ArtifactRecorder shows a reported artifact in the worker's chat thread. It
@@ -40,8 +43,9 @@ type Service struct {
 	store     Store
 	now       func() time.Time
 	newID     func() string
-	onCreated func(domain.ReportRecord)
+	onCreated func(context.Context, domain.ReportRecord)
 	artifacts ArtifactRecorder
+	serialize func(context.Context, func()) error
 	questions Questions // LADO fork (#191)
 	// LADO fork (#192): Deps.CheckNote.
 	checkNote func(context.Context, domain.SessionRecord, domain.ReportState, string) error
@@ -52,8 +56,10 @@ type Deps struct {
 	Store     Store
 	Now       func() time.Time
 	NewID     func() string
-	OnCreated func(domain.ReportRecord)
+	OnCreated func(context.Context, domain.ReportRecord)
 	Artifacts ArtifactRecorder
+	// Serialize runs each insert and its OnCreated together, so delivery cannot claim a report before OnCreated classifies it.
+	Serialize func(context.Context, func()) error
 	Questions Questions // LADO fork (#191)
 	// CheckNote (LADO fork, #192) may refuse a worker session's report, by its
 	// state and note, before it is stored; its error goes back to the caller
@@ -69,7 +75,7 @@ func New(d Deps) *Service {
 	if d.NewID == nil {
 		d.NewID = func() string { return "rpt_" + uuid.NewString() }
 	}
-	return &Service{store: d.Store, now: d.Now, newID: d.NewID, onCreated: d.OnCreated, artifacts: d.Artifacts,
+	return &Service{store: d.Store, now: d.Now, newID: d.NewID, onCreated: d.OnCreated, artifacts: d.Artifacts, serialize: d.Serialize,
 		questions: d.Questions, checkNote: d.CheckNote} // LADO fork (#191, #192)
 }
 
@@ -148,18 +154,27 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.ReportR
 	default:
 		availableAt = now.Add(domain.ReportBatchFallback)
 	}
+	target, err := s.reportTarget(ctx, session)
+	if err != nil {
+		return domain.ReportRecord{}, err
+	}
 	rec := domain.ReportRecord{
-		ID: s.newID(), SessionID: session.ID, ProjectID: session.ProjectID,
+		ID: s.newID(), SessionID: session.ID, ProjectID: session.ProjectID, TargetSessionID: target,
 		State: input.State, Note: input.Note, Message: input.Message, Outputs: input.Outputs,
 		CreatedAt: now, DeliveryState: domain.ReportPending, AvailableAt: availableAt,
-		SettlementDeadline: settlementDeadline, RepeatCount: 1,
+		SettlementDeadline: settlementDeadline, RepeatCount: 1, FollowUpID: input.FollowUpID,
 	}
-	created, err := s.createReport(ctx, session, rec, input.Questions) // LADO fork (#191)
+	// Checked in the same serialized step that fires the watch, so only one confirmation succeeds.
+	var check func() error
+	if input.FollowUpID != "" {
+		check = func() error { return s.checkFollowUp(ctx, session, input.FollowUpID) }
+	}
+	// LADO fork (#191): createReport stores a done report's questions with it.
+	created, err := s.createAndClassifyWith(ctx, check, func() (domain.ReportRecord, error) {
+		return s.createReport(ctx, session, rec, input.Questions)
+	})
 	if err != nil {
 		return created, err
-	}
-	if s.onCreated != nil {
-		s.onCreated(created)
 	}
 	// Synchronous on purpose: ao report --done is often the agent's last tool
 	// call, so a goroutine would race the turn's completion and could drop the
@@ -172,4 +187,97 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (domain.ReportR
 		}
 	}
 	return created, nil
+}
+
+// SubagentReport is what AO reports for a subagent.
+type SubagentReport struct {
+	// ID is fixed per turn or question, so each is reported once.
+	ID    string
+	State domain.ReportState
+	Note  string
+	// Silent records the report without sending it.
+	Silent bool
+}
+
+// FileForSubagent reports for a subagent to the session that started it.
+func (s *Service) FileForSubagent(ctx context.Context, subagent domain.SessionRecord, report SubagentReport) error {
+	if _, found, err := s.store.GetReport(ctx, report.ID); err != nil || found {
+		return err
+	}
+	target, err := s.reportTarget(ctx, subagent)
+	if err != nil {
+		return err
+	}
+	now := s.now().UTC()
+	rec := domain.ReportRecord{
+		ID: report.ID, SessionID: subagent.ID, ProjectID: subagent.ProjectID, TargetSessionID: target,
+		State: report.State, Note: report.Note, CreatedAt: now, DeliveryState: domain.ReportPending, AvailableAt: now, RepeatCount: 1,
+	}
+	if report.Silent {
+		rec.DeliveryState = domain.ReportAbandoned
+	}
+	if report.State == domain.ReportDone {
+		rec.SettlementDeadline = now.Add(domain.ReportSettlementWindow)
+		rec.AvailableAt = rec.SettlementDeadline
+	}
+	_, err = s.createAndClassify(ctx, rec, nil)
+	return err
+}
+
+func (s *Service) createAndClassify(ctx context.Context, rec domain.ReportRecord, check func() error) (domain.ReportRecord, error) {
+	return s.createAndClassifyWith(ctx, check, func() (domain.ReportRecord, error) { return s.store.CreateReport(ctx, rec) })
+}
+
+// createAndClassifyWith is createAndClassify over the caller's insert (LADO fork, #191).
+func (s *Service) createAndClassifyWith(ctx context.Context, check func() error, create func() (domain.ReportRecord, error)) (created domain.ReportRecord, err error) {
+	run := func() {
+		if check != nil {
+			if err = check(); err != nil {
+				return
+			}
+		}
+		created, err = create()
+		if err == nil && s.onCreated != nil {
+			s.onCreated(ctx, created)
+		}
+	}
+	if s.serialize != nil {
+		if waitErr := s.serialize(ctx, run); waitErr != nil {
+			return domain.ReportRecord{}, waitErr
+		}
+	} else {
+		run()
+	}
+	return created, err
+}
+
+func (s *Service) reportTarget(ctx context.Context, worker domain.SessionRecord) (domain.SessionID, error) {
+	if worker.ParentSessionID == "" {
+		return "", nil
+	}
+	parent, found, err := s.store.GetSession(ctx, worker.ParentSessionID)
+	if err != nil || !found || (parent.Kind == domain.KindOrchestrator && worker.Kind != domain.KindSubagent) {
+		return "", err
+	}
+	return parent.ID, nil
+}
+
+func (s *Service) checkFollowUp(ctx context.Context, worker domain.SessionRecord, id string) error {
+	reader, ok := s.store.(interface {
+		GetOrchestratorFollowUp(context.Context, string) (domain.OrchestratorFollowUp, bool, error)
+	})
+	if !ok {
+		return errors.New("report: follow-up reader is required")
+	}
+	f, found, err := reader.GetOrchestratorFollowUp(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !found || f.ProjectID != worker.ProjectID || f.TargetSessionID != worker.ID || !f.Conditional() {
+		return apierr.Invalid("FOLLOW_UP_NOT_FOR_WORKER", "No watch with that id asked this worker to confirm a condition", nil)
+	}
+	if f.Status != domain.FollowUpOpen {
+		return apierr.Conflict("FOLLOW_UP_NOT_OPEN", "That watch already fired, timed out or was canceled; send the report without --follow-up", nil)
+	}
+	return nil
 }

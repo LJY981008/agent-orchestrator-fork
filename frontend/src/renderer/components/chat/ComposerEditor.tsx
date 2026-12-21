@@ -59,16 +59,16 @@ import {
 	type JSX,
 	type KeyboardEvent,
 } from "react";
-import { Box, Globe, Image as ImageIcon } from "@/components/app-icons";
+import { Globe, Image as ImageIcon } from "@/components/app-icons";
 import { useTranslation } from "react-i18next";
 import { continuesMentionName, mentionSplitter, mentionText, uniqueMentions, type ComposerMention } from "../../lib/cloud-mentions";
 import { cn } from "../../lib/utils";
 import { createDraftFaviconWarmer } from "../../lib/link-preload";
 import { AppLink } from "../AppLink";
 import { InlineLinkFavicon, MARKDOWN_LINK_CLASS, useChatBrowserOpen } from "./ChatMarkdown";
+import { COMPOSER_CHIP_CLASS, ComposerChip, ComposerChipPreview } from "./ComposerChip";
 import { MentionChip } from "./MentionChip";
 import { PULL_REQUEST_CHIP_CLASS, PullRequestChipContent, PullRequestHoverCard, parsePullRequestLink } from "./PullRequestLink";
-import { composerFileIcon } from "./composerFileIcon";
 import {
 	codeRangesInText,
 	continuesComposerUrl,
@@ -78,7 +78,8 @@ import {
 	precedesComposerUrlInvalidly,
 	splitComposerLinks,
 } from "./composerLinks";
-import { findActiveTrigger, skillCommandName, type Suggestion, type TriggerKind } from "./composerSuggest";
+import { FEATURE_CHIP_PREFIX, type ComposerFeature } from "./composerFeatures";
+import { findActiveTrigger, skillCommandName, type ComposerReference, type Suggestion, type TriggerKind } from "./composerSuggest";
 import { listBackspace, listEnter, listIndent, type LinePrefixEdit } from "./composerLists";
 import { splitInlineImagePaths } from "./messageAttachments";
 import type { ComposerSentToken } from "./sentComposerTokens";
@@ -116,7 +117,7 @@ export type ComposerPromptSuggestion = { id: string; text: string; onDismiss?: (
  */
 export type ComposerRowToken = Required<Pick<Suggestion, "kind">> & Pick<Suggestion, "value" | "wire">;
 
-function isRowToken(value: string | ComposerMention | ComposerRowToken): value is ComposerRowToken {
+function isRowToken(value: ComposerTokenValue): value is ComposerRowToken {
 	return typeof value === "object" && (value.kind === "skill" || value.kind === "file" || value.kind === "mention");
 }
 
@@ -132,8 +133,8 @@ export type ComposerEditorHandle = {
 	): void;
 	/** Where a collapsed caret sits relative to the whole text; undefined for a range. */
 	caretBoundary(): { atStart: boolean; atEnd: boolean } | undefined;
-	/** Replaces the trigger with a chip: a file or skill by its value, or a person or team. */
-	insertToken(trigger: ComposerTrigger, value: string | ComposerMention | ComposerRowToken): void;
+	/** Replaces the trigger with a chip: a file, folder or skill by its value, a person or team, or a session or pull request. */
+	insertToken(trigger: ComposerTrigger, value: ComposerTokenValue): void;
 	appendText(text: string): void;
 	/** Removes the typed `/query` or `@query`, for a completion that runs instead of inserting. */
 	removeTrigger(trigger: ComposerTrigger): void;
@@ -186,7 +187,7 @@ function ComposerImageChip({ path }: { path: string }) {
 				contentEditable={false}
 				className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-dashed border-border-strong px-1.5 py-0.5 align-middle text-[0.9em] leading-none text-muted-foreground select-none"
 			>
-				<ImageIcon aria-hidden="true" className="size-3 shrink-0" />
+				<ImageIcon aria-hidden="true" className="size-icon-xs shrink-0" />
 				…
 			</span>
 		);
@@ -202,7 +203,7 @@ function ComposerImageChip({ path }: { path: string }) {
 			{image?.src ? (
 				<img src={image.src} alt="" className="size-4 shrink-0 rounded-sm object-cover" />
 			) : (
-				<ImageIcon aria-hidden="true" className="size-3 shrink-0" />
+				<ImageIcon aria-hidden="true" className="size-icon-xs shrink-0" />
 			)}
 			{/* Numbered like the sent message will be; the file name stays in the tooltip. */}
 			<span className="-my-[0.15em] truncate py-[0.15em]">
@@ -246,7 +247,7 @@ function ComposerLinkChip({ href }: { href: string }) {
 			onBrowserOpen={chatBrowserOpen}
 			target="_blank"
 			rel="noreferrer noopener"
-			className={cn(MARKDOWN_LINK_CLASS, "cursor-pointer [overflow-wrap:anywhere]")}
+			className={cn(MARKDOWN_LINK_CLASS, "[overflow-wrap:anywhere]")}
 		>
 			<InlineLinkFavicon href={href} />
 			{href}
@@ -255,7 +256,9 @@ function ComposerLinkChip({ href }: { href: string }) {
 }
 
 // LADO fork (#40): "mention" is an `@browser` chip; people and teams are "person" and "team".
-type TokenKind = "skill" | "file" | "image" | "person" | "team" | "link" | "mention";
+type TokenKind = "skill" | "file" | "image" | "person" | "team" | "link" | "session" | "mention";
+
+export type ComposerTokenValue = string | ComposerMention | ComposerReference | ComposerFeature | ComposerRowToken;
 
 const completionHandledEvents = new WeakSet<Event>();
 const PROGRAMMATIC_TEXT_UPDATE_TAG = "ao:composer-programmatic-text";
@@ -275,14 +278,9 @@ const DICTATION_FADE_MS = 300;
 /** Letters that arrive together fade in this far apart, left to right. */
 const DICTATION_LETTER_STAGGER_MS = 14;
 
-/** The draft's text sits this far inside the composer's padding on both sides. */
-const COMPOSER_TEXT_INSET = "px-[7px]";
-/**
- * Reserved on both edges of whichever element scrolls the draft, and on the placeholder
- * standing in for it. A classic scrollbar then neither reflows the text when it appears
- * nor pushes the text off-centre; overlay scrollbars reserve nothing.
- */
-const COMPOSER_SCROLL_GUTTER = "chat-composer-scrollbar [scrollbar-gutter:stable_both-edges]";
+const COMPOSER_TEXT = "px-[7px] py-1 text-body! leading-6";
+/** Reserves the scrollbar edge so classic scrollbars do not reflow text or push the left edge past the toolbar. */
+const COMPOSER_SCROLL_GUTTER = "chat-composer-scrollbar [scrollbar-gutter:stable]";
 
 /**
  * One letter of a dictation in progress. A letter fades in once, when it first
@@ -398,7 +396,7 @@ class ComposerTokenNode extends DecoratorNode<JSX.Element> {
 		if (this.__kind === "person" || this.__kind === "team") {
 			return (
 				<MentionChip
-					className="select-none"
+					className="align-middle select-none"
 					contentEditable={false}
 					data-composer-token={this.__kind}
 					data-value={this.__value}
@@ -407,22 +405,34 @@ class ComposerTokenNode extends DecoratorNode<JSX.Element> {
 				/>
 			);
 		}
-		const Icon = this.__kind === "skill" ? Box : this.__kind === "mention" ? Globe : composerFileIcon(this.__value);
+		if (this.__kind === "mention") {
+			return (
+				<span
+					data-composer-token={this.__kind}
+					data-value={this.__value}
+					contentEditable={false}
+					className={cn(COMPOSER_CHIP_CLASS, "select-none text-logo-accent-text")}
+				>
+					<Globe aria-hidden="true" className="size-icon-sm shrink-0 self-center" />
+					<span className="min-w-0 overflow-clip text-ellipsis">{this.__display}</span>
+				</span>
+			);
+		}
+		const session = this.__kind === "session" ? sessionChipValue(this.__value) : undefined;
+		// The same chip a sent message draws, with the same hover card.
 		return (
-			<span
-				data-composer-token={this.__kind}
-				data-value={this.__value}
-				contentEditable={false}
-				className={cn(
-					"mx-0.5 inline-flex items-center gap-1 rounded-md border border-border-strong bg-interactive-hover px-1.5 py-0.5 align-middle text-[0.9em] leading-none select-none",
-					this.__kind === "skill" || this.__kind === "mention"
-						? "text-logo-accent-text"
-						: "text-foreground",
-				)}
-			>
-				<Icon aria-hidden="true" className="size-3 shrink-0" />
-				{this.__display}
-			</span>
+			<ComposerChipPreview kind={this.__kind} value={this.__value} label={this.__display} href={session?.href}>
+				<ComposerChip
+					data-composer-token={this.__kind}
+					data-value={this.__value}
+					contentEditable={false}
+					className="select-none"
+					kind={this.__kind}
+					value={this.__value}
+					label={this.__display}
+					provider={session?.provider}
+				/>
+			</ComposerChipPreview>
 		);
 	}
 }
@@ -432,7 +442,8 @@ function $createComposerTokenNode(kind: TokenKind, value: string, sends?: string
 	// LADO fork (#40): a mention shows `@value` and sends the sentence its row carries.
 	if (kind === "mention") return new ComposerTokenNode(kind, value, `@${value}`, sends ?? `@${value}`);
 	const wire = kind === "skill" ? `/${value}` : /\s/.test(value) ? `"${value}"` : value;
-	const slash = value.lastIndexOf("/");
+	// A folder ends in a slash and reads as its own name: `chat/`.
+	const slash = value.lastIndexOf("/", value.length - 2);
 	// A `skill:` command reads as `/name` like every other agent's; the wire still
 	// carries the command the agent runs.
 	const skillName = skillCommandName(value);
@@ -443,6 +454,37 @@ function $createComposerTokenNode(kind: TokenKind, value: string, sends?: string
 /** A person or team chip; its value carries the whole mention, so a restore or send reads it back. */
 function $createMentionNode(mention: ComposerMention): ComposerTokenNode {
 	return new ComposerTokenNode(mention.kind, JSON.stringify(mention), mention.name, mentionText(mention));
+}
+
+/**
+ * A session's chip reads as its title beside its agent's logo; the message
+ * carries a link the agent and the sent message both resolve.
+ */
+function $createSessionNode({ href, title, provider }: Extract<ComposerReference, { kind: "session" }>): ComposerTokenNode {
+	const label = title.replace(/\s+/g, " ").trim().replace(/[\\[\]`*_~<&]/g, "\\$&");
+	return new ComposerTokenNode("session", JSON.stringify({ href, provider }), title, label ? `[${label}](${href})` : href);
+}
+
+function sessionChipValue(value: string): { href?: string; provider?: string } {
+	try {
+		const { href, provider } = JSON.parse(value) as { href?: unknown; provider?: unknown };
+		return {
+			href: typeof href === "string" && href ? href : undefined,
+			provider: typeof provider === "string" && provider ? provider : undefined,
+		};
+	} catch {
+		return {};
+	}
+}
+
+function $createTokenNode(kind: TriggerKind, value: ComposerTokenValue): ComposerTokenNode {
+	if (typeof value === "string") return $createComposerTokenNode(kind, value);
+	if (isRowToken(value)) return $createComposerTokenNode(value.kind, value.value, value.wire);
+	if (value.kind === "link") return $createComposerTokenNode("link", value.href);
+	if (value.kind === "session") return $createSessionNode(value);
+	// Reads as the feature's name and sends the agent its instruction.
+	if (value.kind === "feature") return new ComposerTokenNode("skill", `${FEATURE_CHIP_PREFIX}${value.id}`, value.label, value.wire);
+	return $createMentionNode(value);
 }
 
 function readMention(node: ComposerTokenNode): ComposerMention | undefined {
@@ -526,6 +568,12 @@ function $composerTokens(): ComposerSentToken[] {
  */
 export const CONSUME_TRIGGER = Symbol("consume-trigger");
 
+/**
+ * What onComplete returns when the key acted inside the menu, such as opening a
+ * folder or going back a level: the typed trigger stays and nothing is inserted.
+ */
+export const KEEP_TRIGGER = Symbol("keep-trigger");
+
 function $removeComposerTrigger(trigger: ComposerTrigger): boolean {
 	const node = $getNodeByKey<LexicalNode>(trigger.nodeKey);
 	if (!$isTextNode(node)) return false;
@@ -540,7 +588,7 @@ function $removeComposerTrigger(trigger: ComposerTrigger): boolean {
 	return true;
 }
 
-function $insertComposerToken(trigger: ComposerTrigger, value: string | ComposerMention | ComposerRowToken): boolean {
+function $insertComposerToken(trigger: ComposerTrigger, value: ComposerTokenValue): boolean {
 	const node = $getNodeByKey<LexicalNode>(trigger.nodeKey);
 	if (!$isTextNode(node)) return false;
 	const text = node.getTextContent();
@@ -549,11 +597,7 @@ function $insertComposerToken(trigger: ComposerTrigger, value: string | Composer
 
 	const before = text.slice(0, trigger.start);
 	const after = text.slice(trigger.end);
-	const token = typeof value === "string"
-		? $createComposerTokenNode(trigger.kind, value)
-		: isRowToken(value)
-			? $createComposerTokenNode(value.kind, value.value, value.wire)
-			: $createMentionNode(value);
+	const token = $createTokenNode(trigger.kind, value);
 	const tail = $createTextNode(/^\s/.test(after) ? after : ` ${after}`);
 	if (before) {
 		const head = $createTextNode(before);
@@ -965,7 +1009,7 @@ const EditorBridge = forwardRef<
 		/** The mentions a restored draft held, made chips again where their text is. */
 		savedMentions: () => readonly ComposerMention[];
 		onChange: (snapshot: ComposerEditorSnapshot) => void;
-		onComplete: (snapshot: ComposerEditorSnapshot, key: "Enter" | "Tab") => string | ComposerMention | ComposerRowToken | typeof CONSUME_TRIGGER | undefined;
+		onComplete: (snapshot: ComposerEditorSnapshot, key: "Enter" | "Tab") => ComposerTokenValue | typeof CONSUME_TRIGGER | typeof KEEP_TRIGGER | undefined;
 		onEnter: (snapshot: ComposerEditorSnapshot, event: globalThis.KeyboardEvent) => boolean;
 	}
 >(function EditorBridge({ disabled, enterSends, promptSuggestion, onDismissSuggestion, onEmptyChange, attachedImages, savedMentions, onChange, onComplete, onEnter }, ref) {
@@ -1429,6 +1473,13 @@ const EditorBridge = forwardRef<
 				return true;
 			}
 			const value = onComplete(snapshot, key);
+			if (snapshot.trigger && value === KEEP_TRIGGER) {
+				if (event) {
+					completionHandledEvents.add(event);
+					event.preventDefault();
+				}
+				return true;
+			}
 			if (snapshot.trigger && value === CONSUME_TRIGGER) {
 				if (!$removeComposerTrigger(snapshot.trigger)) return false;
 				if (event) {
@@ -1437,7 +1488,7 @@ const EditorBridge = forwardRef<
 				}
 				return true;
 			}
-			// A file or skill by its value, or a person or team as a mention.
+			// A file or skill by its value, or a person, team, session or pull request.
 			if (snapshot.trigger && value && typeof value !== "symbol") {
 				if (!$insertComposerToken(snapshot.trigger, value)) return false;
 				if (event) {
@@ -1585,7 +1636,7 @@ export const ComposerEditor = forwardRef<
 		/** A short box (one line at rest), for a reply rather than a message to the agent. */
 		compact?: boolean;
 		onChange: (snapshot: ComposerEditorSnapshot) => void;
-		onComplete: (snapshot: ComposerEditorSnapshot, key: "Enter" | "Tab") => string | ComposerMention | ComposerRowToken | typeof CONSUME_TRIGGER | undefined;
+		onComplete: (snapshot: ComposerEditorSnapshot, key: "Enter" | "Tab") => ComposerTokenValue | typeof CONSUME_TRIGGER | typeof KEEP_TRIGGER | undefined;
 		onEnter: (snapshot: ComposerEditorSnapshot, event: globalThis.KeyboardEvent) => boolean;
 		onCompositionChange: (isComposing: boolean) => void;
 		onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
@@ -1649,31 +1700,31 @@ export const ComposerEditor = forwardRef<
 	savedMentionsRef.current = savedMentions;
 	const readSavedMentions = useCallback(() => savedMentionsRef.current?.() ?? [], []);
 
+	const restingHeight = compact ? "min-h-9" : "min-h-14";
 	const placeholderNode = useCallback(
 		() => (
 			<div aria-hidden="true" className={cn(
-				"py-1 leading-relaxed text-muted-foreground",
-				compact ? "text-sm!" : "text-base!",
-				COMPOSER_TEXT_INSET,
+				COMPOSER_TEXT,
+				"text-muted-foreground",
 				suggestion
-					? "min-h-[4.5rem] whitespace-pre-wrap break-words"
+					? cn("whitespace-pre-wrap break-words", restingHeight)
 					// Same gutter as the field below, so the first typed character lands where the placeholder began.
 					: cn("pointer-events-none absolute inset-x-0 top-0 overflow-hidden", COMPOSER_SCROLL_GUTTER),
 			)}>
 				{suggestion ? <span data-testid="prompt-suggestion">{suggestion.text}</span> : (
 					// Both stay mounted in one grid cell, so turning dictation on or off crossfades them.
 					<span className="grid *:col-start-1 *:row-start-1 *:transition-[opacity,filter] *:duration-slow *:ease-out motion-reduce:*:transition-none">
-						<span aria-hidden={dictating} className={dictating ? "opacity-0 blur-[2px]" : "opacity-100 blur-0"}>
+						<span aria-hidden={dictating} className={dictating ? "opacity-0 blur-[2px]" : "opacity-100 blur-none"}>
 							<FadingPlaceholder text={placeholder} />
 						</span>
-						<span aria-hidden={!dictating} className={dictating ? "opacity-100 blur-0" : "opacity-0 blur-[2px]"}>
+						<span aria-hidden={!dictating} className={dictating ? "opacity-100 blur-none" : "opacity-0 blur-[2px]"}>
 							{t("chat.dictation.placeholder")}
 						</span>
 					</span>
 				)}
 			</div>
 		),
-		[compact, dictating, placeholder, suggestion, t],
+		[dictating, placeholder, restingHeight, suggestion, t],
 	);
 
 	return (
@@ -1706,9 +1757,9 @@ export const ComposerEditor = forwardRef<
 								if (event.defaultPrevented) event.stopPropagation();
 							}}
 							className={cn(
-								"max-h-40 w-full overflow-y-auto overscroll-contain bg-transparent py-1 text-base! leading-relaxed text-foreground caret-foreground outline-none selection:bg-foreground selection:text-on-foreground",
-								compact ? "min-h-9 text-sm!" : "min-h-[4.5rem]",
-								COMPOSER_TEXT_INSET,
+								"max-h-40 w-full overflow-y-auto overscroll-contain bg-transparent text-foreground caret-foreground outline-none selection:bg-foreground selection:text-on-foreground",
+								restingHeight,
+								COMPOSER_TEXT,
 								COMPOSER_SCROLL_GUTTER,
 								suggestion && "absolute inset-0 overflow-visible overscroll-auto",
 								dictating && "caret-transparent",

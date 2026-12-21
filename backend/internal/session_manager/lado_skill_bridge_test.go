@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/skillbridge"
+	"github.com/aoagents/agent-orchestrator/backend/pkg/skillbridge"
 )
 
 // With skill sharing on, a session LADO started gets no folder of shared

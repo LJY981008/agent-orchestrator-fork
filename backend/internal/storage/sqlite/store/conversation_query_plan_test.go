@@ -150,10 +150,10 @@ var turnQueryPlans = map[string]turnQueryPlan{
 var turnQueryFiles = []string{"conversations.sql", "review.sql"}
 
 var (
-	queryNameLine = regexp.MustCompile(`(?m)^-- name: (\w+) :\w+[ \t\r]*$`)
-	sqlComment    = regexp.MustCompile(`(?m)--.*$`)
-	sqlcEmbed     = regexp.MustCompile(`sqlc\.embed\((\w+)\)`)
-	sqlcArgument  = regexp.MustCompile(`sqlc\.n?arg\((\w+)\)`)
+	turnQueryNameLine = regexp.MustCompile(`(?m)^-- name: (\w+) :\w+[ \t\r]*$`)
+	sqlComment        = regexp.MustCompile(`(?m)--.*$`)
+	sqlcEmbed         = regexp.MustCompile(`sqlc\.embed\((\w+)\)`)
+	sqlcArgument      = regexp.MustCompile(`sqlc\.n?arg\((\w+)\)`)
 	// sqlcSlice stands for a list of values; one bound value plans the same
 	// search.
 	sqlcSlice      = regexp.MustCompile(`sqlc\.slice\('?(\w+)'?\)`)
@@ -177,7 +177,7 @@ func readTurnQueries(t *testing.T) map[string]string {
 			t.Fatalf("read queries: %v", err)
 		}
 		source := string(raw)
-		names := queryNameLine.FindAllStringSubmatchIndex(source, -1)
+		names := turnQueryNameLine.FindAllStringSubmatchIndex(source, -1)
 		if len(names) == 0 {
 			t.Fatalf("%s holds no named query", file)
 		}

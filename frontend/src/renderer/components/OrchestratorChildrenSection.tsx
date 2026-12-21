@@ -298,7 +298,7 @@ export function OrchestratorChildrenSection({ session, source }: { session: Work
 									}
 								}}
 							>
-								<ChevronRight aria-hidden="true" className={cn("size-3 transition-transform duration-fast motion-reduce:transition-none", open && "rotate-90")} />
+								<ChevronRight aria-hidden="true" className={cn("size-icon-xs transition-transform duration-fast motion-reduce:transition-none", open && "rotate-90")} />
 								<span className={cn("font-medium", group.id === "needs_you" && "text-foreground")}>{label}</span>
 								<span className={cn("tabular-nums", group.id === "needs_you" ? "text-destructive" : "text-passive")}>{group.workers.length}</span>
 							</Pressable>
@@ -359,7 +359,7 @@ export function OrchestratorChildrenSection({ session, source }: { session: Work
 								variant="secondary"
 							>
 								{repository.split("/")[1] ?? repository}
-								<X aria-hidden="true" className="size-3 text-muted-foreground" />
+								<X aria-hidden="true" className="size-icon-xs text-muted-foreground" />
 							</Button>
 						))}
 						{filters.hasPullRequest ? (
@@ -371,7 +371,7 @@ export function OrchestratorChildrenSection({ session, source }: { session: Work
 								variant="secondary"
 							>
 								{t("inspector.workersFilterHasPrChip")}
-								<X aria-hidden="true" className="size-3 text-muted-foreground" />
+								<X aria-hidden="true" className="size-icon-xs text-muted-foreground" />
 							</Button>
 						) : null}
 						<Button onClick={() => setFilters((current) => ({ ...current, repositories: [], hasPullRequest: false }))} size="xs" variant="link">
@@ -421,7 +421,7 @@ function WorkersToolbar({
 	return (
 		<div className="flex items-center gap-1">
 			<div className="relative min-w-0 flex-1">
-				<Search aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+				<Search aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 size-icon-sm -translate-y-1/2 text-muted-foreground" />
 				<Input
 					aria-label={t("inspector.workersSearchLabel")}
 					className="h-control-md pl-7 pr-7"
@@ -455,7 +455,7 @@ function WorkersToolbar({
 						size="icon-xs"
 						variant="quiet"
 					>
-						<X aria-hidden="true" className="size-3" />
+						<X aria-hidden="true" className="size-icon-xs" />
 					</Button>
 				) : null}
 			</div>
@@ -464,7 +464,7 @@ function WorkersToolbar({
 					<TooltipTrigger asChild>
 						<DropdownMenuTrigger asChild>
 							<Button aria-label={t("inspector.workersFilter")} data-active={filterActive ? "true" : undefined} size="icon-sm" variant="quiet">
-								<ListFilter aria-hidden="true" className="size-4" />
+								<ListFilter aria-hidden="true" className="size-icon-md" />
 							</Button>
 						</DropdownMenuTrigger>
 					</TooltipTrigger>
@@ -506,7 +506,7 @@ function WorkersToolbar({
 					<TooltipTrigger asChild>
 						<DropdownMenuTrigger asChild>
 							<Button aria-label={t("inspector.workersView")} size="icon-sm" variant="quiet">
-								<SlidersHorizontal aria-hidden="true" className="size-4" />
+								<SlidersHorizontal aria-hidden="true" className="size-icon-md" />
 							</Button>
 						</DropdownMenuTrigger>
 					</TooltipTrigger>
@@ -542,16 +542,16 @@ function WorkerGlyphMark({ glyph }: { glyph: WorkerGlyph }) {
 		case "merged":
 			return <SessionMarkerIcon marker={glyph} />;
 		case "capacity":
-			return <Clock className="-mx-0.5 size-3 text-muted-foreground" />;
+			return <Clock className="-mx-0.5 size-icon-xs text-muted-foreground" />;
 		default:
 			return <SessionActivityGlyph state="read" />;
 	}
 }
 
 function CiMark({ ci }: { ci?: string }) {
-	if (ci === "passing") return <Check aria-hidden="true" className="size-3 text-status-ready" data-ci="passing" />;
-	if (ci === "failing") return <X aria-hidden="true" className="size-3 text-destructive" data-ci="failing" />;
-	if (ci === "pending") return <CircleDashed aria-hidden="true" className="size-3 text-muted-foreground" data-ci="pending" />;
+	if (ci === "passing") return <Check aria-hidden="true" className="size-icon-xs text-status-ready" data-ci="passing" />;
+	if (ci === "failing") return <X aria-hidden="true" className="size-icon-xs text-destructive" data-ci="failing" />;
+	if (ci === "pending") return <CircleDashed aria-hidden="true" className="size-icon-xs text-muted-foreground" data-ci="pending" />;
 	return null;
 }
 
@@ -584,7 +584,7 @@ export function WorkerPrChip({ pr, showRepository, compact = false }: { pr: Pull
 					tabIndex={-1}
 					target="_blank"
 				>
-					<StateIcon aria-hidden="true" className={cn("size-3", pr.state === "merged" ? "text-status-merged" : "text-muted-foreground")} />
+					<StateIcon aria-hidden="true" className={cn("size-icon-xs", pr.state === "merged" ? "text-status-merged" : "text-muted-foreground")} />
 					{showRepository && !compact && name ? <span className="text-muted-foreground">{name}</span> : null}
 					<span>#{pr.number}</span>
 					<CiMark ci={ci} />
@@ -655,7 +655,7 @@ function WorkerRow({
 			<Pressable
 				aria-label={t("inspector.workersRowLabel", { name: child.title, state })}
 				className={cn(
-					"flex w-full min-w-0 cursor-pointer gap-2 px-2.5 focus-visible:bg-foreground/[0.04] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+					"flex w-full min-w-0 gap-2 px-2.5 focus-visible:bg-foreground/[0.04] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
 					compact ? "h-8 items-center" : "items-start py-2",
 				)}
 				data-worker-id={child.id}
@@ -689,7 +689,7 @@ function WorkerRow({
 				</span>
 				<span className="flex min-w-0 flex-1 flex-col gap-1">
 					<span className="flex min-w-0 items-center gap-1.5">
-						<AgentAvatar className="size-3.5 shrink-0" decorative provider={child.provider} />
+						<AgentAvatar className="size-icon-sm shrink-0" decorative provider={child.provider} />
 						<span className={cn("min-w-0 truncate text-sm leading-5", group === "done" ? "text-muted-foreground" : "text-foreground")}>{child.title}</span>
 						{compact && chips.length > 0 ? (
 							<span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
@@ -744,7 +744,7 @@ function WorkerRow({
 					<Tooltip>
 						<TooltipTrigger asChild>
 							<Button aria-label={t("inspector.workersSendMessageTo", { name: child.title })} onClick={() => onCompose(true)} size="icon-xs" tabIndex={actionTab} variant="quiet">
-								<MessageSquare aria-hidden="true" className="size-3.5" />
+								<MessageSquare aria-hidden="true" className="size-icon-sm" />
 							</Button>
 						</TooltipTrigger>
 						<TooltipContent>{t("inspector.workersSendMessage")}</TooltipContent>
@@ -755,7 +755,7 @@ function WorkerRow({
 						<TooltipTrigger asChild>
 							<Button asChild size="icon-xs" tabIndex={actionTab} variant="quiet">
 								<a aria-label={t("inspector.openPR", { number: openPr.number })} href={openPr.url} rel="noreferrer" target="_blank">
-									<ExternalLink aria-hidden="true" className="size-3.5" />
+									<ExternalLink aria-hidden="true" className="size-icon-sm" />
 								</a>
 							</Button>
 						</TooltipTrigger>
@@ -765,7 +765,7 @@ function WorkerRow({
 				<DropdownMenu onOpenChange={setMenuOpen} open={menuOpen}>
 					<DropdownMenuTrigger asChild>
 						<Button aria-label={t("inspector.workersActions", { name: child.title })} size="icon-xs" tabIndex={actionTab} variant="quiet">
-							<MoreHorizontal aria-hidden="true" className="size-3.5" />
+							<MoreHorizontal aria-hidden="true" className="size-icon-sm" />
 						</Button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end" className="w-52">
@@ -822,7 +822,7 @@ function WorkerRow({
 						value={draft}
 					/>
 					<Button aria-label={t("inspector.workersMessageSend")} disabled={sending || !draft.trim()} size="icon-sm" type="submit" variant="primary">
-						<ArrowUp aria-hidden="true" className="size-4" />
+						<ArrowUp aria-hidden="true" className="size-icon-md" />
 					</Button>
 				</form>
 			) : null}

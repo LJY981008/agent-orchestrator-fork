@@ -271,10 +271,13 @@ func (s *Service) clearContext(ctx context.Context, id domain.SessionID, opts cl
 	conversation := source.conversation
 	conversation.ActiveBranchID = branchID
 	replacement := newController(id, source.owner(), conversation, generation, source.harness, source.workspacePath, provider,
-		s.store, s.activity, s.log, s.newID, s.now, s.onAccountChanged, s.recheckAccount, s.prChanged, s.onCodexCapacityChanged, s.reader)
+		s.store, s.activity, s.log, s.newID, s.now, s.onAccountChanged, s.recheckAccount, s.prChanged, s.prCreated, s.onCodexCapacityChanged, s.runQueuedSwitch, s.reader)
 	replacement.artifactDir, replacement.dataDir = source.artifactDir, source.dataDir
 	replacement.workspaceDir = source.workspaceDir
 	replacement.memo = source.memo
+	replacement.turnsDispatched = source.turnsDispatched
+	replacement.telemetry = source.telemetry
+	replacement.onUsageLimitResetMissing = source.onUsageLimitResetMissing
 	if err := s.installBranchController(operationCtx, id, source, replacement, sourceBranchID); err != nil {
 		s.deliverCarriedTurns(operationCtx, id, carried)
 		return ClearContextResult{}, err

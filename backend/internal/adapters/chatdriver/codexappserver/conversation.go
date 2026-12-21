@@ -4,13 +4,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,6 +20,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/chatdriver/codexappserver/codexproto"
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/chatdriver/commanddetail"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -55,6 +56,9 @@ type conversation struct {
 	proc             *process
 	log              *slog.Logger
 
+	shared          bool
+	workspace       string
+	shellEnv        map[string]string
 	threadID        string
 	historyParentID string
 	// launchIndexes are the launches read back from each parent thread after a
@@ -64,9 +68,11 @@ type conversation struct {
 	providerScopeID string
 	// codexHome is the CODEX_HOME the app-server runs under, naming the Codex
 	// account its refusals belong to. Empty is the computer's own.
-	codexHome      string
-	readOnly       bool
-	disableNetwork bool
+	codexHome string
+	// asyncCompaction turns on async_compaction for the thread.
+	asyncCompaction bool
+	readOnly        bool
+	disableNetwork  bool
 	// launchMode is the permission mode the thread started or resumed with;
 	// a turn without its own approval setting runs under it.
 	launchMode ports.PermissionMode
@@ -86,10 +92,11 @@ type conversation struct {
 	tierUnknown, planUnknown bool
 	fastTiers                map[string]string
 
-	mu            sync.Mutex
-	pending       map[string]*parkedRequest
-	pendingInputs map[string]*parkedInput
-	closed        bool
+	mu             sync.Mutex
+	pending        map[string]*parkedRequest
+	pendingInputs  map[string]*parkedInput
+	activeChildren map[string]bool
+	closed         bool
 	// backgroundStopping holds the terminals AO asked the app-server to
 	// terminate, so their completion reads as stopped, not failed.
 	backgroundStopping map[string]bool
@@ -97,6 +104,7 @@ type conversation struct {
 	backgroundCommands map[string]backgroundCommand
 	// A surviving host reconnect needs launch evidence without transcript replay.
 	backgroundHistoryPending bool
+	terminalsUnsupported     atomic.Bool
 	// backgroundRuns maps a terminal's process ID to the exec item its output
 	// streams on, oldest first in backgroundRunOrder.
 	backgroundRuns     map[string]string
@@ -114,8 +122,9 @@ type conversation struct {
 
 	// activeTurn is the most recent provider turn id, used when a caller asks to
 	// interrupt without naming one.
-	activeTurn      string
-	reloadAfterTurn bool
+	activeTurn        string
+	lastCompletedTurn string
+	reloadAfterTurn   bool
 
 	// contextTokens is the conversation's latest position in the model's context,
 	// and contextWindow the size of that context. Both come from the provider's
@@ -264,6 +273,21 @@ func (c *conversation) pump() {
 			ThreadID string `json:"threadId"`
 		}
 		_ = json.Unmarshal(n.Params, &scope)
+		if c.shared && scope.ThreadID != "" && scope.ThreadID != c.threadID {
+			switch n.Method {
+			case codexproto.MethodTurnStarted:
+				c.mu.Lock()
+				if c.activeChildren == nil {
+					c.activeChildren = make(map[string]bool)
+				}
+				c.activeChildren[scope.ThreadID] = true
+				c.mu.Unlock()
+			case codexproto.MethodTurnCompleted, codexproto.MethodThreadClosed:
+				c.mu.Lock()
+				delete(c.activeChildren, scope.ThreadID)
+				c.mu.Unlock()
+			}
+		}
 		citations.observeNotification(n, c.threadID)
 		subagents.observe(n, c.threadID)
 		if c.proc.reconnected && scope.ThreadID != "" && scope.ThreadID != c.threadID && !subagents.placed(scope.ThreadID) &&
@@ -341,6 +365,7 @@ func (c *conversation) pump() {
 			}
 			if ev.Kind == ports.ChatEventTurnCompleted && ev.ProviderTurnID != "" && rootConversation {
 				c.mu.Lock()
+				c.lastCompletedTurn = ev.ProviderTurnID
 				if c.activeTurn == ev.ProviderTurnID {
 					c.activeTurn = ""
 				}
@@ -488,7 +513,11 @@ func (c *conversation) configuredServiceTier(ctx context.Context) string {
 			ServiceTier string `json:"service_tier"`
 		} `json:"config"`
 	}
-	if err := c.conn.request(readCtx, "config/read", map[string]any{}, &resp); err != nil {
+	params := codexproto.ConfigReadParams{}
+	if c.workspace != "" {
+		params.Cwd = &c.workspace
+	}
+	if err := c.conn.request(readCtx, "config/read", params, &resp); err != nil {
 		return ""
 	}
 	return resp.Config.ServiceTier
@@ -549,17 +578,23 @@ func (c *conversation) SendTurn(ctx context.Context, msg ports.ChatUserMessage) 
 		} `json:"turn"`
 	}
 	if err := c.conn.request(ctx, "turn/start", params, &resp); err != nil {
-		return ports.ChatTurnRef{}, fmt.Errorf("turn/start: %w", err)
+		return ports.ChatTurnRef{}, errors.Errorf("turn/start: %w", err)
 	}
 	c.fastTier = msg.Settings.Fast
 	c.planMode = planMode
 	c.tierUnknown, c.planUnknown = false, c.planUnknown && !planKnown
 
-	c.mu.Lock()
-	c.activeTurn = resp.Turn.ID
-	c.mu.Unlock()
-
+	c.recordTurnReply(resp.Turn.ID)
 	return ports.ChatTurnRef{ProviderTurnID: c.scopedID(resp.Turn.ID)}, nil
+}
+
+func (c *conversation) recordTurnReply(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// The notification pump can finish a turn before its start or steer call resumes.
+	if id != c.lastCompletedTurn {
+		c.activeTurn = id
+	}
 }
 
 // applyTurnSettings folds the caller's per-turn choices into a turn/start payload.
@@ -673,7 +708,7 @@ func listModels(ctx context.Context, connection *conn) ([]ports.ChatModel, error
 		}
 		var resp modelListResponse
 		if err := connection.request(ctx, "model/list", params, &resp); err != nil {
-			return nil, fmt.Errorf("model/list: %w", err)
+			return nil, errors.Errorf("model/list: %w", err)
 		}
 		for _, entry := range resp.Data {
 			if entry.Hidden {
@@ -730,7 +765,7 @@ func listModels(ctx context.Context, connection *conn) ([]ports.ChatModel, error
 func (c *conversation) ReadRateLimits(ctx context.Context) (ports.ChatRateLimits, error) {
 	var resp capacityReadEnvelope
 	if err := c.conn.request(ctx, "account/rateLimits/read", map[string]any{}, &resp); err != nil {
-		return ports.ChatRateLimits{}, fmt.Errorf("account/rateLimits/read: %w", err)
+		return ports.ChatRateLimits{}, errors.Errorf("account/rateLimits/read: %w", err)
 	}
 	observedAt := time.Now().UTC()
 	return chatRateLimitsFromCapacity(capacityObservationFromEnvelope(resp, observedAt, false), observedAt), nil
@@ -763,7 +798,7 @@ func (c *conversation) Compact(ctx context.Context) (ports.ChatCompactionResult,
 	if err := c.conn.request(ctx, "thread/compact/start", map[string]any{
 		"threadId": c.threadID,
 	}, nil); err != nil {
-		return ports.ChatCompactionResult{}, fmt.Errorf("thread/compact/start: %w", err)
+		return ports.ChatCompactionResult{}, errors.Errorf("thread/compact/start: %w", err)
 	}
 
 	return ports.ChatCompactionResult{TokensBefore: before}, nil
@@ -910,7 +945,7 @@ func (c *conversation) Interrupt(ctx context.Context, providerTurnID string) err
 		if isNoActiveTurn(err) {
 			return ports.ErrChatNoActiveTurn
 		}
-		return fmt.Errorf("turn/interrupt: %w", err)
+		return errors.Errorf("turn/interrupt: %w", err)
 	}
 	return nil
 }
@@ -955,7 +990,7 @@ func (c *conversation) ResolveRequest(ctx context.Context, requestID string, dec
 		}
 		// Already resolved, superseded, or from a previous controller. Refusing is
 		// required: a stale card must never resolve a newer request.
-		return fmt.Errorf("%w: %q", ports.ErrChatRequestNotPending, requestID)
+		return errors.Errorf("%w: %q", ports.ErrChatRequestNotPending, requestID)
 	}
 	reply, err := parked.reply(decision)
 	if err != nil {
@@ -989,7 +1024,7 @@ type parkedRequest struct {
 func (p *parkedRequest) reply(decision ports.ChatDecision) (ports.ChatDecision, error) {
 	raw, ok := p.offered[decision.ID]
 	if !ok {
-		return ports.ChatDecision{}, fmt.Errorf("%w: %q (offered: %s)",
+		return ports.ChatDecision{}, errors.Errorf("%w: %q (offered: %s)",
 			ports.ErrChatDecisionNotOffered, decision.ID, strings.Join(p.offeredIDs(), ", "))
 	}
 	// The provider's own encoding of the decision wins over whatever the client
@@ -1030,7 +1065,7 @@ func (c *conversation) handleServerRequest(ctx context.Context, req serverReques
 	}
 	if !known {
 		c.log.Warn("refusing unmodelled app-server request", "method", req.Method)
-		return nil, fmt.Errorf("unsupported request %s", req.Method)
+		return nil, errors.Errorf("unsupported request %s", req.Method)
 	}
 	if c.disableNetwork {
 		return nil, errors.New("background task does not permit approval or input requests")
@@ -1139,7 +1174,7 @@ func (c *conversation) reportAuthRefreshRequest(params json.RawMessage) error {
 			ReauthReason:   reason,
 		},
 	})
-	return fmt.Errorf("%w: this client does not supply ChatGPT auth tokens (reason: %s)",
+	return errors.Errorf("%w: this client does not supply ChatGPT auth tokens (reason: %s)",
 		ports.ErrChatAuthRequired, reason)
 }
 
@@ -1154,7 +1189,7 @@ func (c *conversation) refuseDynamicToolCall(params json.RawMessage) error {
 	_ = json.Unmarshal(params, &p)
 	c.log.Warn("refusing dynamic tool call: AO declares no client-side tools",
 		"tool", p.Tool, "callId", p.CallID)
-	return fmt.Errorf("client declares no tools; %q is not available", p.Tool)
+	return errors.Errorf("client declares no tools; %q is not available", p.Tool)
 }
 
 const (
@@ -1171,7 +1206,7 @@ func (c *conversation) SignInMCPServer(ctx context.Context, name string) (string
 	var resp codexproto.McpServerOauthLoginResponse
 	params := codexproto.McpServerOauthLoginParams{Name: name, ThreadID: &threadID, TimeoutSecs: &wait}
 	if err := c.conn.request(ctx, codexproto.MethodMcpServerOauthLogin, params, &resp); err != nil {
-		return "", fmt.Errorf("%s: %w", codexproto.MethodMcpServerOauthLogin, err)
+		return "", errors.Errorf("%s: %w", codexproto.MethodMcpServerOauthLogin, err)
 	}
 	c.emit(ports.ChatEvent{Kind: ports.ChatEventMCPServers, MCPServers: []ports.ChatMCPServer{{Name: name, Status: mcpNeedsSignIn}}})
 	return resp.AuthorizationURL, nil
@@ -1223,7 +1258,7 @@ func (c *conversation) reloadSignedInServers() {
 func (c *conversation) ReloadMCPServers(ctx context.Context) (ports.ChatMCPReloadResult, error) {
 	// config/mcpServer/reload takes no params, verified against a live app-server.
 	if err := c.conn.request(ctx, codexproto.MethodConfigMcpServerReload, map[string]any{}, nil); err != nil {
-		return ports.ChatMCPReloadResult{}, fmt.Errorf("%s: %w", codexproto.MethodConfigMcpServerReload, err)
+		return ports.ChatMCPReloadResult{}, errors.Errorf("%s: %w", codexproto.MethodConfigMcpServerReload, err)
 	}
 
 	// toolsAndAuthOnly avoids the resource schemas from the full response while
@@ -1336,6 +1371,12 @@ func (c *conversation) Terminate() error {
 // CanHibernate reads Codex's live exec registry, since a settled turn can leave
 // a terminal running and terminating app-server also terminates those commands.
 func (c *conversation) CanHibernate(ctx context.Context) (bool, error) {
+	c.mu.Lock()
+	busy := len(c.activeChildren) > 0 || len(c.pending) > 0 || len(c.pendingInputs) > 0 || c.activeTurn != ""
+	c.mu.Unlock()
+	if busy {
+		return false, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	// Subset of Codex 0.160.1's experimental background-terminal response.
@@ -1356,7 +1397,14 @@ func (c *conversation) CanHibernate(ctx context.Context) (bool, error) {
 	return len(resp.Data) == 0 && (resp.NextCursor == nil || *resp.NextCursor == ""), nil
 }
 
-// Hibernate stops the app-server but leaves its native thread on disk for Resume.
+func (c *conversation) IdleTimeout() time.Duration {
+	if c.shared {
+		return 2 * time.Minute
+	}
+	return 0
+}
+
+// The host unsubscribes this thread and exits after the last session leaves.
 func (c *conversation) Hibernate() error { return c.Terminate() }
 
 // approvalPayload is the subset of an approval request AO renders.

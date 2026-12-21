@@ -27,7 +27,11 @@ one launchd/systemd user service file (removed by `ao service uninstall`)
 holding only the `ao serve --foreground` command line and environment. The CLI installer
 (`scripts/install.sh`) writes one `~/.local/bin/ao` launcher (or
 `$AO_INSTALL_BIN_DIR/ao`) that runs `~/.ao/host/current/resources/daemon/ao`
-and holds no AO state.
+and holds no AO state. On Linux an AppImage (and `ao start` for one) writes
+`~/.local/share/applications/agent-orchestrator-ao-app.desktop` and sets it as the
+`xdg-mime` default for `ao-app://` and `ao://` (`~/.config/mimeapps.list`): xdg-open
+only finds URL handlers there. It holds only `Exec` and `MimeType`, deb/rpm builds
+never write it, and the app removes it once the file it names is gone (or delete it).
 Another write exception (LADO fork) is the opt-in Start at login setting. It
 registers the OS login item: Electron's login item API on Windows and macOS,
 and one `agent-orchestrator.desktop` entry in the XDG autostart directory on
@@ -47,6 +51,12 @@ When current code conflicts with the guide, preserve functional behavior and
 move the surface toward the guide in the smallest safe change. Build new UI
 from shadcn primitives (`components/ui/*`) where a component fits, and log a
 targeted migration when an existing mismatch needs broader work.
+
+Text strength, type size, icon size and corner radius are hard rules that CI
+checks (`frontend/src/renderer/design-system-guard.test.ts`). The allowed
+classes are listed in `AGENTS.md` under "Hard rules and boundaries" and in
+`DESIGN.md` under "Hard rules, checked by CI". Existing code is not precedent:
+take sizes from those tables, not from a neighbouring component.
 
 When showing or demoing frontend changes, run `ao preview [url]` from inside the
 session so the change renders in the desktop browser panel (the inspector rail's

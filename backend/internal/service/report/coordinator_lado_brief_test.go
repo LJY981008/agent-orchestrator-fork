@@ -99,7 +99,7 @@ func TestCoordinatorLadoBriefReplacesNoteInPiggyback(t *testing.T) {
 	if !strings.Contains(combined, "tests pass") {
 		t.Fatalf("piggyback lost the unbriefed report: %q", combined)
 	}
-	if err := c.AcceptPiggyback(context.Background(), batch); err != nil {
+	if err := c.AcceptPiggyback(context.Background(), batch, ""); err != nil {
 		t.Fatal(err)
 	}
 	if store.acked != 2 {

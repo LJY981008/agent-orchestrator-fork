@@ -26,7 +26,9 @@ type SpawnConfig struct {
 	AutomationRunID *domain.AutomationRunID
 	// AutomationID is the schedule behind AutomationRunID. It keeps one
 	// automation's failures from pausing another's automatic starts.
-	AutomationID domain.AutomationID
+	AutomationID        domain.AutomationID
+	AutomationOwnerID   string
+	AutomationOwnerName string
 	// ManualStart marks an automation run a person started just now (Run
 	// now). The automatic-start pause neither refuses it nor counts its
 	// failure, as for any other manual start, and telemetry reports it as
@@ -126,6 +128,14 @@ type SpawnConfig struct {
 	// it for workers whose branch it made first. Single-repo spawns ignore it:
 	// they already reuse an existing branch.
 	ReuseExistingBranch bool
+	// IsolateSubagent gives a subagent its own worktree instead of its
+	// parent's folder.
+	IsolateSubagent bool
+	// SenderSessionID is the session whose agent starts a subagent, if one
+	// does. Its parent is sent the result only when it is that one.
+	SenderSessionID domain.SessionID
+	// AwaitSubagent says the caller reads the subagent's result itself.
+	AwaitSubagent bool
 	// Fork makes this spawn a copy of another session. Nil for ordinary spawns.
 	Fork *SpawnFork
 	// Transfer, when set, continues a session moved from another machine
@@ -205,6 +215,10 @@ type ForkTerminalLaunch struct {
 // SpawnTransfer is the moved state a spawn continues. Prompt is delivered as
 // the first new turn of the resumed conversation.
 type SpawnTransfer struct {
+	ExpectedHead string
+	// PreservedRef is a local ref holding the moved uncommitted work. It is
+	// applied after the worktree exists and before the agent starts.
+	PreservedRef string
 	// NativeArchive is a nativetransfer archive of the agent's conversation.
 	NativeArchive string
 	// FallbackPrompt starts the agent on a new conversation when the moved
