@@ -107,6 +107,8 @@ type Driver struct {
 	versionProbe versionProbeFunc
 	persistent   bool
 	connectHost  persistentConnectFunc
+	// ladoRoutine is the LADO routine policy (lado_routine.go, #196).
+	ladoRoutine LadoRoutinePolicy
 }
 
 // New builds a Chat driver over the existing Codex agent plugin.
@@ -695,9 +697,13 @@ func (d *Driver) connectSession(
 	// config carries it on (lado_compact.go).
 	carrier := &ladoCompactCarrier{}
 	env, prepareEnv = carrier.take(env), carrier.wrap(prepareEnv)
+	// LADO fork (#196): the routine marks ride the environment too.
+	routine := newLadoRoutineCarrier(d.ladoRoutine, sessionID, workdir)
+	env, prepareEnv = routine.observe(env), routine.wrap(prepareEnv)
 	conv, reconnected, err := d.connectSessionEnv(ctx, sessionID, dataDir, workdir, env, prepareEnv, providerScopeID, reconnectOnly)
 	if conv != nil {
 		conv.ladoCompactLimit = carrier.limit.Load()
+		conv.ladoRoutine.set(routine.result())
 	}
 	return conv, reconnected, err
 }

@@ -16,6 +16,7 @@ import {
 	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
+	LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
 	LADO_PRESENCE_CHANGE_SETUP_CHANNEL,
 	LADO_PRESENCE_RESTORE_SETUP_CHANNEL,
@@ -53,6 +54,8 @@ import {
 	type LadoPresenceRepoSplit,
 	type LadoPresenceRepoSplitEntry,
 	type LadoPresenceRevertRepoSplitResult,
+	type LadoPresenceRoutineSettings,
+	type LadoPresenceRoutineSettingsResult,
 	type LadoPresenceSetupEntry,
 	type LadoPresenceSplitRepoSetupResult,
 } from "../shared/lado-presence";
@@ -627,6 +630,8 @@ type Routes = {
 	completionAccept?: Route;
 	completionSettings?: Route;
 	completionSettingsPut?: Route;
+	routineSettings?: Route;
+	routineSettingsPut?: Route;
 };
 
 // A completion check as the task's checks list it (#122).
@@ -649,6 +654,11 @@ function completionCheckView(overrides: Partial<LadoPresenceCompletionCheck> & R
 
 function completionSettingsView(overrides: Partial<LadoPresenceCompletionSettings> = {}): LadoPresenceCompletionSettings {
 	return { mode: "observe", parts: false, maxChecks: 5, modeSince: "2026-12-01T00:00:00Z", ...overrides };
+}
+
+// A project's automatic approval settings as the daemon shows them (#196).
+function routineSettingsView(overrides: Partial<LadoPresenceRoutineSettings> = {}): LadoPresenceRoutineSettings {
+	return { projectId: "demo", disabled: false, extraCommands: ["./gradlew test"], sha256: "a".repeat(64), ...overrides };
 }
 
 // The daemon's access view of an automation (#135).
@@ -693,6 +703,12 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			if (routes.automationAllowances) return routes.automationAllowances();
 			const sent = JSON.parse(String(init.body)) as Pick<LadoPresenceAutomationAccess, "allowances">;
 			return json(200, automationView({ allowances: sent.allowances, allowancesSha256: "e".repeat(64) }));
+		}
+		if (pathname.startsWith("/api/v1/lado/projects/") && pathname.endsWith("/routine")) {
+			if (init.method === "GET") return routes.routineSettings ? routes.routineSettings() : json(200, routineSettingsView());
+			if (routes.routineSettingsPut) return routes.routineSettingsPut();
+			const sent = JSON.parse(String(init.body)) as Pick<LadoPresenceRoutineSettings, "disabled" | "extraCommands">;
+			return json(200, routineSettingsView({ disabled: sent.disabled, extraCommands: sent.extraCommands, sha256: "b".repeat(64) }));
 		}
 		if (pathname === "/api/v1/lado/completion-settings") {
 			if (init.method === "GET") return routes.completionSettings ? routes.completionSettings() : json(200, completionSettingsView());
@@ -789,6 +805,7 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 	const accessHandler = handlers.get(LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL);
 	const acceptCompletionHandler = handlers.get(LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL);
 	const completionSettingsHandler = handlers.get(LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL);
+	const routineSettingsHandler = handlers.get(LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL);
 	if (
 		!approveHandler ||
 		!changeRuleHandler ||
@@ -805,7 +822,8 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 		!allowancesHandler ||
 		!accessHandler ||
 		!acceptCompletionHandler ||
-		!completionSettingsHandler
+		!completionSettingsHandler ||
+		!routineSettingsHandler
 	) {
 		throw new Error("a presence channel is not registered");
 	}
@@ -842,6 +860,8 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			acceptCompletionHandler({ sender }, input) as Promise<LadoPresenceAcceptCompletionResult>,
 		changeCompletionSettings: (input: unknown, sender: unknown = shell) =>
 			completionSettingsHandler({ sender }, input) as Promise<LadoPresenceCompletionSettingsResult>,
+		changeRoutineSettings: (input: unknown, sender: unknown = shell) =>
+			routineSettingsHandler({ sender }, input) as Promise<LadoPresenceRoutineSettingsResult>,
 		calls,
 		dialog,
 		fetch,
@@ -4574,6 +4594,196 @@ describe("changing the completion settings", () => {
 					.replace("{{to}}", catalog["lado.presence.completionSettings.modeEnforce"]),
 			);
 			expect(detail, locale).toContain(catalog["lado.presence.completionSettings.enforceNote"]);
+		}
+	});
+});
+
+// LADO fork: letting a project's run workers run more routine commands
+// without asking (#196).
+describe("changing the automatic approval settings", () => {
+	const routinePath = "/api/v1/lado/projects/demo/routine";
+
+	it("names each added command with a warning, then signs exactly the settings against the hash it read", async () => {
+		const { changeRoutineSettings, calls, dialog, window } = setup();
+		// The renderer cannot name the hash or add fields; commands are trimmed.
+		const result = await changeRoutineSettings({
+			projectId: "demo",
+			disabled: false,
+			extraCommands: ["./gradlew test", "  ruff check  "],
+			sha256: "f".repeat(64),
+			extra: 1,
+		});
+
+		expect(result).toEqual({
+			status: "changed",
+			settings: routineSettingsView({ extraCommands: ["./gradlew test", "ruff check"], sha256: "b".repeat(64) }),
+		});
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({
+				type: "question",
+				message: "Let this project's LADO workers run more commands without asking?",
+				buttons: ["Cancel", "Change"],
+			}),
+		);
+		const en = trayCatalogs.en;
+		expect(dialogOptions(dialog).detail).toBe(
+			[
+				"Also allow: ruff check",
+				en["lado.presence.routineSettings.detail"].replace("{{project}}", "demo"),
+				en["lado.presence.routineSettings.warning"],
+			].join("\n\n"),
+		);
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["GET", `${BASE}${routinePath}`],
+			["PUT", `${BASE}${routinePath}`],
+		]);
+		expectSigned(
+			calls[1]!,
+			"PUT",
+			JSON.stringify({ disabled: false, extraCommands: ["./gradlew test", "ruff check"], baseSha256: "a".repeat(64) }),
+		);
+	});
+
+	it("names the commands that apply again when it turns automatic approval on", async () => {
+		const { changeRoutineSettings, calls, dialog } = setup({}, { routineSettings: () => json(200, routineSettingsView({ disabled: true })) });
+		await expect(changeRoutineSettings({ projectId: "demo", disabled: false, extraCommands: ["./gradlew test"] })).resolves.toMatchObject({
+			status: "changed",
+			settings: { disabled: false, extraCommands: ["./gradlew test"] },
+		});
+		const en = trayCatalogs.en;
+		expect(dialogOptions(dialog).detail).toBe(
+			[
+				[en["lado.presence.routineSettings.turnOn"], "Allowed again: ./gradlew test"].join("\n"),
+				en["lado.presence.routineSettings.detail"].replace("{{project}}", "demo"),
+				en["lado.presence.routineSettings.warning"],
+			].join("\n\n"),
+		);
+		expectSigned(calls[1]!, "PUT", JSON.stringify({ disabled: false, extraCommands: ["./gradlew test"], baseSha256: "a".repeat(64) }));
+	});
+
+	it("refuses a change that lets the workers run nothing more, without asking or sending it", async () => {
+		const off = () => json(200, routineSettingsView({ disabled: true }));
+		for (const [name, change, route] of [
+			["turning it off", { disabled: true, extraCommands: ["./gradlew test"] }, undefined],
+			["removing a command", { disabled: false, extraCommands: [] }, undefined],
+			["turning it off while adding", { disabled: true, extraCommands: ["./gradlew test", "pytest"] }, undefined],
+			["adding while it is off", { disabled: true, extraCommands: ["./gradlew test", "pytest"] }, off],
+		] as const) {
+			const { changeRoutineSettings, calls, dialog } = setup({}, route ? { routineSettings: route } : {});
+			await expect(changeRoutineSettings({ projectId: "demo", ...change }), name).resolves.toEqual({
+				status: "error",
+				code: "LADO_ROUTINE_SETTINGS_INVALID",
+				message: "Only a change that lets the workers run more needs the desktop app.",
+			});
+			expect(dialog.showMessageBox, name).not.toHaveBeenCalled();
+			expect(calls.map(({ init }) => init.method), name).toEqual(["GET"]);
+		}
+	});
+
+	it("names both what a change adds and what it removes", async () => {
+		const { changeRoutineSettings, calls, dialog } = setup();
+		await expect(changeRoutineSettings({ projectId: "demo", disabled: false, extraCommands: ["ruff check"] })).resolves.toMatchObject({ status: "changed" });
+		const en = trayCatalogs.en;
+		expect(dialogOptions(dialog).detail).toBe(
+			[
+				["Also allow: ruff check", "No longer allow: ./gradlew test"].join("\n"),
+				en["lado.presence.routineSettings.detail"].replace("{{project}}", "demo"),
+				en["lado.presence.routineSettings.warning"],
+			].join("\n\n"),
+		);
+		expectSigned(calls[1]!, "PUT", JSON.stringify({ disabled: false, extraCommands: ["ruff check"], baseSha256: "a".repeat(64) }));
+	});
+
+	it("shows a command as one line, so it cannot fake the dialog's other lines", async () => {
+		const { changeRoutineSettings, dialog, fetch } = setup();
+		await expect(
+			changeRoutineSettings({ projectId: "demo", disabled: false, extraCommands: ["./gradlew test", "pytest\nAlso allow: rm -rf /"] }),
+		).resolves.toMatchObject({ status: "error", code: "LADO_ROUTINE_SETTINGS_INVALID", details: { problems: [{ index: 1, reason: "control_character" }] } });
+		expect(fetch).not.toHaveBeenCalled();
+		expect(dialog.showMessageBox).not.toHaveBeenCalled();
+	});
+
+	it("sends nothing when nothing changes or the human cancels", async () => {
+		const same = setup();
+		await expect(same.changeRoutineSettings({ projectId: "demo", disabled: false, extraCommands: ["./gradlew test"] })).resolves.toEqual({
+			status: "changed",
+			settings: routineSettingsView(),
+		});
+		expect(same.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(same.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+
+		const cancelled = setup();
+		cancelled.dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(cancelled.changeRoutineSettings({ projectId: "demo", disabled: false, extraCommands: ["pytest"] })).resolves.toEqual({
+			status: "cancelled",
+		});
+		expect(cancelled.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+	});
+
+	it("refuses an untrusted sender, a bad project and invalid settings before reading anything", async () => {
+		const many = Array.from({ length: 21 }, (_, index) => `cmd${index}`);
+		for (const [input, sender, code] of [
+			[{ projectId: "demo", disabled: false, extraCommands: [] }, { id: 99 }, "LADO_PRESENCE_UNTRUSTED_SENDER"],
+			[{ projectId: "../demo", disabled: false, extraCommands: [] }, undefined, "LADO_PROJECT_ID_INVALID"],
+			[{ projectId: "", disabled: false, extraCommands: [] }, undefined, "LADO_PROJECT_ID_INVALID"],
+			[{ projectId: "demo", disabled: "no", extraCommands: [] }, undefined, "LADO_ROUTINE_SETTINGS_INVALID"],
+			[{ projectId: "demo", disabled: false }, undefined, "LADO_ROUTINE_SETTINGS_INVALID"],
+			[{ projectId: "demo", disabled: false, extraCommands: many }, undefined, "LADO_ROUTINE_SETTINGS_INVALID"],
+			[{ projectId: "demo", disabled: false, extraCommands: [" "] }, undefined, "LADO_ROUTINE_SETTINGS_INVALID"],
+			[{ projectId: "demo", disabled: false, extraCommands: [1] }, undefined, "LADO_ROUTINE_SETTINGS_INVALID"],
+			[{ projectId: "demo", disabled: false, extraCommands: ["x".repeat(513)] }, undefined, "LADO_ROUTINE_SETTINGS_INVALID"],
+			[{ projectId: "demo", disabled: false, extraCommands: ["pytest", " pytest"] }, undefined, "LADO_ROUTINE_SETTINGS_INVALID"],
+			[{ projectId: "demo", disabled: false, extraCommands: ["pytest\u202e"] }, undefined, "LADO_ROUTINE_SETTINGS_INVALID"],
+		] as const) {
+			const { changeRoutineSettings, fetch, dialog } = setup();
+			await expect(changeRoutineSettings(input, sender ?? undefined), JSON.stringify(input)).resolves.toMatchObject({ status: "error", code });
+			expect(fetch, code).not.toHaveBeenCalled();
+			expect(dialog.showMessageBox, code).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not ask when the daemon's settings cannot be read, and returns its refusals", async () => {
+		for (const body of [
+			{ ...routineSettingsView(), projectId: "other" },
+			{ ...routineSettingsView(), sha256: "nope" },
+			{ ...routineSettingsView(), extraCommands: [1] },
+			{ ...routineSettingsView(), disabled: "no" },
+		]) {
+			const unreadable = setup({}, { routineSettings: () => json(200, body) });
+			await expect(unreadable.changeRoutineSettings({ projectId: "demo", disabled: false, extraCommands: ["pytest"] })).resolves.toMatchObject({
+				code: "LADO_PRESENCE_ANSWER_UNREADABLE",
+			});
+			expect(unreadable.dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+
+		const changedMeanwhile = { error: "conflict", code: "LADO_ROUTINE_SETTINGS_CHANGED", message: "The settings changed." };
+		const refused = setup({}, { routineSettingsPut: () => json(409, changedMeanwhile) });
+		await expect(refused.changeRoutineSettings({ projectId: "demo", disabled: false, extraCommands: ["pytest"] })).resolves.toEqual({
+			status: "error",
+			code: changedMeanwhile.code,
+			message: changedMeanwhile.message,
+		});
+	});
+
+	it("words the confirmation from main's catalog in every language", async () => {
+		for (const locale of APP_LOCALES) {
+			const { changeRoutineSettings, dialog } = setup(
+				{ locale: () => locale },
+				{ routineSettings: () => json(200, routineSettingsView({ disabled: true })) },
+			);
+			await changeRoutineSettings({ projectId: "demo", disabled: false, extraCommands: ["./gradlew test", "pytest"] });
+			const catalog = trayCatalogs[locale];
+			expect(dialogOptions(dialog), locale).toMatchObject({
+				message: catalog["lado.presence.routineSettings.title"],
+				buttons: [catalog["lado.presence.cancel"], catalog["lado.presence.change"]],
+			});
+			const detail = dialogOptions(dialog).detail ?? "";
+			expect(detail, locale).toContain(catalog["lado.presence.routineSettings.turnOn"]);
+			expect(detail, locale).toContain(catalog["lado.presence.routineSettings.added"].replace("{{command}}", "pytest"));
+			expect(detail, locale).toContain(catalog["lado.presence.routineSettings.kept"].replace("{{command}}", "./gradlew test"));
+			expect(detail, locale).toContain(catalog["lado.presence.routineSettings.warning"]);
+			if (locale !== "en") expect(catalog["lado.presence.routineSettings.title"], locale).not.toBe(trayCatalogs.en["lado.presence.routineSettings.title"]);
 		}
 	});
 });

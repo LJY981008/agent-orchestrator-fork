@@ -10750,6 +10750,66 @@ paths:
         list'
       tags:
       - lado
+  /api/v1/lado/projects/{projectId}/auto-approvals:
+    get:
+      operationId: listLadoAutoApprovals
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      - description: Only this session's records.
+        in: query
+        name: sessionId
+        schema:
+          description: Only this session's records.
+          type: string
+      - description: At most this many, newest first; 100 when omitted.
+        in: query
+        name: limit
+        schema:
+          description: At most this many, newest first; 100 when omitted.
+          maximum: 500
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoAutoApprovalsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: List the requests LADO allowed a project's execution workers without
+        asking, newest first, for the last 30 days
+      tags:
+      - lado
   /api/v1/lado/projects/{projectId}/db-changes:
     get:
       operationId: listLadoProjectDBChanges
@@ -11821,6 +11881,121 @@ paths:
         back before an integration approval, AO reviews asking for changes that led
         to a push, how each verification item''s blocks ended, and the parallel efficiency
         of parts runs'
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/routine:
+    get:
+      operationId: getLadoRoutineSettings
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoRoutineSettingsResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Get a project''s routine list settings: whether LADO execution workers''
+        routine commands run without asking (on by default), the commands the developer
+        added, and the settings'' sha256'
+      tags:
+      - lado
+    put:
+      operationId: updateLadoRoutineSettings
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      - description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the
+          AO desktop app over the method, path and body.
+        in: header
+        name: X-LADO-Presence
+        schema:
+          description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by
+            the AO desktop app over the method, path and body.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLadoRoutineSettingsRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoRoutineSettingsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Replace a project's routine list settings against the sha256 they were
+        read at (409 when they changed); turning the list on or adding a command needs
+        a human-presence proof for project.routine_settings on project=<id>;sha256=<new
+        settings>, turning it off or removing commands needs none. Workers get the
+        change at their next start or resume
       tags:
       - lado
   /api/v1/lado/projects/{projectId}/self-watch:
@@ -39611,6 +39786,45 @@ components:
       - taskId
       - issue
       type: object
+    LadoAutoApprovalBody:
+      properties:
+        category:
+          type: string
+        command:
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        cwd:
+          type: string
+        harness:
+          type: string
+        id:
+          format: int64
+          type: integer
+        projectId:
+          type: string
+        sessionId:
+          type: string
+      required:
+      - id
+      - projectId
+      - sessionId
+      - harness
+      - category
+      - command
+      - cwd
+      - createdAt
+      type: object
+    LadoAutoApprovalsResponse:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/LadoAutoApprovalBody'
+          type: array
+      required:
+      - items
+      type: object
     LadoAutomationAccessResponse:
       properties:
         access:
@@ -44734,6 +44948,27 @@ components:
       - overridden
       - abandoned
       - open
+      type: object
+    LadoRoutineSettingsResponse:
+      properties:
+        disabled:
+          type: boolean
+        extraCommands:
+          items:
+            type: string
+          type: array
+        maxExtraCommands:
+          type: integer
+        projectId:
+          type: string
+        sha256:
+          type: string
+      required:
+      - projectId
+      - disabled
+      - extraCommands
+      - sha256
+      - maxExtraCommands
       type: object
     LadoRuleCeiling:
       properties:
@@ -56818,6 +57053,25 @@ components:
           type:
           - "null"
           - string
+      type: object
+    UpdateLadoRoutineSettingsRequest:
+      properties:
+        baseSha256:
+          type: string
+        disabled:
+          type:
+          - "null"
+          - boolean
+        extraCommands:
+          items:
+            type: string
+          type:
+          - "null"
+          - array
+      required:
+      - disabled
+      - extraCommands
+      - baseSha256
       type: object
     UpdateLadoRuleProposalSettingsRequest:
       properties:

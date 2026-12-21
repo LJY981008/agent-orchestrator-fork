@@ -1,20 +1,38 @@
 package sessionmanager
 
-// LADO fork: the marks on a LADO execution worker's Claude Code launch
-// (issue #44, domain.LadoWorkerEnv). With them AO's hook command refuses the
-// worker's pushes to a base branch and its merges before they run.
+// LADO fork: the marks on a LADO execution worker's launch (issue #44,
+// domain.LadoWorkerEnv). With them AO's hook command refuses the worker's
+// pushes to a base branch and its merges before they run. An execution
+// worker's launch carries its routine settings too (issue #196,
+// domain.LadoRoutineEnv), which the Chat drivers read with
+// ladoroutine.ForLaunch to answer its routine commands themselves.
 
 import (
 	"context"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/ladoroutine"
 )
+
+// LadoRoutineSettingsSource returns a project's routine settings (issue #196):
+// the stored ones, or the zero value (the list on, no extra commands) when the
+// project has none. An error leaves the worker without automatic approval.
+type LadoRoutineSettingsSource func(ctx context.Context, projectID domain.ProjectID) (domain.LadoRoutineSettings, error)
+
+// SetLadoRoutineSettings installs the source of the routine settings an
+// execution worker launches with. The daemon calls it before anything can
+// spawn; nil keeps every launch without AO_LADO_ROUTINE.
+func (m *Manager) SetLadoRoutineSettings(src LadoRoutineSettingsSource) {
+	m.ladoRoutineEnv = src
+}
 
 // applyLadoWorkerEnv marks env when rec is a LADO execution worker (single,
 // part, merge or integration) and lists its project's base branches.
 // Another session's environment loses both marks, so a project's own
 // environment cannot set them. A failed project lookup still marks the
 // worker: the hook then guards main, master and the remote's default branch.
+// The worker's routine settings go on too (applyLadoRoutineEnv), and every
+// other session loses them.
 func (m *Manager) applyLadoWorkerEnv(ctx context.Context, rec domain.SessionRecord, env map[string]string) {
 	if env == nil {
 		return
@@ -22,12 +40,41 @@ func (m *Manager) applyLadoWorkerEnv(ctx context.Context, rec domain.SessionReco
 	if !domain.IsLadoRunClientRequestID(rec.ClientRequestID) {
 		deleteProtectedEnv(env, domain.LadoWorkerEnv, envKeysCaseInsensitive)
 		deleteProtectedEnv(env, domain.LadoBaseBranchesEnv, envKeysCaseInsensitive)
+		deleteProtectedEnv(env, domain.LadoRoutineEnv, envKeysCaseInsensitive)
 		return
 	}
 	setProtectedEnv(env, domain.LadoWorkerEnv, "1", envKeysCaseInsensitive)
 	deleteProtectedEnv(env, domain.LadoBaseBranchesEnv, envKeysCaseInsensitive)
 	if branches := domain.JoinLadoBaseBranches(m.ladoBaseBranches(ctx, rec)); branches != "" {
 		setProtectedEnv(env, domain.LadoBaseBranchesEnv, branches, envKeysCaseInsensitive)
+	}
+	m.applyLadoRoutineEnv(ctx, rec, env)
+}
+
+// applyLadoRoutineEnv sets an execution worker's AO_LADO_ROUTINE from its
+// project's routine settings and its artifact folder
+// (ladoroutine.EncodeLaunch). The variable is removed first, so a project's
+// or the daemon's environment can never set it: it stays off when rec is no
+// execution worker, when no settings source is installed, when the settings
+// cannot be read and when the project turned the list off. Each start reads
+// the settings as they are then, so a change reaches a running worker at its
+// next start or resume.
+func (m *Manager) applyLadoRoutineEnv(ctx context.Context, rec domain.SessionRecord, env map[string]string) {
+	if env == nil {
+		return
+	}
+	deleteProtectedEnv(env, domain.LadoRoutineEnv, envKeysCaseInsensitive)
+	if m.ladoRoutineEnv == nil || !domain.IsLadoRunClientRequestID(rec.ClientRequestID) {
+		return
+	}
+	settings, err := m.ladoRoutineEnv(ctx, rec.ProjectID)
+	if err != nil {
+		m.logger.Warn("LADO could not read a project's routine settings; its worker asks before every command",
+			"sessionID", rec.ID, "projectID", rec.ProjectID, "err", err)
+		return
+	}
+	if value := ladoroutine.EncodeLaunch(settings, m.artifactDir(rec.ID)); value != "" {
+		setProtectedEnv(env, domain.LadoRoutineEnv, value, envKeysCaseInsensitive)
 	}
 }
 

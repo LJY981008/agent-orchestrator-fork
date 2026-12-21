@@ -44,10 +44,14 @@ func (m *Manager) SetLadoSetupHome(home ports.LadoSetupHome) {
 // (applyLadoCodexSetup). Every Claude Code start that
 // gets past the no-LADO-hooks return gets the account dialog switch
 // (domain.LadoClaudeFixedLaunchEnv, issue #120) over the project's value.
+// Every start, of any agent, first loses an inherited AO_LADO_ROUTINE (issue
+// #196), before any return: only an execution worker's start sets it again,
+// from its project's routine settings (applyLadoWorkerEnv).
 func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id domain.SessionID, env map[string]string) error {
 	if env == nil {
 		return nil
 	}
+	deleteProtectedEnv(env, domain.LadoRoutineEnv, envKeysCaseInsensitive)
 	if !m.isClaudeCodeAgent(agent) {
 		if m.isAgentFor(agent, domain.HarnessCodex) {
 			return m.applyLadoCodexSetup(ctx, id, env)
@@ -60,7 +64,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	if err := m.markLadoAutomationEnvFor(ctx, id, env); err != nil {
 		return err
 	}
-	if m.ladoSetupHome == nil && m.ladoClaudeChrome == nil && m.ladoLaunchValues == nil && m.ladoBrowserSettings == nil {
+	if m.ladoSetupHome == nil && m.ladoClaudeChrome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil {
 		return nil
 	}
 	// Issue #120: before the record is read, so a start whose record cannot
@@ -100,7 +104,9 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 }
 
 // applyLadoCodexSetup is applyLadoSetupHome for a Codex start: LADO's launch
-// values, and a read-only LADO session's mark (#171). A Codex plan worker,
+// values, an execution worker's mark and routine settings (#196, which
+// ladoroutine.ForLaunch needs both of), and a read-only LADO session's mark
+// (#171). A Codex plan worker,
 // critic or gardener runs in the rules' ceiling, bypass-permissions included,
 // so its launch environment carries the mark as a Claude Code one does, on
 // top of the Chat base environment's (chatMCPServers). As on Claude Code, a
@@ -108,7 +114,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 // rather than start a read-only session unmarked; launch values alone never
 // fail a launch.
 func (m *Manager) applyLadoCodexSetup(ctx context.Context, id domain.SessionID, env map[string]string) error {
-	if m.ladoSetupHome == nil && m.ladoLaunchValues == nil && m.ladoBrowserSettings == nil {
+	if m.ladoSetupHome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil {
 		return nil
 	}
 	rec, err := m.getRecord(ctx, id)
@@ -121,6 +127,7 @@ func (m *Manager) applyLadoCodexSetup(ctx context.Context, id domain.SessionID, 
 	if m.ladoLaunchValues != nil {
 		m.applyLadoLaunchEnv(ctx, rec, domain.HarnessCodex, env)
 	}
+	m.applyLadoWorkerEnv(ctx, rec, env) // issue #196: the routine settings
 	markLadoReadOnlyEnv(rec, env)
 	m.applyLadoBrowserEnv(ctx, rec, env) // issues #189, #193
 	return nil

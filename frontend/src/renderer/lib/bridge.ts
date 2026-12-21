@@ -609,6 +609,7 @@ export const aoBridge: AoBridge =
 				revertRepoSplit: async () => null,
 				acceptCompletion: async () => null,
 				changeCompletionSettings: async () => null,
+				changeRoutineSettings: async () => null,
 			},
 		},
 	} satisfies AoBridge);

@@ -690,6 +690,7 @@ if (typeof window !== "undefined") {
 				revertRepoSplit: async () => null,
 				acceptCompletion: async () => null,
 				changeCompletionSettings: async () => null,
+				changeRoutineSettings: async () => null,
 			},
 		},
 	};

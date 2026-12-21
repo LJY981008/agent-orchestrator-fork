@@ -3676,6 +3676,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/projects/{projectId}/auto-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the requests LADO allowed a project's execution workers without asking, newest first, for the last 30 days */
+        get: operations["listLadoAutoApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/projects/{projectId}/db-changes": {
         parameters: {
             query?: never;
@@ -3978,6 +3995,24 @@ export interface paths {
         /** Compute a project's review and verification metrics over the last days: merged PRs reverted or followed by a fix, executions the developer turned back before an integration approval, AO reviews asking for changes that led to a push, how each verification item's blocks ended, and the parallel efficiency of parts runs */
         get: operations["getLadoReviewMetrics"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/routine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a project's routine list settings: whether LADO execution workers' routine commands run without asking (on by default), the commands the developer added, and the settings' sha256 */
+        get: operations["getLadoRoutineSettings"];
+        /** Replace a project's routine list settings against the sha256 they were read at (409 when they changed); turning the list on or adding a command needs a human-presence proof for project.routine_settings on project=<id>;sha256=<new settings>, turning it off or removing commands needs none. Workers get the change at their next start or resume */
+        put: operations["updateLadoRoutineSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -13404,6 +13439,21 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        LadoAutoApprovalBody: {
+            category: string;
+            command: string;
+            /** Format: date-time */
+            createdAt: string;
+            cwd: string;
+            harness: string;
+            /** Format: int64 */
+            id: number;
+            projectId: string;
+            sessionId: string;
+        };
+        LadoAutoApprovalsResponse: {
+            items: components["schemas"]["LadoAutoApprovalBody"][];
+        };
         LadoAutomationAccessResponse: {
             /**
              * @description read_only, the default: in LADO mode the automation starts as a read-only Claude Code worker session. worker: it starts as a Claude Code worker with the rules' permission ceiling and no allowance list, whose hook refuses pushing, pull requests and moving other sessions. writes: the automation changes code, so LADO mode refuses to start it.
@@ -15561,6 +15611,13 @@ export interface components {
             resolvedOffCode: number;
             /** @description The same head passed again on a rerun: commands, required checks and review only, counted as false positives. */
             sameHead: number;
+        };
+        LadoRoutineSettingsResponse: {
+            disabled: boolean;
+            extraCommands: string[];
+            maxExtraCommands: number;
+            projectId: string;
+            sha256: string;
         };
         LadoRuleCeiling: {
             /**
@@ -20307,6 +20364,11 @@ export interface components {
              * @enum {null|string}
              */
             reviewStart?: "with_checks" | "after_checks" | null;
+        };
+        UpdateLadoRoutineSettingsRequest: {
+            baseSha256: string;
+            disabled: null | boolean;
+            extraCommands: null | string[];
         };
         UpdateLadoRuleProposalSettingsRequest: {
             enabled: boolean;
@@ -34784,6 +34846,70 @@ export interface operations {
             };
         };
     };
+    listLadoAutoApprovals: {
+        parameters: {
+            query?: {
+                /** @description Only this session's records. */
+                sessionId?: string;
+                /** @description At most this many, newest first; 100 when omitted. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoAutoApprovalsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     listLadoProjectDBChanges: {
         parameters: {
             query?: never;
@@ -36045,6 +36171,140 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoRoutineSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoRoutineSettingsResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    updateLadoRoutineSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the AO desktop app over the method, path and body. */
+                "X-LADO-Presence"?: string;
+            };
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLadoRoutineSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoRoutineSettingsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

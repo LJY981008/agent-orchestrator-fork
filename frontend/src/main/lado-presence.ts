@@ -6,8 +6,9 @@
 // or changing an automation's extra allowances (#135) or raising its access
 // to worker (#164), or splitting a project's repository harness and putting
 // it back (#119), or accepting a session's work without a passed
-// completion check and changing the completion settings (#122), through the
-// human at the desktop app
+// completion check and changing the completion settings (#122), or letting a
+// project's run workers run more routine commands without asking (#196),
+// through the human at the desktop app
 // (docs/LJY-PRD/adr/0002-human-presence-approval-channel.md).
 // Any local process can call the daemon's loopback API, so these must come
 // from here. The renderer names a plan revision, the ceiling and a mode or the
@@ -42,6 +43,7 @@ import {
 	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
+	LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
 	LADO_PRESENCE_CHANGE_SETUP_CHANNEL,
 	LADO_PRESENCE_RESTORE_SETUP_CHANNEL,
@@ -49,6 +51,8 @@ import {
 	LADO_PRESENCE_SET_LADO_MODE_CHANNEL,
 	LADO_PRESENCE_SPLIT_REPO_SETUP_CHANNEL,
 	LADO_REPO_SPLIT_INSTRUCTION_TARGETS,
+	LADO_ROUTINE_MAX_EXTRA_COMMAND,
+	LADO_ROUTINE_MAX_EXTRA_COMMANDS,
 	LADO_RULE_OPERATIONS,
 	ladoBundleWaits,
 	type LadoCeilingMode,
@@ -90,6 +94,8 @@ import {
 	type LadoPresenceRepoSplitEntry,
 	type LadoPresenceRestoreSetupResult,
 	type LadoPresenceRevertRepoSplitResult,
+	type LadoPresenceRoutineSettings,
+	type LadoPresenceRoutineSettingsResult,
 	type LadoPresenceRule,
 	type LadoPresenceRuleChangeResult,
 	type LadoPresenceSetupAdoption,
@@ -101,6 +107,7 @@ import {
 	type LadoRepoSplitInstructionTarget,
 	type LadoRuleOperation,
 } from "../shared/lado-presence";
+import type { components } from "../api/schema";
 import type { AppLocale } from "../shared/ui-locale";
 // Main's own catalog: the dialog's words never come from the renderer.
 import { trayCatalogs, type TrayMessageKey } from "./tray-catalog.generated";
@@ -538,6 +545,7 @@ export function registerLadoPresenceIpc(deps: LadoPresenceDeps): void {
 	handle(LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL, revertRepoSplit, "Putting the harness back failed.");
 	handle(LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL, acceptCompletion, "Accepting the work failed.");
 	handle(LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL, changeCompletionSettings, "The completion settings change failed.");
+	handle(LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL, changeRoutineSettings, "The automatic approval settings change failed.");
 }
 
 async function approvePlan(
@@ -1880,6 +1888,85 @@ async function changeAutomationAllowances(
 	const changed = automationAccess(sent.body, automationId);
 	if (!changed) return failure(ANSWER_UNREADABLE, "The allowances were changed, but the AO daemon's answer could not be read.");
 	return { status: "changed", view: changed };
+}
+
+// A project's LADO run workers run the built-in routine commands and the
+// extra commands the developer added without asking (#196), and any local
+// process can call the daemon, so only the human may let them run more: turn
+// automatic approval on or add a command. Main reads the project's settings
+// from the daemon, names what changes with a warning, then signs the change
+// against the settings' hash it read. A change that lets the workers run
+// nothing more (domain.LadoRoutineSettings.Widens) needs no proof and is
+// refused here; one that adds and removes names both.
+async function changeRoutineSettings(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceRoutineSettingsResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can change the automatic approval settings.");
+	}
+	// The project, whether it is off and the extra commands are all the
+	// renderer gives; anything else it sends is ignored.
+	const request = record(input);
+	const projectId = request?.projectId;
+	if (typeof projectId !== "string" || !PROJECT_ID.test(projectId) || projectId.includes("..")) {
+		return failure("LADO_PROJECT_ID_INVALID", "Invalid project id.");
+	}
+	const disabled = request?.disabled;
+	const commands = routineExtraCommands(request?.extraCommands);
+	if (typeof disabled !== "boolean" || !commands.ok) {
+		return failure(
+			"LADO_ROUTINE_SETTINGS_INVALID",
+			`Say whether automatic approval is off, and give at most ${LADO_ROUTINE_MAX_EXTRA_COMMANDS} extra commands, each one line of at most ${LADO_ROUTINE_MAX_EXTRA_COMMAND} characters.`,
+			commands.ok ? null : { problems: [commands.problem] },
+		);
+	}
+	const routinePath = `/api/v1/lado/projects/${encodeURIComponent(projectId)}/routine`;
+	const read = await callDaemon(deps, routinePath, { method: "GET", headers: { accept: "application/json" } });
+	if (!read.ok) return read.failure;
+	const current = routineSettings(read.body, projectId);
+	if (!current) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this project's automatic approval could not be read.");
+	const before = new Set(current.extraCommands);
+	const after = new Set(commands.commands);
+	const added = commands.commands.filter((command) => !before.has(command));
+	const removed = current.extraCommands.filter((command) => !after.has(command));
+	const turnsOn = current.disabled && !disabled;
+	// Nothing is turned or added or removed, so there is nothing to confirm.
+	if (current.disabled === disabled && added.length === 0 && removed.length === 0) return { status: "changed", settings: current };
+	if (disabled || (!turnsOn && added.length === 0)) {
+		return failure("LADO_ROUTINE_SETTINGS_INVALID", "Only a change that lets the workers run more needs the desktop app.");
+	}
+	const t = await translator(deps);
+	const command = (key: PresenceMessageKey, value: string) => t(key, { command: excerpt(value, LADO_ROUTINE_MAX_EXTRA_COMMAND) });
+	const lines = [
+		...(turnsOn ? [t("lado.presence.routineSettings.turnOn")] : []),
+		...added.map((value) => command("lado.presence.routineSettings.added", value)),
+		...removed.map((value) => command("lado.presence.routineSettings.removed", value)),
+		// Turning it on brings back the commands already in the list: name them too.
+		...(turnsOn ? commands.commands.filter((value) => before.has(value)).map((value) => command("lado.presence.routineSettings.kept", value)) : []),
+	];
+	const blocks = [
+		lines.join("\n"),
+		t("lado.presence.routineSettings.detail", { project: projectId }),
+		t("lado.presence.routineSettings.warning"),
+	];
+	if (!(await confirm(deps, t, t("lado.presence.routineSettings.title"), blocks.join("\n\n"), t("lado.presence.change")))) {
+		return { status: "cancelled" };
+	}
+
+	// The daemon checks the proof against exactly these bytes, and refuses the
+	// change when the settings are no longer the ones this dialog compared with.
+	const body = JSON.stringify({
+		disabled,
+		extraCommands: commands.commands,
+		baseSha256: current.sha256,
+	} satisfies components["schemas"]["UpdateLadoRoutineSettingsRequest"]);
+	const sent = await callDaemon(deps, routinePath, signed(deps, "PUT", routinePath, body));
+	if (!sent.ok) return sent.failure;
+	const changed = routineSettings(sent.body, projectId);
+	if (!changed) return failure(ANSWER_UNREADABLE, "The settings were changed, but the AO daemon's answer could not be read.");
+	return { status: "changed", settings: changed };
 }
 
 // A LADO mode automation with worker access runs its Claude Code sessions up
@@ -3734,6 +3821,47 @@ function automationAllowances(
 		allowances.push({ kind: entry.kind, value: text });
 	}
 	return { ok: true, allowances };
+}
+
+// The extra routine commands the renderer asks for (#196), checked where the
+// dialog depends on them: the list's size, and each command as one line of at
+// most 512 characters, trimmed as the daemon trims it and not repeated. The
+// daemon checks each command's form itself.
+function routineExtraCommands(
+	value: unknown,
+): { ok: true; commands: string[] } | { ok: false; problem: { index: number; reason: string } } {
+	if (!Array.isArray(value)) return { ok: false, problem: { index: 0, reason: "invalid" } };
+	if (value.length > LADO_ROUTINE_MAX_EXTRA_COMMANDS) {
+		return { ok: false, problem: { index: LADO_ROUTINE_MAX_EXTRA_COMMANDS, reason: "too_many" } };
+	}
+	const commands: string[] = [];
+	for (const [index, item] of value.entries()) {
+		const problem = (reason: string) => ({ ok: false as const, problem: { index, reason } });
+		if (typeof item !== "string") return problem("invalid");
+		const text = item.trim();
+		if (text === "") return problem("required");
+		if (Array.from(text).length > LADO_ROUTINE_MAX_EXTRA_COMMAND) return problem("too_long");
+		if (UNSAFE_CHAR.test(text)) return problem("control_character");
+		if (commands.includes(text)) return problem("duplicate");
+		commands.push(text);
+	}
+	return { ok: true, commands };
+}
+
+// A project's automatic approval settings, from the daemon's routine view.
+function routineSettings(body: unknown, projectId: string): LadoPresenceRoutineSettings | null {
+	const view = record(body);
+	if (
+		view?.projectId !== projectId ||
+		typeof view.disabled !== "boolean" ||
+		typeof view.sha256 !== "string" ||
+		!SHA256_HEX.test(view.sha256) ||
+		!Array.isArray(view.extraCommands) ||
+		!view.extraCommands.every((command) => typeof command === "string")
+	) {
+		return null;
+	}
+	return { projectId, disabled: view.disabled, extraCommands: [...(view.extraCommands as string[])], sha256: view.sha256 };
 }
 
 // An automation's LADO access, from the daemon's access view.

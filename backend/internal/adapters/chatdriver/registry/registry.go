@@ -49,6 +49,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/chatdriver/qwenacp"
 	unrealchat "github.com/aoagents/agent-orchestrator/backend/internal/adapters/chatdriver/unrealagent"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/ladoroutine"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -98,7 +99,9 @@ func Build(log *slog.Logger, onClaudeAuthRejected func()) *Registry {
 		}
 	}
 	codexPlugin := codex.New()
-	add(codexappserver.New(codexPlugin, log), codexPlugin)
+	codexDriver := codexappserver.New(codexPlugin, log)
+	codexDriver.SetLadoRoutine(ladoroutine.ForLaunch) // LADO fork (issue #196)
+	add(codexDriver, codexPlugin)
 	claudePlugin := claudecode.New()
 	add(claudeacp.New(claudePlugin, log, onClaudeAuthRejected), claudePlugin)
 	opencodePlugin := opencode.New()

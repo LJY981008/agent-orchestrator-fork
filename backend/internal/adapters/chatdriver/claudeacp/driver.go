@@ -190,6 +190,9 @@ func New(plugin claudePlugin, log *slog.Logger, onAuthRejected func()) ports.Cha
 			return claudeValidateModel(ctx, plugin, model)
 		},
 		ReadOnly: claudeReadOnlySession,
+		// LADO fork (#196): a LADO execution worker's routine requests are
+		// allowed once without asking; see lado_routine.go.
+		SessionPermissionHook: ladoRoutinePermissionHook,
 	}, log)}
 }
 
