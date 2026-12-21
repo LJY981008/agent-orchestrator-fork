@@ -679,6 +679,7 @@ if (typeof window !== "undefined") {
 				changeSetup: async () => null,
 				approveIntegration: async () => null,
 				changeProjectChecks: async () => null,
+				changeBrowserRoles: async () => null,
 				changeClaudeChrome: async () => null,
 				changeDbChanges: async () => null,
 				applyDbChanges: async () => null,

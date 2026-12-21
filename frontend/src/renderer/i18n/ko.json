@@ -9851,5 +9851,18 @@
 	"lado.rules.history.operation": "운용 모드: {{mode}}",
 	"lado.verify.ruleObserved": "관찰만 하고 막지 않음(원래 판정: {{code}})",
 	"lado.verify.ruleBlockLimit": "수정 요청 {{limit}}번 뒤에도 다시 막혀 개발자에게 넘김",
-	"lado.error.ruleOperationInvalid": "운용 모드는 검증기·도구 정책·워크플로 게이트를 가진 보호되지 않은 규칙에만 있고, 다른 변경과 따로 관찰 또는 집행으로 바꿉니다."
+	"lado.error.ruleOperationInvalid": "운용 모드는 검증기·도구 정책·워크플로 게이트를 가진 보호되지 않은 규칙에만 있고, 다른 변경과 따로 관찰 또는 집행으로 바꿉니다.",
+	"lado.presence.browserRoles.title": "워커 브라우저 설정을 바꿀까요?",
+	"lado.presence.browserRoles.turnOn": "켜기: {{names}}",
+	"lado.presence.browserRoles.turnOff": "끄기: {{names}}",
+	"lado.presence.browserRoles.detail": "지금부터 새로 디스패치되는 실행부터 온전히 적용됩니다.\n프로젝트 ID: {{id}}",
+	"lado.presence.browserRoles.single": "실행 워커",
+	"lado.presence.browserRoles.part": "파트 워커",
+	"lado.presence.browserRoles.integration": "통합 워커",
+	"lado.project.browser.title": "워커 브라우저",
+	"lado.project.browser.note": "워커가 화면을 열어 확인할 때 쓰는 별도 브라우저입니다. 내 Chrome과 그 로그인은 쓰지 않습니다. 바꾼 값은 새로 디스패치되는 실행부터 온전히 적용됩니다. 계획·계획 검수·지식 정원사·완료 판정 같은 읽기 전용 역할은 켤 수 없습니다.",
+	"lado.project.browser.singleHint": "한 세션에서 계획 전체를 구현합니다.",
+	"lado.project.browser.partHint": "파트로 나눈 계획에서 파트 하나를 구현합니다.",
+	"lado.project.browser.integrationHint": "파트를 합치고 PR을 엽니다.",
+	"lado.project.browser.unavailable": "워커 브라우저 설정을 바꾸려면 AO 데스크톱 앱이 필요합니다. 앱을 연 뒤 앱에서 바꾸세요."
 }

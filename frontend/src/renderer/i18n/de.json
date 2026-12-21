@@ -9851,5 +9851,18 @@
 	"lado.rules.history.operation": "Betriebsmodus: {{mode}}",
 	"lado.verify.ruleObserved": "Beobachtet, nicht blockierend (wäre {{code}} gewesen)",
 	"lado.verify.ruleBlockLimit": "Nach {{limit}} Korrekturanfragen erneut blockiert: an dich übergeben",
-	"lado.error.ruleOperationInvalid": "Nur eine ungeschützte Regel mit Validator, Werkzeugrichtlinie oder Workflow-Gate hat einen Betriebsmodus, und er wird für sich geändert: Beobachten oder Durchsetzen."
+	"lado.error.ruleOperationInvalid": "Nur eine ungeschützte Regel mit Validator, Werkzeugrichtlinie oder Workflow-Gate hat einen Betriebsmodus, und er wird für sich geändert: Beobachten oder Durchsetzen.",
+	"lado.presence.browserRoles.title": "Worker-Browser ändern?",
+	"lado.presence.browserRoles.turnOn": "Einschalten: {{names}}",
+	"lado.presence.browserRoles.turnOff": "Ausschalten: {{names}}",
+	"lado.presence.browserRoles.detail": "Die Änderung gilt vollständig für Läufe, die ab jetzt gestartet werden.\nProjekt-ID: {{id}}",
+	"lado.presence.browserRoles.single": "Ausführungs-Worker",
+	"lado.presence.browserRoles.part": "Teil-Worker",
+	"lado.presence.browserRoles.integration": "Integrations-Worker",
+	"lado.project.browser.title": "Worker-Browser",
+	"lado.project.browser.note": "Damit öffnen und prüfen Worker Oberflächen in einem getrennten Browser, der nie dein Chrome oder dessen Anmeldungen nutzt. Eine Änderung gilt vollständig für Läufe, die danach gestartet werden. Nur lesende Rollen wie Planung, Planprüfung, Wissensgärtner und Abschlussprüfer können ihn nie nutzen.",
+	"lado.project.browser.singleHint": "Erledigt einen ganzen Plan in einer Sitzung.",
+	"lado.project.browser.partHint": "Erledigt einen Teil eines aufgeteilten Plans.",
+	"lado.project.browser.integrationHint": "Führt die Teile zusammen und öffnet den Pull Request.",
+	"lado.project.browser.unavailable": "Zum Ändern des Worker-Browsers brauchst du die AO-Desktop-App. Öffne die App und ändere ihn dort."
 }

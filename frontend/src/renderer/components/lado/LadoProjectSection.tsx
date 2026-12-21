@@ -1,7 +1,8 @@
 // LADO fork: Project settings → LADO (docs/LJY-PRD/TDD.md §5.3, §7.1, §8.2
 // and §9). The project's LADO mode and how many of its approved tasks run at
 // once, then whether a task waits for another task's overlapping run (§5.4),
-// its check commands and whether its base branches are protected, whether
+// its check commands, which execution workers get the isolated worker
+// browser (issue #193), whether its base branches are protected, whether
 // they hold a verify skill (issue #123), the model
 // and effort of each stage's workers over the global defaults (issue #103),
 // and the worker watch with its overrides of the global defaults (issue #42), and the
@@ -23,6 +24,7 @@ import { SettingsSection } from "../settings/SettingsSection";
 import { Switch } from "../ui/switch";
 import { LadoDBChangeSettingsCard } from "./LadoDBChangeSettingsCard";
 import { LadoLogWatchCard } from "./LadoLogWatchCard";
+import { LadoProjectBrowserCard } from "./LadoProjectBrowserCard";
 import { LadoProjectChecksCard } from "./LadoProjectChecksCard";
 import { LadoProjectKnowledgeCard } from "./LadoProjectKnowledgeCard";
 import { LadoProjectOverlapCard } from "./LadoProjectOverlapCard";
@@ -126,6 +128,7 @@ export function LadoProjectSection({ projectId }: { projectId: string }) {
 			<LadoProjectChecksCard projectId={projectId} settings={data} />
 			<LadoProjectReviewStartCard projectId={projectId} settings={data} />
 			<LadoProjectOrchestratorAutoClearCard projectId={projectId} settings={data} />
+			<LadoProjectBrowserCard projectId={projectId} settings={data} />
 			<LadoProjectProtectionCard projectId={projectId} />
 			<LadoVerifySkillCard projectId={projectId} />
 			<LadoStageAgentsCard projectId={projectId} />

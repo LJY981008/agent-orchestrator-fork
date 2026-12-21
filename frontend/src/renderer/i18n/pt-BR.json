@@ -10154,5 +10154,18 @@
 	"lado.rules.history.operation": "Modo de operação: {{mode}}",
 	"lado.verify.ruleObserved": "Observado, sem bloquear (teria sido {{code}})",
 	"lado.verify.ruleBlockLimit": "Bloqueado de novo após {{limit}} pedidos de correção: passado para você",
-	"lado.error.ruleOperationInvalid": "Só uma regra não protegida com validador, política de ferramentas ou portão de fluxo tem modo de operação, e ele é alterado separadamente: observar ou aplicar."
+	"lado.error.ruleOperationInvalid": "Só uma regra não protegida com validador, política de ferramentas ou portão de fluxo tem modo de operação, e ele é alterado separadamente: observar ou aplicar.",
+	"lado.presence.browserRoles.title": "Alterar o navegador dos workers?",
+	"lado.presence.browserRoles.turnOn": "Ativar: {{names}}",
+	"lado.presence.browserRoles.turnOff": "Desativar: {{names}}",
+	"lado.presence.browserRoles.detail": "A mudança vale por completo para as execuções despachadas a partir de agora.\nID do projeto: {{id}}",
+	"lado.presence.browserRoles.single": "Worker de execução",
+	"lado.presence.browserRoles.part": "Worker de parte",
+	"lado.presence.browserRoles.integration": "Worker de integração",
+	"lado.project.browser.title": "Navegador dos workers",
+	"lado.project.browser.note": "Permite que os workers abram e verifiquem telas em um navegador separado, que nunca usa o seu Chrome nem os logins dele. A mudança vale por completo para as execuções despachadas depois dela. Papéis somente leitura, como planejamento, revisão do plano, jardineiro do conhecimento e juiz de conclusão, nunca podem usá-lo.",
+	"lado.project.browser.singleHint": "Faz o plano inteiro em uma única sessão.",
+	"lado.project.browser.partHint": "Faz uma parte de um plano dividido em partes.",
+	"lado.project.browser.integrationHint": "Junta as partes e abre o pull request.",
+	"lado.project.browser.unavailable": "Para alterar o navegador dos workers, é preciso o app de desktop do AO. Abra o app e altere lá."
 }

@@ -9831,5 +9831,18 @@
 	"lado.rules.history.operation": "Operation mode: {{mode}}",
 	"lado.verify.ruleObserved": "Observed, not blocking (would have been {{code}})",
 	"lado.verify.ruleBlockLimit": "Blocked again after {{limit}} fix requests: handed to you",
-	"lado.error.ruleOperationInvalid": "Only an unprotected rule with a validator, a tool policy or a workflow gate has an operation mode, and it changes on its own: observe or enforce."
+	"lado.error.ruleOperationInvalid": "Only an unprotected rule with a validator, a tool policy or a workflow gate has an operation mode, and it changes on its own: observe or enforce.",
+	"lado.presence.browserRoles.title": "Change the worker browser?",
+	"lado.presence.browserRoles.turnOn": "Turn on: {{names}}",
+	"lado.presence.browserRoles.turnOff": "Turn off: {{names}}",
+	"lado.presence.browserRoles.detail": "The change fully applies to runs dispatched from now on.\nProject ID: {{id}}",
+	"lado.presence.browserRoles.single": "Execution worker",
+	"lado.presence.browserRoles.part": "Part worker",
+	"lado.presence.browserRoles.integration": "Integration worker",
+	"lado.project.browser.title": "Worker browser",
+	"lado.project.browser.note": "Lets workers open and check screens in a separate browser that never uses your Chrome or its sign-ins. A change fully applies to runs dispatched afterwards. Read-only roles such as planning, plan review, the knowledge gardener and the completion judge can never use it.",
+	"lado.project.browser.singleHint": "Does a whole plan in one session.",
+	"lado.project.browser.partHint": "Does one part of a plan split into parts.",
+	"lado.project.browser.integrationHint": "Merges the parts and opens the pull request.",
+	"lado.project.browser.unavailable": "Changing the worker browser needs the AO desktop app. Open the app, then change it there."
 }

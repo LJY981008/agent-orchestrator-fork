@@ -10449,5 +10449,18 @@
 	"lado.rules.history.operation": "Режим работы: {{mode}}",
 	"lado.verify.ruleObserved": "Только наблюдение, без блокировки (было бы {{code}})",
 	"lado.verify.ruleBlockLimit": "Снова заблокировано после {{limit}} запросов на исправление: передано вам",
-	"lado.error.ruleOperationInvalid": "Режим работы есть только у незащищённого правила с валидатором, политикой инструментов или шлюзом процесса, и он меняется отдельно: наблюдение или применение."
+	"lado.error.ruleOperationInvalid": "Режим работы есть только у незащищённого правила с валидатором, политикой инструментов или шлюзом процесса, и он меняется отдельно: наблюдение или применение.",
+	"lado.presence.browserRoles.title": "Изменить браузер исполнителей?",
+	"lado.presence.browserRoles.turnOn": "Включить: {{names}}",
+	"lado.presence.browserRoles.turnOff": "Выключить: {{names}}",
+	"lado.presence.browserRoles.detail": "Изменение полностью действует для запусков, отправленных с этого момента.\nID проекта: {{id}}",
+	"lado.presence.browserRoles.single": "Исполнитель выполнения",
+	"lado.presence.browserRoles.part": "Исполнитель части",
+	"lado.presence.browserRoles.integration": "Исполнитель интеграции",
+	"lado.project.browser.title": "Браузер исполнителей",
+	"lado.project.browser.note": "Исполнители открывают и проверяют экраны в отдельном браузере, который никогда не использует ваш Chrome и его входы. Изменение полностью действует для запусков, отправленных после него. Роли только для чтения (планирование, проверка плана, садовник знаний, судья завершения) использовать его не могут.",
+	"lado.project.browser.singleHint": "Выполняет весь план в одной сессии.",
+	"lado.project.browser.partHint": "Выполняет одну часть разделённого плана.",
+	"lado.project.browser.integrationHint": "Объединяет части и открывает pull request.",
+	"lado.project.browser.unavailable": "Для изменения браузера исполнителей нужно настольное приложение AO. Откройте приложение и измените его там."
 }

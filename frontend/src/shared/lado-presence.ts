@@ -9,7 +9,8 @@
 // (#164), or an approval bundle's items and released waits (#141), or a
 // project's repository harness entries to move to LADO and a split to put
 // back (#119), or a completion check whose session's work to accept or the
-// completion settings as they should be (#122), and nothing else.
+// completion settings as they should be (#122), or a project's worker
+// browser roles as they should be (#193), and nothing else.
 // Main reads the subject from the daemon, asks the human in a native dialog,
 // and signs the request itself, so the renderer never holds the key.
 import type { components } from "../api/schema";
@@ -22,6 +23,7 @@ export const LADO_PRESENCE_RESTORE_SETUP_CHANNEL = "lado:presence:restoreSetup";
 export const LADO_PRESENCE_CHANGE_SETUP_CHANNEL = "lado:presence:changeSetup";
 export const LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL = "lado:presence:approveIntegration";
 export const LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL = "lado:presence:changeProjectChecks";
+export const LADO_PRESENCE_CHANGE_BROWSER_ROLES_CHANNEL = "lado:presence:changeBrowserRoles";
 export const LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL = "lado:presence:changeClaudeChrome";
 export const LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL = "lado:presence:changeDbChanges";
 export const LADO_PRESENCE_APPLY_DB_CHANGES_CHANNEL = "lado:presence:applyDbChanges";
@@ -172,6 +174,17 @@ export type LadoPresenceCheckCommand = components["schemas"]["LadoCheckCommandBo
 export type LadoPresenceChecksRequest = { projectId: string; commands: LadoPresenceCheckCommand[] };
 
 export type LadoPresenceChecksResult = LadoPresenceModeResult;
+
+/**
+ * Which of the project's execution roles get the isolated worker browser
+ * (#193), all three as they should be. Read-only roles have no field: they
+ * never get one.
+ */
+export type LadoPresenceBrowserRoles = components["schemas"]["LadoBrowserRolesBody"];
+
+export type LadoPresenceBrowserRolesRequest = { projectId: string } & LadoPresenceBrowserRoles;
+
+export type LadoPresenceBrowserRolesResult = LadoPresenceModeResult;
 
 /**
  * The Claude in Chrome setting as it should be (issue #40). Turning either

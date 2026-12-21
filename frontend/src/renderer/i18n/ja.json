@@ -9851,5 +9851,18 @@
 	"lado.rules.history.operation": "運用モード: {{mode}}",
 	"lado.verify.ruleObserved": "観察のみ、ブロックしない（元の判定: {{code}}）",
 	"lado.verify.ruleBlockLimit": "{{limit}} 回の修正依頼の後も再びブロック: あなたに引き渡し",
-	"lado.error.ruleOperationInvalid": "運用モードがあるのは、検証器・ツールポリシー・ワークフローゲートを持つ保護されていないルールだけで、他の変更とは別に観察または適用に切り替えます。"
+	"lado.error.ruleOperationInvalid": "運用モードがあるのは、検証器・ツールポリシー・ワークフローゲートを持つ保護されていないルールだけで、他の変更とは別に観察または適用に切り替えます。",
+	"lado.presence.browserRoles.title": "ワーカーのブラウザ設定を変更しますか？",
+	"lado.presence.browserRoles.turnOn": "オンにする: {{names}}",
+	"lado.presence.browserRoles.turnOff": "オフにする: {{names}}",
+	"lado.presence.browserRoles.detail": "これ以降にディスパッチされる実行から完全に適用されます。\nプロジェクト ID: {{id}}",
+	"lado.presence.browserRoles.single": "実行ワーカー",
+	"lado.presence.browserRoles.part": "パートワーカー",
+	"lado.presence.browserRoles.integration": "統合ワーカー",
+	"lado.project.browser.title": "ワーカーのブラウザ",
+	"lado.project.browser.note": "ワーカーが画面を開いて確認するための専用ブラウザです。あなたの Chrome やそのログイン情報は使いません。変更は、その後にディスパッチされる実行から完全に適用されます。計画、計画レビュー、ナレッジ整理役、完了判定などの読み取り専用の役割では使えません。",
+	"lado.project.browser.singleHint": "1 つのセッションで計画全体を実装します。",
+	"lado.project.browser.partHint": "パートに分けた計画のうち 1 つのパートを実装します。",
+	"lado.project.browser.integrationHint": "パートを統合してプルリクエストを開きます。",
+	"lado.project.browser.unavailable": "ワーカーのブラウザ設定を変更するには AO デスクトップアプリが必要です。アプリを開いて変更してください。"
 }

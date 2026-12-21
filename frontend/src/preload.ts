@@ -13,6 +13,7 @@ import {
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
+	LADO_PRESENCE_CHANGE_BROWSER_ROLES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
 	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
@@ -37,6 +38,9 @@ import {
 	type LadoPresenceAutomationAccessResult,
 	type LadoPresenceAutomationAllowancesRequest,
 	type LadoPresenceAutomationAllowancesResult,
+	type LadoPresenceBrowserRoles,
+	type LadoPresenceBrowserRolesRequest,
+	type LadoPresenceBrowserRolesResult,
 	type LadoPresenceCheckCommand,
 	type LadoPresenceChecksResult,
 	type LadoPresenceClaudeChromeRequest,
@@ -1372,6 +1376,15 @@ const api = {
 				ipcRenderer.invoke(LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL, { sessionId }) as Promise<LadoPresenceIntegrationResult | null>,
 			changeProjectChecks: (projectId: string, commands: LadoPresenceCheckCommand[]) =>
 				ipcRenderer.invoke(LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL, { projectId, commands }) as Promise<LadoPresenceChecksResult | null>,
+			// Which execution workers get the isolated browser (#193); only the
+			// project and the three switches cross.
+			changeBrowserRoles: (projectId: string, roles: LadoPresenceBrowserRoles) =>
+				ipcRenderer.invoke(LADO_PRESENCE_CHANGE_BROWSER_ROLES_CHANNEL, {
+					projectId,
+					single: roles.single,
+					part: roles.part,
+					integration: roles.integration,
+				} satisfies LadoPresenceBrowserRolesRequest) as Promise<LadoPresenceBrowserRolesResult | null>,
 			// Turning Claude in Chrome on (issue #40); only the two switches cross.
 			changeClaudeChrome: (settings: LadoPresenceClaudeChromeRequest) =>
 				ipcRenderer.invoke(LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL, {

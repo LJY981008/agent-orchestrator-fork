@@ -86,6 +86,7 @@ import {
 	setLadoMode,
 	updateLadoCheckTimeout,
 	updateLadoDispatchSettings,
+	updateLadoBrowserRoles,
 	updateLadoProjectChecks,
 	updateLadoProjectOrchestratorAutoClear,
 	updateLadoProjectOverlap,
@@ -97,6 +98,7 @@ import {
 	type LadoDispatchSettingsInput,
 	type LadoKnowledgeGardenSettings,
 	type LadoKnowledgeImportInput,
+	type LadoBrowserRoles,
 	type LadoOrchestratorAutoClear,
 	type LadoProjectOverlapInput,
 	type LadoReviewStart,
@@ -274,6 +276,22 @@ export function useUpdateLadoProjectChecks(projectId: string) {
 			if (error instanceof LadoApiError && error.code === "LADO_CHECK_COMMANDS_CHANGED") {
 				void queryClient.invalidateQueries({ queryKey: ladoProjectSettingsQueryKey(projectId) });
 			}
+		},
+		retry: false,
+	});
+}
+
+/**
+ * Changes which execution workers get the isolated worker browser (#193).
+ * Resolves to null when the developer cancelled the desktop confirmation;
+ * nothing changed then.
+ */
+export function useUpdateLadoBrowserRoles(projectId: string) {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: (roles: LadoBrowserRoles) => updateLadoBrowserRoles(projectId, roles),
+		onSuccess: (settings) => {
+			if (settings) queryClient.setQueryData(ladoProjectSettingsQueryKey(projectId), settings);
 		},
 		retry: false,
 	});
