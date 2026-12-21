@@ -282,6 +282,13 @@ const KEYS = [
 	"lado.presence.operation.observe",
 	"lado.presence.operation.enforce",
 	"lado.presence.integration.ruleBlockLimit",
+	"lado.presence.browserRoles.title",
+	"lado.presence.browserRoles.turnOn",
+	"lado.presence.browserRoles.turnOff",
+	"lado.presence.browserRoles.detail",
+	"lado.presence.browserRoles.single",
+	"lado.presence.browserRoles.part",
+	"lado.presence.browserRoles.integration",
 ];
 
 const catalogs = {};

@@ -25,8 +25,11 @@ func TestLadoMigrateOrchestratorAutoClear(t *testing.T) {
 		t.Fatalf("%s = %d, want the latest, at least %d", ladoVersionTable, got, version)
 	}
 	columns := []string{"orchestrator_auto_clear", "orchestrator_auto_clear_idle_minutes", "orchestrator_auto_clear_context_tokens"}
-	if got := tableColumns(t, db, "lado_project_settings"); len(got) < 3 || !slices.Equal(got[len(got)-3:], columns) {
-		t.Fatalf("lado_project_settings columns = %v, want them to end with %v", got, columns)
+	// Later migrations add columns after these, so look for them in a row
+	// rather than at the end.
+	got := tableColumns(t, db, "lado_project_settings")
+	if at := slices.Index(got, columns[0]); at < 0 || len(got) < at+len(columns) || !slices.Equal(got[at:at+len(columns)], columns) {
+		t.Fatalf("lado_project_settings columns = %v, want them to have %v in a row", got, columns)
 	}
 
 	// A row from before the migration takes the defaults.

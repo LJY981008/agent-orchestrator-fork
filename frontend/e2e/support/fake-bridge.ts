@@ -598,6 +598,7 @@ export async function installFakeBridge(page: Page, opts: FakeBridgeOptions = {}
 						revertRepoSplit: async () => null,
 						acceptCompletion: async () => null,
 						changeCompletionSettings: async () => null,
+						changeBrowserRoles: async () => null,
 					},
 				},
 			} satisfies AoBridge;
@@ -1698,6 +1699,7 @@ export async function installFakeAgent(page: Page, opts: FakeAgentOptions = {}):
 						revertRepoSplit: async () => null,
 						acceptCompletion: async () => null,
 						changeCompletionSettings: async () => null,
+						changeBrowserRoles: async () => null,
 					},
 				},
 			} satisfies AoBridge;
