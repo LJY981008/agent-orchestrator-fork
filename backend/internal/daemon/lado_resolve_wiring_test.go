@@ -20,7 +20,7 @@ func TestSCMObserverConfigKeepsObservingEndedLadoRuns(t *testing.T) {
 	ctx := context.Background()
 	store := sqlitetest.MustOpen(t)
 	at := time.Now().UTC().Truncate(time.Second)
-	cfg := scmObserverConfig(store, nil, nil, slog.New(slog.DiscardHandler))
+	cfg := scmObserverConfig(store, nil, nil, nil, slog.New(slog.DiscardHandler))
 	if cfg.RetainedSessions == nil {
 		t.Fatal("RetainedSessions is nil; the daemon must give the observer LADO's unsettled runs")
 	}

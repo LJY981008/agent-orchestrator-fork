@@ -9,10 +9,10 @@ package gitworktree
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // ladoReuseWorkspaceBranch returns branch unchanged after checking that every
@@ -43,11 +43,11 @@ func (w *Workspace) ladoReuseWorkspaceBranch(ctx context.Context, repos []worksp
 			return "", err
 		}
 		if conflict, ok := findWorktreeByBranch(records, branch); ok && filepath.Clean(conflict.Path) != filepath.Clean(repo.outputPath) {
-			return "", fmt.Errorf("%w: %q is checked out at %q in workspace repo %q", ErrBranchCheckedOutElsewhere, branch, conflict.Path, repo.name)
+			return "", errors.Errorf("%w: %q is checked out at %q in workspace repo %q", ErrBranchCheckedOutElsewhere, branch, conflict.Path, repo.name)
 		}
 	}
 	if !found {
-		return "", fmt.Errorf("gitworktree: reuse branch %q: no workspace repository has this local branch", branch)
+		return "", errors.Errorf("gitworktree: reuse branch %q: no workspace repository has this local branch", branch)
 	}
 	return branch, nil
 }

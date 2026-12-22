@@ -1,10 +1,11 @@
 package acp
 
 import (
-	"errors"
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // acpInternalError is JSON-RPC's "Internal error" code. The ACP TypeScript SDK

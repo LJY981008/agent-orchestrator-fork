@@ -2,12 +2,12 @@ package gitworktree
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/gitlfs"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
@@ -43,7 +43,7 @@ func (w *Workspace) ladoRequireGitLFS(ctx context.Context, repo, ref string) err
 		Repo:    name,
 		Summary: fmt.Sprintf("repository %s uses Git LFS (.gitattributes has filter=lfs), but git-lfs is not installed on this computer", name),
 		Fix:     ladoGitLFSFix,
-		Err:     fmt.Errorf("gitworktree: repository %q: %w", repo, ports.ErrGitLFSMissing),
+		Err:     errors.Errorf("gitworktree: repository %q: %w", repo, ports.ErrGitLFSMissing),
 	}
 }
 
@@ -107,7 +107,7 @@ func (w *Workspace) guardHooksDir(ctx context.Context, worktree string) error {
 		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 			return nil
 		}
-		return fmt.Errorf("read core.hooksPath: %w", err)
+		return errors.Errorf("read core.hooksPath: %w", err)
 	}
 	hooksPath := strings.TrimSpace(string(out))
 	if hooksPath == "" {
@@ -137,7 +137,7 @@ func (w *Workspace) guardHooksDir(ctx context.Context, worktree string) error {
 	}
 	tracked, err := aoprocess.CommandContext(ctx, w.binary, "-C", root, "ls-files", "--", rel).Output()
 	if err != nil {
-		return fmt.Errorf("list tracked files under %s: %w", rel, err)
+		return errors.Errorf("list tracked files under %s: %w", rel, err)
 	}
 	if strings.TrimSpace(string(tracked)) != "" {
 		return nil

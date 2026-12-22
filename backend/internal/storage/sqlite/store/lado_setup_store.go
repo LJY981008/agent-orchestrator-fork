@@ -9,11 +9,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -27,7 +26,7 @@ import (
 // fails, nothing is kept.
 func (s *Store) RecordLadoSetupAdoption(ctx context.Context, adoption domain.LadoSetupAdoption, items []domain.LadoSetupItem, versions []domain.LadoSetupItemVersion, event domain.LadoAuditEvent, proof *domain.LadoPresenceProof) error {
 	if err := checkLadoSetupFirstVersions(items, versions); err != nil {
-		return fmt.Errorf("record LADO setup adoption: %w", err)
+		return errors.Errorf("record LADO setup adoption: %w", err)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -51,7 +50,7 @@ func (s *Store) RecordLadoSetupAdoption(ctx context.Context, adoption domain.Lad
 // nothing is kept.
 func (s *Store) BeginLadoSetupAdoption(ctx context.Context, adoption domain.LadoSetupAdoption, proof *domain.LadoPresenceProof) error {
 	if adoption.State != domain.LadoSetupAdoptionPending {
-		return fmt.Errorf("begin LADO setup adoption: state %q, want pending", adoption.State)
+		return errors.Errorf("begin LADO setup adoption: state %q, want pending", adoption.State)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -70,7 +69,7 @@ func (s *Store) BeginLadoSetupAdoption(ctx context.Context, adoption domain.Lado
 // pending is refused.
 func (s *Store) CompleteLadoSetupAdoption(ctx context.Context, adoption domain.LadoSetupAdoption, items []domain.LadoSetupItem, versions []domain.LadoSetupItemVersion, event domain.LadoAuditEvent) error {
 	if err := checkLadoSetupFirstVersions(items, versions); err != nil {
-		return fmt.Errorf("complete LADO setup adoption: %w", err)
+		return errors.Errorf("complete LADO setup adoption: %w", err)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -91,10 +90,10 @@ func (s *Store) AbandonLadoSetupAdoption(ctx context.Context, id domain.LadoSetu
 	defer s.writeMu.Unlock()
 	n, err := s.qw.DeletePendingLadoSetupAdoption(ctx, string(id))
 	if err != nil {
-		return fmt.Errorf("abandon LADO setup adoption: %w", err)
+		return errors.Errorf("abandon LADO setup adoption: %w", err)
 	}
 	if n == 0 {
-		return fmt.Errorf("LADO setup adoption %s is not pending", id)
+		return errors.Errorf("LADO setup adoption %s is not pending", id)
 	}
 	return nil
 }
@@ -109,7 +108,7 @@ func (s *Store) MarkInterruptedLadoSetupAdoptions(ctx context.Context, message s
 	defer s.writeMu.Unlock()
 	n, err := s.qw.MarkPendingLadoSetupAdoptionsInterrupted(ctx, message)
 	if err != nil {
-		return 0, fmt.Errorf("mark interrupted LADO setup adoptions: %w", err)
+		return 0, errors.Errorf("mark interrupted LADO setup adoptions: %w", err)
 	}
 	return n, nil
 }
@@ -120,7 +119,7 @@ func (s *Store) MarkInterruptedLadoSetupAdoptions(ctx context.Context, message s
 func (s *Store) LadoPresenceProofUsed(ctx context.Context, nonce string) (bool, error) {
 	n, err := s.qr.CountLadoPresenceProofsByNonce(ctx, nonce)
 	if err != nil {
-		return false, fmt.Errorf("read LADO presence proof: %w", err)
+		return false, errors.Errorf("read LADO presence proof: %w", err)
 	}
 	return n > 0, nil
 }
@@ -143,7 +142,7 @@ func beginLadoSetupAdoptionTx(ctx context.Context, q *gen.Queries, adoption doma
 
 func completeLadoSetupAdoptionTx(ctx context.Context, q *gen.Queries, adoption domain.LadoSetupAdoption, items []domain.LadoSetupItem, versions []domain.LadoSetupItemVersion, event domain.LadoAuditEvent) error {
 	if adoption.State != domain.LadoSetupAdoptionCompleted && adoption.State != domain.LadoSetupAdoptionPartial {
-		return fmt.Errorf("an adoption ends completed or partial, not %q", adoption.State)
+		return errors.Errorf("an adoption ends completed or partial, not %q", adoption.State)
 	}
 	n, err := q.CompleteLadoSetupAdoption(ctx, gen.CompleteLadoSetupAdoptionParams{
 		State:        string(adoption.State),
@@ -154,7 +153,7 @@ func completeLadoSetupAdoptionTx(ctx context.Context, q *gen.Queries, adoption d
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("LADO setup adoption %s is not pending", adoption.ID)
+		return errors.Errorf("LADO setup adoption %s is not pending", adoption.ID)
 	}
 	for _, item := range items {
 		item.AdoptionID = adoption.ID
@@ -181,10 +180,10 @@ func (s *Store) MarkLadoSetupAdoptionPartial(ctx context.Context, id domain.Lado
 	defer s.writeMu.Unlock()
 	n, err := s.qw.MarkLadoSetupAdoptionPartial(ctx, gen.MarkLadoSetupAdoptionPartialParams{ErrorMessage: message, ID: string(id)})
 	if err != nil {
-		return fmt.Errorf("mark LADO setup adoption partial: %w", err)
+		return errors.Errorf("mark LADO setup adoption partial: %w", err)
 	}
 	if n == 0 {
-		return fmt.Errorf("LADO setup adoption %s does not exist", id)
+		return errors.Errorf("LADO setup adoption %s does not exist", id)
 	}
 	return nil
 }
@@ -219,7 +218,7 @@ func (s *Store) RestoreLadoSetupAdoption(ctx context.Context, id domain.LadoSetu
 		if n == 0 {
 			_, err := q.GetLadoSetupAdoption(ctx, string(id))
 			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("LADO setup adoption %s does not exist", id)
+				return errors.Errorf("LADO setup adoption %s does not exist", id)
 			}
 			if err != nil {
 				return err
@@ -409,7 +408,7 @@ func (s *Store) RevokeLadoConflictAcceptance(ctx context.Context, id domain.Lado
 func (s *Store) ListLiveLadoSetupItems(ctx context.Context) ([]domain.LadoSetupItemWithVersion, error) {
 	rows, err := s.qr.ListLiveLadoSetupItemsWithLatestVersion(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO setup items: %w", err)
+		return nil, errors.Errorf("list LADO setup items: %w", err)
 	}
 	items := make([]domain.LadoSetupItemWithVersion, 0, len(rows))
 	for _, row := range rows {
@@ -426,11 +425,11 @@ func (s *Store) LadoSetupItem(ctx context.Context, id domain.LadoSetupItemID) (d
 		return domain.LadoSetupItem{}, nil, false, nil
 	}
 	if err != nil {
-		return domain.LadoSetupItem{}, nil, false, fmt.Errorf("read LADO setup item: %w", err)
+		return domain.LadoSetupItem{}, nil, false, errors.Errorf("read LADO setup item: %w", err)
 	}
 	rows, err := s.qr.ListLadoSetupItemVersions(ctx, string(id))
 	if err != nil {
-		return domain.LadoSetupItem{}, nil, false, fmt.Errorf("list LADO setup item versions: %w", err)
+		return domain.LadoSetupItem{}, nil, false, errors.Errorf("list LADO setup item versions: %w", err)
 	}
 	versions := make([]domain.LadoSetupItemVersion, 0, len(rows))
 	for _, v := range rows {
@@ -444,7 +443,7 @@ func (s *Store) LadoSetupItem(ctx context.Context, id domain.LadoSetupItemID) (d
 func (s *Store) CountLadoSetupItemPins(ctx context.Context, id domain.LadoSetupItemID) (int, error) {
 	n, err := s.qr.CountLadoPolicySnapshotSetupForItem(ctx, string(id))
 	if err != nil {
-		return 0, fmt.Errorf("count LADO setup item pins: %w", err)
+		return 0, errors.Errorf("count LADO setup item pins: %w", err)
 	}
 	return int(n), nil
 }
@@ -454,7 +453,7 @@ func (s *Store) CountLadoSetupItemPins(ctx context.Context, id domain.LadoSetupI
 func (s *Store) ListLadoSetupItemsForAdoption(ctx context.Context, id domain.LadoSetupAdoptionID) ([]domain.LadoSetupItem, error) {
 	rows, err := s.qr.ListLadoSetupItemsForAdoption(ctx, sql.NullString{String: string(id), Valid: true})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO setup items of an adoption: %w", err)
+		return nil, errors.Errorf("list LADO setup items of an adoption: %w", err)
 	}
 	items := make([]domain.LadoSetupItem, 0, len(rows))
 	for _, row := range rows {
@@ -470,7 +469,7 @@ func (s *Store) LadoSetupItemVersion(ctx context.Context, id domain.LadoSetupIte
 		return domain.LadoSetupItemVersion{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoSetupItemVersion{}, false, fmt.Errorf("read LADO setup item version: %w", err)
+		return domain.LadoSetupItemVersion{}, false, errors.Errorf("read LADO setup item version: %w", err)
 	}
 	return ladoSetupItemVersionFromGen(row), true, nil
 }
@@ -480,7 +479,7 @@ func (s *Store) LadoSetupItemVersion(ctx context.Context, id domain.LadoSetupIte
 func (s *Store) ListLadoSetupBindings(ctx context.Context, scope domain.LadoRuleScope, scopeID string) ([]domain.LadoSetupBinding, error) {
 	rows, err := s.qr.ListLadoSetupBindingsForScope(ctx, gen.ListLadoSetupBindingsForScopeParams{Scope: string(scope), ScopeID: scopeID})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO setup bindings: %w", err)
+		return nil, errors.Errorf("list LADO setup bindings: %w", err)
 	}
 	return ladoSetupBindingsFromGen(rows), nil
 }
@@ -490,7 +489,7 @@ func (s *Store) ListLadoSetupBindings(ctx context.Context, scope domain.LadoRule
 func (s *Store) ListLadoSetupGlobalBindings(ctx context.Context) ([]domain.LadoSetupBinding, error) {
 	rows, err := s.qr.ListLadoSetupGlobalBindings(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO setup Global bindings: %w", err)
+		return nil, errors.Errorf("list LADO setup Global bindings: %w", err)
 	}
 	return ladoSetupBindingsFromGen(rows), nil
 }
@@ -500,7 +499,7 @@ func (s *Store) ListLadoSetupGlobalBindings(ctx context.Context) ([]domain.LadoS
 func (s *Store) ListLiveLadoConflictAcceptances(ctx context.Context) ([]domain.LadoConflictAcceptance, error) {
 	rows, err := s.qr.ListLiveLadoConflictAcceptances(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO setup conflict acceptances: %w", err)
+		return nil, errors.Errorf("list LADO setup conflict acceptances: %w", err)
 	}
 	acceptances := make([]domain.LadoConflictAcceptance, 0, len(rows))
 	for _, row := range rows {
@@ -524,7 +523,7 @@ func (s *Store) ListLiveLadoConflictAcceptances(ctx context.Context) ([]domain.L
 func (s *Store) ListLadoSetupAdoptions(ctx context.Context) ([]domain.LadoSetupAdoption, error) {
 	rows, err := s.qr.ListLadoSetupAdoptions(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO setup adoptions: %w", err)
+		return nil, errors.Errorf("list LADO setup adoptions: %w", err)
 	}
 	adoptions := make([]domain.LadoSetupAdoption, 0, len(rows))
 	for _, row := range rows {
@@ -540,7 +539,7 @@ func (s *Store) LadoSetupAdoption(ctx context.Context, id domain.LadoSetupAdopti
 		return domain.LadoSetupAdoption{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoSetupAdoption{}, false, fmt.Errorf("read LADO setup adoption: %w", err)
+		return domain.LadoSetupAdoption{}, false, errors.Errorf("read LADO setup adoption: %w", err)
 	}
 	return ladoSetupAdoptionFromGen(row), true, nil
 }
@@ -561,11 +560,11 @@ func (s *Store) LadoSetupVersionsForClientRequest(ctx context.Context, clientReq
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("read LADO queue entry: %w", err)
+		return nil, false, errors.Errorf("read LADO queue entry: %w", err)
 	}
 	rows, err := s.qr.ListLadoPolicySnapshotSetupVersions(ctx, entry.PolicySnapshotID)
 	if err != nil {
-		return nil, false, fmt.Errorf("read LADO snapshot setup versions: %w", err)
+		return nil, false, errors.Errorf("read LADO snapshot setup versions: %w", err)
 	}
 	pinned := make([]domain.LadoSetupItemWithVersion, 0, len(rows))
 	for _, row := range rows {
@@ -588,14 +587,14 @@ func (s *Store) LadoSetupPinnedAt(ctx context.Context, clientRequestID string) (
 		return time.Time{}, false, nil
 	}
 	if err != nil {
-		return time.Time{}, false, fmt.Errorf("read LADO queue entry: %w", err)
+		return time.Time{}, false, errors.Errorf("read LADO queue entry: %w", err)
 	}
 	at, err := s.qr.GetLadoPolicySnapshotCreatedAt(ctx, entry.PolicySnapshotID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, false, nil
 	}
 	if err != nil {
-		return time.Time{}, false, fmt.Errorf("read LADO policy snapshot: %w", err)
+		return time.Time{}, false, errors.Errorf("read LADO policy snapshot: %w", err)
 	}
 	return at.UTC(), true, nil
 }
@@ -606,7 +605,7 @@ func (s *Store) LadoSetupPinnedAt(ctx context.Context, clientRequestID string) (
 // zero time is refused: it would read back as never ended.
 func (s *Store) endLadoSetupRow(ctx context.Context, what string, at time.Time, event domain.LadoAuditEvent, notLive error, end func(*gen.Queries, sql.NullTime) (int64, error)) error {
 	if at.IsZero() {
-		return fmt.Errorf("%s: time is required", what)
+		return errors.Errorf("%s: time is required", what)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -636,13 +635,13 @@ func checkLadoSetupFirstVersions(items []domain.LadoSetupItem, versions []domain
 	for _, v := range versions {
 		n, ok := count[v.ItemID]
 		if !ok {
-			return fmt.Errorf("version %s names item %s, which the adoption does not record", v.ID, v.ItemID)
+			return errors.Errorf("version %s names item %s, which the adoption does not record", v.ID, v.ItemID)
 		}
 		count[v.ItemID] = n + 1
 	}
 	for id, n := range count {
 		if n != 1 {
-			return fmt.Errorf("item %s has %d first versions, want 1", id, n)
+			return errors.Errorf("item %s has %d first versions, want 1", id, n)
 		}
 	}
 	return nil

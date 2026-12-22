@@ -18,6 +18,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/httpkit"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 const (
@@ -52,7 +53,7 @@ func (w *LadoIssues) IssueComments(ctx context.Context, id domain.TrackerID) ([]
 	}
 	iid := domain.LadoIssueNumber(id)
 	if iid <= 0 {
-		return nil, fmt.Errorf("%w: no iid in %q", ErrBadID, id.Native)
+		return nil, errors.Errorf("%w: no iid in %q", ErrBadID, id.Native)
 	}
 	notes, err := w.issueNotes(ctx, host, projectPath, iid)
 	if err != nil {
@@ -103,7 +104,7 @@ func (w *LadoIssues) issueNotes(ctx context.Context, host hostEntry, projectPath
 		}
 		var page []glLadoNote
 		if err := json.Unmarshal(answer.body, &page); err != nil {
-			return nil, fmt.Errorf("gitlab tracker: decode comments: %w", err)
+			return nil, errors.Errorf("gitlab tracker: decode comments: %w", err)
 		}
 		for _, note := range page {
 			if !note.System && !seen[note.ID] {
@@ -152,7 +153,7 @@ func (w *LadoIssues) developer(ctx context.Context, host hostEntry, projectPath 
 		AccessLevel int `json:"access_level"`
 	}
 	if err := json.Unmarshal(answer.body, &member); err != nil {
-		return false, fmt.Errorf("gitlab tracker: decode member: %w", err)
+		return false, errors.Errorf("gitlab tracker: decode member: %w", err)
 	}
 	return member.AccessLevel >= ladoDeveloperAccess, nil
 }

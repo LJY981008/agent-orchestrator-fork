@@ -3,8 +3,6 @@ package gitworktree
 import (
 	"bytes"
 	"context"
-	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -12,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	aoprocess "github.com/aoagents/agent-orchestrator/backend/internal/process"
 )
@@ -142,21 +141,21 @@ func (w *Workspace) ladoSessionRootIgnores(ctx context.Context, root string, rel
 func (c *ladoAssetCopy) copyAsset(asset ports.WorkspaceProjectAssetConfig) error {
 	rel, err := cleanRelativePath(asset.RelativePath)
 	if err != nil || hasWorkspaceManagedComponent(rel) {
-		return fmt.Errorf("gitworktree: workspace asset %q: %w", asset.RelativePath, ErrUnsafePath)
+		return errors.Errorf("gitworktree: workspace asset %q: %w", asset.RelativePath, ErrUnsafePath)
 	}
 	if domain.WorkspaceAssetExcluded(rel, c.exclude) {
 		return nil
 	}
 	source, err := physicalAbs(asset.SourcePath)
 	if err != nil || !assetPathWithin(c.sourceRoot, source) {
-		return fmt.Errorf("gitworktree: workspace asset %q source: %w", asset.RelativePath, ErrUnsafePath)
+		return errors.Errorf("gitworktree: workspace asset %q source: %w", asset.RelativePath, ErrUnsafePath)
 	}
 	destination := filepath.Join(c.destinationRoot, filepath.FromSlash(rel))
 	if !assetPathWithin(c.destinationRoot, destination) {
-		return fmt.Errorf("gitworktree: workspace asset %q destination: %w", asset.RelativePath, ErrUnsafePath)
+		return errors.Errorf("gitworktree: workspace asset %q destination: %w", asset.RelativePath, ErrUnsafePath)
 	}
 	if err := c.copyTree(source, destination); err != nil {
-		return fmt.Errorf("gitworktree: copy workspace asset %q: %w", asset.RelativePath, err)
+		return errors.Errorf("gitworktree: copy workspace asset %q: %w", asset.RelativePath, err)
 	}
 	return nil
 }
@@ -172,7 +171,7 @@ func (c *ladoAssetCopy) copyTree(source, destination string) error {
 	if info.IsDir() {
 		if existing, err := os.Lstat(destination); err == nil {
 			if !existing.IsDir() || existing.Mode()&os.ModeSymlink != 0 {
-				return fmt.Errorf("cannot overlay directory on non-directory %q", destination)
+				return errors.Errorf("cannot overlay directory on non-directory %q", destination)
 			}
 		} else if errors.Is(err, os.ErrNotExist) {
 			if err := os.Mkdir(destination, info.Mode().Perm()); err != nil {
@@ -200,7 +199,7 @@ func (c *ladoAssetCopy) copyTree(source, destination string) error {
 		return nil
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("unsupported file type at %q", source)
+		return errors.Errorf("unsupported file type at %q", source)
 	}
 	return copyAssetFile(source, destination, info.Mode().Perm())
 }
@@ -219,7 +218,7 @@ func (c *ladoAssetCopy) copyLink(source, destination string) error {
 	}
 	if existing, err := os.Lstat(destination); err == nil {
 		if existing.IsDir() {
-			return fmt.Errorf("cannot overlay symlink on directory %q", destination)
+			return errors.Errorf("cannot overlay symlink on directory %q", destination)
 		}
 		if err := os.Remove(destination); err != nil {
 			return err
@@ -296,7 +295,7 @@ func (c *ladoAssetCopy) rel(destination string) string {
 func copyAssetFile(source, destination string, perm os.FileMode) error {
 	if existing, err := os.Lstat(destination); err == nil {
 		if !existing.Mode().IsRegular() {
-			return fmt.Errorf("cannot overlay file on non-regular path %q", destination)
+			return errors.Errorf("cannot overlay file on non-regular path %q", destination)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err

@@ -165,7 +165,7 @@ func (s *Service) ladoSettleReported(ctx context.Context, store schedulerStore, 
 		return true
 	}
 	if !keep && s.spawner != nil {
-		if _, err := s.spawner.RequestKill(ctx, session.ID); err != nil {
+		if _, err := s.spawner.RequestAutomationKill(ctx, session.ID, definition.OwnerID); err != nil {
 			*problems = append(*problems, errors.Errorf("close reported automation session %s: %w", session.ID, err))
 			return true
 		}

@@ -84,8 +84,10 @@ func (s *Service) projectMemoFor(cfg StartConfig, owner domain.ConversationOwner
 // first turn of a new provider conversation (after /clear, a fresh start, or a
 // daemon restart) and the first turn after the memo changed. The resource is
 // added to the provider message only: the durable row, and so the timeline,
-// never shows it. Callers hold sendMu.
-func (c *Controller) withProjectMemo(msg ports.ChatUserMessage) (ports.ChatUserMessage, projectMemoDelivery) {
+// never shows it. A batched input names each message's blocks by position
+// (batchInputItem.ContentStart), so there the memo goes last and moves none of
+// them. Callers hold sendMu.
+func (c *Controller) withProjectMemo(msg ports.ChatUserMessage, batched bool) (ports.ChatUserMessage, projectMemoDelivery) {
 	m := c.memo
 	if m == nil || c.memoRequestInFlight || !c.conv.Capabilities().Has(ports.ChatCapabilityEmbeddedContext) {
 		return msg, projectMemoDelivery{}
@@ -105,8 +107,12 @@ func (c *Controller) withProjectMemo(msg ports.ChatUserMessage) (ports.ChatUserM
 		return msg, projectMemoDelivery{}
 	}
 	content := make([]ports.ChatContent, 0, len(msg.Content)+1)
-	content = append(content, projectMemoResource(memo, m.now()))
-	msg.Content = append(content, msg.Content...)
+	resource := projectMemoResource(memo, m.now())
+	if batched {
+		msg.Content = append(append(content, msg.Content...), resource)
+	} else {
+		msg.Content = append(append(content, resource), msg.Content...)
+	}
 	return msg, projectMemoDelivery{providerConversationID: providerConversationID, revision: memo.Revision}
 }
 

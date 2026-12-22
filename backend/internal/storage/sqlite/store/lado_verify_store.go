@@ -13,14 +13,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -32,7 +31,7 @@ func (s *Store) StartLadoCheckRun(ctx context.Context, run domain.LadoCheckRun) 
 		return errors.New("start LADO check run: an id, a session and a start time are required")
 	}
 	if run.Status != "" && run.Status != domain.LadoCheckRunRunning {
-		return fmt.Errorf("start LADO check run: a run starts running, not %s", run.Status)
+		return errors.Errorf("start LADO check run: a run starts running, not %s", run.Status)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -46,7 +45,7 @@ func (s *Store) StartLadoCheckRun(ctx context.Context, run domain.LadoCheckRun) 
 		Command:            run.Command,
 		StartedAt:          run.StartedAt.UTC(),
 	}); err != nil {
-		return fmt.Errorf("start LADO check run: %w", err)
+		return errors.Errorf("start LADO check run: %w", err)
 	}
 	return nil
 }
@@ -78,16 +77,16 @@ func (s *Store) FinishLadoCheckRun(ctx context.Context, id string, status domain
 		ID:             id,
 	})
 	if err != nil {
-		return fmt.Errorf("finish LADO check run: %w", err)
+		return errors.Errorf("finish LADO check run: %w", err)
 	}
 	if n > 0 {
 		return nil
 	}
 	// Nothing changed: the run finished before, or there is none.
 	if _, err := s.qw.GetLadoCheckRun(ctx, id); errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("finish LADO check run: no check run %s", id)
+		return errors.Errorf("finish LADO check run: no check run %s", id)
 	} else if err != nil {
-		return fmt.Errorf("finish LADO check run: %w", err)
+		return errors.Errorf("finish LADO check run: %w", err)
 	}
 	return domain.ErrLadoCheckRunFinished
 }
@@ -105,7 +104,7 @@ func (s *Store) CancelRunningLadoCheckRuns(ctx context.Context, at time.Time) (i
 	defer s.writeMu.Unlock()
 	n, err := s.qw.CancelRunningLadoCheckRuns(ctx, ladoNullTime(at))
 	if err != nil {
-		return 0, fmt.Errorf("cancel running LADO check runs: %w", err)
+		return 0, errors.Errorf("cancel running LADO check runs: %w", err)
 	}
 	return int(n), nil
 }
@@ -115,7 +114,7 @@ func (s *Store) CancelRunningLadoCheckRuns(ctx context.Context, at time.Time) (i
 func (s *Store) ListLadoCheckRuns(ctx context.Context, session domain.SessionID, headSHA string) ([]domain.LadoCheckRun, error) {
 	rows, err := s.qr.ListLadoCheckRunsForHead(ctx, gen.ListLadoCheckRunsForHeadParams{ExecutionSessionID: string(session), HeadSha: headSHA})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO check runs: %w", err)
+		return nil, errors.Errorf("list LADO check runs: %w", err)
 	}
 	runs := make([]domain.LadoCheckRun, 0, len(rows))
 	for _, row := range rows {
@@ -131,7 +130,7 @@ func (s *Store) GetLadoCheckRun(ctx context.Context, id string) (domain.LadoChec
 		return domain.LadoCheckRun{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoCheckRun{}, false, fmt.Errorf("read LADO check run: %w", err)
+		return domain.LadoCheckRun{}, false, errors.Errorf("read LADO check run: %w", err)
 	}
 	return ladoCheckRunFromGen(row), true, nil
 }
@@ -148,17 +147,17 @@ func (s *Store) UpsertLadoVerification(ctx context.Context, v domain.LadoVerific
 	}
 	content, err := v.Content()
 	if err != nil {
-		return false, fmt.Errorf("upsert LADO verification: %w", err)
+		return false, errors.Errorf("upsert LADO verification: %w", err)
 	}
 	sum, err := v.SHA256()
 	if err != nil {
-		return false, fmt.Errorf("upsert LADO verification: %w", err)
+		return false, errors.Errorf("upsert LADO verification: %w", err)
 	}
 	outcome, reason := v.Overall()
 	var notified []byte
 	if v.Notified != nil {
 		if notified, err = json.Marshal(v.Notified); err != nil {
-			return false, fmt.Errorf("upsert LADO verification: %w", err)
+			return false, errors.Errorf("upsert LADO verification: %w", err)
 		}
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
@@ -210,7 +209,7 @@ func (s *Store) GetLadoVerification(ctx context.Context, session domain.SessionI
 		return domain.LadoVerification{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoVerification{}, false, fmt.Errorf("read LADO verification: %w", err)
+		return domain.LadoVerification{}, false, errors.Errorf("read LADO verification: %w", err)
 	}
 	// The content is the record's canonical JSON; its items decode as they
 	// were hashed.
@@ -218,11 +217,11 @@ func (s *Store) GetLadoVerification(ctx context.Context, session domain.SessionI
 		Items []domain.LadoVerifyItem `json:"items"`
 	}
 	if err := json.Unmarshal([]byte(row.ContentJson), &content); err != nil {
-		return domain.LadoVerification{}, false, fmt.Errorf("decode LADO verification: %w", err)
+		return domain.LadoVerification{}, false, errors.Errorf("decode LADO verification: %w", err)
 	}
 	notified := []string{}
 	if err := json.Unmarshal([]byte(row.NotifiedJson), &notified); err != nil {
-		return domain.LadoVerification{}, false, fmt.Errorf("decode LADO verification notified list: %w", err)
+		return domain.LadoVerification{}, false, errors.Errorf("decode LADO verification notified list: %w", err)
 	}
 	return domain.LadoVerification{
 		ExecutionSessionID: domain.SessionID(row.ExecutionSessionID),
@@ -243,7 +242,7 @@ func (s *Store) AddLadoExecutionReview(ctx context.Context, r domain.LadoExecuti
 		return errors.New("add LADO execution review: a run, a session and a time are required")
 	}
 	if r.Round < 1 || r.Round > domain.LadoReviewRoundLimit {
-		return fmt.Errorf("add LADO execution review: round %d is not 1 to %d", r.Round, domain.LadoReviewRoundLimit)
+		return errors.Errorf("add LADO execution review: round %d is not 1 to %d", r.Round, domain.LadoReviewRoundLimit)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -255,7 +254,7 @@ func (s *Store) AddLadoExecutionReview(ctx context.Context, r domain.LadoExecuti
 			return err
 		}
 		if int64(r.Round) != rounds+1 {
-			return fmt.Errorf("round %d is not the next one: the execution has %d", r.Round, rounds)
+			return errors.Errorf("round %d is not the next one: the execution has %d", r.Round, rounds)
 		}
 		return q.InsertLadoExecutionReview(ctx, gen.InsertLadoExecutionReviewParams{
 			ReviewRunID:        r.ReviewRunID,
@@ -277,7 +276,7 @@ func (s *Store) AddLadoExecutionPRReview(ctx context.Context, r domain.LadoExecu
 		return errors.New("add LADO execution review: a run, a session, a PR and a time are required")
 	}
 	if r.Round < 1 || r.Round > domain.LadoReviewRoundLimit {
-		return fmt.Errorf("add LADO execution review: round %d is not 1 to %d", r.Round, domain.LadoReviewRoundLimit)
+		return errors.Errorf("add LADO execution review: round %d is not 1 to %d", r.Round, domain.LadoReviewRoundLimit)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -289,7 +288,7 @@ func (s *Store) AddLadoExecutionPRReview(ctx context.Context, r domain.LadoExecu
 			return err
 		}
 		if int64(r.Round) != rounds+1 {
-			return fmt.Errorf("round %d is not the next one: the PR has %d", r.Round, rounds)
+			return errors.Errorf("round %d is not the next one: the PR has %d", r.Round, rounds)
 		}
 		return q.InsertLadoExecutionReview(ctx, gen.InsertLadoExecutionReviewParams{
 			ReviewRunID:        r.ReviewRunID,
@@ -307,7 +306,7 @@ func (s *Store) AddLadoExecutionPRReview(ctx context.Context, r domain.LadoExecu
 func (s *Store) ListLadoExecutionPRReviews(ctx context.Context, session domain.SessionID, prURL string) ([]domain.LadoExecutionReview, error) {
 	rows, err := s.qr.ListLadoExecutionPRReviews(ctx, gen.ListLadoExecutionPRReviewsParams{ExecutionSessionID: string(session), PRURL: prURL})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO execution reviews of a PR: %w", err)
+		return nil, errors.Errorf("list LADO execution reviews of a PR: %w", err)
 	}
 	reviews := make([]domain.LadoExecutionReview, 0, len(rows))
 	for _, row := range rows {
@@ -320,7 +319,7 @@ func (s *Store) ListLadoExecutionPRReviews(ctx context.Context, session domain.S
 func (s *Store) ListLadoExecutionReviews(ctx context.Context, session domain.SessionID) ([]domain.LadoExecutionReview, error) {
 	rows, err := s.qr.ListLadoExecutionReviews(ctx, string(session))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO execution reviews: %w", err)
+		return nil, errors.Errorf("list LADO execution reviews: %w", err)
 	}
 	reviews := make([]domain.LadoExecutionReview, 0, len(rows))
 	for _, row := range rows {
@@ -342,15 +341,15 @@ func (s *Store) MarkLadoExecutionReviewCancelled(ctx context.Context, runID stri
 	defer s.writeMu.Unlock()
 	n, err := s.qw.MarkLadoExecutionReviewCancelled(ctx, gen.MarkLadoExecutionReviewCancelledParams{CancelledAt: ladoNullTime(at), ReviewRunID: runID})
 	if err != nil {
-		return fmt.Errorf("mark LADO execution review cancelled: %w", err)
+		return errors.Errorf("mark LADO execution review cancelled: %w", err)
 	}
 	if n > 0 {
 		return nil
 	}
 	if _, err := s.qw.GetLadoExecutionReview(ctx, runID); errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("mark LADO execution review cancelled: no review run %s", runID)
+		return errors.Errorf("mark LADO execution review cancelled: no review run %s", runID)
 	} else if err != nil {
-		return fmt.Errorf("mark LADO execution review cancelled: %w", err)
+		return errors.Errorf("mark LADO execution review cancelled: %w", err)
 	}
 	return nil
 }
@@ -365,7 +364,7 @@ func (s *Store) ReplaceLadoEvidenceLinks(ctx context.Context, session domain.Ses
 	}
 	for _, link := range links {
 		if (link.ExecutionSessionID != "" && link.ExecutionSessionID != session) || (link.HeadSHA != "" && link.HeadSHA != headSHA) {
-			return fmt.Errorf("replace LADO evidence links: link %s belongs to %s at %s", link.ID, link.ExecutionSessionID, link.HeadSHA)
+			return errors.Errorf("replace LADO evidence links: link %s belongs to %s at %s", link.ID, link.ExecutionSessionID, link.HeadSHA)
 		}
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
@@ -400,7 +399,7 @@ func (s *Store) ReplaceLadoEvidenceLinks(ctx context.Context, session domain.Ses
 func (s *Store) ListLadoEvidenceLinks(ctx context.Context, session domain.SessionID, headSHA string) ([]domain.LadoEvidenceLink, error) {
 	rows, err := s.qr.ListLadoEvidenceLinksForHead(ctx, gen.ListLadoEvidenceLinksForHeadParams{ExecutionSessionID: string(session), HeadSha: headSHA})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO evidence links: %w", err)
+		return nil, errors.Errorf("list LADO evidence links: %w", err)
 	}
 	links := make([]domain.LadoEvidenceLink, 0, len(rows))
 	for _, row := range rows {
@@ -424,7 +423,7 @@ func (s *Store) ListLadoEvidenceLinks(ctx context.Context, session domain.Sessio
 func (s *Store) ListLadoCommitChecks(ctx context.Context, prURL, commit string) ([]domain.PullRequestCheck, error) {
 	rows, err := s.qr.ListLadoCommitChecks(ctx, gen.ListLadoCommitChecksParams{PRURL: prURL, CommitHash: commit})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO commit checks: %w", err)
+		return nil, errors.Errorf("list LADO commit checks: %w", err)
 	}
 	checks := make([]domain.PullRequestCheck, 0, len(rows))
 	for _, row := range rows {
@@ -455,11 +454,11 @@ func (s *Store) ListLadoExecutionsToVerify(ctx context.Context, limit int) ([]do
 	}
 	trackedRows, err := s.qr.ListLadoTrackedPRsToVerify(ctx, int64(limit))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO tracked PRs to verify: %w", err)
+		return nil, errors.Errorf("list LADO tracked PRs to verify: %w", err)
 	}
 	rows, err := s.qr.ListLadoExecutionsToVerify(ctx, int64(limit))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO executions to verify: %w", err)
+		return nil, errors.Errorf("list LADO executions to verify: %w", err)
 	}
 	picks := make([]pick, 0, len(trackedRows)+len(rows))
 	for _, row := range trackedRows {
@@ -541,7 +540,7 @@ func (s *Store) SettleLadoExecutionPR(ctx context.Context, session domain.Sessio
 		return errors.New("settle LADO execution: a PR and a time are required")
 	}
 	if state != domain.PRStateMerged && state != domain.PRStateClosed {
-		return fmt.Errorf("settle LADO execution: a PR settles merged or closed, not %q", state)
+		return errors.Errorf("settle LADO execution: a PR settles merged or closed, not %q", state)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -630,7 +629,7 @@ func (s *Store) ApproveLadoIntegrations(ctx context.Context, approvals []domain.
 		}
 		raw, err := json.Marshal(append([]string{}, a.Acknowledged...))
 		if err != nil {
-			return fmt.Errorf("approve LADO integration: %w", err)
+			return errors.Errorf("approve LADO integration: %w", err)
 		}
 		acknowledged[i] = string(raw)
 	}
@@ -798,10 +797,10 @@ func (s *Store) SetLadoIntegrationStatus(ctx context.Context, id string, state d
 		ID:             id,
 	})
 	if err != nil {
-		return fmt.Errorf("set LADO integration status: %w", err)
+		return errors.Errorf("set LADO integration status: %w", err)
 	}
 	if n == 0 {
-		return fmt.Errorf("set LADO integration status: no integration approval %s", id)
+		return errors.Errorf("set LADO integration status: no integration approval %s", id)
 	}
 	return nil
 }
@@ -813,7 +812,7 @@ func (s *Store) ListLadoIntegrationApprovals(ctx context.Context, session domain
 		ExecutionSessionID: string(session), PRURL: prURL, HeadSha: headSHA,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO integration approvals: %w", err)
+		return nil, errors.Errorf("list LADO integration approvals: %w", err)
 	}
 	return ladoIntegrationApprovalsFromGen(rows)
 }
@@ -823,7 +822,7 @@ func (s *Store) ListLadoIntegrationApprovals(ctx context.Context, session domain
 func (s *Store) ListLadoIntegrationApprovalsForPR(ctx context.Context, prURL, headSHA string) ([]domain.LadoIntegrationApproval, error) {
 	rows, err := s.qr.ListLadoIntegrationApprovalsForPRHead(ctx, gen.ListLadoIntegrationApprovalsForPRHeadParams{PRURL: prURL, HeadSha: headSHA})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO integration approvals of a PR: %w", err)
+		return nil, errors.Errorf("list LADO integration approvals of a PR: %w", err)
 	}
 	return ladoIntegrationApprovalsFromGen(rows)
 }
@@ -834,7 +833,7 @@ func (s *Store) ListLadoIntegrationApprovalsForPR(ctx context.Context, prURL, he
 func (s *Store) LadoSessionsNamingPR(ctx context.Context, prURL string) ([]domain.SessionID, error) {
 	ids, err := s.qr.ListLadoSessionsNamingPR(ctx, prURL)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO executions naming a PR: %w", err)
+		return nil, errors.Errorf("list LADO executions naming a PR: %w", err)
 	}
 	sessions := make([]domain.SessionID, 0, len(ids))
 	for _, id := range ids {
@@ -853,10 +852,10 @@ func (s *Store) ResetLadoIntegrationStatus(ctx context.Context, id string) error
 	defer s.writeMu.Unlock()
 	n, err := s.qw.ResetLadoIntegrationStatus(ctx, id)
 	if err != nil {
-		return fmt.Errorf("reset LADO integration status: %w", err)
+		return errors.Errorf("reset LADO integration status: %w", err)
 	}
 	if n == 0 {
-		return fmt.Errorf("reset LADO integration status: no integration approval %s", id)
+		return errors.Errorf("reset LADO integration status: no integration approval %s", id)
 	}
 	return nil
 }
@@ -885,7 +884,7 @@ func (s *Store) ListLadoIntegrationStatusRetries(ctx context.Context, limit int)
 		MaxApprovals: int64(limit),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO integration status retries: %w", err)
+		return nil, errors.Errorf("list LADO integration status retries: %w", err)
 	}
 	approvals := make([]domain.LadoIntegrationApproval, 0, len(rows))
 	for _, row := range rows {
@@ -935,7 +934,7 @@ func ladoExecutionReviewFromGen(row gen.LadoExecutionReview) domain.LadoExecutio
 func ladoIntegrationApprovalFromGen(row gen.LadoIntegrationApproval) (domain.LadoIntegrationApproval, error) {
 	acknowledged := []string{}
 	if err := json.Unmarshal([]byte(row.AcknowledgedJson), &acknowledged); err != nil {
-		return domain.LadoIntegrationApproval{}, fmt.Errorf("decode LADO integration approval %s: %w", row.ID, err)
+		return domain.LadoIntegrationApproval{}, errors.Errorf("decode LADO integration approval %s: %w", row.ID, err)
 	}
 	return domain.LadoIntegrationApproval{
 		ID:                 row.ID,

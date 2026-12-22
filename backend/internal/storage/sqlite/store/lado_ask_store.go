@@ -9,11 +9,10 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -56,7 +55,7 @@ func (s *Store) LadoAskAnswersByProject(ctx context.Context, project domain.Proj
 		ProjectID: string(project), Since: since.UTC(), RowLimit: int64(limit),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO ask answers of project %s: %w", project, err)
+		return nil, errors.Errorf("list LADO ask answers of project %s: %w", project, err)
 	}
 	return ladoAskAnswersFromGen(rows), nil
 }
@@ -65,7 +64,7 @@ func (s *Store) LadoAskAnswersByProject(ctx context.Context, project domain.Proj
 func (s *Store) LadoAskAnswersBySession(ctx context.Context, session domain.SessionID) ([]domain.LadoAskAnswer, error) {
 	rows, err := s.qr.ListLadoAskAnswersBySession(ctx, string(session))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO ask answers of session %s: %w", session, err)
+		return nil, errors.Errorf("list LADO ask answers of session %s: %w", session, err)
 	}
 	return ladoAskAnswersFromGen(rows), nil
 }
@@ -76,7 +75,7 @@ func (s *Store) LadoAskAnswersBySession(ctx context.Context, session domain.Sess
 func (s *Store) LadoAskSessions(ctx context.Context, project domain.ProjectID, since time.Time) ([]domain.LadoAskSession, error) {
 	rows, err := s.qr.ListLadoAskSessions(ctx, gen.ListLadoAskSessionsParams{ProjectID: &project, Since: since.UTC()})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO ask sessions of project %s: %w", project, err)
+		return nil, errors.Errorf("list LADO ask sessions of project %s: %w", project, err)
 	}
 	sessions := make([]domain.LadoAskSession, 0, len(rows))
 	for _, row := range rows {
@@ -107,7 +106,7 @@ func (s *Store) LadoAskSessions(ctx context.Context, project domain.ProjectID, s
 func (s *Store) LadoAskReports(ctx context.Context, project domain.ProjectID, since time.Time) ([]domain.ReportRecord, error) {
 	rows, err := s.qr.ListLadoAskReports(ctx, gen.ListLadoAskReportsParams{ProjectID: string(project), Since: since.UTC()})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO ask reports of project %s: %w", project, err)
+		return nil, errors.Errorf("list LADO ask reports of project %s: %w", project, err)
 	}
 	reports := make([]domain.ReportRecord, 0, len(rows))
 	for _, row := range rows {
@@ -124,7 +123,7 @@ func (s *Store) LadoAskReports(ctx context.Context, project domain.ProjectID, si
 func (s *Store) LadoAskPendingActivities(ctx context.Context, project domain.ProjectID) ([]domain.LadoAskPendingActivity, error) {
 	rows, err := s.qr.ListLadoAskPendingRequests(ctx, &project)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO ask pending requests of project %s: %w", project, err)
+		return nil, errors.Errorf("list LADO ask pending requests of project %s: %w", project, err)
 	}
 	pending := make([]domain.LadoAskPendingActivity, 0, len(rows))
 	for _, row := range rows {
@@ -145,7 +144,7 @@ func (s *Store) LadoAskRelaysDelivered(ctx context.Context, project domain.Proje
 		ProjectID: string(project), Since: sql.NullTime{Time: since.UTC(), Valid: true},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO ask relays of project %s: %w", project, err)
+		return nil, errors.Errorf("list LADO ask relays of project %s: %w", project, err)
 	}
 	relays := make([]domain.LadoAskRelayDelivery, 0, len(rows))
 	for _, row := range rows {
@@ -174,7 +173,7 @@ func (s *Store) LatestLadoAskUserMessageAt(ctx context.Context, session domain.S
 		return time.Time{}, false, nil
 	}
 	if err != nil {
-		return time.Time{}, false, fmt.Errorf("read latest developer message of session %s: %w", session, err)
+		return time.Time{}, false, errors.Errorf("read latest developer message of session %s: %w", session, err)
 	}
 	return at, true, nil
 }

@@ -31,6 +31,7 @@ vi.mock("../../hooks/useSettings", () => ({
 	useUpdateVersionRefresh: () => ({ update: vi.fn(), saving: false, error: null }),
 	useUpdateSessionRetention: () => ({ update: vi.fn(), saving: false, error: null }),
 	useUpdateSkillSharing: () => ({ update: vi.fn(), saving: false, error: null }),
+	useUpdateArchiveOnMerge: () => ({ update: vi.fn(), saving: false, error: null }),
 	useUpdateCommitAttribution: () => ({ update: vi.fn(), saving: false, error: null }),
 	useUpdateCanvas: () => ({ update: vi.fn(), saving: false, error: null }),
 }));

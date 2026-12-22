@@ -9,11 +9,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -22,7 +21,7 @@ import (
 // start time, else the part's done time.
 func (s *Store) CreateLadoPartReview(ctx context.Context, r domain.LadoPartReview, ev *domain.LadoAuditEvent) error {
 	if err := validLadoPartReview(r); err != nil {
-		return fmt.Errorf("create LADO part review: %w", err)
+		return errors.Errorf("create LADO part review: %w", err)
 	}
 	ranges := r.Ranges
 	if ranges == nil {
@@ -30,7 +29,7 @@ func (s *Store) CreateLadoPartReview(ctx context.Context, r domain.LadoPartRevie
 	}
 	rangesJSON, err := json.Marshal(ranges)
 	if err != nil {
-		return fmt.Errorf("create LADO part review: encode ranges: %w", err)
+		return errors.Errorf("create LADO part review: encode ranges: %w", err)
 	}
 	updated := r.UpdatedAt
 	if updated.IsZero() {
@@ -89,9 +88,9 @@ func validLadoPartReview(r domain.LadoPartReview) error {
 	case r.QueueEntryID == "" || r.TaskID == "" || r.PartID == "":
 		return errors.New("a queue entry, a task and a part are required")
 	case r.Round < 1 || r.Attempt < 1:
-		return fmt.Errorf("round %d and attempt %d must be at least 1", r.Round, r.Attempt)
+		return errors.Errorf("round %d and attempt %d must be at least 1", r.Round, r.Attempt)
 	case !r.State.Valid():
-		return fmt.Errorf("unknown state %q", r.State)
+		return errors.Errorf("unknown state %q", r.State)
 	case r.PartDoneAt.IsZero():
 		return errors.New("the part's done time is required")
 	case r.State == domain.LadoPartReviewStarting &&
@@ -102,7 +101,7 @@ func validLadoPartReview(r domain.LadoPartReview) error {
 	case r.State == domain.LadoPartReviewRunning && r.ReviewerSessionID == "":
 		return errors.New("a running row needs its reviewer session")
 	case len(r.Findings) > domain.LadoPartReviewFindingsMaxBytes:
-		return fmt.Errorf("findings exceed %d bytes", domain.LadoPartReviewFindingsMaxBytes)
+		return errors.Errorf("findings exceed %d bytes", domain.LadoPartReviewFindingsMaxBytes)
 	}
 	return nil
 }
@@ -135,18 +134,18 @@ func (s *Store) LinkLadoPartReviewSession(ctx context.Context, id domain.LadoPar
 func (s *Store) SetLadoPartReviewState(ctx context.Context, id domain.LadoPartReviewID, from []domain.LadoPartReviewState, to domain.LadoPartReviewState, findings, errText string, at time.Time) (bool, error) {
 	switch {
 	case !to.Valid() || to == domain.LadoPartReviewStarting || to == domain.LadoPartReviewRunning:
-		return false, fmt.Errorf("set LADO part review state: %q is no state to move to", to)
+		return false, errors.Errorf("set LADO part review state: %q is no state to move to", to)
 	case len(from) == 0:
 		return false, errors.New("set LADO part review state: the states to leave are required")
 	case at.IsZero():
 		return false, errors.New("set LADO part review state: a time is required")
 	case len(findings) > domain.LadoPartReviewFindingsMaxBytes:
-		return false, fmt.Errorf("set LADO part review state: findings exceed %d bytes", domain.LadoPartReviewFindingsMaxBytes)
+		return false, errors.Errorf("set LADO part review state: findings exceed %d bytes", domain.LadoPartReviewFindingsMaxBytes)
 	}
 	states := make([]string, len(from))
 	for i, state := range from {
 		if !state.Valid() {
-			return false, fmt.Errorf("set LADO part review state: unknown state %q", state)
+			return false, errors.Errorf("set LADO part review state: unknown state %q", state)
 		}
 		states[i] = string(state)
 	}
@@ -186,7 +185,7 @@ func (s *Store) LadoPartReview(ctx context.Context, id domain.LadoPartReviewID) 
 		return domain.LadoPartReview{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoPartReview{}, false, fmt.Errorf("read LADO part review %s: %w", id, err)
+		return domain.LadoPartReview{}, false, errors.Errorf("read LADO part review %s: %w", id, err)
 	}
 	review, err := ladoPartReviewFromGen(row)
 	if err != nil {
@@ -200,7 +199,7 @@ func (s *Store) LadoPartReview(ctx context.Context, id domain.LadoPartReviewID) 
 func (s *Store) LadoPartReviews(ctx context.Context, entry domain.LadoQueueEntryID) ([]domain.LadoPartReview, error) {
 	rows, err := s.qr.ListLadoPartReviews(ctx, string(entry))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO part reviews of entry %s: %w", entry, err)
+		return nil, errors.Errorf("list LADO part reviews of entry %s: %w", entry, err)
 	}
 	reviews := make([]domain.LadoPartReview, 0, len(rows))
 	for _, row := range rows {
@@ -227,7 +226,7 @@ func (s *Store) LadoPartReviewSpawnGrant(ctx context.Context, clientRequestID st
 		return domain.LadoPartReviewGrant{}, nil
 	}
 	if err != nil {
-		return domain.LadoPartReviewGrant{}, fmt.Errorf("read LADO part review spawn grant: %w", err)
+		return domain.LadoPartReviewGrant{}, errors.Errorf("read LADO part review spawn grant: %w", err)
 	}
 	if domain.LadoPartReviewState(row.State) != domain.LadoPartReviewStarting ||
 		!row.SpawnExpiresAt.Valid || !now.Before(row.SpawnExpiresAt.Time) {
@@ -249,7 +248,7 @@ func (s *Store) LatestSessionReportAt(ctx context.Context, sessionID domain.Sess
 		return "", "", time.Time{}, false, nil
 	}
 	if err != nil {
-		return "", "", time.Time{}, false, fmt.Errorf("read the newest report of session %s: %w", sessionID, err)
+		return "", "", time.Time{}, false, errors.Errorf("read the newest report of session %s: %w", sessionID, err)
 	}
 	return domain.ReportState(row.State), row.Note, row.CreatedAt.UTC(), true, nil
 }
@@ -272,9 +271,9 @@ func (s *Store) MarkLadoExecutionReviewVerdictSeen(ctx context.Context, reviewRu
 	_, err = s.qr.GetLadoExecutionReview(ctx, reviewRunID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return fmt.Errorf("%s: no review run %s", what, reviewRunID)
+		return errors.Errorf("%s: no review run %s", what, reviewRunID)
 	case err != nil:
-		return fmt.Errorf("%s: %w", what, err)
+		return errors.Errorf("%s: %w", what, err)
 	}
 	return nil
 }
@@ -282,7 +281,7 @@ func (s *Store) MarkLadoExecutionReviewVerdictSeen(ctx context.Context, reviewRu
 func ladoPartReviewFromGen(row gen.LadoPartReview) (domain.LadoPartReview, error) {
 	ranges := []domain.LadoPartReviewRange{}
 	if err := json.Unmarshal([]byte(row.RangesJson), &ranges); err != nil {
-		return domain.LadoPartReview{}, fmt.Errorf("decode the ranges of LADO part review %s: %w", row.ID, err)
+		return domain.LadoPartReview{}, errors.Errorf("decode the ranges of LADO part review %s: %w", row.ID, err)
 	}
 	return domain.LadoPartReview{
 		ID:                domain.LadoPartReviewID(row.ID),

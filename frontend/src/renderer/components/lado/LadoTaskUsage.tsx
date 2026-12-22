@@ -126,9 +126,9 @@ function JudgeTotal({ sessions }: { sessions: LadoSessionUsage[] }) {
 function Stat({ label, value, detail, testId }: { label: string; value: string; detail?: string; testId: string }) {
 	return (
 		<div className="flex min-w-0 flex-col gap-0.5 bg-surface px-3 py-2">
-			<dt className="truncate text-2xs text-muted-foreground">{label}</dt>
+			<dt className="truncate text-caption text-muted-foreground">{label}</dt>
 			<dd className="truncate text-sm font-semibold tabular-nums text-foreground" data-testid={testId}>{value}</dd>
-			{detail ? <dd className="truncate text-2xs tabular-nums text-muted-foreground" title={detail}>{detail}</dd> : null}
+			{detail ? <dd className="truncate text-caption tabular-nums text-muted-foreground" title={detail}>{detail}</dd> : null}
 		</div>
 	);
 }
@@ -153,7 +153,7 @@ function Alerts({ projectId, taskId }: { projectId: string; taskId: string }) {
 						disabled={markSeen.isPending}
 						onClick={() => markSeen.mutate(unseen)}
 					>
-						<span className="text-2xs">{t("lado.usage.alertsSeenAll")}</span>
+						<span className="text-caption">{t("lado.usage.alertsSeenAll")}</span>
 					</Button>
 				) : null}
 			</div>
@@ -216,9 +216,9 @@ function AlertRow({
 				{text}
 			</span>
 			{alert.sessionId ? (
-				<span className="hidden shrink-0 font-mono text-2xs text-passive sm:inline" title={alert.sessionId}>{alert.sessionId}</span>
+				<span className="hidden shrink-0 font-mono text-caption text-passive sm:inline" title={alert.sessionId}>{alert.sessionId}</span>
 			) : null}
-			<span className="shrink-0 tabular-nums text-2xs text-muted-foreground">{time}</span>
+			<span className="shrink-0 tabular-nums text-caption text-muted-foreground">{time}</span>
 			{limitRelease ? <LadoAccountLimitRelease /> : null}
 			{seen ? null : (
 				<Button
@@ -230,7 +230,7 @@ function AlertRow({
 					disabled={busy}
 					onClick={onSeen}
 				>
-					<span className="text-2xs">{t("lado.usage.alertSeen")}</span>
+					<span className="text-caption">{t("lado.usage.alertSeen")}</span>
 				</Button>
 			)}
 		</li>
@@ -249,14 +249,14 @@ function Sessions({ sessions }: { sessions: LadoSessionUsage[] }) {
 					<Table className="text-xs">
 						<TableHeader>
 							<TableRow>
-								<TableHead className="h-8 px-3 text-2xs">{t("lado.usage.column.role")}</TableHead>
-								<TableHead className="h-8 px-2 text-2xs">{t("lado.usage.column.part")}</TableHead>
-								<TableHead className="h-8 px-2 text-right text-2xs">{t("lado.usage.column.attempt")}</TableHead>
-								<TableHead className="h-8 px-2 text-right text-2xs">{t("lado.usage.column.cost")}</TableHead>
-								<TableHead className="h-8 px-2 text-right text-2xs">{t("lado.usage.column.tokens")}</TableHead>
-								<TableHead className="h-8 px-2 text-right text-2xs">{t("lado.usage.column.subagents")}</TableHead>
-								<TableHead className="h-8 px-2 text-right text-2xs">{t("lado.usage.column.context")}</TableHead>
-								<TableHead className="h-8 px-3 text-right text-2xs">{t("lado.usage.column.compactions")}</TableHead>
+								<TableHead className="h-8 px-3 text-caption">{t("lado.usage.column.role")}</TableHead>
+								<TableHead className="h-8 px-2 text-caption">{t("lado.usage.column.part")}</TableHead>
+								<TableHead className="h-8 px-2 text-right text-caption">{t("lado.usage.column.attempt")}</TableHead>
+								<TableHead className="h-8 px-2 text-right text-caption">{t("lado.usage.column.cost")}</TableHead>
+								<TableHead className="h-8 px-2 text-right text-caption">{t("lado.usage.column.tokens")}</TableHead>
+								<TableHead className="h-8 px-2 text-right text-caption">{t("lado.usage.column.subagents")}</TableHead>
+								<TableHead className="h-8 px-2 text-right text-caption">{t("lado.usage.column.context")}</TableHead>
+								<TableHead className="h-8 px-3 text-right text-caption">{t("lado.usage.column.compactions")}</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -291,23 +291,23 @@ function SessionRow({ session, t }: { session: LadoSessionUsage; t: TFunction })
 					<span className="flex items-baseline gap-1.5">
 						<span className="font-medium text-foreground">{t(usageRoleKeys[session.role])}</span>
 						{session.usageMissing ? (
-							<span className="text-2xs text-passive" title={t("lado.usage.missingHint")} data-testid="lado-session-usage-missing">
+							<span className="text-caption text-passive" title={t("lado.usage.missingHint")} data-testid="lado-session-usage-missing">
 								{t("lado.usage.missing")}
 							</span>
 						) : session.incomplete ? (
-							<span className="text-2xs text-passive" title={t("lado.usage.incompleteHint")}>{t("lado.usage.partial")}</span>
+							<span className="text-caption text-passive" title={t("lado.usage.incompleteHint")}>{t("lado.usage.partial")}</span>
 						) : null}
 					</span>
-					<span className="max-w-48 truncate font-mono text-2xs text-passive" title={session.sessionId}>{session.sessionId}</span>
+					<span className="max-w-48 truncate font-mono text-caption text-passive" title={session.sessionId}>{session.sessionId}</span>
 					{/* What the session resolved to when it started (issue #103); a deleted session no longer says. */}
 					{session.model || session.effort ? (
-						<span className="max-w-48 truncate font-mono text-2xs text-muted-foreground" data-testid="lado-session-usage-model">
+						<span className="max-w-48 truncate font-mono text-caption text-muted-foreground" data-testid="lado-session-usage-model">
 							{ladoModelEffortText(t, session.model, session.effort)}
 						</span>
 					) : null}
 				</span>
 			</TableCell>
-			<TableCell className="px-2 py-1.5 font-mono text-2xs text-muted-foreground">{session.partId || "–"}</TableCell>
+			<TableCell className="px-2 py-1.5 font-mono text-caption text-muted-foreground">{session.partId || "–"}</TableCell>
 			<TableCell className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">{session.attempt > 0 ? session.attempt : "–"}</TableCell>
 			<TableCell className="px-2 py-1.5 text-right tabular-nums text-foreground">{ladoCostText(totals.costNanos, locale)}</TableCell>
 			<TableCell className="px-2 py-1.5 text-right tabular-nums text-muted-foreground">{ladoTokensText(tokenTotal(totals), locale)}</TableCell>

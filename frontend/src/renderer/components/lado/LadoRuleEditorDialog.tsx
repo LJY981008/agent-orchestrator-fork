@@ -27,7 +27,6 @@ import { SETTINGS_MENU_ITEM, SETTINGS_MENU_SURFACE, SettingsMenuTrigger } from "
 import { Button } from "../ui/button";
 import {
 	Dialog,
-	DialogClose,
 	DialogContent,
 	DialogTitle,
 	settingsDialogBodyClass,
@@ -38,7 +37,6 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { Switch } from "../ui/switch";
 import { LadoRuleImpactDialog } from "./LadoRuleImpactDialog";
-import { CloseButton } from "../ui/close-button";
 
 
 type Field = "name" | "category" | "instruction" | "conflicts";
@@ -228,10 +226,7 @@ export function LadoRuleEditorDialog({
 				}}
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
-				<DialogClose asChild>
-					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
-				</DialogClose>
-				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
+				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5")}>
 					<DialogTitle className="settings-dialog-title text-base">
 						{base
 							? t("lado.rules.editor.editTitle")

@@ -16,7 +16,6 @@ import { Button } from "../ui/button";
 import { LadoRuleImpactDialog } from "./LadoRuleImpactDialog";
 import {
 	Dialog,
-	DialogClose,
 	DialogContent,
 	DialogTitle,
 	settingsDialogBodyClass,
@@ -24,7 +23,6 @@ import {
 	settingsDialogFooterClass,
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
-import { CloseButton } from "../ui/close-button";
 
 /** The most paths the rule holds (domain.LadoProtectedPathsMax). */
 const MAX_PROTECTED_PATHS = 50;
@@ -170,10 +168,7 @@ export function LadoProtectedPathsDialog({
 					}}
 					onCloseAutoFocus={restoreFocusOnClose}
 				>
-					<DialogClose asChild>
-						<CloseButton floating disabled={busy} aria-label={t("common.close")} />
-					</DialogClose>
-					<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
+					<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5")}>
 						<DialogTitle className="settings-dialog-title text-base">{t("lado.protectedPaths.title")}</DialogTitle>
 					</div>
 					<form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>

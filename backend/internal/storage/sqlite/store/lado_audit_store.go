@@ -8,13 +8,12 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -62,7 +61,7 @@ func appendLadoAuditEventTx(ctx context.Context, q *gen.Queries, ev domain.LadoA
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
-		return domain.LadoAuditEvent{}, fmt.Errorf("read latest entry: %w", err)
+		return domain.LadoAuditEvent{}, errors.Errorf("read latest entry: %w", err)
 	default:
 		prev = ladoAuditSHA256(ladoAuditEventFromGen(latest))
 	}
@@ -88,14 +87,14 @@ func appendLadoAuditEventTx(ctx context.Context, q *gen.Queries, ev domain.LadoA
 func (s *Store) VerifyLadoAuditChain(ctx context.Context) (int64, error) {
 	rows, err := s.readDB.QueryContext(ctx, listLadoAuditChainSQL)
 	if err != nil {
-		return 0, fmt.Errorf("read LADO audit log: %w", err)
+		return 0, errors.Errorf("read LADO audit log: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	want := ladoAuditGenesisSHA256
 	for rows.Next() {
 		var row gen.LadoAuditEvent
 		if err := rows.Scan(&row.ID, &row.At, &row.Actor, &row.Action, &row.SubjectKind, &row.SubjectID, &row.PayloadJson, &row.PrevSha256); err != nil {
-			return 0, fmt.Errorf("scan LADO audit entry: %w", err)
+			return 0, errors.Errorf("scan LADO audit entry: %w", err)
 		}
 		ev := ladoAuditEventFromGen(row)
 		if ev.PrevSHA256 != want {
@@ -104,7 +103,7 @@ func (s *Store) VerifyLadoAuditChain(ctx context.Context) (int64, error) {
 		want = ladoAuditSHA256(ev)
 	}
 	if err := rows.Err(); err != nil {
-		return 0, fmt.Errorf("read LADO audit log: %w", err)
+		return 0, errors.Errorf("read LADO audit log: %w", err)
 	}
 	return 0, nil
 }

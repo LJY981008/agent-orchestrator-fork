@@ -5,9 +5,9 @@ package store
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -17,7 +17,7 @@ import (
 func (s *Store) LadoStageAgents(ctx context.Context, projectID domain.ProjectID) (domain.LadoStageAgents, error) {
 	rows, err := s.qr.ListLadoStageAgents(ctx, string(projectID))
 	if err != nil {
-		return nil, fmt.Errorf("read LADO stage agents: %w", err)
+		return nil, errors.Errorf("read LADO stage agents: %w", err)
 	}
 	agents := make(domain.LadoStageAgents, len(rows))
 	for _, row := range rows {

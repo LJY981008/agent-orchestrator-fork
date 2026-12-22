@@ -23,7 +23,6 @@ import { SettingsSection } from "../settings/SettingsSection";
 import { Button } from "../ui/button";
 import {
 	Dialog,
-	DialogClose,
 	DialogContent,
 	DialogTitle,
 	settingsDialogBodyClass,
@@ -34,7 +33,6 @@ import {
 import { Input } from "../ui/input";
 import { LadoKnowledgeArchive } from "./LadoKnowledgeArchive";
 import { LadoKnowledgeGarden } from "./LadoKnowledgeGarden";
-import { CloseButton } from "../ui/close-button";
 
 
 /** How many notes the card lists before "Show all". */
@@ -402,10 +400,7 @@ function KnowledgeImportDialog({
 				}}
 				onCloseAutoFocus={restoreFocusOnClose}
 			>
-				<DialogClose asChild>
-					<CloseButton floating disabled={busy} aria-label={t("common.close")} />
-				</DialogClose>
-				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
+				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5")}>
 					<DialogTitle className="settings-dialog-title text-base">{title}</DialogTitle>
 				</div>
 				<form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>

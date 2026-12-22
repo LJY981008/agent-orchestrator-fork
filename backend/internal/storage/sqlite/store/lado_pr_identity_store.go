@@ -7,9 +7,9 @@ package store
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // ListActivePRsByNumber returns every tracked PR with the provider number that
@@ -20,7 +20,7 @@ func (s *Store) ListActivePRsByNumber(ctx context.Context, number int) ([]domain
 	}
 	rows, err := s.qr.LadoListActivePRsByNumber(ctx, int64(number))
 	if err != nil {
-		return nil, fmt.Errorf("list active prs by number %d: %w", number, err)
+		return nil, errors.Errorf("list active prs by number %d: %w", number, err)
 	}
 	out := make([]domain.PullRequest, 0, len(rows))
 	for _, row := range rows {

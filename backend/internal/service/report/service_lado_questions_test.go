@@ -69,7 +69,7 @@ func TestCreateRefusesQuestionsOutsideADoneReport(t *testing.T) {
 			st := questionWorker()
 			created := 0
 			tc.input.SessionID = "ao-7"
-			_, err := New(Deps{Store: st, Questions: tc.hook, OnCreated: func(domain.ReportRecord) { created++ }}).Create(context.Background(), tc.input)
+			_, err := New(Deps{Store: st, Questions: tc.hook, OnCreated: func(context.Context, domain.ReportRecord) { created++ }}).Create(context.Background(), tc.input)
 			requireInvalidQuestions(t, err)
 			if st.created.ID != "" || created != 0 {
 				t.Fatalf("a report was stored: %+v (onCreated %d)", st.created, created)
@@ -87,7 +87,7 @@ func TestCreateDoneWithQuestionsSettlesLikeDone(t *testing.T) {
 	hook := &fakeQuestions{}
 	var seen []domain.ReportRecord
 	s := New(Deps{Store: st, Questions: hook, Now: func() time.Time { return now }, NewID: func() string { return "rpt_q" },
-		OnCreated: func(r domain.ReportRecord) { seen = append(seen, r) }})
+		OnCreated: func(_ context.Context, r domain.ReportRecord) { seen = append(seen, r) }})
 	questions := []string{"  keep\nas is ", "second?"}
 	r, err := s.Create(context.Background(), CreateInput{SessionID: "ao-7", State: domain.ReportDone, Note: "finished", Questions: questions})
 	if err != nil {

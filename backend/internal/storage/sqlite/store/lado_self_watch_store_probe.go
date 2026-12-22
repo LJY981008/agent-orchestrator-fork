@@ -12,7 +12,6 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -64,13 +64,13 @@ func (s *Store) LadoSelfProbeEvents(ctx context.Context, source domain.LadoSelfW
 	case domain.LadoSelfSourceAutomation:
 		reads = append(reads, func() ([]domain.LadoSelfEvent, error) { return s.ladoSelfAutomationEvents(ctx, from, limit) })
 	default:
-		return nil, fmt.Errorf("read LADO self-watch probe: %q is not a probe source", source)
+		return nil, errors.Errorf("read LADO self-watch probe: %q is not a probe source", source)
 	}
 	out := []domain.LadoSelfEvent{}
 	for _, read := range reads {
 		events, err := read()
 		if err != nil {
-			return nil, fmt.Errorf("read LADO self-watch probe %s: %w", source, err)
+			return nil, errors.Errorf("read LADO self-watch probe %s: %w", source, err)
 		}
 		out = append(out, events...)
 	}
@@ -87,7 +87,7 @@ func (s *Store) LadoSelfProbeEvents(ctx context.Context, source domain.LadoSelfW
 func (s *Store) ListLadoSelfPRChecks(ctx context.Context, project domain.ProjectID) ([]domain.LadoSelfPRCheck, error) {
 	rows, err := s.qr.ListLadoSelfPRChecks(ctx, &project)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO self-watch PR checks: %w", err)
+		return nil, errors.Errorf("list LADO self-watch PR checks: %w", err)
 	}
 	out := make([]domain.LadoSelfPRCheck, 0, len(rows))
 	for _, row := range rows {

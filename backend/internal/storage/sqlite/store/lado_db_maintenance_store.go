@@ -9,7 +9,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -19,6 +18,7 @@ import (
 	moderncsqlite "modernc.org/sqlite"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 const (
@@ -40,7 +40,7 @@ const ladoDBSizeSQL = `SELECT
 func (s *Store) LadoDBSize(ctx context.Context) (domain.LadoDBSize, error) {
 	size, err := scanLadoDBSize(s.readDB.QueryRowContext(ctx, ladoDBSizeSQL))
 	if err != nil {
-		return domain.LadoDBSize{}, fmt.Errorf("read database size: %w", err)
+		return domain.LadoDBSize{}, errors.Errorf("read database size: %w", err)
 	}
 	return size, nil
 }
@@ -60,7 +60,7 @@ func (s *Store) IncrementalVacuumLadoDB(ctx context.Context, maxPages int) (int6
 	defer s.writeMu.Unlock()
 	before, err := scanLadoDBSize(s.writeDB.QueryRowContext(ctx, ladoDBSizeSQL))
 	if err != nil {
-		return 0, fmt.Errorf("read database size: %w", err)
+		return 0, errors.Errorf("read database size: %w", err)
 	}
 	if before.AutoVacuum != domain.LadoAutoVacuumIncremental || before.FreelistCount == 0 {
 		return 0, nil
@@ -70,7 +70,7 @@ func (s *Store) IncrementalVacuumLadoDB(ctx context.Context, maxPages int) (int6
 	}
 	after, err := scanLadoDBSize(s.writeDB.QueryRowContext(ctx, ladoDBSizeSQL))
 	if err != nil {
-		return 0, fmt.Errorf("read database size: %w", err)
+		return 0, errors.Errorf("read database size: %w", err)
 	}
 	return max(before.PageCount-after.PageCount, 0), nil
 }
@@ -108,18 +108,18 @@ func (s *Store) CompactLadoDB(ctx context.Context, dataDir string) (result domai
 	}
 	defer s.writeMu.Unlock()
 	if err := s.RemoveLadoCompactFiles(dataDir); err != nil {
-		return domain.LadoDBCompaction{}, fmt.Errorf("compact database: %w", err)
+		return domain.LadoDBCompaction{}, errors.Errorf("compact database: %w", err)
 	}
 	dir := filepath.Join(dataDir, ladoCompactDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return domain.LadoDBCompaction{}, fmt.Errorf("compact database: create temporary folder: %w", err)
+		return domain.LadoDBCompaction{}, errors.Errorf("compact database: create temporary folder: %w", err)
 	}
 	defer func() { err = errors.Join(err, s.RemoveLadoCompactFiles(dataDir)) }()
 	if result, err = s.compactLadoDB(ctx, dir); err != nil {
-		return result, fmt.Errorf("compact database: %w", err)
+		return result, errors.Errorf("compact database: %w", err)
 	}
 	if _, err := checkpointLadoDB(ctx, s.writeDB); err != nil && ctx.Err() == nil {
-		return result, fmt.Errorf("compact database: %w", err)
+		return result, errors.Errorf("compact database: %w", err)
 	}
 	return result, nil
 }
@@ -128,7 +128,7 @@ func (s *Store) CompactLadoDB(ctx context.Context, dataDir string) (result domai
 // them.
 func (s *Store) compactLadoDB(ctx context.Context, dir string) (result domain.LadoDBCompaction, err error) {
 	if result.Before, err = scanLadoDBSize(s.writeDB.QueryRowContext(ctx, ladoDBSizeSQL)); err != nil {
-		return domain.LadoDBCompaction{}, fmt.Errorf("read size: %w", err)
+		return domain.LadoDBCompaction{}, errors.Errorf("read size: %w", err)
 	}
 	result.After = result.Before
 	if err := s.rewriteLadoDB(ctx, dir, result.Before.AutoVacuum); err != nil {
@@ -136,7 +136,7 @@ func (s *Store) compactLadoDB(ctx context.Context, dir string) (result domain.La
 	}
 	result.Vacuumed = true
 	if result.After, err = scanLadoDBSize(s.writeDB.QueryRowContext(context.WithoutCancel(ctx), ladoDBSizeSQL)); err != nil {
-		return result, fmt.Errorf("read size: %w", err)
+		return result, errors.Errorf("read size: %w", err)
 	}
 	return result, nil
 }
@@ -198,7 +198,7 @@ func (s *Store) rewriteLadoDB(ctx context.Context, dir string, autoVacuum int64)
 	}
 	packed := filepath.Join(dir, "packed.db")
 	if _, err := conn.ExecContext(ctx, `VACUUM INTO ?`, packed); err != nil {
-		return fmt.Errorf("vacuum: %w", err)
+		return errors.Errorf("vacuum: %w", err)
 	}
 	if err := set(ctx, "synchronous", synchronous); err != nil {
 		return err
@@ -213,19 +213,19 @@ func (s *Store) rewriteLadoDB(ctx context.Context, dir string, autoVacuum int64)
 			NewRestore(srcURI string) (*moderncsqlite.Backup, error)
 		})
 		if !ok {
-			return fmt.Errorf("copy the packed pages back: %T has no backup API", driverConn)
+			return errors.Errorf("copy the packed pages back: %T has no backup API", driverConn)
 		}
 		// Escaped like the database's own URI, so no character of the path is
 		// read as a part of it.
 		uri := "file:" + (&url.URL{Path: packed}).EscapedPath() + "?mode=ro"
 		backup, err := restorer.NewRestore(uri)
 		if err != nil {
-			return fmt.Errorf("copy the packed pages back: %w", err)
+			return errors.Errorf("copy the packed pages back: %w", err)
 		}
 		if err := copyLadoPagesBack(ctx, backup, reader, version); err != nil {
 			// Finishing a copy that did not reach its end rolls it back.
 			_ = backup.Finish()
-			return fmt.Errorf("copy the packed pages back: %w", err)
+			return errors.Errorf("copy the packed pages back: %w", err)
 		}
 		return backup.Finish()
 	})
@@ -261,7 +261,7 @@ func copyLadoPagesBack(ctx context.Context, backup *moderncsqlite.Backup, reader
 // be as large as the database, and nothing reads them.
 func (s *Store) RemoveLadoCompactFiles(dataDir string) error {
 	if err := os.RemoveAll(filepath.Join(dataDir, ladoCompactDir)); err != nil {
-		return fmt.Errorf("remove temporary folder: %w", err)
+		return errors.Errorf("remove temporary folder: %w", err)
 	}
 	return nil
 }
@@ -270,7 +270,7 @@ func (s *Store) RemoveLadoCompactFiles(dataDir string) error {
 func ladoPragmaInt(ctx context.Context, db ladoDBQuerier, pragma string) (int64, error) {
 	var value int64
 	if err := db.QueryRowContext(ctx, `PRAGMA `+pragma).Scan(&value); err != nil {
-		return 0, fmt.Errorf("read %s: %w", pragma, err)
+		return 0, errors.Errorf("read %s: %w", pragma, err)
 	}
 	return value, nil
 }
@@ -282,14 +282,14 @@ func setLadoTempDir(ctx context.Context, conn *sql.Conn, dir string) (func(conte
 	var previous string
 	// The pragma returns no row while no folder is set.
 	if err := conn.QueryRowContext(ctx, `PRAGMA temp_store_directory`).Scan(&previous); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("read temporary folder: %w", err)
+		return nil, errors.Errorf("read temporary folder: %w", err)
 	}
 	set := func(ctx context.Context, to string) error {
 		_, err := conn.ExecContext(ctx, `PRAGMA temp_store_directory = '`+strings.ReplaceAll(to, `'`, `''`)+`'`)
 		return err
 	}
 	if err := set(ctx, dir); err != nil {
-		return nil, fmt.Errorf("set temporary folder: %w", err)
+		return nil, errors.Errorf("set temporary folder: %w", err)
 	}
 	return func(ctx context.Context) error {
 		// The setting is the process's: a folder another compaction set and has
@@ -302,7 +302,7 @@ func setLadoTempDir(ctx context.Context, conn *sql.Conn, dir string) (func(conte
 			}
 		}
 		if err := set(ctx, to); err != nil {
-			return fmt.Errorf("restore temporary folder: %w", err)
+			return errors.Errorf("restore temporary folder: %w", err)
 		}
 		return nil
 	}, nil
@@ -318,7 +318,7 @@ type ladoDBQuerier interface {
 func checkpointLadoDB(ctx context.Context, db ladoDBQuerier) (bool, error) {
 	var busy, log, moved int64
 	if err := db.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &log, &moved); err != nil {
-		return false, fmt.Errorf("checkpoint database: %w", err)
+		return false, errors.Errorf("checkpoint database: %w", err)
 	}
 	return busy == 0, nil
 }
@@ -328,13 +328,13 @@ func checkpointLadoDB(ctx context.Context, db ladoDBQuerier) (bool, error) {
 func drainLadoPragma(ctx context.Context, db ladoDBQuerier, pragma string) error {
 	rows, err := db.QueryContext(ctx, pragma)
 	if err != nil {
-		return fmt.Errorf("%s: %w", pragma, err)
+		return errors.Errorf("%s: %w", pragma, err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 	}
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("%s: %w", pragma, err)
+		return errors.Errorf("%s: %w", pragma, err)
 	}
 	return rows.Close()
 }

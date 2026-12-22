@@ -121,7 +121,7 @@ func newLadoBundleProposeCommand(ctx *commandContext) *cobra.Command {
 	cmd.Flags().StringArrayVar(&after, "after", nil, "Tasks outside the bundle every task waits for, comma separated; may repeat")
 	cmd.Flags().StringVar(&note, "note", "", "Why this order, at most 2000 characters (or --note-file)")
 	cmd.Flags().StringVar(&noteFile, "note-file", "", "Read the note from this file, or from stdin with -")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the bundle as JSON")
+	ctx.bindJSON(cmd, &asJSON)
 	return cmd
 }
 

@@ -27,6 +27,7 @@ export const UI_SURFACES = [
 	"inspector_background_tasks",
 	// LADO fork: the inspector's Ask tab (#129).
 	"inspector_lado_ask",
+	"inspector_pull_requests",
 	"cmdk",
 	"notifications_panel",
 	"archive_modal",

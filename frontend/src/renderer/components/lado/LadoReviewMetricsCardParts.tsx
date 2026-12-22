@@ -16,7 +16,7 @@ export function MetricsGroup({ title, testId, children }: { title: string; testI
 
 /** A sub-heading inside a group. */
 export function MetricsSubheading({ children }: { children: ReactNode }) {
-	return <h4 className="pt-1 text-2xs font-medium text-muted-foreground">{children}</h4>;
+	return <h4 className="pt-1 text-caption font-medium text-muted-foreground">{children}</h4>;
 }
 
 export type MetricsFigure = { label: string; value: string; testId: string };
@@ -32,7 +32,7 @@ export function MetricsFigures({ figures, className }: { figures: MetricsFigure[
 		>
 			{figures.map((figure) => (
 				<div key={figure.testId} className="flex min-w-0 flex-col gap-0.5 bg-surface px-3 py-2">
-					<dt className="truncate text-2xs text-muted-foreground" title={figure.label}>
+					<dt className="truncate text-caption text-muted-foreground" title={figure.label}>
 						{figure.label}
 					</dt>
 					<dd className="truncate text-sm font-semibold tabular-nums text-foreground" data-testid={figure.testId}>
@@ -59,7 +59,7 @@ export function MetricsTableFrame({ children }: { children: ReactNode }) {
 }
 
 /** The header and cell classes of the card's tables. */
-export const metricsHeadClass = "h-8 px-2 text-2xs first:pl-3 last:pr-3";
+export const metricsHeadClass = "h-8 px-2 text-caption first:pl-3 last:pr-3";
 export const metricsNumberHeadClass = cn(metricsHeadClass, "text-right");
 export const metricsCellClass = "px-2 py-1.5 first:pl-3 last:pr-3";
 export const metricsNumberCellClass = cn(metricsCellClass, "text-right tabular-nums");

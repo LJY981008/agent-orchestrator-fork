@@ -5,11 +5,10 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -42,7 +41,7 @@ func (s *Store) CreateLadoTask(ctx context.Context, task domain.LadoTask) (domai
 		return domain.LadoTask{}, domain.ErrLadoIssueHasTask
 	}
 	if err != nil {
-		return domain.LadoTask{}, fmt.Errorf("create LADO task: %w", err)
+		return domain.LadoTask{}, errors.Errorf("create LADO task: %w", err)
 	}
 	return ladoTaskFromGen(row), nil
 }
@@ -54,7 +53,7 @@ func (s *Store) LadoTask(ctx context.Context, id domain.LadoTaskID) (domain.Lado
 		return domain.LadoTask{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoTask{}, false, fmt.Errorf("read LADO task: %w", err)
+		return domain.LadoTask{}, false, errors.Errorf("read LADO task: %w", err)
 	}
 	task, err := s.withLadoTaskFacts(ctx, ladoTaskFromGen(row))
 	if err != nil {
@@ -81,7 +80,7 @@ func (s *Store) withLadoTaskFacts(ctx context.Context, task domain.LadoTask) (do
 func (s *Store) ListLadoTasks(ctx context.Context, projectID domain.ProjectID, includeCancelled bool) ([]domain.LadoTask, error) {
 	rows, err := s.qr.ListLadoTasksByProject(ctx, string(projectID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO tasks: %w", err)
+		return nil, errors.Errorf("list LADO tasks: %w", err)
 	}
 	plans, err := s.ladoProjectPlans(ctx, projectID)
 	if err != nil {
@@ -108,7 +107,7 @@ func (s *Store) ListLadoTasks(ctx context.Context, projectID domain.ProjectID, i
 func (s *Store) ListLiveLadoTasks(ctx context.Context) ([]domain.LadoTask, error) {
 	rows, err := s.qr.ListLiveLadoTasks(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list live LADO tasks: %w", err)
+		return nil, errors.Errorf("list live LADO tasks: %w", err)
 	}
 	plans := map[domain.ProjectID]map[domain.LadoTaskID]domain.LadoTaskPlan{}
 	tasks := make([]domain.LadoTask, 0, len(rows))
@@ -134,7 +133,7 @@ func (s *Store) ListLiveLadoTasks(ctx context.Context) ([]domain.LadoTask, error
 func (s *Store) ListPendingLadoTasks(ctx context.Context) ([]domain.LadoTask, error) {
 	rows, err := s.qr.ListPendingLadoTasks(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list pending LADO tasks: %w", err)
+		return nil, errors.Errorf("list pending LADO tasks: %w", err)
 	}
 	return ladoTasksFromGen(rows), nil
 }
@@ -144,7 +143,7 @@ func (s *Store) ListPendingLadoTasks(ctx context.Context) ([]domain.LadoTask, er
 func (s *Store) ListLadoTasksToObserve(ctx context.Context) ([]domain.LadoTask, error) {
 	rows, err := s.qr.ListLadoTasksToObserve(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO tasks to observe: %w", err)
+		return nil, errors.Errorf("list LADO tasks to observe: %w", err)
 	}
 	return ladoTasksFromGen(rows), nil
 }
@@ -154,7 +153,7 @@ func (s *Store) ListLadoTasksToObserve(ctx context.Context) ([]domain.LadoTask, 
 func (s *Store) LiveLadoTaskIssueRefs(ctx context.Context) (map[domain.IssueID]bool, error) {
 	rows, err := s.qr.ListLiveLadoTaskIssueRefs(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list live LADO task issues: %w", err)
+		return nil, errors.Errorf("list live LADO task issues: %w", err)
 	}
 	refs := make(map[domain.IssueID]bool, len(rows))
 	for _, ref := range rows {
@@ -186,10 +185,10 @@ func (s *Store) LinkLadoTaskIssue(ctx context.Context, id domain.LadoTaskID, ref
 		return domain.LadoTask{}, domain.ErrLadoIssueHasTask
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		return domain.LadoTask{}, fmt.Errorf("link LADO task %s: the task is not waiting for an issue", id)
+		return domain.LadoTask{}, errors.Errorf("link LADO task %s: the task is not waiting for an issue", id)
 	}
 	if err != nil {
-		return domain.LadoTask{}, fmt.Errorf("link LADO task issue: %w", err)
+		return domain.LadoTask{}, errors.Errorf("link LADO task issue: %w", err)
 	}
 	return ladoTaskFromGen(row), nil
 }
@@ -209,7 +208,7 @@ func (s *Store) ObserveLadoTaskIssue(ctx context.Context, id domain.LadoTaskID, 
 		UpdatedAt:           at.UTC(),
 		ID:                  string(id),
 	}); err != nil {
-		return fmt.Errorf("observe LADO task issue: %w", err)
+		return errors.Errorf("observe LADO task issue: %w", err)
 	}
 	return nil
 }
@@ -231,7 +230,7 @@ func (s *Store) SetLadoTaskPreferences(ctx context.Context, id domain.LadoTaskID
 		return domain.LadoTask{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoTask{}, false, fmt.Errorf("set LADO task preferences: %w", err)
+		return domain.LadoTask{}, false, errors.Errorf("set LADO task preferences: %w", err)
 	}
 	task, err := s.withLadoTaskFacts(ctx, ladoTaskFromGen(row))
 	if err != nil {
@@ -290,7 +289,7 @@ func (s *Store) DeletePendingLadoTask(ctx context.Context, id domain.LadoTaskID)
 	}
 	defer s.writeMu.Unlock()
 	if _, err := s.qw.DeletePendingLadoTask(ctx, string(id)); err != nil {
-		return fmt.Errorf("delete pending LADO task: %w", err)
+		return errors.Errorf("delete pending LADO task: %w", err)
 	}
 	return nil
 }

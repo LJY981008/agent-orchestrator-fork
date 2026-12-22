@@ -5,9 +5,9 @@ import path from "node:path";
 import ts from "typescript";
 import { expect, it } from "vitest";
 
-// LADO fork: upstream's 917 plus the fork's 4 (WorkspaceAssetsSettings.tsx 3,
+// LADO fork: upstream's 916 plus the fork's 4 (WorkspaceAssetsSettings.tsx 3,
 // useLadoClaudeChrome.ts 1). Lower it again when those move to AoError.
-const BASELINE = 921;
+const BASELINE = 920;
 
 /** Source files the ratchet counts: app code, not tests or their doubles. */
 function isCountedFile(file: string): boolean {

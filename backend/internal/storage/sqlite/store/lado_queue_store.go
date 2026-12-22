@@ -12,13 +12,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -69,7 +68,7 @@ func (s *Store) fillLadoQueueFacts(ctx context.Context, tasks []domain.LadoTask)
 	}
 	entries, err := s.qr.ListLadoQueueEntriesForTasks(ctx, ids)
 	if err != nil {
-		return fmt.Errorf("read LADO queue entries: %w", err)
+		return errors.Errorf("read LADO queue entries: %w", err)
 	}
 	// An approval has at most one entry.
 	byApproval := make(map[domain.LadoPlanApprovalID]domain.LadoQueueEntry, len(entries))
@@ -78,7 +77,7 @@ func (s *Store) fillLadoQueueFacts(ctx context.Context, tasks []domain.LadoTask)
 	}
 	rows, err := s.qr.ListLadoExecutionsForTasks(ctx, ids)
 	if err != nil {
-		return fmt.Errorf("read LADO executions: %w", err)
+		return errors.Errorf("read LADO executions: %w", err)
 	}
 	// Rows come newest first within each task.
 	executions := make([]domain.LadoExecution, 0, len(rows))
@@ -114,7 +113,7 @@ func (s *Store) fillLadoQueueFacts(ctx context.Context, tasks []domain.LadoTask)
 	}
 	parts, err := s.qr.ListLadoTaskPartsForEntries(ctx, partEntries)
 	if err != nil {
-		return fmt.Errorf("read LADO task parts: %w", err)
+		return errors.Errorf("read LADO task parts: %w", err)
 	}
 	summaries := map[domain.LadoQueueEntryID]domain.LadoTaskPartsSummary{}
 	for _, row := range parts {
@@ -163,7 +162,7 @@ func (s *Store) fillLadoSessionActivities(ctx context.Context, executions []doma
 	}
 	rows, err := s.qr.ListLadoSessionActivities(ctx, ids)
 	if err != nil {
-		return fmt.Errorf("read LADO session activities: %w", err)
+		return errors.Errorf("read LADO session activities: %w", err)
 	}
 	activity := make(map[domain.SessionID]domain.ActivityState, len(rows))
 	for _, row := range rows {
@@ -211,15 +210,15 @@ func (s *Store) readLadoExecutionPRs(ctx context.Context, executions []domain.La
 	}
 	rows, err := s.qr.ListLadoExecutionPRs(ctx, sessions)
 	if err != nil {
-		return nil, fmt.Errorf("read LADO execution PRs: %w", err)
+		return nil, errors.Errorf("read LADO execution PRs: %w", err)
 	}
 	trackedRows, err := s.qr.ListLadoExecutionTrackedPRs(ctx, ids)
 	if err != nil {
-		return nil, fmt.Errorf("read LADO tracked PRs: %w", err)
+		return nil, errors.Errorf("read LADO tracked PRs: %w", err)
 	}
 	reports, err := s.qr.ListLatestLadoSessionReportStates(ctx, ids)
 	if err != nil {
-		return nil, fmt.Errorf("read LADO worker reports: %w", err)
+		return nil, errors.Errorf("read LADO worker reports: %w", err)
 	}
 	done := make(map[domain.SessionID]bool, len(reports))
 	for _, row := range reports {
@@ -330,7 +329,7 @@ func (s *Store) fillLadoVerification(ctx context.Context, executions []domain.La
 	// pairs asked for count.
 	records, err := s.qr.ListLadoVerificationOutcomes(ctx, gen.ListLadoVerificationOutcomesParams{SessionIds: sessions, HeadShas: shas})
 	if err != nil {
-		return fmt.Errorf("read LADO verification records: %w", err)
+		return errors.Errorf("read LADO verification records: %w", err)
 	}
 	verified := make(map[head]domain.LadoExecutionVerification, len(records))
 	verifiedPR := make(map[head]string, len(records))
@@ -348,7 +347,7 @@ func (s *Store) fillLadoVerification(ctx context.Context, executions []domain.La
 	}
 	approvals, err := s.qr.ListLadoIntegrationApprovalStates(ctx, gen.ListLadoIntegrationApprovalStatesParams{SessionIds: sessions, HeadShas: shas})
 	if err != nil {
-		return fmt.Errorf("read LADO integration approvals: %w", err)
+		return errors.Errorf("read LADO integration approvals: %w", err)
 	}
 	approved := make(map[head][]domain.LadoIntegrationApproval, len(approvals))
 	// heldAtMerge are the revoked approvals that held when their PR merged at
@@ -462,7 +461,7 @@ func (s *Store) ClaimLadoQueueEntries(ctx context.Context, now, leaseUntil time.
 	// An empty JSON array leaves no project out.
 	full, err := json.Marshal(append([]domain.ProjectID{}, fullProjects...))
 	if err != nil {
-		return nil, fmt.Errorf("claim LADO queue entries: %w", err)
+		return nil, errors.Errorf("claim LADO queue entries: %w", err)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return nil, err
@@ -574,7 +573,7 @@ func (s *Store) SetLadoQueueWaiting(ctx context.Context, reason string, projectI
 		n, err = s.qw.SetLadoQueueWaiting(ctx, gen.SetLadoQueueWaitingParams{Reason: reason, ProjectID: project})
 	}
 	if err != nil {
-		return 0, fmt.Errorf("set LADO queue waiting: %w", err)
+		return 0, errors.Errorf("set LADO queue waiting: %w", err)
 	}
 	return n, nil
 }
@@ -655,7 +654,7 @@ func (s *Store) writeLadoRow(ctx context.Context, what string, write func(*gen.Q
 	defer s.writeMu.Unlock()
 	n, err := write(s.qw)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", what, err)
+		return false, errors.Errorf("%s: %w", what, err)
 	}
 	return n > 0, nil
 }
@@ -687,7 +686,7 @@ func (s *Store) LinkLadoExecution(ctx context.Context, entryID domain.LadoQueueE
 		case err == nil && linked.LadoExecution.QueueEntryID == string(entryID):
 			return nil
 		case err == nil:
-			return fmt.Errorf("session %s already runs queue entry %s", exec.SessionID, linked.LadoExecution.QueueEntryID)
+			return errors.Errorf("session %s already runs queue entry %s", exec.SessionID, linked.LadoExecution.QueueEntryID)
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
@@ -748,7 +747,7 @@ func (s *Store) LinkLadoExecution(ctx context.Context, entryID domain.LadoQueueE
 func (s *Store) LeasedLadoQueueEntries(ctx context.Context) ([]domain.LadoQueueEntry, error) {
 	rows, err := s.qr.ListLeasedLadoQueueEntries(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list leased LADO queue entries: %w", err)
+		return nil, errors.Errorf("list leased LADO queue entries: %w", err)
 	}
 	entries := make([]domain.LadoQueueEntry, 0, len(rows))
 	for _, row := range rows {
@@ -766,11 +765,11 @@ func (s *Store) CountLiveLadoExecutions(ctx context.Context, now time.Time) (int
 	// lease to an execution, which then counts twice rather than not at all.
 	leases, err := s.qr.CountActiveLadoLeasesByProject(ctx, ladoNullTime(now))
 	if err != nil {
-		return 0, nil, fmt.Errorf("count LADO queue leases: %w", err)
+		return 0, nil, errors.Errorf("count LADO queue leases: %w", err)
 	}
 	live, err := s.qr.CountLiveLadoExecutionsByProject(ctx)
 	if err != nil {
-		return 0, nil, fmt.Errorf("count live LADO executions: %w", err)
+		return 0, nil, errors.Errorf("count live LADO executions: %w", err)
 	}
 	total := 0
 	perProject := make(map[domain.ProjectID]int, len(leases)+len(live))
@@ -791,7 +790,7 @@ func (s *Store) CountLiveLadoExecutions(ctx context.Context, now time.Time) (int
 func (s *Store) LadoExecutionsPastDeadline(ctx context.Context, now time.Time) ([]domain.LadoExecution, error) {
 	rows, err := s.qr.ListLadoExecutionsPastDeadline(ctx, ladoNullTime(now))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO executions past their deadline: %w", err)
+		return nil, errors.Errorf("list LADO executions past their deadline: %w", err)
 	}
 	// The query keeps only sessions that still run.
 	executions := make([]domain.LadoExecution, 0, len(rows))
@@ -809,7 +808,7 @@ func (s *Store) LadoExecutionsPastDeadline(ctx context.Context, now time.Time) (
 func (s *Store) LiveLadoExecutions(ctx context.Context) ([]domain.LadoExecution, error) {
 	rows, err := s.qr.ListLiveLadoExecutions(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list live LADO executions: %w", err)
+		return nil, errors.Errorf("list live LADO executions: %w", err)
 	}
 	executions := make([]domain.LadoExecution, 0, len(rows))
 	for _, row := range rows {
@@ -858,7 +857,7 @@ func (s *Store) LadoExecution(ctx context.Context, sessionID domain.SessionID) (
 		return domain.LadoExecution{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoExecution{}, false, fmt.Errorf("read LADO execution: %w", err)
+		return domain.LadoExecution{}, false, errors.Errorf("read LADO execution: %w", err)
 	}
 	return s.ladoExecutionWithFacts(ctx, row.LadoExecution, row.SessionTerminated)
 }
@@ -885,7 +884,7 @@ func (s *Store) LadoDispatchGrant(ctx context.Context, entryID domain.LadoQueueE
 		return domain.LadoDispatchGrant{}, nil
 	}
 	if err != nil {
-		return domain.LadoDispatchGrant{}, fmt.Errorf("read LADO dispatch grant: %w", err)
+		return domain.LadoDispatchGrant{}, errors.Errorf("read LADO dispatch grant: %w", err)
 	}
 	entry := ladoQueueEntryFromGen(row.LadoQueueEntry)
 	return domain.LadoDispatchGrant{
@@ -912,7 +911,7 @@ func (s *Store) LadoEntryPolicyByClientRequest(ctx context.Context, clientReques
 		return domain.LadoEntryPolicy{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoEntryPolicy{}, false, fmt.Errorf("read LADO entry policy: %w", err)
+		return domain.LadoEntryPolicy{}, false, errors.Errorf("read LADO entry policy: %w", err)
 	}
 	// The two fields of the snapshot content (ladopolicy.SnapshotContent)
 	// that an execution keeps.
@@ -921,7 +920,7 @@ func (s *Store) LadoEntryPolicyByClientRequest(ctx context.Context, clientReques
 		Prompt            string                `json:"prompt"`
 	}
 	if err := json.Unmarshal([]byte(raw), &content); err != nil {
-		return domain.LadoEntryPolicy{}, false, fmt.Errorf("decode LADO entry policy: %w", err)
+		return domain.LadoEntryPolicy{}, false, errors.Errorf("decode LADO entry policy: %w", err)
 	}
 	return domain.LadoEntryPolicy{Ceiling: content.PermissionCeiling, Prompt: content.Prompt}, true, nil
 }
@@ -948,7 +947,7 @@ func (s *Store) LadoEntryProtectedPaths(ctx context.Context, clientRequestID str
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read LADO entry protected paths: %w", err)
+		return nil, errors.Errorf("read LADO entry protected paths: %w", err)
 	}
 	var content struct {
 		Validators []struct {
@@ -957,7 +956,7 @@ func (s *Store) LadoEntryProtectedPaths(ctx context.Context, clientRequestID str
 		} `json:"validators"`
 	}
 	if err := json.Unmarshal([]byte(raw), &content); err != nil {
-		return nil, fmt.Errorf("decode LADO entry protected paths: %w", err)
+		return nil, errors.Errorf("decode LADO entry protected paths: %w", err)
 	}
 	for _, v := range content.Validators {
 		if v.Kind != ladoProtectedPathsValidator {
@@ -968,7 +967,7 @@ func (s *Store) LadoEntryProtectedPaths(ctx context.Context, clientRequestID str
 		}
 		var config domain.LadoProtectedPathsConfig
 		if err := json.Unmarshal(v.Config, &config); err != nil {
-			return nil, fmt.Errorf("decode LADO entry protected paths config: %w", err)
+			return nil, errors.Errorf("decode LADO entry protected paths config: %w", err)
 		}
 		if len(config.Globs) == 0 {
 			return nil, nil
@@ -986,7 +985,7 @@ func (s *Store) LadoDispatchSettings(ctx context.Context) (domain.LadoDispatchSe
 		return domain.DefaultLadoDispatchSettings(), nil
 	}
 	if err != nil {
-		return domain.LadoDispatchSettings{}, fmt.Errorf("read LADO dispatch settings: %w", err)
+		return domain.LadoDispatchSettings{}, errors.Errorf("read LADO dispatch settings: %w", err)
 	}
 	return ladoDispatchSettingsFromGen(row), nil
 }
@@ -1039,7 +1038,7 @@ func (s *Store) LadoProjectMaxConcurrent(ctx context.Context, projectID domain.P
 		return domain.LadoDefaultProjectMaxConcurrent, nil
 	}
 	if err != nil {
-		return 0, fmt.Errorf("read LADO project cap: %w", err)
+		return 0, errors.Errorf("read LADO project cap: %w", err)
 	}
 	return int(n), nil
 }
@@ -1078,7 +1077,7 @@ func (s *Store) ListLadoQueue(ctx context.Context, projectID *domain.ProjectID) 
 	}
 	rows, err := s.qr.ListOpenLadoQueueEntriesWithIssues(ctx, project)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO queue: %w", err)
+		return nil, errors.Errorf("list LADO queue: %w", err)
 	}
 	items := make([]domain.LadoQueueItem, 0, len(rows))
 	for _, row := range rows {

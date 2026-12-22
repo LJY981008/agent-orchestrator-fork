@@ -99,6 +99,7 @@ export function NewTaskNavigator() {
 				useUiStore.setState((state) => ({ newChatDraftRevision: state.newChatDraftRevision + 1 }));
 			}
 		}
+		useUiStore.setState((state) => ({ newChatResetNonce: state.newChatResetNonce + 1 }));
 		void navigate({
 			to: "/new",
 			search: {

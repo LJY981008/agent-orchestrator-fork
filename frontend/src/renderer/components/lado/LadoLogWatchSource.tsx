@@ -139,7 +139,7 @@ export function LadoLogWatchSource({
 					onClick={onRemove}
 					className="size-7 shrink-0 p-0 text-settings-muted hover:text-destructive"
 				>
-					<Trash2 className="size-3.5" aria-hidden="true" />
+					<Trash2 className="size-icon-sm" aria-hidden="true" />
 				</Button>
 			</div>
 			<div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 text-control text-settings-label">
@@ -178,7 +178,7 @@ export function LadoLogWatchSource({
 			</div>
 			{!source.tls ? (
 				<p className="flex items-start gap-1.5 text-caption leading-4 text-[var(--color-status-needs-you)]" data-testid="lado-log-watch-insecure">
-					<ShieldAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+					<ShieldAlert className="mt-px size-icon-sm shrink-0" aria-hidden="true" />
 					<span>{t("lado.logWatch.insecure")}</span>
 				</p>
 			) : saved?.id ? (
@@ -269,7 +269,7 @@ export function LadoLogWatchSource({
 									onClick={() => patch({ targets: source.targets.filter((candidate) => candidate.key !== target.key) })}
 									className="size-7 shrink-0 p-0 text-settings-muted hover:text-destructive"
 								>
-									<Trash2 className="size-3.5" aria-hidden="true" />
+									<Trash2 className="size-icon-sm" aria-hidden="true" />
 								</Button>
 							</div>
 							{pickRepository ? (

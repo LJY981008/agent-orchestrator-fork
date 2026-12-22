@@ -9,11 +9,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -48,7 +47,7 @@ func (s *Store) ladoPlanWrite(ctx context.Context, what string, event *domain.La
 func (s *Store) ListOpenLadoPlanWorkerRequests(ctx context.Context) ([]domain.LadoPlanRequest, error) {
 	rows, err := s.qr.ListOpenLadoPlanWorkerRequests(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO plan worker requests: %w", err)
+		return nil, errors.Errorf("list LADO plan worker requests: %w", err)
 	}
 	return ladoPlanRequestsFromGen(rows), nil
 }
@@ -74,7 +73,7 @@ func (s *Store) BeginLadoPlanWorkerAttempt(ctx context.Context, id domain.LadoPl
 		return 0, false, nil
 	}
 	if err != nil {
-		return 0, false, fmt.Errorf("begin LADO plan worker attempt: %w", err)
+		return 0, false, errors.Errorf("begin LADO plan worker attempt: %w", err)
 	}
 	return int(n), true, nil
 }
@@ -152,7 +151,7 @@ func (s *Store) FailLadoPlanWorkerRequest(ctx context.Context, id domain.LadoPla
 func (s *Store) CountRunningLadoPlanWorkers(ctx context.Context) (int, error) {
 	n, err := s.qr.CountRunningLadoPlanWorkers(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("count LADO plan workers: %w", err)
+		return 0, errors.Errorf("count LADO plan workers: %w", err)
 	}
 	return int(n), nil
 }
@@ -162,7 +161,7 @@ func (s *Store) CountRunningLadoPlanWorkers(ctx context.Context) (int, error) {
 func (s *Store) CreateLadoPlanCritique(ctx context.Context, c domain.LadoPlanCritique, event *domain.LadoAuditEvent) error {
 	findings, err := json.Marshal(nonNilLadoFindings(c.Findings))
 	if err != nil {
-		return fmt.Errorf("encode LADO plan findings: %w", err)
+		return errors.Errorf("encode LADO plan findings: %w", err)
 	}
 	_, err = s.ladoPlanWrite(ctx, "create LADO plan critique", event, func(q *gen.Queries) (int64, error) {
 		err := q.InsertLadoPlanCritique(ctx, gen.InsertLadoPlanCritiqueParams{
@@ -182,7 +181,7 @@ func (s *Store) LadoPlanCritique(ctx context.Context, id domain.LadoPlanRequestI
 		return domain.LadoPlanCritique{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoPlanCritique{}, false, fmt.Errorf("read LADO plan critique: %w", err)
+		return domain.LadoPlanCritique{}, false, errors.Errorf("read LADO plan critique: %w", err)
 	}
 	return ladoPlanCritiqueFromGen(row), true, nil
 }
@@ -191,7 +190,7 @@ func (s *Store) LadoPlanCritique(ctx context.Context, id domain.LadoPlanRequestI
 func (s *Store) ListLadoPlanCritiques(ctx context.Context, id domain.LadoPlanRequestID) ([]domain.LadoPlanCritique, error) {
 	rows, err := s.qr.ListLadoPlanCritiquesByRequest(ctx, string(id))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO plan critiques: %w", err)
+		return nil, errors.Errorf("list LADO plan critiques: %w", err)
 	}
 	return ladoPlanCritiquesFromGen(rows), nil
 }
@@ -201,7 +200,7 @@ func (s *Store) ListLadoPlanCritiques(ctx context.Context, id domain.LadoPlanReq
 func (s *Store) ListLadoPlanCritiquesByTask(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoPlanCritique, error) {
 	rows, err := s.qr.ListLadoPlanCritiquesByTask(ctx, string(taskID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO plan critiques: %w", err)
+		return nil, errors.Errorf("list LADO plan critiques: %w", err)
 	}
 	return ladoPlanCritiquesFromGen(rows), nil
 }
@@ -218,7 +217,7 @@ func (s *Store) SetLadoPlanCritiqueSession(ctx context.Context, id domain.LadoPl
 func (s *Store) FinishLadoPlanCritique(ctx context.Context, id domain.LadoPlanRequestID, attempt int, state domain.LadoPlanCritiqueState, findings []domain.LadoPlanFinding, reason string, at time.Time, event *domain.LadoAuditEvent) (bool, error) {
 	encoded, err := json.Marshal(nonNilLadoFindings(findings))
 	if err != nil {
-		return false, fmt.Errorf("encode LADO plan findings: %w", err)
+		return false, errors.Errorf("encode LADO plan findings: %w", err)
 	}
 	return s.ladoPlanWrite(ctx, "finish LADO plan critique", event, func(q *gen.Queries) (int64, error) {
 		return q.FinishLadoPlanCritique(ctx, gen.FinishLadoPlanCritiqueParams{
@@ -232,11 +231,11 @@ func (s *Store) FinishLadoPlanCritique(ctx context.Context, id domain.LadoPlanRe
 func (s *Store) SetLadoPlanRevisionMetrics(ctx context.Context, m domain.LadoPlanRevisionMetrics) error {
 	sessions, err := json.Marshal(nonNilLadoUsages(m.Sessions))
 	if err != nil {
-		return fmt.Errorf("encode LADO plan usage: %w", err)
+		return errors.Errorf("encode LADO plan usage: %w", err)
 	}
 	kinds, err := json.Marshal(nonNilStrings(m.ChangeKinds))
 	if err != nil {
-		return fmt.Errorf("encode LADO change kinds: %w", err)
+		return errors.Errorf("encode LADO change kinds: %w", err)
 	}
 	_, err = s.ladoPlanWrite(ctx, "set LADO plan revision metrics", nil, func(q *gen.Queries) (int64, error) {
 		return 1, q.UpsertLadoPlanRevisionMetrics(ctx, gen.UpsertLadoPlanRevisionMetricsParams{
@@ -257,7 +256,7 @@ func (s *Store) LadoPlanRevisionMetrics(ctx context.Context, id domain.LadoPlanR
 		return domain.LadoPlanRevisionMetrics{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoPlanRevisionMetrics{}, false, fmt.Errorf("read LADO plan revision metrics: %w", err)
+		return domain.LadoPlanRevisionMetrics{}, false, errors.Errorf("read LADO plan revision metrics: %w", err)
 	}
 	return ladoPlanMetricsFromGen(row), true, nil
 }
@@ -267,7 +266,7 @@ func (s *Store) LadoPlanRevisionMetrics(ctx context.Context, id domain.LadoPlanR
 func (s *Store) ListLadoPlanRevisionMetrics(ctx context.Context, taskID domain.LadoTaskID) (map[domain.LadoPlanRevisionID]domain.LadoPlanRevisionMetrics, error) {
 	rows, err := s.qr.ListLadoPlanRevisionMetricsByTask(ctx, string(taskID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO plan revision metrics: %w", err)
+		return nil, errors.Errorf("list LADO plan revision metrics: %w", err)
 	}
 	out := make(map[domain.LadoPlanRevisionID]domain.LadoPlanRevisionMetrics, len(rows))
 	for _, row := range rows {
@@ -283,7 +282,7 @@ func (s *Store) ListLadoPlanRevisionMetrics(ctx context.Context, taskID domain.L
 func (s *Store) LadoSessionUsage(ctx context.Context, id domain.SessionID) (domain.LadoPlanSessionUsage, error) {
 	row, err := s.qr.SumLadoSessionUsage(ctx, id)
 	if err != nil {
-		return domain.LadoPlanSessionUsage{}, fmt.Errorf("read the usage of session %s: %w", id, err)
+		return domain.LadoPlanSessionUsage{}, errors.Errorf("read the usage of session %s: %w", id, err)
 	}
 	usage := domain.LadoPlanSessionUsage{
 		SessionID: id, InputTokens: row.InputTokens, OutputTokens: row.OutputTokens,

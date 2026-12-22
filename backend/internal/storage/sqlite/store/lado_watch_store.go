@@ -10,12 +10,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -27,7 +26,7 @@ func (s *Store) LadoWatchSettings(ctx context.Context, scope domain.ProjectID) (
 		return domain.LadoWatchOverrides{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoWatchOverrides{}, false, fmt.Errorf("read LADO watch settings: %w", err)
+		return domain.LadoWatchOverrides{}, false, errors.Errorf("read LADO watch settings: %w", err)
 	}
 	o := domain.LadoWatchOverrides{UpdatedAt: row.UpdatedAt.UTC()}
 	if row.CompactWindow.Valid {
@@ -63,7 +62,7 @@ func (s *Store) LadoWatchSettings(ctx context.Context, scope domain.ProjectID) (
 // UpdatedAt is now.
 func (s *Store) PutLadoWatchSettings(ctx context.Context, scope domain.ProjectID, o domain.LadoWatchOverrides) error {
 	if err := o.Validate(); err != nil {
-		return fmt.Errorf("store LADO watch settings: %w", err)
+		return errors.Errorf("store LADO watch settings: %w", err)
 	}
 	updated := o.UpdatedAt
 	if updated.IsZero() {
@@ -99,7 +98,7 @@ func (s *Store) PutLadoWatchSettings(ctx context.Context, scope domain.ProjectID
 		WakeEnabled:        wake,
 		UpdatedAt:          updated.UTC(),
 	}); err != nil {
-		return fmt.Errorf("store LADO watch settings: %w", err)
+		return errors.Errorf("store LADO watch settings: %w", err)
 	}
 	return nil
 }
@@ -137,7 +136,7 @@ func (s *Store) EnsureLadoSessionWatch(ctx context.Context, session domain.Sessi
 		SessionID: string(session), TaskID: string(task), At: at.UTC(),
 	})
 	if err != nil {
-		return false, fmt.Errorf("make LADO session watch: %w", err)
+		return false, errors.Errorf("make LADO session watch: %w", err)
 	}
 	return n == 1, nil
 }
@@ -154,12 +153,12 @@ func (s *Store) SetLadoSessionWatchCompactions(ctx context.Context, session doma
 	}
 	for path, offset := range offsets {
 		if path == "" || offset < 0 {
-			return false, fmt.Errorf("store LADO compactions: bad read offset %q=%d", path, offset)
+			return false, errors.Errorf("store LADO compactions: bad read offset %q=%d", path, offset)
 		}
 	}
 	encoded, err := json.Marshal(offsets)
 	if err != nil {
-		return false, fmt.Errorf("store LADO compactions: %w", err)
+		return false, errors.Errorf("store LADO compactions: %w", err)
 	}
 	return s.updateLadoSessionWatch(ctx, "compactions", func(q *gen.Queries, updated time.Time) (int64, error) {
 		return q.UpdateLadoSessionWatchCompactions(ctx, gen.UpdateLadoSessionWatchCompactionsParams{
@@ -176,7 +175,7 @@ func (s *Store) SetLadoSessionWatchCompactions(ctx context.Context, session doma
 // watch row and no other. ok is false without a row.
 func (s *Store) SetLadoSessionWatchLimit(ctx context.Context, session domain.SessionID, l domain.LadoWatchLimit, at time.Time) (bool, error) {
 	if l.LimitState != domain.LadoLimitNone && l.LimitState != domain.LadoLimitLimited {
-		return false, fmt.Errorf("store LADO limit watch: unknown state %q", l.LimitState)
+		return false, errors.Errorf("store LADO limit watch: unknown state %q", l.LimitState)
 	}
 	if l.Resumes < 0 || l.Stops < 0 {
 		return false, errors.New("store LADO limit watch: the resume and stop counts cannot be negative")
@@ -200,7 +199,7 @@ func (s *Store) SetLadoSessionWatchLimit(ctx context.Context, session domain.Ses
 // watch row and no other. ok is false without a row.
 func (s *Store) SetLadoSessionWatchStall(ctx context.Context, session domain.SessionID, st domain.LadoWatchStall, at time.Time) (bool, error) {
 	if st.StallState != domain.LadoStallNone && st.StallState != domain.LadoStallStalled {
-		return false, fmt.Errorf("store LADO stall watch: unknown state %q", st.StallState)
+		return false, errors.Errorf("store LADO stall watch: unknown state %q", st.StallState)
 	}
 	if st.Nudges < 0 || st.Stalls < 0 {
 		return false, errors.New("store LADO stall watch: the nudge and stall counts cannot be negative")
@@ -228,7 +227,7 @@ func (s *Store) updateLadoSessionWatch(ctx context.Context, what string, update 
 	defer s.writeMu.Unlock()
 	n, err := update(s.qw, at.UTC())
 	if err != nil {
-		return false, fmt.Errorf("store LADO %s: %w", what, err)
+		return false, errors.Errorf("store LADO %s: %w", what, err)
 	}
 	return n == 1, nil
 }
@@ -240,7 +239,7 @@ func (s *Store) LadoSessionWatch(ctx context.Context, session domain.SessionID) 
 		return domain.LadoSessionWatch{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoSessionWatch{}, false, fmt.Errorf("read LADO session watch: %w", err)
+		return domain.LadoSessionWatch{}, false, errors.Errorf("read LADO session watch: %w", err)
 	}
 	w, err := ladoSessionWatchFromRow(row)
 	return w, err == nil, err
@@ -251,7 +250,7 @@ func (s *Store) LadoSessionWatch(ctx context.Context, session domain.SessionID) 
 func (s *Store) ListLadoSessionWatch(ctx context.Context, task domain.LadoTaskID) ([]domain.LadoSessionWatch, error) {
 	rows, err := s.qr.ListLadoSessionWatchByTask(ctx, string(task))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO session watch: %w", err)
+		return nil, errors.Errorf("list LADO session watch: %w", err)
 	}
 	watches := make([]domain.LadoSessionWatch, 0, len(rows))
 	for _, row := range rows {
@@ -267,7 +266,7 @@ func (s *Store) ListLadoSessionWatch(ctx context.Context, task domain.LadoTaskID
 func ladoSessionWatchFromRow(row gen.LadoSessionWatch) (domain.LadoSessionWatch, error) {
 	offsets := map[string]int64{}
 	if err := json.Unmarshal([]byte(row.ReadOffsetsJson), &offsets); err != nil {
-		return domain.LadoSessionWatch{}, fmt.Errorf("read LADO session watch %s offsets: %w", row.SessionID, err)
+		return domain.LadoSessionWatch{}, errors.Errorf("read LADO session watch %s offsets: %w", row.SessionID, err)
 	}
 	return domain.LadoSessionWatch{
 		SessionID: domain.SessionID(row.SessionID),
@@ -329,7 +328,7 @@ func (s *Store) RecordLadoAccountLimit(ctx context.Context, l domain.LadoAccount
 		DetectedAt: l.DetectedAt.UTC(),
 		UpdatedAt:  l.UpdatedAt.UTC(),
 	}); err != nil {
-		return fmt.Errorf("record LADO account limit: %w", err)
+		return errors.Errorf("record LADO account limit: %w", err)
 	}
 	return nil
 }
@@ -341,7 +340,7 @@ func (s *Store) RecordLadoAccountLimit(ctx context.Context, l domain.LadoAccount
 // release yet is released.
 func (s *Store) MarkLadoAccountLimitReleased(ctx context.Context, key string, reason domain.LadoLimitReleaseReason, at time.Time) (bool, error) {
 	if key == "" || !reason.Valid() {
-		return false, fmt.Errorf("release LADO account limit: an account and a known reason are required, not %q", reason)
+		return false, errors.Errorf("release LADO account limit: an account and a known reason are required, not %q", reason)
 	}
 	if at.IsZero() {
 		at = time.Now()
@@ -356,7 +355,7 @@ func (s *Store) MarkLadoAccountLimitReleased(ctx context.Context, key string, re
 		AccountKey:    key,
 	})
 	if err != nil {
-		return false, fmt.Errorf("release LADO account limit: %w", err)
+		return false, errors.Errorf("release LADO account limit: %w", err)
 	}
 	return n == 1, nil
 }
@@ -366,7 +365,7 @@ func (s *Store) MarkLadoAccountLimitReleased(ctx context.Context, key string, re
 // is not written.
 func (s *Store) SetLadoAccountLimitReleasedWaiting(ctx context.Context, key string, waiting int) error {
 	if waiting < 0 {
-		return fmt.Errorf("record LADO account limit waits: %d is negative", waiting)
+		return errors.Errorf("record LADO account limit waits: %d is negative", waiting)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -376,7 +375,7 @@ func (s *Store) SetLadoAccountLimitReleasedWaiting(ctx context.Context, key stri
 		ReleasedWaiting: int64(waiting),
 		AccountKey:      key,
 	}); err != nil {
-		return fmt.Errorf("record LADO account limit waits: %w", err)
+		return errors.Errorf("record LADO account limit waits: %w", err)
 	}
 	return nil
 }
@@ -388,7 +387,7 @@ func (s *Store) SetLadoAccountLimitReleasedWaiting(ctx context.Context, key stri
 func (s *Store) CountLadoAccountLimitedWaits(ctx context.Context) (int, error) {
 	n, err := s.qr.CountLadoAccountLimitedWaits(ctx, domain.LadoWaitingAccountLimited)
 	if err != nil {
-		return 0, fmt.Errorf("count LADO account limit waits: %w", err)
+		return 0, errors.Errorf("count LADO account limit waits: %w", err)
 	}
 	return int(n), nil
 }
@@ -402,7 +401,7 @@ func (s *Store) LadoAccountLimit(ctx context.Context, key string) (domain.LadoAc
 		return domain.LadoAccountLimit{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoAccountLimit{}, false, fmt.Errorf("read LADO account limit: %w", err)
+		return domain.LadoAccountLimit{}, false, errors.Errorf("read LADO account limit: %w", err)
 	}
 	return ladoAccountLimitFromRow(row), true, nil
 }
@@ -412,7 +411,7 @@ func (s *Store) LadoAccountLimit(ctx context.Context, key string) (domain.LadoAc
 func (s *Store) ListLadoAccountLimits(ctx context.Context) ([]domain.LadoAccountLimit, error) {
 	rows, err := s.qr.ListLadoAccountLimits(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO account limits: %w", err)
+		return nil, errors.Errorf("list LADO account limits: %w", err)
 	}
 	limits := make([]domain.LadoAccountLimit, 0, len(rows))
 	for _, row := range rows {
@@ -442,7 +441,7 @@ func ladoAccountLimitFromRow(row gen.LadoAccountLimit) domain.LadoAccountLimit {
 // alert has an empty session. A zero CreatedAt is now.
 func (s *Store) AddLadoAlert(ctx context.Context, a domain.LadoAlert) (domain.LadoAlertID, bool, error) {
 	if a.TaskID == "" || !a.Kind.Valid() || a.Level < 1 {
-		return 0, false, fmt.Errorf("add LADO alert: a task, a known kind and a level from 1 are required, not %q level %d", a.Kind, a.Level)
+		return 0, false, errors.Errorf("add LADO alert: a task, a known kind and a level from 1 are required, not %q level %d", a.Kind, a.Level)
 	}
 	created := a.CreatedAt
 	if created.IsZero() {
@@ -465,7 +464,7 @@ func (s *Store) AddLadoAlert(ctx context.Context, a domain.LadoAlert) (domain.La
 		return 0, false, nil
 	}
 	if err != nil {
-		return 0, false, fmt.Errorf("add LADO alert: %w", err)
+		return 0, false, errors.Errorf("add LADO alert: %w", err)
 	}
 	return domain.LadoAlertID(id), true, nil
 }
@@ -482,7 +481,7 @@ func (s *Store) MarkLadoAlertSeen(ctx context.Context, id domain.LadoAlertID, at
 	defer s.writeMu.Unlock()
 	n, err := s.qw.MarkLadoAlertSeen(ctx, gen.MarkLadoAlertSeenParams{SeenAt: ladoNullTime(at), ID: int64(id)})
 	if err != nil {
-		return false, fmt.Errorf("mark LADO alert seen: %w", err)
+		return false, errors.Errorf("mark LADO alert seen: %w", err)
 	}
 	return n == 1, nil
 }
@@ -495,7 +494,7 @@ func (s *Store) LadoAlert(ctx context.Context, id domain.LadoAlertID) (domain.La
 		return domain.LadoAlert{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoAlert{}, false, fmt.Errorf("read LADO alert: %w", err)
+		return domain.LadoAlert{}, false, errors.Errorf("read LADO alert: %w", err)
 	}
 	return ladoAlertFromRow(gen.ListLadoAlertsSinceRow(row)), true, nil
 }
@@ -510,7 +509,7 @@ func (s *Store) ListLadoAlertsByProject(ctx context.Context, project domain.Proj
 		ProjectID: string(project), UnseenOnly: ladoBool(unseenOnly), MaxRows: int64(limit),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO alerts: %w", err)
+		return nil, errors.Errorf("list LADO alerts: %w", err)
 	}
 	alerts := make([]domain.LadoAlert, 0, len(rows))
 	for _, row := range rows {
@@ -524,7 +523,7 @@ func (s *Store) ListLadoAlertsByProject(ctx context.Context, project domain.Proj
 func (s *Store) LadoUnseenAlertCounts(ctx context.Context, project domain.ProjectID) (map[domain.LadoTaskID]int, error) {
 	rows, err := s.qr.CountLadoUnseenAlertsByProject(ctx, string(project))
 	if err != nil {
-		return nil, fmt.Errorf("count LADO unseen alerts: %w", err)
+		return nil, errors.Errorf("count LADO unseen alerts: %w", err)
 	}
 	counts := make(map[domain.LadoTaskID]int, len(rows))
 	for _, row := range rows {
@@ -537,7 +536,7 @@ func (s *Store) LadoUnseenAlertCounts(ctx context.Context, project domain.Projec
 func (s *Store) ListLadoAlertsByTask(ctx context.Context, task domain.LadoTaskID) ([]domain.LadoAlert, error) {
 	rows, err := s.qr.ListLadoAlertsByTask(ctx, string(task))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO task alerts: %w", err)
+		return nil, errors.Errorf("list LADO task alerts: %w", err)
 	}
 	alerts := make([]domain.LadoAlert, 0, len(rows))
 	for _, row := range rows {
@@ -551,7 +550,7 @@ func (s *Store) ListLadoAlertsByTask(ctx context.Context, task domain.LadoTaskID
 func (s *Store) ListLadoAlertsSince(ctx context.Context, since time.Time) ([]domain.LadoAlert, error) {
 	rows, err := s.qr.ListLadoAlertsSince(ctx, since.UTC())
 	if err != nil {
-		return nil, fmt.Errorf("list LADO alerts since: %w", err)
+		return nil, errors.Errorf("list LADO alerts since: %w", err)
 	}
 	alerts := make([]domain.LadoAlert, 0, len(rows))
 	for _, row := range rows {
@@ -583,7 +582,7 @@ func ladoAlertFromRow(row gen.ListLadoAlertsSinceRow) domain.LadoAlert {
 func (s *Store) ListLadoPlanWorkerSessions(ctx context.Context, task domain.LadoTaskID) ([]domain.LadoPlanWorkerSession, error) {
 	rows, err := s.qr.ListLadoPlanWorkerSessionsByTask(ctx, string(task))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO plan worker sessions: %w", err)
+		return nil, errors.Errorf("list LADO plan worker sessions: %w", err)
 	}
 	sessions := make([]domain.LadoPlanWorkerSession, 0, len(rows))
 	for _, row := range rows {
@@ -609,7 +608,7 @@ func (s *Store) ListLadoPlanWorkerSessions(ctx context.Context, task domain.Lado
 func (s *Store) LadoSessionSubagentUsage(ctx context.Context, session domain.SessionID) (domain.LadoSubagentUsage, error) {
 	row, err := s.qr.GetLadoSessionSubagentUsage(ctx, session)
 	if err != nil {
-		return domain.LadoSubagentUsage{}, fmt.Errorf("read LADO subagent usage: %w", err)
+		return domain.LadoSubagentUsage{}, errors.Errorf("read LADO subagent usage: %w", err)
 	}
 	return domain.LadoSubagentUsage{
 		SessionID:    session,
@@ -626,7 +625,7 @@ func (s *Store) LadoSessionSubagentUsage(ctx context.Context, session domain.Ses
 func (s *Store) ListLadoSessionTranscriptSources(ctx context.Context, session domain.SessionID) ([]domain.LadoTranscriptSource, error) {
 	rows, err := s.qr.ListLadoSessionTranscriptSources(ctx, session)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO transcript sources: %w", err)
+		return nil, errors.Errorf("list LADO transcript sources: %w", err)
 	}
 	sources := make([]domain.LadoTranscriptSource, 0, len(rows))
 	for _, row := range rows {

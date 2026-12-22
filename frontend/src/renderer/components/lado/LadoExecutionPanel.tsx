@@ -193,7 +193,7 @@ function SetupItems({ items }: { items: LadoExecution["snapshot"]["setup"] }) {
 			>
 				{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 				<span className="text-sm">{t("lado.setup.adoptions.items", { count: items.length })}</span>
-				<ChevronDown aria-hidden="true" className={cn("size-icon-2xs text-muted-foreground transition-transform duration-fast", open && "rotate-180")} />
+				<ChevronDown aria-hidden="true" className={cn("size-icon-xs text-muted-foreground transition-transform duration-fast", open && "rotate-180")} />
 			</button>
 			{open ? (
 				<ul className="flex flex-col gap-0.5" data-testid="lado-run-setup">
@@ -223,7 +223,7 @@ function WorkerText({ prompt }: { prompt: string }) {
 			>
 				{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 				<span className="text-sm">{t("lado.task.rules.workerText")}</span>
-				<ChevronDown aria-hidden="true" className={cn("size-icon-2xs transition-transform duration-fast", open && "rotate-180")} />
+				<ChevronDown aria-hidden="true" className={cn("size-icon-xs transition-transform duration-fast", open && "rotate-180")} />
 			</button>
 			{open ? (
 				prompt ? (

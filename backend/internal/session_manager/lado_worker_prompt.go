@@ -17,18 +17,32 @@ import (
 // checks every heading below still appears in an assembled prompt.
 
 // ladoReadOnlyDroppedSections are the sections a read-only LADO worker (plan
-// designer and critic, gardener, judge, part reviewer) does not get. It opens
-// no PR, pushes nothing, starts no container and messages no session; its
-// LADO section states those limits itself.
+// designer and critic, gardener, judge, part reviewer) does not get. It has no
+// task to deliver as a PR, commits and pushes nothing, starts no container and
+// messages no session; its LADO section states those limits itself. The Git
+// section is "## Git" for a project without a remote.
 var ladoReadOnlyDroppedSections = []string{
+	"## Task Source",
+	"## Git and PRs/MRs",
+	"## Git",
 	"## Orchestrator Agent Coordination",
 	"## Native Review",
-	"## Pull Requests for This Session",
-	"## Docker Containers Started By This Session",
-	"## Worktree Git Isolation",
+	"## Docker Containers",
 	"## Publishing Scope",
 	"## Orchestrator Attribution",
 }
+
+// ladoSubagentsHeading heads AO's advice to split work off into subagents. A
+// LADO worker gets ladoSubagentsSection in its place: LADO refuses a subagent
+// session in a LADO project (service/ladogate/subagent.go), and the plan's
+// work, permissions and record belong to the worker's own session. The
+// project's own agents are the exception ladotask's references section names.
+const (
+	ladoSubagentsHeading = "## Subagents"
+	ladoSubagentsSection = ladoSubagentsHeading + `
+
+Do the work yourself in this session. Do not use the agent runtime's built-in subagent or task-delegation tools, and do not start Orchestrator subagents (` + "`subagent_start`, `ao subagent start`" + `): a LADO project refuses them.`
+)
 
 // ladoPanelSections are the Browser and Device panel guides. An execution
 // worker gets one line naming the guide files instead, since it needs them
@@ -85,6 +99,8 @@ func ladoTrimSection(chunk string, role domain.LadoWorkerContextRole) string {
 	switch {
 	case heading == ladoChatPagesSection:
 		return ""
+	case heading == ladoSubagentsHeading:
+		return ladoSubagentsSection + chunk[len(strings.TrimRight(chunk, "\n")):]
 	case role == domain.LadoWorkerContextReadOnly && (slices.Contains(ladoReadOnlyDroppedSections, heading) || slices.Contains(ladoPanelSections, heading)):
 		return ""
 	case role == domain.LadoWorkerContextExecution && slices.Contains(ladoPanelSections, heading):
@@ -94,7 +110,8 @@ func ladoTrimSection(chunk string, role domain.LadoWorkerContextRole) string {
 }
 
 // ladoPanelPointer replaces a panel guide with one line naming the guide files
-// it points at. A guide that names no file stays whole rather than leaving a
+// it points at (relative names that the kept "## Using the ao CLI" section
+// places). A guide that names no file stays whole rather than leaving a
 // pointer to nothing.
 func ladoPanelPointer(heading, chunk string) string {
 	files := promptGuideFiles(chunk)

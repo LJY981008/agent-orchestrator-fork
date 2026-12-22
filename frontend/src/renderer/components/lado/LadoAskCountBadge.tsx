@@ -8,7 +8,7 @@ import { ladoAskNonBlockingCount, ladoAskOpenCount, useLadoAskCounts } from "../
 import { cn } from "../../lib/utils";
 
 const badgeClass =
-	"relative z-[1] inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-2xs font-medium tabular-nums group-data-[collapsible=icon]:hidden";
+	"relative z-[1] inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full px-1 text-caption font-medium tabular-nums group-data-[collapsible=icon]:hidden";
 
 export function LadoAskCountBadge({ projectId, hostId, cloud = false, className }: { projectId: string; hostId?: string; cloud?: boolean; className?: string }) {
 	const { t } = useTranslation();

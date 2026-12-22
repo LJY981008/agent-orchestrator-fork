@@ -324,6 +324,36 @@ func requireMemoResource(t *testing.T, msg ports.ChatUserMessage, body string) p
 	return resource
 }
 
+// requireHeldBatch checks that the messages held during a clear reached the new
+// conversation as one batched input, in order, with the memo after them: the
+// batch names each message's blocks by position, so nothing may go before them.
+func requireHeldBatch(t *testing.T, sent []ports.ChatUserMessage, memo string, texts ...string) {
+	t.Helper()
+	if len(sent) != 1 {
+		t.Fatalf("fresh provider got %d messages, want one batch: %+v", len(sent), sent)
+	}
+	_, encoded, ok := strings.Cut(sent[0].Text, "\n")
+	var items []struct {
+		Text         string `json:"text"`
+		ContentStart int    `json:"contentStart"`
+		ContentCount int    `json:"contentCount"`
+	}
+	if !ok || json.Unmarshal([]byte(encoded), &items) != nil || len(items) != len(texts) {
+		t.Fatalf("batched input = %q, want %d messages", sent[0].Text, len(texts))
+	}
+	blocks := 0
+	for i, text := range texts {
+		if items[i].Text != text || items[i].ContentStart != blocks {
+			t.Fatalf("batched message %d = %+v, want %q with blocks from %d", i, items[i], text, blocks)
+		}
+		blocks += items[i].ContentCount
+	}
+	if content := sent[0].Content; len(content) != blocks+1 ||
+		content[blocks].URI != chatsvc.ProjectMemoResourceURI || !strings.Contains(content[blocks].Text, memo) {
+		t.Fatalf("batched content = %+v, want the memo after %d message blocks", content, blocks)
+	}
+}
+
 func requireNoMemoResource(t *testing.T, msg ports.ChatUserMessage) {
 	t.Helper()
 	if resource, ok := memoResource(msg); ok {
@@ -558,6 +588,12 @@ func TestClearContextClearsWhenMemoStepFails(t *testing.T) {
 				t.Fatalf("fresh provider got %v", fresh.sentTexts())
 			}
 			requireMemoResource(t, sent[0], "earlier memo")
+			// The stopped memo request belongs to the cleared conversation.
+			for _, content := range sent[0].Content {
+				if strings.Contains(content.Text, "Interrupted request:") {
+					t.Fatalf("fresh provider got the cleared request: %+v", content)
+				}
+			}
 		})
 	}
 }
@@ -617,18 +653,13 @@ func TestClearContextHoldsMessagesUntilTheNewBranch(t *testing.T) {
 		t.Fatalf("source got held messages: %v", got)
 	}
 
-	// The held messages run in order on the new conversation; the first one
-	// carries the memo.
+	// The held messages open the new conversation as one input, in order,
+	// together with the memo.
 	fresh := h.drv.latest("thread-fresh-2")
-	sent := awaitSentCount(t, fresh, 2)
-	if sent[0].Text != "while memo" || sent[1].Text != "daemon notice" {
-		t.Fatalf("fresh provider order = %v", fresh.sentTexts())
-	}
-	requireMemoResource(t, sent[0], "held memo")
-	requireNoMemoResource(t, sent[1])
+	requireHeldBatch(t, awaitSentCount(t, fresh, 1), "held memo", "while memo", "daemon notice")
 
 	snapshot := h.awaitSnapshot(t, func(s sqlite.ConversationSnapshot) bool {
-		return len(clearBoundaries(t, s.Activities)) == 1 && len(s.Messages) == 8
+		return len(clearBoundaries(t, s.Activities)) == 1 && len(s.Messages) == 7
 	})
 	boundary := clearBoundaries(t, snapshot.Activities)[0]
 	for _, text := range []string{"while memo", "daemon notice"} {

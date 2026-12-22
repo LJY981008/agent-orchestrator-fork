@@ -12,14 +12,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -32,7 +31,7 @@ var errLadoDBChangeRunMoved = errors.New("the database change run is not in a st
 func (s *Store) LadoDBChangeSettings(ctx context.Context, project domain.ProjectID) ([]domain.LadoDBChangeSettings, error) {
 	rows, err := s.qr.ListLadoDBChangeSettings(ctx, string(project))
 	if err != nil {
-		return nil, fmt.Errorf("read LADO database change settings: %w", err)
+		return nil, errors.Errorf("read LADO database change settings: %w", err)
 	}
 	settings := make([]domain.LadoDBChangeSettings, 0, len(rows))
 	for _, row := range rows {
@@ -57,7 +56,7 @@ func ladoDBChangeSettingTx(ctx context.Context, q *gen.Queries, project domain.P
 		return domain.LadoDBChangeSettings{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoDBChangeSettings{}, false, fmt.Errorf("read LADO database change setting: %w", err)
+		return domain.LadoDBChangeSettings{}, false, errors.Errorf("read LADO database change setting: %w", err)
 	}
 	setting, err := ladoDBChangeSettingsFromGen(row)
 	return setting, err == nil, err
@@ -92,11 +91,11 @@ func (s *Store) SetLadoDBChangeSettings(ctx context.Context, settings domain.Lad
 	}
 	paths, err := json.Marshal(ladoStringsOrEmpty(settings.Paths))
 	if err != nil {
-		return fmt.Errorf("set LADO database change settings: encode paths: %w", err)
+		return errors.Errorf("set LADO database change settings: encode paths: %w", err)
 	}
 	secrets, err := json.Marshal(ladoStringsOrEmpty(settings.SecretNames))
 	if err != nil {
-		return fmt.Errorf("set LADO database change settings: encode secret names: %w", err)
+		return errors.Errorf("set LADO database change settings: encode secret names: %w", err)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -152,7 +151,7 @@ func (s *Store) SetLadoDBChangeSettings(ctx context.Context, settings domain.Lad
 				app.StartedAt = updated
 			}
 			if err := insertLadoDBChangeApplication(ctx, q, app); err != nil {
-				return fmt.Errorf("baseline %s: %w", app.Path, err)
+				return errors.Errorf("baseline %s: %w", app.Path, err)
 			}
 		}
 		for _, event := range audit {
@@ -197,7 +196,7 @@ func (s *Store) ListLadoDBChangeApplications(ctx context.Context, project domain
 		})
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read LADO database change applications: %w", err)
+		return nil, errors.Errorf("read LADO database change applications: %w", err)
 	}
 	apps := make([]domain.LadoDBChangeApplication, 0, len(rows))
 	for _, row := range rows {
@@ -221,7 +220,7 @@ func (s *Store) StartLadoDBChangeApplication(ctx context.Context, app domain.Lad
 	}
 	defer s.writeMu.Unlock()
 	if err := insertLadoDBChangeApplication(ctx, s.qw, app); err != nil {
-		return fmt.Errorf("start LADO database change application: %w", err)
+		return errors.Errorf("start LADO database change application: %w", err)
 	}
 	return nil
 }
@@ -237,7 +236,7 @@ func (s *Store) FinishLadoDBChangeApplication(ctx context.Context, id string, re
 	switch result {
 	case domain.LadoDBChangeResultApplied, domain.LadoDBChangeResultFailed, domain.LadoDBChangeResultInterrupted:
 	default:
-		return fmt.Errorf("finish LADO database change application: result %q does not end an application", result)
+		return errors.Errorf("finish LADO database change application: result %q does not end an application", result)
 	}
 	if at.IsZero() {
 		return errors.New("finish LADO database change application: a time is required")
@@ -270,7 +269,7 @@ func (s *Store) FinishLadoDBChangeApplication(ctx context.Context, id string, re
 			if err != nil {
 				return err
 			}
-			return fmt.Errorf("application %s is %s, not running", id, current.Result)
+			return errors.Errorf("application %s is %s, not running", id, current.Result)
 		}
 		if audit.Action == "" {
 			return nil
@@ -293,7 +292,7 @@ func (s *Store) InterruptLadoDBChangeApplications(ctx context.Context, at time.T
 	defer s.writeMu.Unlock()
 	n, err := s.qw.InterruptLadoDBChangeApplications(ctx, ladoNullTime(at))
 	if err != nil {
-		return 0, fmt.Errorf("interrupt LADO database change applications: %w", err)
+		return 0, errors.Errorf("interrupt LADO database change applications: %w", err)
 	}
 	return int(n), nil
 }
@@ -362,7 +361,7 @@ func (s *Store) LadoDBChangeRun(ctx context.Context, id string) (domain.LadoDBCh
 		return domain.LadoDBChangeRun{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoDBChangeRun{}, false, fmt.Errorf("read LADO database change run: %w", err)
+		return domain.LadoDBChangeRun{}, false, errors.Errorf("read LADO database change run: %w", err)
 	}
 	return ladoDBChangeRunFromGen(row), true, nil
 }
@@ -437,7 +436,7 @@ func (s *Store) ListLadoDBChangeRunsByState(ctx context.Context, states []domain
 	}
 	rows, err := s.qr.ListLadoDBChangeRunsByState(ctx, names)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO database change runs: %w", err)
+		return nil, errors.Errorf("list LADO database change runs: %w", err)
 	}
 	if limit > 0 && len(rows) > limit {
 		rows = rows[:limit]
@@ -449,7 +448,7 @@ func (s *Store) ListLadoDBChangeRunsByState(ctx context.Context, states []domain
 func (s *Store) ListLadoDBChangeRunsForExecution(ctx context.Context, session domain.SessionID) ([]domain.LadoDBChangeRun, error) {
 	rows, err := s.qr.ListLadoDBChangeRunsForExecution(ctx, string(session))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO database change runs of an execution: %w", err)
+		return nil, errors.Errorf("list LADO database change runs of an execution: %w", err)
 	}
 	return ladoDBChangeRunsFromGen(rows), nil
 }
@@ -459,7 +458,7 @@ func (s *Store) ListLadoDBChangeRunsForExecution(ctx context.Context, session do
 func (s *Store) ListLadoDBChangeRunsForProject(ctx context.Context, project domain.ProjectID) ([]domain.LadoDBChangeRun, error) {
 	rows, err := s.qr.ListLadoDBChangeRunsForProject(ctx, string(project))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO database change runs of a project: %w", err)
+		return nil, errors.Errorf("list LADO database change runs of a project: %w", err)
 	}
 	return ladoDBChangeRunsFromGen(rows), nil
 }
@@ -476,7 +475,7 @@ func (s *Store) HoldLadoIntegrationStatus(ctx context.Context, approvalID string
 	}
 	defer s.writeMu.Unlock()
 	if err := s.qw.HoldLadoIntegrationStatus(ctx, gen.HoldLadoIntegrationStatusParams{ApprovalID: approvalID, HeldAt: at.UTC()}); err != nil {
-		return fmt.Errorf("hold LADO integration status: %w", err)
+		return errors.Errorf("hold LADO integration status: %w", err)
 	}
 	return nil
 }
@@ -489,7 +488,7 @@ func (s *Store) ReleaseLadoIntegrationStatus(ctx context.Context, approvalID str
 	}
 	defer s.writeMu.Unlock()
 	if err := s.qw.ReleaseLadoIntegrationStatus(ctx, approvalID); err != nil {
-		return fmt.Errorf("release LADO integration status: %w", err)
+		return errors.Errorf("release LADO integration status: %w", err)
 	}
 	return nil
 }
@@ -498,7 +497,7 @@ func (s *Store) ReleaseLadoIntegrationStatus(ctx context.Context, approvalID str
 func (s *Store) LadoIntegrationStatusHeld(ctx context.Context, approvalID string) (bool, error) {
 	n, err := s.qr.CountLadoIntegrationStatusHolds(ctx, approvalID)
 	if err != nil {
-		return false, fmt.Errorf("read LADO integration status hold: %w", err)
+		return false, errors.Errorf("read LADO integration status hold: %w", err)
 	}
 	return n > 0, nil
 }
@@ -537,11 +536,11 @@ func insertLadoDBChangeApplication(ctx context.Context, q *gen.Queries, app doma
 func ladoDBChangeSettingsFromGen(row gen.LadoDbChangeSetting) (domain.LadoDBChangeSettings, error) {
 	paths := []string{}
 	if err := json.Unmarshal([]byte(row.PathsJson), &paths); err != nil {
-		return domain.LadoDBChangeSettings{}, fmt.Errorf("decode LADO database change paths: %w", err)
+		return domain.LadoDBChangeSettings{}, errors.Errorf("decode LADO database change paths: %w", err)
 	}
 	secrets := []string{}
 	if err := json.Unmarshal([]byte(row.SecretNamesJson), &secrets); err != nil {
-		return domain.LadoDBChangeSettings{}, fmt.Errorf("decode LADO database change secret names: %w", err)
+		return domain.LadoDBChangeSettings{}, errors.Errorf("decode LADO database change secret names: %w", err)
 	}
 	return domain.LadoDBChangeSettings{
 		ProjectID:      domain.ProjectID(row.ProjectID),

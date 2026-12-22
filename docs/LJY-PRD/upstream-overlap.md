@@ -1,4 +1,6 @@
-# upstream 과 겹치는 LADO 기능 (#140)
+# upstream 과 겹치는 LADO 기능 (#140, #214)
+
+둘째 동기화(#214)에서 정한 것은 [5절](#5-둘째-동기화-214--95c23fa-까지)에 있다. 아래 1~4절은 #140 의 조사다.
 
 첫 upstream 동기화(#130, [upstream-sync.md](upstream-sync.md))로 들어온 upstream 기능 가운데 LADO 기능과 역할이 겹치는 네 쌍을 실제 코드(main `d7c39fe228`)로 조사했다. 이 문서는 쌍마다 다음을 적는다.
 
@@ -218,7 +220,83 @@
 
 **이유.** 같은 일을 두 화면에서 하지 않는다. upstream 파일에는 이음새(`source` prop, 탭 id, 보고 Brief 훅)만 넣어 다음 동기화의 충돌을 줄인다.
 
-## 통합 검수
+## 5. 둘째 동기화 (#214) — 95c23fa 까지
+
+upstream `117d16aa17..95c23fa329` 에서 LADO 와 겹치는 변경이다. 5.1~5.6 은 이슈 #214 가 결정을 물은 여섯 가지, 5.7 부터는 병합하면서 찾은 것이다. 줄마다의 훅은 TDD §1.2 "After the second upstream sync (#214)", 확인 결과는 [upstream-sync.md](upstream-sync.md) 의 점검표에 있다.
+
+### 5.1 오케스트레이터 V2(`b3e24eb656`, `823083ab3b`) — V1 고정
+
+- **upstream**: 앱 설정 `orchestrator_mode` 를 v2 로 바꾸면 지시문, 워커 보고 경로, 예약 워커(`daemon/routine_workers.go`)가 함께 바뀐다.
+- **LADO**: 오케스트레이터가 계획 요청·승인 안내·통합 순서를 V1 지시문과 보고 경로 위에서 한다.
+- **결정과 이유**: V1 로 고정한다. 화면만 감추면 저장값이나 API 로 켜진다. 설정이 앱에 하나뿐이라 LADO 를 쓰지 않는 프로젝트에서도 V2 는 켤 수 없다.
+- **한 것**: `service/settings/lado_orchestrator_mode.go` 가 읽기에는 늘 v1, v2 로 바꾸기에는 409 `LADO_ORCHESTRATOR_V2_UNSUPPORTED` 로 답하고 저장값은 건드리지 않는다. 화면의 전환 행을 뺐다.
+- **테스트**: `daemon/lado_orchestrator_mode_test.go`, `GeneralSettingsSection.test.tsx`.
+
+### 5.2 병합된 세션 자동 보관(`c148944ee5`) — 받고 LADO 세션은 뺀다
+
+- **upstream**: PR 이 병합되면 워커 세션을 닫는다. 기본값이 켜짐이고, 마이그레이션 `20261210073958715` 이 살아 있는 워커의 값도 켠다.
+- **LADO**: 병합 뒤에도 후속 처리(DB 변경, 지식 노트, 완료 판정)가 있고, 끝난 워커는 `ladoqueue/finished.go`(#216)가 닫는다. LADO 의 '완료'는 저장값이 아니라 계산값이라 "완료를 기록한 뒤 보관"이라고 정할 시점이 없다.
+- **결정**: 모든 보관 경로가 지나는 `canAutoArchiveOnPRMerge` 에서 LADO 세션을 뺀다. 마이그레이션이 이미 있는 행도 켜므로 세션을 만들 때만 끄는 것으로는 모자란다. 보통 워커는 upstream 기본값대로 보관된다.
+- **테스트**: `lifecycle/lado_auto_archive_test.go`(병합·설정 켜기·7일 idle), `observe/scm/lado_archive_test.go`.
+
+### 5.3 Claude in Chrome(`30306a64e3`) — 포크 설정 유지
+
+- **upstream**: 앱 설정 하나로 Claude 세션에 `--chrome` 을 넘기고, 15초마다 값을 다시 보아 세션을 다시 띄운다.
+- **LADO**: 세션 종류마다 값이 다르다(채팅 켬, LADO 워커 끔). `applyLadoLaunchEnv` 가 `CLAUDE_CODE_ENABLE_CFC` 를 정한다(TDD §5.6).
+- **결정과 이유**: 포크 설정만 쓴다. 두 설정이 함께 있으면 어느 쪽이 이기는지 알 수 없다. upstream 카드를 감추고 데몬에서 그 배선을 뺐다. upstream 의 GET·PATCH API 는 남지만 읽는 곳이 없다.
+- **테스트**: `session_manager/lado_upstream_chrome_test.go`, `daemon/lado_sync_wiring_test.go`.
+
+### 5.4 브라우저 승인 제거(`f73d689de4`) — 받는다
+
+- **upstream**: 브라우저 동작마다 묻던 승인과 `browser_approval` 알림을 없앴다.
+- **LADO**: 지워진 코드를 쓰지 않는다. 워커의 격리 브라우저(#189)는 역할 표와 권한 상한으로 따로 막으므로 그대로다.
+- **테스트**: 알림 표를 다시 만드는 `20261216132855659` 뒤에 다른 알림 행과 LADO 트리거가 남는지 `storage/sqlite/lado_migrate_upstream_sync_test.go` 가 본다.
+
+### 5.5 상시 지침 축소(`dccedb13ee`) — 받고 LADO 규칙을 다시 얹는다
+
+- **upstream**: 세션 상시 지침을 줄이고 절 제목을 바꿨다.
+- **LADO**: 읽기 전용 세션에서 절을 제목으로 찾아 빼고(`ladoReadOnlyDroppedSections`), 몇 문장을 원문으로 찾아 바꾼다(`ladoSystemPromptGuard`). 원문이 바뀌면 오류 없이 빗나간다.
+- **결정**: 새 제목과 문구로 맞췄다. 찾을 것이 upstream 원문에 없으면 실패하는 테스트를 둬 다음 동기화에서 바로 드러나게 했다.
+- **테스트**: `session_manager/lado_worker_prompt_test.go`, `lado_prompt_test.go`.
+
+### 5.6 사이드 대화 fork 삭제(`138733505c`) — upstream 으로 대체
+
+- **upstream**: 사이드 대화를 닫을 때 제공자 쪽 fork 를 지우고, 이미 없으면 끝난 것으로 본다.
+- **LADO**: #156 이 같은 문제를 재시도 간격과 "세션 없음은 완료" 규칙으로 고쳤었다.
+- **결정**: 더 단순한 upstream 을 쓰고 `lado_side_cleanup.go` 를 지웠다. 점검표 72행은 '대체'다.
+- **테스트**: `service/chat/side_cleanup_test.go`, `acp/lado_fork_delete_test.go`.
+
+### 5.7 LADO 게이트 밖의 새 시작·이동 경로
+
+| 새 경로 | 그대로 두면 | 한 것 | 테스트 |
+|---|---|---|---|
+| subagent 세션(`Manager.spawnSubagent`) | `ProjectID` 가 빈 채 게이트를 지나, 승인 없는 세션이 LADO 프로젝트에서 돈다 | 게이트를 분기보다 먼저 두고 부모 세션의 프로젝트로 판정한다. LADO 프로젝트에서는 모두 `LADO_TASK_REQUIRED` | `service/ladogate/lado_subagent_test.go`, `session_manager/lado_subagent_gate_test.go` |
+| 세션을 다른 컴퓨터로 옮기기(`transfer.go`) | 작업 기록은 여기 남고 세션만 떠난다 | LADO 세션은 409 `LADO_SESSION_NOT_MOVABLE` | `session_manager/lado_transfer_gate_test.go` |
+| 만든 PR 자동 claim(`ClaimCreatedPRs`) | 읽기 전용 세션이 PR 의 주인이 된다 | 읽기 전용 LADO 세션은 건너뛴다. 보고된 PR 연결(#71)과 겹치면 먼저 가진 쪽이 남는다 | `service/session/lado_created_pr_test.go` |
+| 저장소 추가(`AddRepo`) | 프로젝트 루트가 데이터 폴더로 옮겨져 LADO 가 저장소를 찾지 못한다 | LADO 모드면 409. 이미 옮긴 프로젝트에서는 LADO 를 켤 수 없다 | `service/project/lado_add_repo_test.go`, `ladoproject/lado_root_moved_test.go` |
+
+Claude Code 자체의 하위 에이전트는 이 경로를 쓰지 않으므로 영향이 없다.
+
+### 5.8 PR 피드백 묶음(`d396910c09`, `5259875818`) ↔ 리뷰 코멘트 묶음 전송(#89)
+
+- **upstream**: CI 실패·충돌·리뷰 코멘트를 `lifecycle/batch.go` 가 모아 보내고, 보내기 직전에 아직 맞는 내용인지 다시 본다. 4,000자를 넘으면 세션 폴더의 파일로 뺀다.
+- **LADO**: #89 가 리뷰 코멘트만 묶었다. 고유 규칙은 답글 필터, 코멘트 상한, 빠진 코멘트 안내, 해결 안내다.
+- **결정**: 묶음은 upstream 것을 쓰고, 고유 규칙은 항목을 만들 때 적용한다. 파일로 뺀 피드백이 LADO 검증의 `worktree_dirty` 가 되지 않게 그 폴더를 git 에서 숨긴다(`attachmentstore/lado_ignore.go`).
+- **테스트**: `lifecycle/lado_batch_rules_test.go`, `service/ladoverify/lado_overflow_feedback_test.go`.
+
+### 5.9 그 밖
+
+- **공유 채팅 호스트**(`e84e3e676a`): 고치지 않았다. LADO 의 세션별 홈이 풀의 키에 들어가 홈이 다른 세션은 나눠 쓰지 않는다. `persistenthost/lado_pool_home_test.go` 가 고정한다.
+- **리뷰어 checkout**(`4e30b6636c`): SSH 포트가 붙은 자체 GitLab origin 이 다른 저장소로 판정돼 리뷰가 막혔다. `domain.LadoSameRemoteHost` 로 비교한다.
+- **fresh session**(`0d0cb217f4`) ↔ `/clear`: 포크의 `/clear` 를 남겼다. 워커의 계획·지시 재확인 블록이 여기에 걸려 있다.
+- **디자인 가드·lint**(`dfd8e44492`): 가드 테스트는 막는 검사라 LADO 화면의 글자·아이콘·모서리 class 를 허용 목록으로 바꿨다. lint 는 경고 모드라 기준선만 넣었다. 기준선에 넣을 수 없는 오류급 56건은 남아 있다(아래 후속).
+
+### 5.10 후속
+
+- 오케스트레이터 V2 에서 LADO 를 지원할지, LADO 프로젝트에서 subagent 를 허용할지는 정하지 않았다. 필요하면 이슈로 따로 정한다.
+- 디자인 lint 의 오류급 56건: `ao/no-raw-button` 28, `lucide-react` 직접 import 25, `ao/motion-tokens` 3. 대부분 LADO 화면이다. upstream 이 `frontend.yml` 의 `--warn-only` 를 떼면 CI 가 막히므로 그 전에 고친다.
+
+## 통합 검수 (1~4절, #140)
 
 세 파트(watch·session·notify)는 따로 돌았다. 통합 워커가 병합 결과를 계획과 서로 맞춰 본 결과는 다음과 같다.
 
@@ -228,7 +306,7 @@
 - 파트 경로 밖 변경은 없다.
 - 고친 모순은 없다.
 
-## 후속
+## 후속 (1~4절)
 
 - [#161](https://github.com/LJY981008/agent-orchestrator-fork/issues/161) — 사용 한도 계정 이동이 켜져 있고 다른 계정에 여유가 있을 때 LADO 새 워커·계획 워커 대기(`ladoqueue/launch_hold.go`, `ladotask/planworker_hold.go`, `ladowatch.LaunchAccountLimit`)를 어떻게 할지 정한다.
 - [#162](https://github.com/LJY981008/agent-orchestrator-fork/issues/162) — LADO 모드에서 Connectors 탭 목록과 LADO 가 채택해 세션에 넣는 도구 서버의 차이, 원격 MCP 로그인이 LADO 홈에 닿는지(#119 와 함께).

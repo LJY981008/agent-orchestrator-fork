@@ -8,11 +8,10 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -27,7 +26,7 @@ func (s *Store) LadoUpstreamSync(ctx context.Context, project domain.ProjectID) 
 		return domain.DefaultLadoUpstreamSync(project), nil
 	}
 	if err != nil {
-		return domain.LadoUpstreamSync{}, fmt.Errorf("read LADO upstream sync: %w", err)
+		return domain.LadoUpstreamSync{}, errors.Errorf("read LADO upstream sync: %w", err)
 	}
 	return ladoUpstreamSyncFromGen(row), nil
 }
@@ -38,7 +37,7 @@ func (s *Store) LadoUpstreamSync(ctx context.Context, project domain.ProjectID) 
 func (s *Store) ListCheckedLadoUpstreamSyncs(ctx context.Context) ([]domain.LadoUpstreamSync, error) {
 	rows, err := s.qr.ListCheckedLadoUpstreamSyncs(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO upstream syncs: %w", err)
+		return nil, errors.Errorf("list LADO upstream syncs: %w", err)
 	}
 	out := make([]domain.LadoUpstreamSync, 0, len(rows))
 	for _, row := range rows {
@@ -102,10 +101,10 @@ func (s *Store) SetLadoUpstreamSync(ctx context.Context, settings domain.LadoUps
 // is refused. The error text is cut to 1000 characters.
 func (s *Store) RecordLadoUpstreamCheck(ctx context.Context, project domain.ProjectID, check domain.LadoUpstreamCheck) error {
 	if !check.Outcome.Valid() {
-		return fmt.Errorf("record LADO upstream check: unknown outcome %q", check.Outcome)
+		return errors.Errorf("record LADO upstream check: unknown outcome %q", check.Outcome)
 	}
 	if check.At.IsZero() || check.NewCommits < 0 || check.OverlapFiles < 0 {
-		return fmt.Errorf("record LADO upstream check: no time or a negative count")
+		return errors.Errorf("record LADO upstream check: no time or a negative count")
 	}
 	reason := check.Error
 	if utf8.RuneCountInString(reason) > ladoUpstreamMaxErrorRunes {
@@ -126,7 +125,7 @@ func (s *Store) RecordLadoUpstreamCheck(ctx context.Context, project domain.Proj
 		ProjectID:    string(project),
 	})
 	if err != nil {
-		return fmt.Errorf("record LADO upstream check: %w", err)
+		return errors.Errorf("record LADO upstream check: %w", err)
 	}
 	if n == 0 {
 		return domain.ErrLadoUpstreamSyncNotFound
@@ -146,7 +145,7 @@ func (s *Store) SetLadoUpstreamSyncTask(ctx context.Context, project domain.Proj
 		TaskID: string(taskID), IssueRef: string(issueRef), ProjectID: string(project),
 	})
 	if err != nil {
-		return fmt.Errorf("record LADO upstream sync task: %w", err)
+		return errors.Errorf("record LADO upstream sync task: %w", err)
 	}
 	if n == 0 {
 		return domain.ErrLadoUpstreamSyncNotFound

@@ -311,7 +311,7 @@ function EntryRow({
 								className="shrink-0"
 								aria-label={t("lado.setup.list.actions", { name: entry.name })}
 							>
-								<MoreHorizontal aria-hidden="true" className="size-4" />
+								<MoreHorizontal aria-hidden="true" className="size-icon-md" />
 							</Button>
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end" className="min-w-40">

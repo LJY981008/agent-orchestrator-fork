@@ -7,11 +7,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -26,11 +25,11 @@ func (s *Store) InsertLadoApprovalBundle(ctx context.Context, b domain.LadoAppro
 		return nil, errors.New("insert LADO approval bundle: an id, a project, a session and a time are required")
 	}
 	if err := domain.ValidateLadoApprovalBundleItems(b.Items); err != nil {
-		return nil, fmt.Errorf("insert LADO approval bundle: %w", err)
+		return nil, errors.Errorf("insert LADO approval bundle: %w", err)
 	}
 	after, err := json.Marshal(nonNilTaskIDs(b.After))
 	if err != nil {
-		return nil, fmt.Errorf("insert LADO approval bundle: %w", err)
+		return nil, errors.Errorf("insert LADO approval bundle: %w", err)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return nil, err
@@ -102,7 +101,7 @@ func (s *Store) LadoApprovalBundle(ctx context.Context, id domain.LadoApprovalBu
 		return domain.LadoApprovalBundle{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoApprovalBundle{}, false, fmt.Errorf("read LADO approval bundle: %w", err)
+		return domain.LadoApprovalBundle{}, false, errors.Errorf("read LADO approval bundle: %w", err)
 	}
 	b, err := s.ladoApprovalBundle(ctx, s.qr, row)
 	if err != nil {
@@ -121,7 +120,7 @@ func (s *Store) ListLadoApprovalBundles(ctx context.Context, sessionID domain.Se
 		DecidedSince: ladoNullTime(decidedSince),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO approval bundles: %w", err)
+		return nil, errors.Errorf("list LADO approval bundles: %w", err)
 	}
 	out := make([]domain.LadoApprovalBundle, 0, len(rows))
 	for _, row := range rows {
@@ -163,7 +162,7 @@ func (s *Store) DismissLadoApprovalBundle(ctx context.Context, id domain.LadoApp
 func (s *Store) LadoPlanApprovalWaits(ctx context.Context, approvalID domain.LadoPlanApprovalID) ([]domain.LadoTaskID, error) {
 	rows, err := s.qr.ListLadoPlanApprovalWaits(ctx, string(approvalID))
 	if err != nil {
-		return nil, fmt.Errorf("read LADO approval waits: %w", err)
+		return nil, errors.Errorf("read LADO approval waits: %w", err)
 	}
 	return ladoTaskIDs(rows), nil
 }
@@ -174,7 +173,7 @@ func (s *Store) LadoPlanApprovalWaits(ctx context.Context, approvalID domain.Lad
 func (s *Store) LadoValidApprovalWaits(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoTaskID, error) {
 	rows, err := s.qr.ListLadoValidApprovalWaits(ctx, string(taskID))
 	if err != nil {
-		return nil, fmt.Errorf("read LADO approval waits: %w", err)
+		return nil, errors.Errorf("read LADO approval waits: %w", err)
 	}
 	return ladoTaskIDs(rows), nil
 }
@@ -234,7 +233,7 @@ func (s *Store) ApproveLadoPlanBundle(ctx context.Context, bundleID domain.LadoA
 				return err
 			}
 			if n == 0 {
-				return fmt.Errorf("bundle %s has no item at position %d", bundleID, a.Position)
+				return errors.Errorf("bundle %s has no item at position %d", bundleID, a.Position)
 			}
 		}
 		n, err := q.ApproveLadoApprovalBundleRow(ctx, gen.ApproveLadoApprovalBundleRowParams{
@@ -275,7 +274,7 @@ func checkLadoBundleWaitCycleTx(ctx context.Context, q *gen.Queries, approvals [
 			return err
 		}
 		if path != nil {
-			return fmt.Errorf("%w: %s waits for %v", domain.ErrLadoBundleWaitCycle, a.Approval.TaskID, path)
+			return errors.Errorf("%w: %s waits for %v", domain.ErrLadoBundleWaitCycle, a.Approval.TaskID, path)
 		}
 	}
 	return nil
@@ -298,12 +297,12 @@ func (s *Store) ladoApprovalBundle(ctx context.Context, q *gen.Queries, row gen.
 	}
 	var after []string
 	if err := json.Unmarshal([]byte(row.AfterTaskIds), &after); err != nil {
-		return domain.LadoApprovalBundle{}, fmt.Errorf("read LADO approval bundle %s: %w", row.ID, err)
+		return domain.LadoApprovalBundle{}, errors.Errorf("read LADO approval bundle %s: %w", row.ID, err)
 	}
 	b.After = ladoTaskIDs(after)
 	items, err := q.ListLadoApprovalBundleItems(ctx, row.ID)
 	if err != nil {
-		return domain.LadoApprovalBundle{}, fmt.Errorf("read LADO approval bundle items: %w", err)
+		return domain.LadoApprovalBundle{}, errors.Errorf("read LADO approval bundle items: %w", err)
 	}
 	b.Items = make([]domain.LadoApprovalBundleItem, 0, len(items))
 	for _, item := range items {
@@ -319,7 +318,7 @@ func (s *Store) ladoApprovalBundle(ctx context.Context, q *gen.Queries, row gen.
 	}
 	n, err := q.CountLadoApprovalBundlesSupersededBy(ctx, row.ID)
 	if err != nil {
-		return domain.LadoApprovalBundle{}, fmt.Errorf("count superseded LADO approval bundles: %w", err)
+		return domain.LadoApprovalBundle{}, errors.Errorf("count superseded LADO approval bundles: %w", err)
 	}
 	b.SupersededCount = int(n)
 	return b, nil

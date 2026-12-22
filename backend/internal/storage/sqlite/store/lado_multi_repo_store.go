@@ -13,13 +13,12 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -38,7 +37,7 @@ func (s *Store) ListLadoExecutionPRsToTrack(ctx context.Context, limit int) ([]d
 	}
 	rows, err := s.qr.ListLadoExecutionsWithUntrackedPRs(ctx, int64(limit))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO executions with untracked PRs: %w", err)
+		return nil, errors.Errorf("list LADO executions with untracked PRs: %w", err)
 	}
 	executions := make([]domain.LadoExecution, 0, len(rows))
 	for _, row := range rows {
@@ -72,7 +71,7 @@ func (s *Store) TrackLadoExecutionPR(ctx context.Context, session domain.Session
 	err := s.inTx(ctx, "track LADO execution PR", func(q *gen.Queries) error {
 		row, err := q.GetLadoExecution(ctx, string(session))
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("session %s is not a LADO execution", session)
+			return errors.Errorf("session %s is not a LADO execution", session)
 		}
 		if err != nil {
 			return err
@@ -179,7 +178,7 @@ func (s *Store) ReplaceLadoExecutionPR(ctx context.Context, session domain.Sessi
 func (s *Store) StartLadoPartRunRepos(ctx context.Context, token string, run domain.LadoPartRun, repos []domain.LadoPartRunRepo, parts []domain.LadoTaskPart, event domain.LadoAuditEvent) error {
 	ordered, err := ladoOrderedRunRepos(repos)
 	if err != nil {
-		return fmt.Errorf("start LADO parts run: %w", err)
+		return errors.Errorf("start LADO parts run: %w", err)
 	}
 	first := ordered[0]
 	run.RepoDir = first.Dir
@@ -243,10 +242,10 @@ func ladoOrderedRunRepos(repos []domain.LadoPartRunRepo) ([]domain.LadoPartRunRe
 	}
 	for i := 1; i < len(ordered); i++ {
 		if ordered[i].Position == ordered[i-1].Position {
-			return nil, fmt.Errorf("two repositories are at position %d", ordered[i].Position)
+			return nil, errors.Errorf("two repositories are at position %d", ordered[i].Position)
 		}
 		if slices.ContainsFunc(ordered[:i], func(r domain.LadoPartRunRepo) bool { return r.Relative == ordered[i].Relative }) {
-			return nil, fmt.Errorf("repository %q repeats", ordered[i].Relative)
+			return nil, errors.Errorf("repository %q repeats", ordered[i].Relative)
 		}
 	}
 	return ordered, nil
@@ -259,7 +258,7 @@ func ladoOrderedRunRepos(repos []domain.LadoPartRunRepo) ([]domain.LadoPartRunRe
 func (s *Store) LadoPartRunRepos(ctx context.Context, entryID domain.LadoQueueEntryID) ([]domain.LadoPartRunRepo, error) {
 	rows, err := s.qr.ListLadoPartRunRepos(ctx, string(entryID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO parts run repositories: %w", err)
+		return nil, errors.Errorf("list LADO parts run repositories: %w", err)
 	}
 	if len(rows) == 0 {
 		run, ok, err := s.LadoPartRun(ctx, entryID)
@@ -290,7 +289,7 @@ func (s *Store) LadoPartRunRepos(ctx context.Context, entryID domain.LadoQueueEn
 func (s *Store) LadoTaskPartRepos(ctx context.Context, entryID domain.LadoQueueEntryID) (map[string][]domain.LadoTaskPartRepo, error) {
 	rows, err := s.qr.ListLadoTaskPartRepos(ctx, string(entryID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO task part repositories: %w", err)
+		return nil, errors.Errorf("list LADO task part repositories: %w", err)
 	}
 	repos := map[string][]domain.LadoTaskPartRepo{}
 	for _, row := range rows {
@@ -307,7 +306,7 @@ func (s *Store) LadoTaskPartRepos(ctx context.Context, entryID domain.LadoQueueE
 	}
 	runRepos, err := s.qr.ListLadoPartRunRepos(ctx, string(entryID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO parts run repositories: %w", err)
+		return nil, errors.Errorf("list LADO parts run repositories: %w", err)
 	}
 	if len(runRepos) > 0 {
 		return repos, nil
@@ -345,7 +344,7 @@ func (s *Store) SetLadoTaskPartRepos(ctx context.Context, part domain.LadoTaskPa
 			relative := strings.Trim(repo.Relative, "/")
 			at := slices.IndexFunc(runRepos, func(r gen.LadoPartRunRepo) bool { return r.RelativePath == relative })
 			if at < 0 {
-				return fmt.Errorf("repository %q is not one of the parts run's", relative)
+				return errors.Errorf("repository %q is not one of the parts run's", relative)
 			}
 			if at == 0 {
 				part = ladoPartWithRepo(part, repo)
@@ -397,7 +396,7 @@ func (s *Store) MergeLadoTaskPartRepo(ctx context.Context, part domain.LadoTaskP
 		}
 		at := slices.IndexFunc(runRepos, func(r gen.LadoPartRunRepo) bool { return r.RelativePath == repo.Relative })
 		if at < 0 {
-			return fmt.Errorf("repository %q is not one of the parts run's", repo.Relative)
+			return errors.Errorf("repository %q is not one of the parts run's", repo.Relative)
 		}
 		if at == 0 {
 			part = ladoPartWithRepo(part, repo)

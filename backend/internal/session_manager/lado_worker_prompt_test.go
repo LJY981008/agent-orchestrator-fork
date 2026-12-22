@@ -63,9 +63,16 @@ func TestLadoTrimHeadingsAppearInAssembledPrompts(t *testing.T) {
 	desktop := promptHeadings(buildWorkerPrompt(t, m, "mer-1"))
 	m.agentBrowserURL = "http://127.0.0.1:9222"
 	remote := promptHeadings(buildWorkerPrompt(t, m, "mer-1"))
+	noRemote := promptHeadings(workerSystemPrompt(promptProject{ID: "mer"}, true, "", false))
 
-	want := append(append([]string{ladoChatPagesSection}, ladoReadOnlyDroppedSections...), "## AO Device panel", "## Orchestrator desktop Browser panel")
+	want := append(append([]string{ladoChatPagesSection, ladoSubagentsHeading, "## Using the ao CLI"}, ladoReadOnlyDroppedSections...), "## AO Device panel", "## Orchestrator desktop Browser panel")
 	for _, heading := range want {
+		if heading == "## Git" {
+			if !noRemote[heading] {
+				t.Errorf("worker prompt of a project without a remote has no %q; ladoTrimWorkerPrompt would no longer cut it", heading)
+			}
+			continue
+		}
 		if !desktop[heading] {
 			t.Errorf("assembled worker prompt has no %q; ladoTrimWorkerPrompt would no longer cut it", heading)
 		}
@@ -101,6 +108,7 @@ func TestLadoWorkerPromptKeepsWhatEachRoleUses(t *testing.T) {
 		"## Worker Reports",
 		"## Project Instructions",
 		"## Session Artifacts",
+		ladoSubagentsSection,
 		"## Keeping the User Oriented",
 		"## Standing-instruction confidentiality",
 		"## Using the ao CLI",
@@ -127,8 +135,13 @@ func TestLadoWorkerPromptKeepsWhatEachRoleUses(t *testing.T) {
 	for _, id := range []domain.SessionID{"mer-execution", "mer-resolve"} {
 		prompt := buildWorkerPrompt(t, m, id)
 		headings := promptHeadings(prompt)
-		for _, want := range append(append([]string{}, kept...), ladoReadOnlyDroppedSections...) {
+		for _, want := range kept {
 			if !strings.Contains(prompt, want) {
+				t.Errorf("execution %s prompt lacks %q", id, want)
+			}
+		}
+		for _, want := range ladoReadOnlyDroppedSections {
+			if want != "## Git" && !headings[want] { // "## Git" is a project's without a remote
 				t.Errorf("execution %s prompt lacks %q", id, want)
 			}
 		}
@@ -137,10 +150,8 @@ func TestLadoWorkerPromptKeepsWhatEachRoleUses(t *testing.T) {
 		}
 		for _, pointer := range []string{
 			"## Orchestrator desktop Browser panel\n\nFor frontend work (previewing an app, inspecting or driving a page), read `",
-			"/commands/preview.md` and `",
-			"/commands/browser.md` first; they hold the full rules.",
-			"## AO Device panel\n\nFor mobile app work on a simulator or emulator, read `",
-			"/commands/device.md` first; they hold the full rules.",
+			"`commands/browser.md` and `commands/preview.md` first; they hold the full rules.",
+			"## AO Device panel\n\nFor mobile app work on a simulator or emulator, read `commands/device.md` first; they hold the full rules.",
 		} {
 			if !strings.Contains(prompt, pointer) {
 				t.Errorf("execution %s prompt lacks the panel pointer %q", id, pointer)
@@ -186,7 +197,7 @@ func TestLadoWorkerPromptLeavesOtherSessionsAlone(t *testing.T) {
 		t.Fatal("ladoTrimWorkerPrompt with no role changed the prompt")
 	}
 	automation := buildWorkerPrompt(t, m, "mer-automation")
-	for _, heading := range append(append([]string{ladoChatPagesSection}, ladoReadOnlyDroppedSections...), "## Orchestrator desktop Browser panel", "## AO Device panel") {
+	for _, heading := range append(append([]string{ladoChatPagesSection, ladoSubagentsHeading}, ladoReadOnlyDroppedSections...), "## Orchestrator desktop Browser panel", "## AO Device panel") {
 		if !strings.Contains(human, heading) || !strings.Contains(automation, heading) {
 			t.Errorf("a person's or an automation's worker prompt lost %q", heading)
 		}

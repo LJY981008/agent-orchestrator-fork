@@ -11,7 +11,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 )
 
@@ -41,24 +41,24 @@ var errLadoNotSent = errors.New("github tracker: request not sent")
 func (w *LadoIssues) CreateIssue(ctx context.Context, repo domain.TrackerRepo, title, body string) (domain.Issue, error) {
 	owner, name, err := ladoRepoParts(repo)
 	if err != nil {
-		return domain.Issue{}, fmt.Errorf("%w: %w", ports.ErrLadoIssueNotCreated, err)
+		return domain.Issue{}, errors.Errorf("%w: %w", ports.ErrLadoIssueNotCreated, err)
 	}
 	answer, err := w.send(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/%s/issues", owner, name), map[string]string{"title": title, "body": body})
 	if errors.Is(err, errLadoNotSent) {
-		return domain.Issue{}, fmt.Errorf("%w: %w", ports.ErrLadoIssueNotCreated, err)
+		return domain.Issue{}, errors.Errorf("%w: %w", ports.ErrLadoIssueNotCreated, err)
 	}
 	if err != nil {
 		return domain.Issue{}, err
 	}
 	if answer.status >= 400 && answer.status < 500 {
-		return domain.Issue{}, fmt.Errorf("%w: %w", ports.ErrLadoIssueNotCreated, answer.err())
+		return domain.Issue{}, errors.Errorf("%w: %w", ports.ErrLadoIssueNotCreated, answer.err())
 	}
 	if !answer.ok() {
 		return domain.Issue{}, answer.err()
 	}
 	var raw ghIssue
 	if err := json.Unmarshal(answer.body, &raw); err != nil {
-		return domain.Issue{}, fmt.Errorf("github tracker: decode created issue: %w", err)
+		return domain.Issue{}, errors.Errorf("github tracker: decode created issue: %w", err)
 	}
 	if raw.Number <= 0 {
 		return domain.Issue{}, errors.New("github tracker: created issue has no number")
@@ -175,7 +175,7 @@ func (w *LadoIssues) user(ctx context.Context) (string, ladoAnswer, error) {
 		return "", ladoAnswer{}, err
 	}
 	if answer.status == http.StatusUnauthorized {
-		return "", ladoAnswer{}, fmt.Errorf("%w: %w", ports.ErrLadoTokenRejected, answer.err())
+		return "", ladoAnswer{}, errors.Errorf("%w: %w", ports.ErrLadoTokenRejected, answer.err())
 	}
 	if !answer.ok() {
 		return "", ladoAnswer{}, answer.err()
@@ -184,7 +184,7 @@ func (w *LadoIssues) user(ctx context.Context) (string, ladoAnswer, error) {
 		Login string `json:"login"`
 	}
 	if err := json.Unmarshal(answer.body, &who); err != nil {
-		return "", ladoAnswer{}, fmt.Errorf("github tracker: decode user: %w", err)
+		return "", ladoAnswer{}, errors.Errorf("github tracker: decode user: %w", err)
 	}
 	return who.Login, answer, nil
 }
@@ -210,7 +210,7 @@ func (w *LadoIssues) repository(ctx context.Context, path string) (bool, ghLadoR
 	}
 	var info ghLadoRepository
 	if err := json.Unmarshal(answer.body, &info); err != nil {
-		return false, ghLadoRepository{}, fmt.Errorf("github tracker: decode repository: %w", err)
+		return false, ghLadoRepository{}, errors.Errorf("github tracker: decode repository: %w", err)
 	}
 	return true, info, nil
 }
@@ -227,7 +227,7 @@ func (w *LadoIssues) probe(ctx context.Context, path string) (bool, error) {
 
 func ladoRepoParts(repo domain.TrackerRepo) (string, string, error) {
 	if repo.Provider != domain.TrackerProviderGitHub {
-		return "", "", fmt.Errorf("%w: provider=%q", ErrWrongProvider, repo.Provider)
+		return "", "", errors.Errorf("%w: provider=%q", ErrWrongProvider, repo.Provider)
 	}
 	return parseGitHubRepo(repo.Native)
 }
@@ -291,13 +291,13 @@ func (w *LadoIssues) send(ctx context.Context, method, path string, body any) (l
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return ladoAnswer{}, fmt.Errorf("%w: encode body: %w", errLadoNotSent, err)
+			return ladoAnswer{}, errors.Errorf("%w: encode body: %w", errLadoNotSent, err)
 		}
 		rdr = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, w.t.baseURL+path, rdr)
 	if err != nil {
-		return ladoAnswer{}, fmt.Errorf("%w: build request: %w", errLadoNotSent, err)
+		return ladoAnswer{}, errors.Errorf("%w: build request: %w", errLadoNotSent, err)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -307,17 +307,17 @@ func (w *LadoIssues) send(ctx context.Context, method, path string, body any) (l
 	req.Header.Set("User-Agent", w.t.userAgent)
 	tok, err := w.t.tokens.Token(ctx)
 	if err != nil {
-		return ladoAnswer{}, fmt.Errorf("%w: %w", errLadoNotSent, err)
+		return ladoAnswer{}, errors.Errorf("%w: %w", errLadoNotSent, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	resp, err := w.t.http.Do(req)
 	if err != nil {
-		return ladoAnswer{}, fmt.Errorf("github tracker: %s %s: %w", method, path, err)
+		return ladoAnswer{}, errors.Errorf("github tracker: %s %s: %w", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return ladoAnswer{}, fmt.Errorf("github tracker: read response body: %w", err)
+		return ladoAnswer{}, errors.Errorf("github tracker: read response body: %w", err)
 	}
 	return ladoAnswer{status: resp.StatusCode, header: resp.Header, body: respBody, token: tok}, nil
 }

@@ -7,6 +7,7 @@ import { agentMcpApi, agentMcpServersQueryKey, useAgentMcpServers, type AgentMcp
 import { agentLabel, type AgentId } from "../../../lib/agent-options";
 import { aoBridge } from "../../../lib/bridge";
 import { ConfirmDialog } from "../../ConfirmDialog";
+import { EmptyState } from "../../EmptyState";
 import { Button } from "../../ui/button";
 import { Dialog, DialogContent, DialogTitle, settingsDialogBodyClass, settingsDialogContentClass, settingsDialogFooterClass, settingsDialogHeaderClass } from "../../ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../ui/dropdown-menu";
@@ -66,7 +67,7 @@ export function HarnessConnectorsPanel({ agentId, hostId }: { agentId: AgentId; 
 			<HarnessDetailGroup title={t("settings.harness.mcp.yours")}>
 				<HarnessDetailRow label={servers.error ? <span role="alert" className="text-error">{servers.error.message}</span> : (
 					<span className="flex items-center gap-2 text-settings-muted" role="status">
-						<Loader2 className="size-4 animate-spin" aria-hidden="true" />
+						<Loader2 className="size-icon-md animate-spin" aria-hidden="true" />
 						{t("settings.harness.mcp.checking", { agent })}
 					</span>
 				)}>
@@ -110,7 +111,7 @@ export function HarnessConnectorsPanel({ agentId, hostId }: { agentId: AgentId; 
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
 							<Button type="button" variant="quiet" size="icon" className="shrink-0" aria-label={t("settings.connectors.actions", { name: serverLabel(server) })}>
-								{busy ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <MoreHorizontal className="size-4" aria-hidden="true" />}
+								{busy ? <Loader2 className="size-icon-md animate-spin" aria-hidden="true" /> : <MoreHorizontal className="size-icon-md" aria-hidden="true" />}
 							</Button>
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end" className="min-w-40">
@@ -153,7 +154,7 @@ export function HarnessConnectorsPanel({ agentId, hostId }: { agentId: AgentId; 
 							</Button>
 						) : undefined}
 					>
-						{group.length > 0 ? group.map(row) : <HarnessDetailRow label={<span className="text-settings-muted">{t("settings.harness.mcp.none")}</span>} />}
+						{group.length > 0 ? group.map(row) : <EmptyState className="px-6 py-8" scene="agentServers" size="panel" title={t("settings.harness.mcp.none")} />}
 					</HarnessDetailGroup>
 				);
 			})}

@@ -59,6 +59,18 @@ func (s *workerAutomationSpawner) Spawn(ctx context.Context, cfg ports.SpawnConf
 	return domain.Session{SessionRecord: rec}, 0, 0, nil
 }
 
+func (s *workerAutomationSpawner) ResumeAutomationAgent(ctx context.Context, id domain.SessionID, _ string) error {
+	return s.ResumeAgent(ctx, id)
+}
+
+func (s *workerAutomationSpawner) SendAutomationPrompt(ctx context.Context, id domain.SessionID, message, clientMessageID, _ string) error {
+	return s.SendWithClientMessageID(ctx, id, message, clientMessageID)
+}
+
+func (s *workerAutomationSpawner) RequestAutomationKill(ctx context.Context, id domain.SessionID, _ string) (sessionmanager.KillResult, error) {
+	return s.RequestKill(ctx, id)
+}
+
 func (s *workerAutomationSpawner) RequestKill(ctx context.Context, id domain.SessionID) (sessionmanager.KillResult, error) {
 	s.kills = append(s.kills, id)
 	rec, found, err := s.store.GetSession(ctx, id)

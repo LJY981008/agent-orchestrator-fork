@@ -9,9 +9,9 @@ package store
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -64,7 +64,7 @@ func (s *Store) CreateReportWithLadoQuestions(ctx context.Context, rec domain.Re
 		return nil
 	})
 	if err != nil {
-		return domain.ReportRecord{}, nil, fmt.Errorf("create report %s: %w", rec.ID, err)
+		return domain.ReportRecord{}, nil, errors.Errorf("create report %s: %w", rec.ID, err)
 	}
 	created := reportFromGen(row)
 	created.Outputs = append([]domain.ReportOutput(nil), rec.Outputs...)
@@ -76,7 +76,7 @@ func (s *Store) CreateReportWithLadoQuestions(ctx context.Context, rec domain.Re
 func (s *Store) ListOpenLadoReportQuestions(ctx context.Context, project domain.ProjectID) ([]domain.LadoReportQuestion, error) {
 	rows, err := s.qr.ListOpenLadoReportQuestions(ctx, string(project))
 	if err != nil {
-		return nil, fmt.Errorf("list open LADO report questions of project %s: %w", project, err)
+		return nil, errors.Errorf("list open LADO report questions of project %s: %w", project, err)
 	}
 	questions := make([]domain.LadoReportQuestion, 0, len(rows))
 	for _, row := range rows {
@@ -105,7 +105,7 @@ func (s *Store) AddLadoAskAnswerWithNotice(ctx context.Context, answer domain.La
 		return err
 	}
 	if notice.Key == "" || notice.ProjectID == "" || notice.Text == "" {
-		return fmt.Errorf("%w: the notice needs its project, key and text", domain.ErrLadoAskInvalid)
+		return errors.Errorf("%w: the notice needs its project, key and text", domain.ErrLadoAskInvalid)
 	}
 	if notice.OccurredAt.IsZero() {
 		notice.OccurredAt = answer.CreatedAt

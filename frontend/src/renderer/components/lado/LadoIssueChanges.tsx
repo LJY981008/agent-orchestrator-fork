@@ -61,7 +61,7 @@ export function LadoIssueChanges({ changes }: { changes: LadoIssueChangesData })
 							data-change={kind}
 							data-comment-id={comment.id}
 						>
-							<div className="flex min-w-0 items-center gap-2 text-2xs text-muted-foreground">
+							<div className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
 								<span className="shrink-0 font-medium text-foreground">{t(commentKindKeys[kind])}</span>
 								<span className="truncate">{comment.author}</span>
 								{comment.url ? (
@@ -101,8 +101,8 @@ function Planned({ children }: { children: ReactNode }) {
 				className="flex h-5 w-fit items-center gap-1 rounded-sm text-settings-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
 			>
 				{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
-				<span className="text-2xs font-medium">{t("lado.view.issueChanges.planned")}</span>
-				<ChevronDown aria-hidden="true" className={cn("size-3 transition-transform duration-fast", open && "rotate-180")} />
+				<span className="text-caption font-medium">{t("lado.view.issueChanges.planned")}</span>
+				<ChevronDown aria-hidden="true" className={cn("size-icon-xs transition-transform duration-fast", open && "rotate-180")} />
 			</Pressable>
 			{open ? (
 				<div className="rounded-md bg-(--color-bg-secondary) px-3 py-2" data-testid="lado-issue-changes-planned">

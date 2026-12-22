@@ -2,6 +2,9 @@ package sessionmanager
 
 import (
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"testing"
 	"time"
 
@@ -39,6 +42,13 @@ func TestRequestKillNamesTheFailedStage(t *testing.T) {
 			live(st)
 			st.getSessionErr = cause
 		}, KillStageCancelProvisioning, cause, ""},
+		{"subagents", func(_ *testing.T, _ *Manager, st *fakeStore, rt *fakeRuntime) {
+			live(st)
+			child := mkLive("mer-2")
+			child.Kind, child.ParentSessionID = domain.KindSubagent, "mer-1"
+			st.sessions["mer-2"] = child
+			rt.destroyErr = cause
+		}, KillStageEndSubagents, cause, ""},
 		{"native session", func(_ *testing.T, m *Manager, st *fakeStore, _ *fakeRuntime) {
 			m.agents = singleAgent{agent: &nativeTerminatingAgent{wantID: "native-7", err: cause}}
 			rec := mkLive("mer-1")
@@ -91,5 +101,46 @@ func TestRequestKillNamesNoStageWhenTheSessionEnds(t *testing.T) {
 				t.Fatal("the session is still live")
 			}
 		})
+	}
+}
+
+// Every return of kill that can carry an error goes through killFailed. An
+// upstream sync that adds a failed return compiles without it, and LADO then
+// logs a failed close without its step.
+func TestKillNamesAStageInEveryFailedReturn(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "manager.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := 0
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "kill" {
+			continue
+		}
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			if _, ok := node.(*ast.FuncLit); ok {
+				return false
+			}
+			ret, ok := node.(*ast.ReturnStmt)
+			if !ok {
+				return true
+			}
+			if len(ret.Results) == 2 {
+				if last, ok := ret.Results[1].(*ast.Ident); !ok || last.Name != "nil" {
+					t.Errorf("kill returns an error without a stage at byte %d", ret.Pos())
+				}
+				return true
+			}
+			if call, ok := ret.Results[0].(*ast.CallExpr); ok {
+				if name, ok := call.Fun.(*ast.Ident); ok && name.Name == "killFailed" {
+					named++
+				}
+			}
+			return true
+		})
+	}
+	if named == 0 {
+		t.Fatal("kill has no killFailed return: the function moved or was renamed")
 	}
 }

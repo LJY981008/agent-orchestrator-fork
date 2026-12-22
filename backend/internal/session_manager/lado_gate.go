@@ -204,6 +204,16 @@ func (m *Manager) authorizeLadoRestore(ctx context.Context, id domain.SessionID)
 	return m.workGate.AuthorizeRestore(ctx, id)
 }
 
+// authorizeLadoTransfer asks the gate before a session is prepared to move to
+// another computer (transfer.go): before the move is marked and before the
+// agent stops.
+func (m *Manager) authorizeLadoTransfer(ctx context.Context, id domain.SessionID) error {
+	if m.workGate == nil {
+		return nil
+	}
+	return m.workGate.AuthorizeTransfer(ctx, id)
+}
+
 // authorizeLadoRestoreModel asks the gate before a restore relaunches rec on
 // another model (RestoreWithSettings, upstream #9403): that is an execution
 // change, like a provider switch to another model. A pick that keeps the

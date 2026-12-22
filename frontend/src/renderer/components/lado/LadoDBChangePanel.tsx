@@ -254,7 +254,7 @@ function FileRow({ sessionId, prUrl, file }: { sessionId: string; prUrl: string;
 				>
 					{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 					<span className="text-xs">{t("lado.dbChange.view")}</span>
-					<ChevronDown aria-hidden="true" className={cn("size-icon-2xs transition-transform duration-fast", open && "rotate-180")} />
+					<ChevronDown aria-hidden="true" className={cn("size-icon-xs transition-transform duration-fast", open && "rotate-180")} />
 				</button>
 			</div>
 			{file.lastMessage && file.status !== "applied" ? (
@@ -277,7 +277,7 @@ function FileRow({ sessionId, prUrl, file }: { sessionId: string; prUrl: string;
 				) : (
 					<>
 						<pre
-							className="settings-thin-scrollbar max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-(--color-bg-secondary) px-2.5 py-2 font-mono text-2xs leading-4 text-foreground"
+							className="settings-thin-scrollbar max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-(--color-bg-secondary) px-2.5 py-2 font-mono text-caption leading-4 text-foreground"
 							data-testid="lado-db-change-content"
 						>
 							{content.data.content}

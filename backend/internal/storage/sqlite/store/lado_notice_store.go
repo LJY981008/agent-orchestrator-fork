@@ -6,10 +6,10 @@ package store
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -18,7 +18,7 @@ import (
 func (s *Store) LadoNoticeSince(ctx context.Context) (time.Time, error) {
 	since, err := s.qr.GetLadoNoticeSince(ctx)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("read LADO notice start: %w", err)
+		return time.Time{}, errors.Errorf("read LADO notice start: %w", err)
 	}
 	return since.UTC(), nil
 }
@@ -47,7 +47,7 @@ func (s *Store) AddLadoOrchestratorNotice(ctx context.Context, n domain.LadoOrch
 func (s *Store) ListWaitingLadoOrchestratorNotices(ctx context.Context) ([]domain.LadoOrchestratorNotice, error) {
 	rows, err := s.qr.ListWaitingLadoOrchestratorNotices(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list LADO notices: %w", err)
+		return nil, errors.Errorf("list LADO notices: %w", err)
 	}
 	return ladoNoticesFromGen(rows), nil
 }
@@ -57,7 +57,7 @@ func (s *Store) ListWaitingLadoOrchestratorNotices(ctx context.Context) ([]domai
 func (s *Store) ListLadoOrchestratorNotices(ctx context.Context, projectID domain.ProjectID) ([]domain.LadoOrchestratorNotice, error) {
 	rows, err := s.qr.ListLadoOrchestratorNoticesByProject(ctx, string(projectID))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO notices: %w", err)
+		return nil, errors.Errorf("list LADO notices: %w", err)
 	}
 	return ladoNoticesFromGen(rows), nil
 }
@@ -94,7 +94,7 @@ func (s *Store) DropLadoOrchestratorNotices(ctx context.Context, ids []int64, at
 func (s *Store) ListLadoPlanRequestNoticeFacts(ctx context.Context, since time.Time) ([]domain.LadoPlanRequestNoticeFact, error) {
 	rows, err := s.qr.ListLadoPlanRequestNoticeFacts(ctx, since.UTC())
 	if err != nil {
-		return nil, fmt.Errorf("list LADO plan request facts: %w", err)
+		return nil, errors.Errorf("list LADO plan request facts: %w", err)
 	}
 	out := make([]domain.LadoPlanRequestNoticeFact, 0, len(rows))
 	for _, row := range rows {
@@ -110,7 +110,7 @@ func (s *Store) ListLadoPlanRequestNoticeFacts(ctx context.Context, since time.T
 func (s *Store) ListLadoPlanRevisionNoticeFacts(ctx context.Context, since time.Time) ([]domain.LadoPlanRevisionNoticeFact, error) {
 	rows, err := s.qr.ListLadoPlanRevisionNoticeFacts(ctx, since.UTC())
 	if err != nil {
-		return nil, fmt.Errorf("list LADO plan revision facts: %w", err)
+		return nil, errors.Errorf("list LADO plan revision facts: %w", err)
 	}
 	out := make([]domain.LadoPlanRevisionNoticeFact, 0, len(rows))
 	for _, row := range rows {
@@ -127,7 +127,7 @@ func (s *Store) ListLadoPlanRevisionNoticeFacts(ctx context.Context, since time.
 func (s *Store) ListLadoProjectsWithRunsSince(ctx context.Context, since time.Time) ([]domain.ProjectID, error) {
 	rows, err := s.qr.ListLadoProjectsWithRunsSince(ctx, since.UTC())
 	if err != nil {
-		return nil, fmt.Errorf("list LADO projects with runs: %w", err)
+		return nil, errors.Errorf("list LADO projects with runs: %w", err)
 	}
 	out := make([]domain.ProjectID, 0, len(rows))
 	for _, id := range rows {

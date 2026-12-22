@@ -15,7 +15,6 @@ import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import {
 	Dialog,
-	DialogClose,
 	DialogContent,
 	DialogTitle,
 	settingsDialogBodyClass,
@@ -23,7 +22,6 @@ import {
 	settingsDialogFooterClass,
 	settingsDialogHeaderClass,
 } from "../ui/dialog";
-import { CloseButton } from "../ui/close-button";
 
 
 /** A compose project's identity in the import list: its file, then its name. */
@@ -94,10 +92,7 @@ export function LadoLogWatchImportDialog({
 				className={cn(settingsDialogContentClass, "w-[min(640px,calc(100vw-24px))]")}
 				data-testid="lado-log-watch-import-dialog"
 			>
-				<DialogClose asChild>
-					<CloseButton floating aria-label={t("common.close")} />
-				</DialogClose>
-				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5 pr-12")}>
+				<div className={cn(settingsDialogHeaderClass, "border-b-0 p-5")}>
 					<DialogTitle className="settings-dialog-title text-base">{t("lado.logWatch.importTitle")}</DialogTitle>
 				</div>
 				{/* The div scrolls; a fieldset as the scroll container spills under the footer. */}

@@ -38,6 +38,18 @@ func (s *readOnlyAutomationSpawner) RequestKill(context.Context, domain.SessionI
 	return sessionmanager.KillResult{}, nil
 }
 
+func (s *readOnlyAutomationSpawner) ResumeAutomationAgent(ctx context.Context, id domain.SessionID, _ string) error {
+	return s.ResumeAgent(ctx, id)
+}
+
+func (s *readOnlyAutomationSpawner) SendAutomationPrompt(ctx context.Context, id domain.SessionID, message, clientMessageID, _ string) error {
+	return s.SendWithClientMessageID(ctx, id, message, clientMessageID)
+}
+
+func (s *readOnlyAutomationSpawner) RequestAutomationKill(ctx context.Context, id domain.SessionID, _ string) (sessionmanager.KillResult, error) {
+	return s.RequestKill(ctx, id)
+}
+
 func (s *readOnlyAutomationSpawner) ResumeAgent(_ context.Context, id domain.SessionID) error {
 	s.resumes = append(s.resumes, id)
 	return nil

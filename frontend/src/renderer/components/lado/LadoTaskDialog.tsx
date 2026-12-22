@@ -133,7 +133,7 @@ export function LadoTaskDialog({
 						<ProductExternalLink
 							href={data.task.issue.url}
 							ariaLabel={t("lado.task.openIssue", { issue: issueLabel })}
-							className="w-fit font-mono text-2xs text-muted-foreground hover:text-foreground"
+							className="w-fit font-mono text-caption text-muted-foreground hover:text-foreground"
 						>
 							{issueLabel}
 						</ProductExternalLink>
@@ -729,7 +729,7 @@ function IssuePane({
 								data-testid="lado-issue-comment"
 								data-comment-id={comment.id}
 							>
-								<div className="flex min-w-0 items-center gap-2 text-2xs text-muted-foreground">
+								<div className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
 									<span className="truncate font-medium text-foreground">{comment.author}</span>
 									<span className="shrink-0 tabular-nums">{formatTimeCompact(comment.createdAt)}</span>
 									{comment.included && canUseComments ? (
@@ -737,7 +737,7 @@ function IssuePane({
 											type="button"
 											variant="ghost"
 											size="sm"
-											className="ml-auto h-6 px-2 text-2xs"
+											className="ml-auto h-6 px-2 text-caption"
 											disabled={busy}
 											onClick={() => onUseAsPlan(comment)}
 										>
@@ -768,7 +768,7 @@ function CommentNote({ comment }: { comment: LadoIssueComment }) {
 			: !comment.included
 				? t("lado.view.commentOmitted")
 				: null;
-	return note ? <p className="text-2xs text-passive">{note}</p> : null;
+	return note ? <p className="text-caption text-passive">{note}</p> : null;
 }
 
 const riskKeys = {
@@ -793,7 +793,7 @@ function PlanContent({ plan, approvals }: { plan: LadoPlan; approvals: LadoTaskV
 	return (
 		<div className="flex flex-col gap-4" data-testid="lado-plan" data-revision-id={revision.id}>
 			{source || revision.source === "user" ? (
-				<p className="text-2xs text-muted-foreground">
+				<p className="text-caption text-muted-foreground">
 					{[source, revision.source === "user" ? t("lado.view.revisionEdited") : null].filter(Boolean).join(" · ")}
 				</p>
 			) : null}

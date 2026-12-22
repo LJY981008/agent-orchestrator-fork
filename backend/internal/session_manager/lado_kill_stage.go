@@ -12,6 +12,7 @@ const (
 	KillStageOperationGuard      KillStage = "operation_guard"
 	KillStageInterfaceTransition KillStage = "interface_transition"
 	KillStageReadSession         KillStage = "read_session"
+	KillStageEndSubagents        KillStage = "end_subagents"
 	KillStageWorkspaceRows       KillStage = "workspace_rows"
 	KillStageNativeSession       KillStage = "native_session"
 	KillStagePreserveAttachments KillStage = "preserve_attachments"

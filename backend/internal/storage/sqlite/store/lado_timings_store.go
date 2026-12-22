@@ -9,11 +9,10 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -25,7 +24,7 @@ func (s *Store) LadoTaskTimingFacts(ctx context.Context, id domain.LadoTaskID) (
 		return domain.LadoTaskTimingFacts{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoTaskTimingFacts{}, false, fmt.Errorf("read LADO task timings: %w", err)
+		return domain.LadoTaskTimingFacts{}, false, errors.Errorf("read LADO task timings: %w", err)
 	}
 	facts := domain.LadoTaskTimingFacts{
 		TaskID:    domain.LadoTaskID(head.ID),
@@ -38,7 +37,7 @@ func (s *Store) LadoTaskTimingFacts(ctx context.Context, id domain.LadoTaskID) (
 
 	requests, err := s.qr.ListLadoPlanRequestTimings(ctx, task)
 	if err != nil {
-		return domain.LadoTaskTimingFacts{}, false, fmt.Errorf("read LADO plan request times: %w", err)
+		return domain.LadoTaskTimingFacts{}, false, errors.Errorf("read LADO plan request times: %w", err)
 	}
 	seen := map[domain.SessionID]bool{}
 	addSession := func(session domain.SessionID, role domain.LadoSessionRole) {
@@ -59,7 +58,7 @@ func (s *Store) LadoTaskTimingFacts(ctx context.Context, id domain.LadoTaskID) (
 	}
 	critics, err := s.qr.ListLadoPlanCritiqueSessionsByTask(ctx, task)
 	if err != nil {
-		return domain.LadoTaskTimingFacts{}, false, fmt.Errorf("read LADO plan critic sessions: %w", err)
+		return domain.LadoTaskTimingFacts{}, false, errors.Errorf("read LADO plan critic sessions: %w", err)
 	}
 	for _, session := range critics {
 		addSession(domain.SessionID(session), domain.LadoSessionCritic)
@@ -67,21 +66,21 @@ func (s *Store) LadoTaskTimingFacts(ctx context.Context, id domain.LadoTaskID) (
 
 	revisions, err := s.qr.ListLadoPlanRevisionTimes(ctx, task)
 	if err != nil {
-		return domain.LadoTaskTimingFacts{}, false, fmt.Errorf("read LADO plan revision times: %w", err)
+		return domain.LadoTaskTimingFacts{}, false, errors.Errorf("read LADO plan revision times: %w", err)
 	}
 	for _, at := range revisions {
 		facts.RevisionCreatedAt = append(facts.RevisionCreatedAt, at.UTC())
 	}
 	approvals, err := s.qr.ListLadoPlanApprovalTimes(ctx, task)
 	if err != nil {
-		return domain.LadoTaskTimingFacts{}, false, fmt.Errorf("read LADO plan approval times: %w", err)
+		return domain.LadoTaskTimingFacts{}, false, errors.Errorf("read LADO plan approval times: %w", err)
 	}
 	for _, a := range approvals {
 		facts.Approvals = append(facts.Approvals, domain.LadoTimingApproval{ID: domain.LadoPlanApprovalID(a.ID), At: a.ApprovedAt.UTC()})
 	}
 	entries, err := s.qr.ListLadoQueueEntryTimings(ctx, task)
 	if err != nil {
-		return domain.LadoTaskTimingFacts{}, false, fmt.Errorf("read LADO queue entry times: %w", err)
+		return domain.LadoTaskTimingFacts{}, false, errors.Errorf("read LADO queue entry times: %w", err)
 	}
 	for _, e := range entries {
 		facts.QueueEntries = append(facts.QueueEntries, domain.LadoTimingQueueEntry{
@@ -92,7 +91,7 @@ func (s *Store) LadoTaskTimingFacts(ctx context.Context, id domain.LadoTaskID) (
 	}
 	executions, err := s.qr.ListLadoExecutionTimings(ctx, task)
 	if err != nil {
-		return domain.LadoTaskTimingFacts{}, false, fmt.Errorf("read LADO execution times: %w", err)
+		return domain.LadoTaskTimingFacts{}, false, errors.Errorf("read LADO execution times: %w", err)
 	}
 	for _, e := range executions {
 		facts.Executions = append(facts.Executions, domain.LadoTimingExecution{
@@ -113,7 +112,7 @@ func (s *Store) LadoTaskTimingFacts(ctx context.Context, id domain.LadoTaskID) (
 	}
 	integrations, err := s.qr.ListLadoIntegrationApprovalTimes(ctx, task)
 	if err != nil {
-		return domain.LadoTaskTimingFacts{}, false, fmt.Errorf("read LADO integration approval times: %w", err)
+		return domain.LadoTaskTimingFacts{}, false, errors.Errorf("read LADO integration approval times: %w", err)
 	}
 	for _, a := range integrations {
 		facts.IntegrationApprovals = append(facts.IntegrationApprovals, domain.LadoTimingIntegrationApproval{
@@ -133,7 +132,7 @@ func (s *Store) ListLadoTaskIDsForTimings(ctx context.Context, projectID domain.
 		ProjectID: string(projectID), Limit: int64(limit),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO tasks for timings: %w", err)
+		return nil, errors.Errorf("list LADO tasks for timings: %w", err)
 	}
 	ids := make([]domain.LadoTaskID, 0, len(rows))
 	for _, id := range rows {
@@ -155,7 +154,7 @@ func (s *Store) MarkLadoExecutionPRSeen(ctx context.Context, session domain.Sess
 	if err := s.qw.MarkLadoExecutionPRSeen(ctx, gen.MarkLadoExecutionPRSeenParams{
 		SessionID: string(session), PRURL: prURL, PRSeenAt: ladoNullTime(at),
 	}); err != nil {
-		return fmt.Errorf("mark LADO execution PR seen: %w", err)
+		return errors.Errorf("mark LADO execution PR seen: %w", err)
 	}
 	return nil
 }
@@ -175,7 +174,7 @@ func (s *Store) MarkLadoExecutionVerified(ctx context.Context, session domain.Se
 	if err := s.qw.MarkLadoExecutionVerified(ctx, gen.MarkLadoExecutionVerifiedParams{
 		SessionID: string(session), VerifiedAt: ladoNullTime(at), ReviewStart: string(start),
 	}); err != nil {
-		return fmt.Errorf("mark LADO execution verified: %w", err)
+		return errors.Errorf("mark LADO execution verified: %w", err)
 	}
 	return nil
 }
@@ -185,7 +184,7 @@ func (s *Store) MarkLadoExecutionVerified(ctx context.Context, session domain.Se
 func (s *Store) LadoSessionActivityFacts(ctx context.Context, session domain.SessionID) ([]domain.LadoActivityFact, error) {
 	rows, err := s.qr.ListLadoSessionActivityFacts(ctx, &session)
 	if err != nil {
-		return nil, fmt.Errorf("read LADO session activities: %w", err)
+		return nil, errors.Errorf("read LADO session activities: %w", err)
 	}
 	facts := make([]domain.LadoActivityFact, 0, len(rows))
 	for _, r := range rows {
@@ -201,7 +200,7 @@ func (s *Store) LadoSessionActivityFacts(ctx context.Context, session domain.Ses
 // replacing the ones stored before. A zero UpdatedAt is now.
 func (s *Store) UpsertLadoSessionMetrics(ctx context.Context, m domain.LadoSessionMetrics) error {
 	if m.SessionID == "" || m.TaskID == "" || !m.Role.Valid() {
-		return fmt.Errorf("store LADO session metrics: a session, a task and a known role are required, not %q", m.Role)
+		return errors.Errorf("store LADO session metrics: a session, a task and a known role are required, not %q", m.Role)
 	}
 	if m.ToolCalls < 0 || m.ReadCalls < 0 || m.SearchCalls < 0 || m.CommandCalls < 0 || m.EditCalls < 0 || m.Investigate < 0 {
 		return errors.New("store LADO session metrics: counts and times cannot be negative")
@@ -229,7 +228,7 @@ func (s *Store) UpsertLadoSessionMetrics(ctx context.Context, m domain.LadoSessi
 		InvestigateMs:   m.Investigate.Milliseconds(),
 		UpdatedAt:       updated.UTC(),
 	}); err != nil {
-		return fmt.Errorf("store LADO session metrics: %w", err)
+		return errors.Errorf("store LADO session metrics: %w", err)
 	}
 	return nil
 }
@@ -239,7 +238,7 @@ func (s *Store) UpsertLadoSessionMetrics(ctx context.Context, m domain.LadoSessi
 func (s *Store) ListLadoSessionMetrics(ctx context.Context, task domain.LadoTaskID) ([]domain.LadoSessionMetrics, error) {
 	rows, err := s.qr.ListLadoSessionMetricsByTask(ctx, string(task))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO session metrics: %w", err)
+		return nil, errors.Errorf("list LADO session metrics: %w", err)
 	}
 	metrics := make([]domain.LadoSessionMetrics, 0, len(rows))
 	for _, r := range rows {

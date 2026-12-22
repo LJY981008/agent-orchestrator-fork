@@ -35,7 +35,8 @@ func TestClaudeSessionMetaGivesPlanWorkersTheirToolLists(t *testing.T) {
 	}
 	other := claudeSessionMeta(acpdriver.LaunchConfig{SystemPrompt: "Work.", Env: map[string]string{}})
 	otherOptions, _ := other["claudeCode"].(map[string]any)["options"].(map[string]any)
-	if _, ok := otherOptions["allowedTools"]; ok || other["systemPrompt"] == nil {
+	// Only upstream's own allowance; LADO sessions lose it (#214).
+	if got, _ := otherOptions["allowedTools"].([]string); !slices.Equal(got, []string{ladoSubagentStartTool}) || other["systemPrompt"] == nil {
 		t.Fatalf("another session's meta = %v", other)
 	}
 	if raw, _ := meta["claudeCode"].(map[string]any)["emitRawSDKMessages"]; raw == nil {

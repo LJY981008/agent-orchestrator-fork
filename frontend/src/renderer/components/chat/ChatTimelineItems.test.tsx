@@ -9,7 +9,9 @@ import {
 	AssistantMessage,
 	ChatHostId,
 	HumanMessage,
+	BubbleReplies,
 	LiveResponseStatus,
+	SteerMessage,
 	liveTaskLabel,
 	markdownPreview,
 	ProviderSwitchMarker,
@@ -90,6 +92,30 @@ function drain(from = 0, limitMs = 5000) {
 	while (frames.size && now - from < limitMs) runFrame((now += 16));
 	return now - from;
 }
+
+describe("SteerMessage in a bubbles chat", () => {
+	const steer = (createdAt: string) => ({
+		kind: "activity" as const, id: "steer-1", turnId: "t", sequence: 2, revision: 0,
+		activityKind: "system" as const, status: "completed" as const, summary: "go left", detail: { event: "steer" as const, text: "go left" }, createdAt,
+	});
+
+	it("shows no Steered mark: one just sent gets Delivered, one from history gets nothing", () => {
+		const fresh = render(<BubbleReplies.Provider value><SteerMessage activity={steer(new Date().toISOString())} sessionId="s" apiBaseUrl={null} /></BubbleReplies.Provider>);
+		expect(screen.getByText("go left")).toBeInTheDocument();
+		expect(screen.queryByText("Steered")).toBeNull();
+		expect(document.querySelector("[data-message-delivered]")).not.toBeNull();
+		fresh.unmount();
+
+		render(<BubbleReplies.Provider value><SteerMessage activity={steer("2026-01-01T00:00:00Z")} sessionId="s" apiBaseUrl={null} /></BubbleReplies.Provider>);
+		expect(screen.queryByText("Steered")).toBeNull();
+		expect(document.querySelector("[data-message-delivered]")).toBeNull();
+	});
+
+	it("keeps Steered in any other chat", () => {
+		render(<SteerMessage activity={steer(new Date().toISOString())} sessionId="s" apiBaseUrl={null} />);
+		expect(screen.getByText("Steered")).toBeInTheDocument();
+	});
+});
 
 describe("TurnOutcome", () => {
 	it("keeps a recovered historical turn distinct from success", () => {
@@ -172,7 +198,7 @@ describe("TurnOutcome", () => {
 		expect(retry).toHaveAccessibleName("Retry this turn");
 		expect(retry).not.toHaveAttribute("title");
 		for (const button of [retry, copy, rollback]) expect(button.className).toContain("size-control-md");
-		expect(retry.querySelector("svg")).toHaveClass("size-3.5");
+		expect(retry.querySelector("svg")).toHaveClass("size-icon-sm");
 	});
 
 	it("shows a refused login with no way to log in as the plain failure", () => {
@@ -1079,12 +1105,12 @@ describe("ProviderSwitchMarker", () => {
 		expect(to).toHaveAttribute("src", codexLogo);
 		// Marks are decorative: the separator still names the switch in words.
 		expect(screen.getByRole("separator", { name: "Switched from Claude Code to Codex" })).toBeInTheDocument();
-		expect(container.querySelectorAll('[role="separator"] [aria-hidden="true"].size-icon-base')).toHaveLength(2);
+		expect(container.querySelectorAll('[role="separator"] [aria-hidden="true"].size-icon-md')).toHaveLength(2);
 	});
 
 	it("keeps the mark beside a recorded model's name", () => {
 		const { container } = render(switched("claude-code", "codex", { targetModel: "gpt-6", targetEffort: "high" }));
-		const marks = container.querySelectorAll('[role="separator"] [aria-hidden="true"].size-icon-base');
+		const marks = container.querySelectorAll('[role="separator"] [aria-hidden="true"].size-icon-md');
 		expect(marks).toHaveLength(2);
 		expect(marks[1]).toHaveAttribute("src", codexLogo);
 		expect(marks[1]?.nextElementSibling).toHaveTextContent("GPT Six");
@@ -1296,5 +1322,37 @@ describe("ApprovalCard headline", () => {
 		const { container } = render(<ApprovalCard activity={approval(command, { toolName: "Bash", decision: "allow", input: { command } }, resolved)} />);
 		expect(screen.getByText(command)).toBeInTheDocument();
 		expect(container.querySelector("[data-lado-approval-purpose]")).toBeNull();
+	});
+});
+
+describe("ApprovalCard outside the composer", () => {
+	it("shows a plan exit's plan, not the request's title as a command", () => {
+		render(
+			<ApprovalCard
+				activity={{
+					kind: "activity",
+					id: "approval-plan",
+					turnId: "turn-1",
+					sequence: 1,
+					revision: 0,
+					activityKind: "approval",
+					status: "pending",
+					summary: "Ready to code?",
+					requestId: "plan-request",
+					decisions: [
+						{ id: "default", label: "Yes, and manually approve edits", kind: "allow_once" },
+						{ id: "plan", label: "No, keep planning", kind: "reject_once" },
+					],
+					detail: { toolKind: "switch_mode", input: { plan: "1. Update the approval card" } },
+					createdAt: "2026-08-08T00:00:00Z",
+				}}
+			/>,
+		);
+		expect(screen.getByText("Ready to code?")).toBeInTheDocument();
+		expect(screen.getByText("Plan")).toBeInTheDocument();
+		expect(screen.getByText("Update the approval card")).toBeInTheDocument();
+		expect(screen.queryByText("Command")).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Copy plan" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /No, keep planning/ })).toBeInTheDocument();
 	});
 });

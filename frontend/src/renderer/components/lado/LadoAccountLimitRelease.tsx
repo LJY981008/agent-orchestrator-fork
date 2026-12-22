@@ -85,7 +85,7 @@ export function LadoAccountLimitRelease({ className }: { className?: string }) {
 					}}
 				>
 					{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
-					<span className="text-2xs font-medium">{t("lado.accountLimit.release")}</span>
+					<span className="text-caption font-medium">{t("lado.accountLimit.release")}</span>
 				</Button>
 			) : null}
 			<ReleaseDialog open={open} active={active} onOpenChange={setOpen} />
@@ -148,7 +148,7 @@ function ReleaseDialog({
 										<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 											<span className="truncate text-control font-medium text-foreground" title={account}>{account}</span>
 											{reset ? (
-												<span className="text-2xs tabular-nums text-muted-foreground" title={reset.full}>
+												<span className="text-caption tabular-nums text-muted-foreground" title={reset.full}>
 													{t(limit.resetGuessed ? "lado.accountLimit.resetAtGuessed" : "lado.accountLimit.resetAt", { time: reset.visible })}
 												</span>
 											) : null}

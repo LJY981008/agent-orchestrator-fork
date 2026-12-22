@@ -14,12 +14,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"slices"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/gen"
 )
 
@@ -31,7 +30,7 @@ func (s *Store) LadoSelfWatchSettings(ctx context.Context, project domain.Projec
 		return domain.LadoSelfWatchSettings{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoSelfWatchSettings{}, false, fmt.Errorf("read LADO self-watch settings: %w", err)
+		return domain.LadoSelfWatchSettings{}, false, errors.Errorf("read LADO self-watch settings: %w", err)
 	}
 	settings, err := ladoSelfWatchSettingsFromGen(row)
 	if err != nil {
@@ -48,7 +47,7 @@ func (s *Store) EnabledLadoSelfWatch(ctx context.Context) (domain.LadoSelfWatchS
 		return domain.LadoSelfWatchSettings{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoSelfWatchSettings{}, false, fmt.Errorf("read enabled LADO self-watch settings: %w", err)
+		return domain.LadoSelfWatchSettings{}, false, errors.Errorf("read enabled LADO self-watch settings: %w", err)
 	}
 	settings, err := ladoSelfWatchSettingsFromGen(row)
 	if err != nil {
@@ -71,7 +70,7 @@ func (s *Store) PutLadoSelfWatchSettings(ctx context.Context, settings domain.La
 	}
 	sourcesJSON, err := json.Marshal(sources)
 	if err != nil {
-		return fmt.Errorf("encode LADO self-watch sources: %w", err)
+		return errors.Errorf("encode LADO self-watch sources: %w", err)
 	}
 	terms := settings.RedactTerms
 	if terms == nil {
@@ -79,7 +78,7 @@ func (s *Store) PutLadoSelfWatchSettings(ctx context.Context, settings domain.La
 	}
 	termsJSON, err := json.Marshal(terms)
 	if err != nil {
-		return fmt.Errorf("encode LADO self-watch redact terms: %w", err)
+		return errors.Errorf("encode LADO self-watch redact terms: %w", err)
 	}
 	updated := settings.UpdatedAt
 	if updated.IsZero() {
@@ -126,7 +125,7 @@ func (s *Store) PutLadoSelfWatchSettings(ctx context.Context, settings domain.La
 // The project must have saved settings.
 func (s *Store) SetLadoSelfWatchCursor(ctx context.Context, project domain.ProjectID, source domain.LadoSelfWatchSource, at time.Time) error {
 	if !source.Valid() {
-		return fmt.Errorf("set LADO self-watch cursor: unknown source %q", source)
+		return errors.Errorf("set LADO self-watch cursor: unknown source %q", source)
 	}
 	if err := s.writeMu.LockContext(ctx); err != nil {
 		return err
@@ -135,7 +134,7 @@ func (s *Store) SetLadoSelfWatchCursor(ctx context.Context, project domain.Proje
 	return s.inTx(ctx, "set LADO self-watch cursor", func(q *gen.Queries) error {
 		row, err := q.GetLadoSelfWatchSettings(ctx, string(project))
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("project %s has no self-watch settings", project)
+			return errors.Errorf("project %s has no self-watch settings", project)
 		}
 		if err != nil {
 			return err
@@ -167,11 +166,11 @@ func (s *Store) AddLadoSelfOccurrences(ctx context.Context, d domain.LadoSelfOcc
 	case d.Fingerprint == "":
 		return domain.LadoSelfIncident{}, errors.New("add LADO self-watch occurrences: fingerprint is required")
 	case !d.Source.Valid():
-		return domain.LadoSelfIncident{}, fmt.Errorf("add LADO self-watch occurrences: unknown source %q", d.Source)
+		return domain.LadoSelfIncident{}, errors.Errorf("add LADO self-watch occurrences: unknown source %q", d.Source)
 	case !d.Level.Valid():
-		return domain.LadoSelfIncident{}, fmt.Errorf("add LADO self-watch occurrences: unknown level %q", d.Level)
+		return domain.LadoSelfIncident{}, errors.Errorf("add LADO self-watch occurrences: unknown level %q", d.Level)
 	case d.Delta < 0:
-		return domain.LadoSelfIncident{}, fmt.Errorf("add LADO self-watch occurrences: negative delta %d", d.Delta)
+		return domain.LadoSelfIncident{}, errors.Errorf("add LADO self-watch occurrences: negative delta %d", d.Delta)
 	}
 	first, last := d.FirstSeen, d.LastSeen
 	if first.IsZero() {
@@ -270,7 +269,7 @@ func (s *Store) LadoSelfIncident(ctx context.Context, id domain.LadoSelfIncident
 		return domain.LadoSelfIncident{}, false, nil
 	}
 	if err != nil {
-		return domain.LadoSelfIncident{}, false, fmt.Errorf("read LADO self-watch incident: %w", err)
+		return domain.LadoSelfIncident{}, false, errors.Errorf("read LADO self-watch incident: %w", err)
 	}
 	inc, err := ladoSelfIncidentFromGen(row)
 	if err != nil {
@@ -285,7 +284,7 @@ func (s *Store) LadoSelfIncident(ctx context.Context, id domain.LadoSelfIncident
 func (s *Store) ListLadoSelfIncidents(ctx context.Context, project domain.ProjectID, otherLimit int) ([]domain.LadoSelfIncident, error) {
 	active, err := s.qr.ListLadoSelfActiveIncidents(ctx, string(project))
 	if err != nil {
-		return nil, fmt.Errorf("list LADO self-watch incidents: %w", err)
+		return nil, errors.Errorf("list LADO self-watch incidents: %w", err)
 	}
 	rows := active
 	if otherLimit > 0 {
@@ -293,7 +292,7 @@ func (s *Store) ListLadoSelfIncidents(ctx context.Context, project domain.Projec
 			ProjectID: string(project), RowLimit: int64(otherLimit),
 		})
 		if err != nil {
-			return nil, fmt.Errorf("list LADO self-watch incidents: %w", err)
+			return nil, errors.Errorf("list LADO self-watch incidents: %w", err)
 		}
 		rows = append(rows, settled...)
 	}
@@ -314,7 +313,7 @@ func (s *Store) ListLadoSelfIncidentsByState(ctx context.Context, project domain
 		ProjectID: string(project), States: names,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list LADO self-watch incidents by state: %w", err)
+		return nil, errors.Errorf("list LADO self-watch incidents by state: %w", err)
 	}
 	return ladoSelfIncidentsFromGen(rows)
 }
@@ -336,7 +335,7 @@ func (s *Store) QueueLadoSelfIncident(ctx context.Context, id domain.LadoSelfInc
 // the given reason.
 func (s *Store) HoldLadoSelfIncident(ctx context.Context, id domain.LadoSelfIncidentID, held domain.LadoSelfHold, at time.Time) error {
 	if held == domain.LadoSelfHoldNone || !held.Valid() {
-		return fmt.Errorf("hold LADO self-watch incident: unknown reason %q", held)
+		return errors.Errorf("hold LADO self-watch incident: unknown reason %q", held)
 	}
 	return s.changeLadoSelfIncident(ctx, id, "hold LADO self-watch incident", at, func(inc *domain.LadoSelfIncident) error {
 		switch inc.State {
@@ -534,7 +533,7 @@ func (s *Store) SetLadoSelfAutoPlan(ctx context.Context, id domain.LadoSelfIncid
 		ID:                  int64(id),
 	})
 	if err != nil {
-		return fmt.Errorf("set LADO self-watch auto plan: %w", err)
+		return errors.Errorf("set LADO self-watch auto plan: %w", err)
 	}
 	if n == 0 {
 		return domain.ErrLadoSelfIncidentNotFound
@@ -559,7 +558,7 @@ func (s *Store) SetLadoSelfIncidentIgnored(ctx context.Context, project domain.P
 	})
 	s.writeMu.Unlock()
 	if err != nil {
-		return domain.LadoSelfIncident{}, fmt.Errorf("set LADO self-watch incident ignored: %w", err)
+		return domain.LadoSelfIncident{}, errors.Errorf("set LADO self-watch incident ignored: %w", err)
 	}
 	if n == 0 {
 		return domain.LadoSelfIncident{}, domain.ErrLadoSelfIncidentNotFound
@@ -582,7 +581,7 @@ func (s *Store) CountLadoSelfIssuesSince(ctx context.Context, project domain.Pro
 		ProjectID: string(project), Since: ladoSelfSince(since),
 	})
 	if err != nil {
-		return 0, fmt.Errorf("count LADO self-watch issues: %w", err)
+		return 0, errors.Errorf("count LADO self-watch issues: %w", err)
 	}
 	return int(n), nil
 }
@@ -594,7 +593,7 @@ func (s *Store) CountLadoSelfAutoPlansSince(ctx context.Context, project domain.
 		ProjectID: string(project), Since: ladoSelfSince(since),
 	})
 	if err != nil {
-		return 0, fmt.Errorf("count LADO self-watch plans: %w", err)
+		return 0, errors.Errorf("count LADO self-watch plans: %w", err)
 	}
 	return int(n), nil
 }
@@ -607,7 +606,7 @@ func (s *Store) CountLadoSelfAnalysesSince(ctx context.Context, project domain.P
 		ProjectID: string(project), Since: ladoSelfSince(since),
 	})
 	if err != nil {
-		return 0, fmt.Errorf("count LADO self-watch analyses: %w", err)
+		return 0, errors.Errorf("count LADO self-watch analyses: %w", err)
 	}
 	return int(n), nil
 }
@@ -742,7 +741,7 @@ func ladoSelfIncidentFromGen(row gen.LadoSelfIncident) (domain.LadoSelfIncident,
 		{"duplicate candidates", row.DuplicateCandidatesJson, &candidates},
 	} {
 		if err := json.Unmarshal([]byte(field.data), field.into); err != nil {
-			return domain.LadoSelfIncident{}, fmt.Errorf("decode LADO self-watch incident %d %s: %w", row.ID, field.name, err)
+			return domain.LadoSelfIncident{}, errors.Errorf("decode LADO self-watch incident %d %s: %w", row.ID, field.name, err)
 		}
 	}
 	return domain.LadoSelfIncident{
@@ -790,11 +789,11 @@ func ladoSelfIncidentFromGen(row gen.LadoSelfIncident) (domain.LadoSelfIncident,
 func ladoSelfWatchSettingsFromGen(row gen.LadoSelfWatchSetting) (domain.LadoSelfWatchSettings, error) {
 	sources := []domain.LadoSelfWatchSource{}
 	if err := json.Unmarshal([]byte(row.SourcesJson), &sources); err != nil {
-		return domain.LadoSelfWatchSettings{}, fmt.Errorf("decode LADO self-watch sources: %w", err)
+		return domain.LadoSelfWatchSettings{}, errors.Errorf("decode LADO self-watch sources: %w", err)
 	}
 	terms := []string{}
 	if err := json.Unmarshal([]byte(row.RedactTermsJson), &terms); err != nil {
-		return domain.LadoSelfWatchSettings{}, fmt.Errorf("decode LADO self-watch redact terms: %w", err)
+		return domain.LadoSelfWatchSettings{}, errors.Errorf("decode LADO self-watch redact terms: %w", err)
 	}
 	cursors, err := ladoSelfCursorsFromJSON(row.CursorsJson)
 	if err != nil {
@@ -828,7 +827,7 @@ func ladoSelfWatchSettingsFromGen(row gen.LadoSelfWatchSetting) (domain.LadoSelf
 func ladoSelfCursorsFromJSON(data string) (map[domain.LadoSelfWatchSource]time.Time, error) {
 	raw := map[string]time.Time{}
 	if err := json.Unmarshal([]byte(data), &raw); err != nil {
-		return nil, fmt.Errorf("decode LADO self-watch cursors: %w", err)
+		return nil, errors.Errorf("decode LADO self-watch cursors: %w", err)
 	}
 	out := make(map[domain.LadoSelfWatchSource]time.Time, len(raw))
 	for source, at := range raw {
@@ -844,7 +843,7 @@ func ladoSelfCursorsJSON(cursors map[domain.LadoSelfWatchSource]time.Time) (stri
 	}
 	data, err := json.Marshal(raw)
 	if err != nil {
-		return "", fmt.Errorf("encode LADO self-watch cursors: %w", err)
+		return "", errors.Errorf("encode LADO self-watch cursors: %w", err)
 	}
 	return string(data), nil
 }
@@ -872,7 +871,7 @@ func ladoSelfJSONList[T any](items []T) (string, error) {
 	}
 	data, err := json.Marshal(items)
 	if err != nil {
-		return "", fmt.Errorf("encode LADO self-watch list: %w", err)
+		return "", errors.Errorf("encode LADO self-watch list: %w", err)
 	}
 	return string(data), nil
 }

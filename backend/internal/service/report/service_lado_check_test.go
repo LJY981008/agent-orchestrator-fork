@@ -21,7 +21,7 @@ func TestCreateRefusedByCheckNoteStoresNothing(t *testing.T) {
 	created := 0
 	svc := New(Deps{
 		Store:     st,
-		OnCreated: func(domain.ReportRecord) { created++ },
+		OnCreated: func(context.Context, domain.ReportRecord) { created++ },
 		CheckNote: func(_ context.Context, session domain.SessionRecord, state domain.ReportState, note string) error {
 			gotSession, gotState, gotNote = session, state, note
 			return refusal

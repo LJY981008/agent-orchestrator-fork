@@ -22,7 +22,7 @@ import (
 // and GitLab providers via a multi Provider dispatcher. Missing credentials
 // for one provider do not prevent the other from starting; the observer is
 // disabled only when no provider has usable credentials.
-func startSCMObserver(ctx context.Context, store *sqlite.Store, lcm *lifecycle.Manager, branchStates scmobserve.BranchStateReconciler, gitlabCfg config.GitLabConfig, reviewRefresher *scmReviewRefresher, logger *slog.Logger) <-chan struct{} {
+func startSCMObserver(ctx context.Context, store *sqlite.Store, lcm *lifecycle.Manager, branchStates scmobserve.BranchStateReconciler, gitlabCfg config.GitLabConfig, reviewRefresher *scmReviewRefresher, telemetry ports.EventSink, logger *slog.Logger) <-chan struct{} {
 	var named []scmmulti.NamedProvider
 
 	ghProvider, ghErr := newGitHubSCMProvider(logger)
@@ -44,7 +44,7 @@ func startSCMObserver(ctx context.Context, store *sqlite.Store, lcm *lifecycle.M
 		return closedDone()
 	}
 	provider := scmmulti.New(named...)
-	observer := scmobserve.New(provider, store, lcm, scmObserverConfig(store, provider, branchStates, logger))
+	observer := scmobserve.New(provider, store, lcm, scmObserverConfig(store, provider, branchStates, telemetry, logger))
 	lcm.SetReviewThreadReader(observer)
 	reviewRefresher.Bind(observer)
 	return observer.Start(ctx)
@@ -54,11 +54,12 @@ func startSCMObserver(ctx context.Context, store *sqlite.Store, lcm *lifecycle.M
 // the open PRs of LADO executions that are not settled stay observed after
 // their worker session ended, so LADO sees their merges, heads and
 // conflicts and can start a resolve worker.
-func scmObserverConfig(store *sqlite.Store, resolver ports.ScopedIdentityResolver, branchStates scmobserve.BranchStateReconciler, logger *slog.Logger) scmobserve.Config {
+func scmObserverConfig(store *sqlite.Store, resolver ports.ScopedIdentityResolver, branchStates scmobserve.BranchStateReconciler, telemetry ports.EventSink, logger *slog.Logger) scmobserve.Config {
 	return scmobserve.Config{
 		Logger:                 logger,
 		ScopedIdentityResolver: resolver,
 		BranchStates:           branchStates,
+		Telemetry:              telemetry,
 		RetainedSessions:       store.LadoExecutionSessionsToObserve,
 	}
 }

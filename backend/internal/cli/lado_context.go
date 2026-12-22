@@ -162,7 +162,7 @@ func newLadoContextCommand(ctx *commandContext) *cobra.Command {
 	cmd.Flags().StringArrayVar(&sessions, "session", nil, "A session to measure; repeat for more")
 	cmd.Flags().StringVar(&claudeDir, "claude-dir", "", "The base Claude folder of sessions without a LADO home (default $CLAUDE_CONFIG_DIR or ~/.claude)")
 	cmd.Flags().BoolVar(&sections, "sections", false, "Also print each session's system prompt section by section")
-	cmd.Flags().BoolVar(&asJSON, "json", false, "Output the measurements as JSON")
+	ctx.bindJSON(cmd, &asJSON)
 	return cmd
 }
 

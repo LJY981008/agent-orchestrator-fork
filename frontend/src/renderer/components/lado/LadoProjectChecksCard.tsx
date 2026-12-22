@@ -212,7 +212,7 @@ export function LadoProjectChecksCard({ projectId, settings }: { projectId: stri
 											onClick={() => remove(row.key)}
 											className="size-7 shrink-0 p-0 text-settings-muted hover:text-destructive"
 										>
-											<Trash2 className="size-3.5" aria-hidden="true" />
+											<Trash2 className="size-icon-sm" aria-hidden="true" />
 										</Button>
 									</div>
 									{problem ? (

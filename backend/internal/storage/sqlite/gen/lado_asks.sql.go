@@ -308,7 +308,7 @@ func (q *Queries) ListLadoAskRelaysDelivered(ctx context.Context, arg ListLadoAs
 }
 
 const listLadoAskReports = `-- name: ListLadoAskReports :many
-SELECT r.id, r.session_id, r.project_id, r.state, r.note, r.message, r.created_at, r.delivery_state, r.available_at, r.settlement_deadline, r.repeat_count, r.claim_token, r.claimed_at, r.delivery_attempts, r.acknowledged_at, r.last_error, r.delivery_batch_id, r.unacknowledged_attempts, s.client_request_id
+SELECT r.id, r.session_id, r.project_id, r.state, r.note, r.message, r.created_at, r.delivery_state, r.available_at, r.settlement_deadline, r.repeat_count, r.claim_token, r.claimed_at, r.delivery_attempts, r.acknowledged_at, r.last_error, r.delivery_batch_id, r.unacknowledged_attempts, r.target_session_id, r.delivered_turn_id, r.filter_decision, r.filter_reason, r.follow_up_id, r.wake_key, s.client_request_id
 FROM reports AS r
 JOIN sessions AS s ON s.id = r.session_id
 WHERE r.project_id = ?1
@@ -359,6 +359,12 @@ func (q *Queries) ListLadoAskReports(ctx context.Context, arg ListLadoAskReports
 			&i.Report.LastError,
 			&i.Report.DeliveryBatchID,
 			&i.Report.UnacknowledgedAttempts,
+			&i.Report.TargetSessionID,
+			&i.Report.DeliveredTurnID,
+			&i.Report.FilterDecision,
+			&i.Report.FilterReason,
+			&i.Report.FollowUpID,
+			&i.Report.WakeKey,
 			&i.ClientRequestID,
 		); err != nil {
 			return nil, err
