@@ -291,6 +291,13 @@ const KEYS = [
 	"lado.presence.operation.observe",
 	"lado.presence.operation.enforce",
 	"lado.presence.integration.ruleBlockLimit",
+	// LADO fork: the planned skills a part's worker did not read, or LADO
+	// could not confirm it read, in the integration approval dialog (#236).
+	"lado.presence.integration.skillsNotRead",
+	"lado.presence.integration.skillsUnconfirmed",
+	"lado.presence.integration.skillsNotReadAndUnconfirmed",
+	"lado.presence.integration.skillsMore",
+	"lado.presence.integration.skillsLoadFailed",
 	"lado.presence.browserRoles.title",
 	"lado.presence.browserRoles.turnOn",
 	"lado.presence.browserRoles.turnOff",
