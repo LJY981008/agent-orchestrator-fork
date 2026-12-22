@@ -4,9 +4,10 @@
 // the check commands with their output, the evidence per acceptance
 // criterion with what the worker reported of running the change (issue #123),
 // the run's production SQL (issue #97), each part's review in a run in parts
-// with the boundary review of its pull request (issue #106), and the developer's next
-// decision on the head: approve its integration, which the desktop app
-// confirms, then merge it.
+// with the boundary review of its pull request (issue #106), whether the
+// run's workers read the skills their plan named (issue #236), and the
+// developer's next decision on the head: approve its integration, which the
+// desktop app confirms, then merge it.
 import { InspectorSection } from "@aoagents/product-ui";
 import type { TFunction } from "i18next";
 import { ChevronDown } from "lucide-react";
@@ -48,6 +49,7 @@ import { formatDuration } from "../SessionMemoryPanel";
 import { SettingsOptionMenu, type SettingsOption } from "../settings/SettingsOptionMenu";
 import { Button } from "../ui/button";
 import { LadoDBChangePanel } from "./LadoDBChangePanel";
+import { LadoSkillUse } from "./LadoSkillUse";
 import { ladoModelEffortText } from "./lado-stage-agents";
 import {
 	ladoMergeable,
@@ -138,6 +140,7 @@ export function LadoVerificationSection({ execution, projectId }: { execution: L
 						))}
 					</ul>
 				) : null}
+				<LadoSkillUse sessionId={execution.sessionId} />
 				<LadoDBChangePanel execution={execution} projectId={projectId} />
 				{run.state === "integration_pending" ? (
 					<LadoIntegrationAction projectId={projectId} sessionId={execution.sessionId} action="approve" pr={pr} />
@@ -207,6 +210,7 @@ function TrackedPRsVerification({
 						/>
 					))}
 				</ul>
+				<LadoSkillUse sessionId={execution.sessionId} />
 				<LadoDBChangePanel execution={execution} projectId={projectId} />
 				{run.state === "integration_pending" && first ? (
 					<LadoIntegrationAction projectId={projectId} sessionId={execution.sessionId} action="approve" pr={first} task />

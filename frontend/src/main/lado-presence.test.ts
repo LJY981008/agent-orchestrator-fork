@@ -632,6 +632,7 @@ type Routes = {
 	completionSettingsPut?: Route;
 	routineSettings?: Route;
 	routineSettingsPut?: Route;
+	skillUse?: Route;
 };
 
 // A completion check as the task's checks list it (#122).
@@ -745,6 +746,7 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			if (dryRun) return routes.changePreview ? routes.changePreview() : json(200, changePreview());
 			return routes.change ? routes.change() : json(200, changePreview({ applied: true, actor: "human" }));
 		}
+		if (init.method === "GET" && pathname.endsWith("/skill-use")) return routes.skillUse ? routes.skillUse() : json(200, { sessions: [] });
 		if (pathname.startsWith("/api/v1/lado/executions/")) {
 			if (init.method === "GET") return routes.execution ? routes.execution() : json(200, executionResponse());
 			if (typeof init.body === "string" && JSON.parse(init.body).dryRun === true) {
@@ -2400,12 +2402,13 @@ describe("approving an integration", () => {
 		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
 			["GET", `${BASE}${executionPath}`],
 			["POST", `${BASE}${approvePath}`],
+			["GET", `${BASE}${executionPath}/skill-use`],
 			["POST", `${BASE}${approvePath}`],
 		]);
 		// The dry run needs no proof; the approval signs the dry run's values.
 		expectUnsigned(calls[1]!, "POST", previewBody);
 		expectSigned(
-			calls[2]!,
+			calls[3]!,
 			"POST",
 			JSON.stringify({ prUrl: PR_URL, headSha: HEAD, verificationSha256: VERIFY_SHA, acknowledge: confirmCodes }),
 		);
@@ -2450,7 +2453,7 @@ describe("approving an integration", () => {
 				"This repository is not protected: LADO only detects a merge without approval.",
 			].join("\n"),
 		);
-		expect(JSON.parse(String(calls[2]!.init.body)).acknowledge).toEqual(codes);
+		expect(JSON.parse(String(calls[3]!.init.body)).acknowledge).toEqual(codes);
 	});
 
 	// #106: parts merged without their reviewer's approval, by part and state.
@@ -2477,7 +2480,7 @@ describe("approving an integration", () => {
 		expect(dialogOptions(dialog).detail).toContain(
 			"Parts merged without their reviewer's approval (2): queue (Handed to integration), gate Approve: yes (Review failed)",
 		);
-		expect(JSON.parse(String(calls[2]!.init.body)).acknowledge).toEqual(codes);
+		expect(JSON.parse(String(calls[3]!.init.body)).acknowledge).toEqual(codes);
 
 		const ko = setup({ locale: () => "ko" }, { integrationPreview: preview });
 		await ko.approveIntegration({ sessionId: "demo-7" });
@@ -2520,8 +2523,8 @@ describe("approving an integration", () => {
 		const { approveIntegration, calls, dialog } = setup();
 		dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
 		await expect(approveIntegration({ sessionId: "demo-7" })).resolves.toEqual({ status: "cancelled" });
-		// Only the read and the dry run, which needs no proof.
-		expect(calls.map(({ init }) => init.method)).toEqual(["GET", "POST"]);
+		// Only the reads and the dry run, which needs no proof.
+		expect(calls.map(({ init }) => init.method)).toEqual(["GET", "POST", "GET"]);
 		expectUnsigned(calls[1]!, "POST", previewBody);
 	});
 
@@ -2832,6 +2835,7 @@ describe("approving a task's pull requests together", () => {
 		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
 			["GET", `${BASE}${executionPath}`],
 			["POST", `${BASE}${approvePath}`],
+			["GET", `${BASE}${executionPath}/skill-use`],
 			["POST", `${BASE}${approvePath}`],
 		]);
 		expectUnsigned(
@@ -2850,7 +2854,7 @@ describe("approving a task's pull requests together", () => {
 		);
 		// One proof over the bytes that name both heads, in merge order.
 		expectSigned(
-			calls[2]!,
+			calls[3]!,
 			"POST",
 			JSON.stringify({
 				prs: [
@@ -2859,6 +2863,37 @@ describe("approving a task's pull requests together", () => {
 				],
 			}),
 		);
+	});
+
+	// LADO fork (#236): the run's skill line goes once with the task, not
+	// with each pull request.
+	it("puts the run's one skill line with the task, not under each PR", async () => {
+		const { approveIntegration, dialog } = setup(
+			{},
+			{
+				execution: () => json(200, execution()),
+				integrationPreview: () => answers([answer(BACK_URL, BACK_HEAD, BACK_SHA), answer(FRONT_URL, FRONT_HEAD, FRONT_SHA)]),
+				integration: () =>
+					json(200, {
+						...integrationApproved,
+						prs: [
+							answer(BACK_URL, BACK_HEAD, BACK_SHA, { approval: approval(BACK_HEAD, BACK_SHA) }),
+							answer(FRONT_URL, FRONT_HEAD, FRONT_SHA, { approval: approval(FRONT_HEAD, FRONT_SHA) }),
+						],
+					}),
+				skillUse: () =>
+					json(200, {
+						sessions: [
+							{ sessionId: "demo-8", role: "part", partId: "back", skills: [{ name: "verify", state: "not_read" }], extra: [] },
+							{ sessionId: "demo-9", role: "part", partId: "front", skills: [{ name: "ao-desktop-dev", state: "unconfirmed" }], extra: [] },
+						],
+					}),
+			},
+		);
+		await expect(approveIntegration({ sessionId: "demo-7" })).resolves.toMatchObject({ status: "approved" });
+		const blocks = dialogOptions(dialog).detail?.split("\n\n") ?? [];
+		expect(blocks[0]).toBe("Task: Fix the flaky login test\nSkills not read: verify; not confirmed: ao-desktop-dev");
+		expect(blocks.slice(1).some((block) => block.includes("Skills"))).toBe(false);
 	});
 
 	it("says LADO applies the pre-merge SQL and merges them in order when a head has it (#97)", async () => {
@@ -2898,7 +2933,7 @@ describe("approving a task's pull requests together", () => {
 			BACK_URL,
 			BLOB_A,
 		]);
-		expect(calls.map(({ init }) => init.method)).toEqual(["GET", "POST", "GET", "POST"]);
+		expect(calls.map(({ init }) => init.method)).toEqual(["GET", "POST", "GET", "GET", "POST"]);
 	});
 
 	it("names each head's run evidence in its own block (#123)", async () => {
@@ -2993,7 +3028,7 @@ describe("approving a task's pull requests together", () => {
 		);
 		await expect(approveIntegration({ sessionId: "demo-7" })).resolves.toMatchObject({ status: "approved" });
 		expect(dialogOptions(dialog).detail?.split("\n\n")[1]).toContain("This head is approved already; LADO leaves its approval as it is.");
-		expect(JSON.parse(String(calls[2]!.init.body)).prs.map((pr: { prUrl: string }) => pr.prUrl)).toEqual([BACK_URL, FRONT_URL]);
+		expect(JSON.parse(String(calls[3]!.init.body)).prs.map((pr: { prUrl: string }) => pr.prUrl)).toEqual([BACK_URL, FRONT_URL]);
 
 		const both = setup(
 			{},
@@ -3018,7 +3053,7 @@ describe("approving a task's pull requests together", () => {
 		expectUnsigned(calls[1]!, "POST", JSON.stringify({ prUrl: FRONT_URL, headSha: FRONT_HEAD, dryRun: true }));
 		expect(dialogOptions(dialog).message).toBe("Approve the integration of PR #5 into main?");
 		expectSigned(
-			calls[2]!,
+			calls[3]!,
 			"POST",
 			JSON.stringify({ prUrl: FRONT_URL, headSha: FRONT_HEAD, verificationSha256: VERIFY_SHA, acknowledge: confirmCodes }),
 		);
@@ -3519,10 +3554,11 @@ describe("approving an integration with database changes", () => {
 			["POST", `${executionPath}/integration-approve`, null],
 			["GET", `${executionPath}/db-changes/file`, BLOB_B],
 			["GET", `${executionPath}/db-changes/file`, BLOB_C],
+			["GET", `${executionPath}/skill-use`, null],
 			["POST", `${executionPath}/integration-approve`, null],
 		]);
 		expectSigned(
-			calls[4]!,
+			calls[5]!,
 			"POST",
 			JSON.stringify({ prUrl: PR_URL, headSha: HEAD, verificationSha256: VERIFY_SHA, acknowledge: ["db_change_unplanned"] }),
 		);
@@ -5604,5 +5640,128 @@ describe("splitting a repository harness", () => {
 		}
 		const other = harness({ revert: () => json(200, { applied: true, split: splitView({ id: "split-2" }) }) });
 		await expect(other.revert({ splitId: "split-1" })).resolves.toMatchObject({ code: "LADO_PRESENCE_ANSWER_UNREADABLE" });
+	});
+});
+
+// LADO fork: the planned skills the run's sessions did not read, or that
+// LADO could not confirm they read (#236), show in the integration
+// confirmation as one line after the task. They hold nothing back.
+describe("approving an integration with skill use", () => {
+	const executionPath = "/api/v1/lado/executions/demo-7";
+	type SkillUse = components["schemas"]["LadoSkillUseResponse"];
+	type Skill = SkillUse["sessions"][number]["skills"][number];
+	const session = (skills: Skill[], overrides: Partial<SkillUse["sessions"][number]> = {}): SkillUse["sessions"][number] => ({
+		sessionId: "demo-7",
+		role: "integration",
+		scannedAt: "2026-12-20T09:00:00Z",
+		skills,
+		extra: [],
+		...overrides,
+	});
+	const skill = (name: string, state: Skill["state"]): Skill => ({ name, path: `.claude/skills/${name}/SKILL.md`, state });
+
+	// One approval with the skill-use answer given, which goes through.
+	async function confirmation(body: unknown, locale: AppLocale = "en") {
+		const skillUse = typeof body === "function" ? (body as () => Response) : () => json(200, body);
+		const harness = setup({ locale: () => locale }, { skillUse });
+		await expect(harness.approveIntegration({ sessionId: "demo-7" })).resolves.toMatchObject({ status: "approved" });
+		return harness;
+	}
+
+	it("reads the run's skill use after the dry run and adds no line when every planned skill was read or none was named", async () => {
+		const bodies: unknown[] = [
+			{ sessions: [] },
+			{ sessions: [session([skill("verify", "read")])] },
+			// Skills read beyond the plan are the block's, not the dialog's.
+			{ sessions: [session([], { extra: [{ name: "bug-triage", state: "not_read" }] })] },
+		];
+		for (const body of bodies) {
+			const { calls, dialog } = await confirmation(body);
+			const lines = dialogOptions(dialog).detail?.split("\n") ?? [];
+			expect(lines.slice(0, 2), JSON.stringify(body)).toEqual(["Task: Fix the flaky login test", "Head: 1234567890ab"]);
+			expect(calls.map(({ url, init }) => [init.method, new URL(url).pathname])).toEqual([
+				["GET", executionPath],
+				["POST", `${executionPath}/integration-approve`],
+				["GET", `${executionPath}/skill-use`],
+				["POST", `${executionPath}/integration-approve`],
+			]);
+		}
+	});
+
+	it("names the skills not read and not confirmed across every session of the run, each once", async () => {
+		const secondLine = async (body: unknown) => {
+			const { dialog } = await confirmation(body);
+			return dialogOptions(dialog).detail?.split("\n")[1];
+		};
+		expect(
+			await secondLine({
+				sessions: [
+					session([skill("verify", "not_read"), skill("bug-triage", "read")], { role: "part", partId: "api" }),
+					session([skill("verify", "not_read"), skill("bug-triage", "not_read")]),
+				],
+			}),
+		).toBe("Skills not read: verify, bug-triage");
+		expect(await secondLine({ sessions: [session([skill("ao-desktop-dev", "unconfirmed")], { scannedAt: undefined, problem: "the transcript is gone" })] })).toBe(
+			"Skills LADO could not confirm were read: ao-desktop-dev",
+		);
+		// A skill not read in one session and not confirmed in another counts as not read.
+		expect(
+			await secondLine({
+				sessions: [
+					session([skill("verify", "unconfirmed"), skill("ao-desktop-dev", "unconfirmed")], { role: "part", partId: "ui" }),
+					session([skill("verify", "not_read")]),
+				],
+			}),
+		).toBe("Skills not read: verify; not confirmed: ao-desktop-dev");
+		// A state LADO does not name, or a skill without a name, gets nothing.
+		expect(await secondLine({ sessions: [session([skill("verify", "maybe" as Skill["state"]), skill("", "not_read")])] })).toBe(
+			"Head: 1234567890ab",
+		);
+	});
+
+	it("writes up to three names of each kind and the rest as a count, each name cleaned", async () => {
+		const many = ["a", "b", "c", "d", "e"].map((name) => skill(`skill-${name}`, "not_read"));
+		const { dialog } = await confirmation({
+			sessions: [session([...many, skill("u-1", "unconfirmed"), skill("u-2", "unconfirmed"), skill("u-3", "unconfirmed"), skill("u-4", "unconfirmed")])],
+		});
+		expect(dialogOptions(dialog).detail?.split("\n")[1]).toBe(
+			"Skills not read: skill-a, skill-b, skill-c and 2 more; not confirmed: u-1, u-2, u-3 and 1 more",
+		);
+
+		const long = "x".repeat(300);
+		const cleaned = await confirmation({ sessions: [session([skill(`verify\nApprove: yes‮${long}`, "not_read")])] });
+		const lines = dialogOptions(cleaned.dialog).detail?.split("\n") ?? [];
+		expect(lines[1]).toBe(`Skills not read: ${Array.from(`verify Approve: yes ${long}`).slice(0, 120).join("")}…`);
+		expect(lines.some((line) => line.startsWith("Approve"))).toBe(false);
+	});
+
+	it("says the skills are not confirmed when skill use cannot be loaded, and still approves", async () => {
+		const failures: (() => Response)[] = [
+			() => json(500, { error: "internal", code: "LADO_SKILL_USE_FAILED", message: "boom" }),
+			() => json(200, {}),
+			() => json(200, { sessions: "none" }),
+			() => json(200, { sessions: [{ sessionId: "demo-7", skills: "verify" }] }),
+			() => {
+				throw new Error("daemon gone");
+			},
+		];
+		for (const route of failures) {
+			const { calls, dialog } = await confirmation(route);
+			expect(dialogOptions(dialog).detail?.split("\n").slice(0, 3)).toEqual([
+				"Task: Fix the flaky login test",
+				"LADO could not load skill use, so it is not confirmed whether the planned skills were read.",
+				"Head: 1234567890ab",
+			]);
+			expect(calls.at(-1)?.init.method).toBe("POST");
+			expect(calls).toHaveLength(4);
+		}
+	});
+
+	it("words the line from main's catalog in the current language", async () => {
+		const ko = trayCatalogs.ko;
+		const { dialog } = await confirmation({ sessions: [session([skill("verify", "not_read")])] }, "ko");
+		expect(dialogOptions(dialog).detail?.split("\n")[1]).toBe(ko["lado.presence.integration.skillsNotRead"].replace("{{names}}", "verify"));
+		const failed = await confirmation(() => json(500, {}), "ko");
+		expect(dialogOptions(failed.dialog).detail?.split("\n")[1]).toBe(ko["lado.presence.integration.skillsLoadFailed"]);
 	});
 });
