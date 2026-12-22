@@ -509,6 +509,10 @@ type PlanView struct {
 	// the revision's base commit, by part id (#69). It is nil when the plan
 	// has no parts or LADO could not count them.
 	PartFiles map[string]int
+	// UnknownSkills are the names the plan's steps mark with "(스킬: <name>)"
+	// that the project has no skill of (#236). They warn without blocking
+	// the approval; nil when there are none or LADO could not check.
+	UnknownSkills []string
 }
 
 // Plan returns one revision with its pinned content.
@@ -539,6 +543,7 @@ func (s *Service) Plan(ctx context.Context, revisionID domain.LadoPlanRevisionID
 	view.Content = string(content)
 	view.Plan, _ = domain.ParseLadoPlan(content, domain.LadoPlanExpectations{Task: task.ID, Issue: task.IssueRef})
 	view.PartFiles = s.partFiles(ctx, task, rev, view.Plan)
+	view.UnknownSkills = s.unknownSkills(ctx, task, view.Plan, planViewSkillsTimeout)
 	return view, nil
 }
 

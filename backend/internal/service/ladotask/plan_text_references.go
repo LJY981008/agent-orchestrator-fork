@@ -80,11 +80,14 @@ func referenceBullets(role referenceRole, harness domain.AgentHarness) []string 
 	case referenceDesigner:
 		return []string{
 			"Before you read the code, read with your file reading tool the skills and agent files whose descriptions cover the issue's area, and plan from them.",
-			"In each step, name the skill or agent the worker should use for it, as `(스킬: <name>)` or `(에이전트: <name>)`.",
+			"In each step, name the skill or agent the worker should use for it, as `(스킬: <name>)` or `(에이전트: <name>)`, with names from the lists below only.",
 			"When the work changes what a skill, an agent or an instruction file states (its paths, commands, flows or rules), add a step that updates it and name the file in affected_paths: " +
 				"most of these files are protected paths, and a change outside affected_paths needs the developer's confirmation. " +
 				"Put that step in the integration steps when more than one part changes what it describes.",
-			"Add a step that creates a new skill only when the issue asks for one, or say in the plan's prose why the area needs one.",
+			skillsHoldFeatures + "When no listed skill covers a step's feature, write a " + skillCandidateLabel + " in the plan's prose: a kebab-case name and what it would cover. " +
+				"Add a step that creates a new skill only when the issue asks for one.",
+			"Where a skill states a path or a command the code no longer has, plan from the code and plan the skill's update. " +
+				"Where its required behaviour or a prohibition differs from the code or the issue, do not choose: leave it as an open question in the plan.",
 		}
 	case referencePartReviewer:
 		return []string{
@@ -94,7 +97,7 @@ func referenceBullets(role referenceRole, harness domain.AgentHarness) []string 
 	case referenceCritic:
 		return []string{
 			"Check that the steps use the skills and agents that cover their area, and that a step updates every skill, agent or instruction file whose content the work makes wrong: " +
-				"a later worker that follows an out-of-date skill makes wrong changes.",
+				"a later worker that follows an out-of-date skill makes wrong changes. A feature no listed skill covers should be a " + skillCandidateLabel + " in the plan's prose.",
 		}
 	case referenceOrchestrator:
 		if claude {
@@ -106,17 +109,40 @@ func referenceBullets(role referenceRole, harness domain.AgentHarness) []string 
 	var bullets []string
 	if claude {
 		bullets = append(bullets,
-			"Before you explore the code for a step, use the skills and agents the plan names for it, and those whose descriptions fit it: load a skill with your skill tool or read its SKILL.md.",
+			"Before you explore the code for a step, use the skills and agents the plan names for it, and those whose descriptions fit it: load a skill with your skill tool or read its SKILL.md. "+
+				"If you need a skill the plan does not name, read it too and report it.",
 			referencesSubagentException+"you may ask the agents listed here, and no others, for the analysis, debugging or review they describe. Make the changes yourself.")
 	} else {
 		bullets = append(bullets,
-			"Before you explore the code for a step, read the skills and agent files the plan names for it, and those whose descriptions fit it. An agent file describes an expert's checks: apply them yourself.")
+			"Before you explore the code for a step, read the skills and agent files the plan names for it, and those whose descriptions fit it. An agent file describes an expert's checks: apply them yourself. "+
+				"If you need a skill the plan does not name, read it too and report it.")
 	}
 	return append(bullets,
-		"When your change makes a skill, an agent or an instruction file wrong, update it on your branch only if the plan's affected_paths name it. "+
-			"If they do not, leave the file as it is and list what is out of date under \"스킬 갱신 필요\" in your pull request description, or in your done report when you do a part.",
-		"Keep a fact a skill covers in that skill; write other project facts as LADO knowledge notes.")
+		"When a skill and the code differ on a path, a command or a like description, follow the code and report the skill. "+
+			"When they differ on a required behaviour or a prohibition, do not choose: "+skillConflictAsk+".",
+		"When your change makes a skill, an agent or an instruction file wrong, update it on your branch only if the plan's affected_paths name it; otherwise leave it and report it.",
+		skillsHoldFeatures+"When no skill covers what you learned, report a "+skillCandidateLabel+" instead of writing a knowledge note.",
+		skillReportForm)
 }
+
+// The skill upkeep wording (#236), shared by the references and knowledge
+// sections: a feature's behaviour belongs in a skill, a feature no skill
+// covers is reported as a candidate, and a worker reports its skill findings
+// in the skills section of its evidence file or, without one, as the lines a
+// part's done report uses.
+const (
+	skillCandidateLabel = "skill candidate"
+	skillsHoldFeatures  = "A feature's behaviour, intent and constraints belong in the project's skills, not in knowledge notes. "
+	skillConflictAsk    = "ask the developer with `ao report --needs-input`"
+	skillReportForm     = "Report skills in the skills section of your evidence file when your instructions give one; " +
+		"otherwise put these lines in your done report, or in your pull request description: " + SkillReportLines + "."
+)
+
+// SkillReportLines are the fixed lines a worker without an evidence file
+// reports its skill findings in (#236): a part worker's done report ends with
+// them (ladoqueue's part prompt) and the integration worker moves them into
+// the evidence file's skills section, so both prompts name them from here.
+const SkillReportLines = "`스킬 갱신 필요: <skill> — <wrong> → <right>`, `스킬 후보: <name> — <covers>`, `추가로 읽은 스킬: <name>`"
 
 // referenceLine is one list line; count is how many references it stands for.
 type referenceLine struct {

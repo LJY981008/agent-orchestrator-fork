@@ -9929,6 +9929,47 @@ paths:
         again, its attempts started over; needs no presence proof
       tags:
       - lado
+  /api/v1/lado/executions/{sessionId}/skill-use:
+    get:
+      operationId: getLadoSkillUse
+      parameters:
+      - description: AO session id of the worker.
+        in: path
+        name: sessionId
+        required: true
+        schema:
+          description: AO session id of the worker.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSkillUseResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: List whether the workers of a LADO execution's plan approval read the
+        skills their plan named, and the extra skills they reported, one entry per
+        session; empty for a workspace project or when no session has a skill
+      tags:
+      - lado
   /api/v1/lado/issue-write-checks:
     post:
       operationId: checkLadoIssueWrite
@@ -12399,6 +12440,139 @@ paths:
       summary: 'Preview a repository harness split with dryRun, or approve the previewed
         plan with a human-presence proof: the split waits for its cleanup task''s
         pull request to merge before LADO delivers what moved'
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/skill-notes:
+    get:
+      operationId: listLadoSkillNotes
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSkillNotesResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: List a project's open skill notes (skills to fix and skills to make,
+        reported by workers whose PR was approved), how many still wait for their
+        PR, and the open upkeep task
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/skill-notes/{noteId}/dismiss:
+    post:
+      operationId: dismissLadoSkillNote
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      - description: Skill note id.
+        in: path
+        name: noteId
+        required: true
+        schema:
+          description: Skill note id.
+          format: int64
+          minimum: 1
+          type: integer
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Dismiss one of a project's open skill notes (404 when the project has
+        no such open note)
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/skill-notes/upkeep:
+    post:
+      operationId: createLadoSkillUpkeep
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSkillUpkeepResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Make one LADO task, with no approved plan, that fixes the skills of
+        all of a project's open skill notes; 409 LADO_SKILL_UPKEEP_OPEN while one
+        is open, 409 LADO_SKILL_NOTES_EMPTY when there is no open note
       tags:
       - lado
   /api/v1/lado/projects/{projectId}/stage-agents:
@@ -46541,6 +46715,14 @@ components:
           items:
             type: string
           type: array
+        unknownSkills:
+          description: 'The skill names the steps mark with (스킬: <name>) that the
+            project''s repository has no skill of, in step order; a warning that does
+            not block the approval. Omitted when there are none or LADO could not
+            check.'
+          items:
+            type: string
+          type: array
         warnings:
           description: 'What the plan view warns about without blocking the approval:
             unsplit_large_plan for ten or more steps without parts, split_small_plan
@@ -51184,6 +51366,146 @@ components:
           $ref: '#/components/schemas/LadoSetupItemVersionResponse'
       required:
       - version
+      type: object
+    LadoSkillNoteBody:
+      properties:
+        createdAt:
+          format: date-time
+          type: string
+        id:
+          format: int64
+          type: integer
+        issueRef:
+          type: string
+        kind:
+          enum:
+          - update
+          - candidate
+          type: string
+        right:
+          type: string
+        skill:
+          type: string
+        taskId:
+          type: string
+        wrong:
+          type: string
+      required:
+      - id
+      - kind
+      - skill
+      - wrong
+      - taskId
+      - createdAt
+      type: object
+    LadoSkillNotesResponse:
+      properties:
+        open:
+          items:
+            $ref: '#/components/schemas/LadoSkillNoteBody'
+          type: array
+        upkeepTaskId:
+          type: string
+        waiting:
+          type: integer
+      required:
+      - open
+      - waiting
+      type: object
+    LadoSkillUpkeepResponse:
+      properties:
+        items:
+          type: integer
+        taskId:
+          type: string
+      required:
+      - taskId
+      - items
+      type: object
+    LadoSkillUseExtraBody:
+      properties:
+        name:
+          type: string
+        state:
+          enum:
+          - read
+          - not_read
+          - unconfirmed
+          type: string
+      required:
+      - name
+      - state
+      type: object
+    LadoSkillUseResponse:
+      properties:
+        sessions:
+          items:
+            $ref: '#/components/schemas/LadoSkillUseSessionBody'
+          type: array
+      required:
+      - sessions
+      type: object
+    LadoSkillUseSessionBody:
+      properties:
+        extra:
+          items:
+            $ref: '#/components/schemas/LadoSkillUseExtraBody'
+          type: array
+        partId:
+          type: string
+        problem:
+          type: string
+        role:
+          description: Empty for a run of one worker; part, merge or integration otherwise.
+          enum:
+          - ""
+          - part
+          - merge
+          - integration
+          type: string
+        scannedAt:
+          format: date-time
+          type:
+          - "null"
+          - string
+        sessionId:
+          type: string
+        skills:
+          items:
+            $ref: '#/components/schemas/LadoSkillUseSkillBody'
+          type: array
+      required:
+      - sessionId
+      - role
+      - skills
+      - extra
+      type: object
+    LadoSkillUseSkillBody:
+      properties:
+        how:
+          enum:
+          - skill_tool
+          - file_read
+          - shell_read
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+        readAt:
+          format: date-time
+          type:
+          - "null"
+          - string
+        state:
+          enum:
+          - read
+          - not_read
+          - unconfirmed
+          type: string
+      required:
+      - name
+      - state
       type: object
     LadoSnapshotSetupItemResponse:
       properties:

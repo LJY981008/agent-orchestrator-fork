@@ -92,7 +92,7 @@ func TestPartAndMergePromptsCarryNoPullRequestBranchRule(t *testing.T) {
 	task := gitlabTask(t)
 	part := domain.LadoTaskPart{PartID: "a", Title: "A", Steps: []int{1}, Branch: "lado/x/a"}
 	for name, prompt := range map[string]string{
-		"part":  partPrompt(task, mrRunInput(mrPlanText), part, []domain.LadoTaskPart{part}, "lado/x/a", nil),
+		"part":  partPrompt(task, mrRunInput(mrPlanText), part, []domain.LadoTaskPart{part}, "lado/x/a", nil, false),
 		"merge": mergePrompt(task, mrRunInput(mrPlanText), part, "lado/x/a-merge", "", "abc"),
 	} {
 		wantAll(t, name, prompt, nil, branchRules)

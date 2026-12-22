@@ -382,6 +382,10 @@ type DbFileRef = { path: string; blobSha: string; phase: LadoPresenceDbChangePha
 // The first lines of each SQL file an integration's confirmation quotes, by
 // pull request and blob.
 type DbExcerpts = Map<string, string[]>;
+
+// LADO fork: the planned skills not read and not confirmed read across a
+// run's sessions (#236), each once, cleaned to one line.
+type SkillUseNames = { notRead: string[]; unconfirmed: string[] };
 // One repository's production database change settings as the daemon has
 // them, from LadoDBChangeRepoSettingsResponse.
 type DbRepoSettings = {
@@ -1279,9 +1283,11 @@ async function approveIntegration(
 		});
 	}
 	const excerpts = await dbExcerpts(deps, sessionId, [verified]);
+	const skills = await skillUse(deps, sessionId);
 	const t = await translator(deps);
 	const title = t("lado.presence.integration.title", { number: pr.number, branch: pr.branch || "—" });
-	if (!(await confirm(deps, t, title, integrationDetail(t, run.title, verified, excerpts), t("lado.presence.integration.approve")))) {
+	const detail = integrationDetail(t, run.title, skillUseLines(t, skills), verified, excerpts);
+	if (!(await confirm(deps, t, title, detail, t("lado.presence.integration.approve")))) {
 		return { status: "cancelled" };
 	}
 
@@ -1336,9 +1342,11 @@ async function approveIntegrations(
 		});
 	}
 	const excerpts = await dbExcerpts(deps, sessionId, verified);
+	const skills = await skillUse(deps, sessionId);
 	const t = await translator(deps);
 	const title = t("lado.presence.integration.titleMany", { count: run.prs.length });
-	if (!(await confirm(deps, t, title, integrationsDetail(t, run, verified, excerpts), t("lado.presence.integration.approve")))) {
+	const detail = integrationsDetail(t, run, skillUseLines(t, skills), verified, excerpts);
+	if (!(await confirm(deps, t, title, detail, t("lado.presence.integration.approve")))) {
 		return { status: "cancelled" };
 	}
 
@@ -3306,19 +3314,26 @@ function verifiedSubject(body: unknown, pr: { url: string; headSha: string }): V
 	return { prUrl: pr.url, headSha, sha256, outcome, confirm: confirmed, reasons, items: parsed };
 }
 
-// The integration's confirmation: the task, the head, how many items passed,
-// one line for each thing to confirm, and what happens next. Each line is
-// cleaned on its own.
-function integrationDetail(t: Translate, task: string, verified: VerifiedSubject, excerpts: DbExcerpts): string {
-	const lines = [t("lado.presence.integration.task", { task }), ...headLines(t, verified, excerpts)];
+// The integration's confirmation: the task, the planned skills not read
+// (#236), the head, how many items passed, one line for each thing to
+// confirm, and what happens next. Each line is cleaned on its own.
+function integrationDetail(t: Translate, task: string, skills: readonly string[], verified: VerifiedSubject, excerpts: DbExcerpts): string {
+	const lines = [t("lado.presence.integration.task", { task }), ...skills, ...headLines(t, verified, excerpts)];
 	return [lines.join("\n"), nextLines(t, [verified], false)].join("\n\n");
 }
 
-// The confirmation of a task's pull requests approved together: the task,
-// then each pull request with its repository, target, head and what to
-// confirm about it, then what happens next.
-function integrationsDetail(t: Translate, run: IntegrationRun, verified: readonly VerifiedSubject[], excerpts: DbExcerpts): string {
-	const blocks = [t("lado.presence.integration.task", { task: run.title })];
+// The confirmation of a task's pull requests approved together: the task
+// with the planned skills not read (#236), one line for the run, then each
+// pull request with its repository, target, head and what to confirm about
+// it, then what happens next.
+function integrationsDetail(
+	t: Translate,
+	run: IntegrationRun,
+	skills: readonly string[],
+	verified: readonly VerifiedSubject[],
+	excerpts: DbExcerpts,
+): string {
+	const blocks = [[t("lado.presence.integration.task", { task: run.title }), ...skills].join("\n")];
 	verified.forEach((one, index) => {
 		const pr = run.prs[index]!;
 		blocks.push(
@@ -3443,6 +3458,53 @@ async function dbExcerpts(deps: LadoPresenceDeps, sessionId: string, verified: r
 		excerpts.set(dbExcerptKey(prUrl, file.blobSha), lines);
 	}
 	return excerpts;
+}
+
+// LADO fork: the planned skills the run's sessions did not read, and those
+// LADO could not confirm they read (#236), from the skill-use answer, which
+// names every session of the run's plan approval: parts and the integration
+// worker too. A skill read in one session and not in another counts as not
+// read. Skills a worker read beyond the plan are not named; the run's
+// verification block shows them. Null when the daemon did not answer or its
+// answer could not be read: the line says so, and the approval goes on.
+async function skillUse(deps: LadoPresenceDeps, sessionId: string): Promise<SkillUseNames | null> {
+	const path = `/api/v1/lado/executions/${encodeURIComponent(sessionId)}/skill-use`;
+	const read = await callDaemon(deps, path, { method: "GET", headers: { accept: "application/json" } });
+	const sessions = read.ok ? record(read.body)?.sessions : undefined;
+	if (!Array.isArray(sessions)) return null;
+	const notRead = new Set<string>();
+	const unconfirmed = new Set<string>();
+	for (const session of sessions) {
+		const skills = record(session)?.skills;
+		if (skills !== undefined && skills !== null && !Array.isArray(skills)) return null;
+		for (const skill of recordList(skills)) {
+			const name = typeof skill.name === "string" ? excerpt(skill.name, MAX_EXAMPLE_CHARS) : "";
+			if (name === "") continue;
+			if (skill.state === "not_read") notRead.add(name);
+			else if (skill.state === "unconfirmed") unconfirmed.add(name);
+		}
+	}
+	return { notRead: [...notRead], unconfirmed: [...unconfirmed].filter((name) => !notRead.has(name)) };
+}
+
+// The skills' one line in the confirmation; none when every planned skill
+// was read or the plan named none. The dialog is short on Linux, so a run
+// gets one line however many skills it names: up to three names of each
+// kind, then how many more.
+function skillUseLines(t: Translate, use: SkillUseNames | null): string[] {
+	if (!use) return [t("lado.presence.integration.skillsLoadFailed")];
+	const names = (values: readonly string[]) => {
+		const shown = values.slice(0, MAX_EXAMPLES).join(", ");
+		return values.length > MAX_EXAMPLES ? t("lado.presence.integration.skillsMore", { names: shown, more: values.length - MAX_EXAMPLES }) : shown;
+	};
+	if (use.notRead.length > 0 && use.unconfirmed.length > 0) {
+		return [
+			t("lado.presence.integration.skillsNotReadAndUnconfirmed", { notRead: names(use.notRead), unconfirmed: names(use.unconfirmed) }),
+		];
+	}
+	if (use.notRead.length > 0) return [t("lado.presence.integration.skillsNotRead", { names: names(use.notRead) })];
+	if (use.unconfirmed.length > 0) return [t("lado.presence.integration.skillsUnconfirmed", { names: names(use.unconfirmed) })];
+	return [];
 }
 
 // What happens next. LADO posts its status on GitHub and GitLab (#21); a

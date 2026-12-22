@@ -112,6 +112,12 @@ type CompactCounter interface {
 	CountCompactions(ctx context.Context) error
 }
 
+// SkillUse reads on from the transcripts of LADO's workers which skills of
+// their steps they read (issue #236, ladoskill.Service.ScanSkillUse).
+type SkillUse interface {
+	ScanSkillUse(ctx context.Context) error
+}
+
 // Deps wires a Service.
 type Deps struct {
 	Store         Store
@@ -132,6 +138,9 @@ type Deps struct {
 	Messenger Messenger
 	// CompactCounter runs first on every tick; nil counts nothing.
 	CompactCounter CompactCounter
+	// SkillUse runs after CompactCounter on every tick; nil reads no skill
+	// use. Its error is only logged. SetSkillUse sets it later.
+	SkillUse SkillUse
 	// Clock stamps changes; nil uses time.Now.
 	Clock func() time.Time
 	// Local is the time zone a Codex reset time is read in; nil uses
@@ -179,6 +188,8 @@ type Service struct {
 	// picks is the account LADO last picked for new workers of each harness
 	// and model whose default account is at its limit (launch.go).
 	picks map[launchKey]*launchPick
+	// skillUse is Deps.SkillUse, or what SetSkillUse set after.
+	skillUse SkillUse
 }
 
 // New returns a Service.
@@ -192,7 +203,33 @@ func New(deps Deps) *Service {
 	if deps.Log == nil {
 		deps.Log = slog.Default()
 	}
-	return &Service{deps: deps, checks: map[string]*identityCheck{}, picks: map[launchKey]*launchPick{}}
+	return &Service{deps: deps, checks: map[string]*identityCheck{}, picks: map[launchKey]*launchPick{}, skillUse: deps.SkillUse}
+}
+
+// SetSkillUse sets the skill use reader each tick runs (Deps.SkillUse). The
+// daemon builds it after the watch, from the task service; nil stops it.
+func (s *Service) SetSkillUse(skillUse SkillUse) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.skillUse = skillUse
+}
+
+// scanSkillUse runs the skill use reader, if there is one. Its error is only
+// logged: the watch goes on; the error is the context's.
+func (s *Service) scanSkillUse(ctx context.Context) error {
+	s.mu.Lock()
+	skillUse := s.skillUse
+	s.mu.Unlock()
+	if skillUse == nil {
+		return nil
+	}
+	if err := skillUse.ScanSkillUse(ctx); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		s.deps.Log.Warn("LADO could not read the skill use of its workers", "err", err)
+	}
+	return nil
 }
 
 // language is the response language notices are written in now.
@@ -203,7 +240,7 @@ func (s *Service) language(ctx context.Context) domain.LadoResponseLanguage {
 	return s.deps.Language.ResponseLanguage(ctx)
 }
 
-// Tick counts the compactions, releases the account limits whose reset
+// Tick counts the compactions, reads the skill use, releases the account limits whose reset
 // passed or whose key now runs on another login, then watches each running worker: its usage limit first and its
 // stall after (plan decision 6: a worker at its limit is not stalled). A
 // session that cannot be read is logged and left for the next tick; the
@@ -216,6 +253,9 @@ func (s *Service) Tick(ctx context.Context) error {
 			}
 			s.deps.Log.Warn("LADO could not count compactions", "err", err)
 		}
+	}
+	if err := s.scanSkillUse(ctx); err != nil {
+		return err
 	}
 	now := s.deps.Clock().UTC()
 	var problems []error

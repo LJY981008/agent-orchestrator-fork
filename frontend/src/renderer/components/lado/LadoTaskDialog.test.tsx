@@ -358,6 +358,34 @@ test("shows the plan and approves the exact revision", async () => {
 	expect(within(plan).getByText("Medium")).toBeInTheDocument();
 	expect(within(plan).getByText("Required, by claude-code")).toBeInTheDocument();
 	expect(within(plan).getByText("None")).toBeInTheDocument();
+	// A plan whose skill names the project lists, or that names none, warns of nothing (#236).
+	expect(within(plan).queryByTestId("lado-plan-unknown-skills")).not.toBeInTheDocument();
+
+	fireEvent.click(within(dialog).getByRole("button", { name: "Approve plan" }));
+	await waitFor(() => expect(lado.approveLadoPlan).toHaveBeenCalledWith("lado-plan-1", revision.sha256, "e".repeat(64)));
+});
+
+// LADO fork (#236): a skill name the project does not list is a warning
+// under the steps, and the plan can still be approved.
+test("warns about skill names the project does not list without holding the approval", async () => {
+	const base = planned();
+	const named = planned({ plan: { ...base.plan, unknownSkills: ["deploy-notes", "verify-web"] } });
+	vi.mocked(lado.fetchLadoTaskView).mockResolvedValue(plannedView(named));
+	vi.mocked(lado.fetchLadoPlan).mockResolvedValue(named);
+	vi.mocked(lado.approveLadoPlan).mockResolvedValue(approval);
+	renderDialog();
+	const dialog = await screen.findByTestId("lado-task-dialog");
+
+	const plan = await within(dialog).findByTestId("lado-plan");
+	const warning = within(plan).getByTestId("lado-plan-unknown-skills");
+	expect(warning).toHaveAttribute("role", "note");
+	expect(warning).toHaveTextContent(
+		"The plan names skills the project does not list: deploy-notes, verify-web. Workers cannot read them, so check the names unless the work creates these skills.",
+	);
+	expect(warning).toHaveClass("text-[var(--color-status-in-review)]");
+	// It follows the steps it is about.
+	const steps = within(plan).getByText("Add the form").closest("div");
+	expect(steps?.compareDocumentPosition(warning)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
 	fireEvent.click(within(dialog).getByRole("button", { name: "Approve plan" }));
 	await waitFor(() => expect(lado.approveLadoPlan).toHaveBeenCalledWith("lado-plan-1", revision.sha256, "e".repeat(64)));

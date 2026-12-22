@@ -230,6 +230,16 @@ type Deps struct {
 	Language interface {
 		ResponseLanguage(ctx context.Context) domain.LadoResponseLanguage
 	}
+	// References lists the skills of a project's repository, which a plan's
+	// "(스킬: <name>)" marks are checked against (#236, plan_skills.go): the
+	// ladosetup service. nil, a project it does not know and an error warn
+	// about no name.
+	References References
+}
+
+// References lists the skills a plan may name (ladosetup.Service).
+type References interface {
+	PlanSkillRefs(ctx context.Context, projectID domain.ProjectID) (refs []domain.LadoSkillRef, known bool, err error)
 }
 
 // Service creates, imports and tracks tasks.

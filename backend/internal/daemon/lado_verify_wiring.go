@@ -33,7 +33,7 @@ type ladoModeHook interface {
 // parts in work. The daemon starts it after the dispatcher and waits for it
 // at shutdown. Turning LADO mode on reads the protection of the project's
 // base branches again.
-func wireLadoVerify(store *sqlite.Store, blobs *ladoblob.Store, clients *ladoRepoClients, work ladoWorkDeps, log *slog.Logger) *ladoverify.Service {
+func wireLadoVerify(store *sqlite.Store, blobs *ladoblob.Store, clients *ladoRepoClients, work ladoWorkDeps, skills ladoverify.SkillReports, log *slog.Logger) *ladoverify.Service {
 	deps := ladoverify.Deps{
 		Store:     store,
 		Tasks:     store,
@@ -60,6 +60,11 @@ func wireLadoVerify(store *sqlite.Store, blobs *ladoblob.Store, clients *ladoRep
 	}
 	if work.claims != nil {
 		deps.Claims = ladoReportedPRClaimer{sessions: work.claims}
+	}
+	// The skills section of an evidence file goes to the skill notes
+	// (issue #236).
+	if skills != nil {
+		deps.SkillReports = skills
 	}
 	verify := ladoverify.New(deps)
 	if work.ladoModes != nil {

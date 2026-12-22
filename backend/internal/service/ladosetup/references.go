@@ -44,12 +44,20 @@ const (
 // or a workspace project. A git call that fails or gives no answer is an
 // error; a file that cannot be read is listed by name alone.
 func (s *Service) ProjectReferences(ctx context.Context, projectID domain.ProjectID) ([]domain.LadoProjectReference, error) {
+	refs, _, err := s.projectReferences(ctx, projectID)
+	return refs, err
+}
+
+// projectReferences is ProjectReferences, and whether LADO lists references
+// for the project at all: known is false for a project that is unknown,
+// archived, a scratch or a workspace project, and without Projects.
+func (s *Service) projectReferences(ctx context.Context, projectID domain.ProjectID) (refs []domain.LadoProjectReference, known bool, err error) {
 	if s.deps.Projects == nil || projectID == "" {
-		return nil, nil
+		return nil, false, nil
 	}
 	records, err := s.deps.Projects.ListProjects(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	var project domain.ProjectRecord
 	found := false
@@ -60,20 +68,19 @@ func (s *Service) ProjectReferences(ctx context.Context, projectID domain.Projec
 		}
 	}
 	if !found || !project.ArchivedAt.IsZero() {
-		return nil, nil
+		return nil, false, nil
 	}
 	if kind := project.Kind.WithDefault(); kind == domain.ProjectKindScratch || kind == domain.ProjectKindWorkspace {
-		return nil, nil
+		return nil, false, nil
 	}
 	if project.Path == "" {
-		return nil, errors.New("the project has no folder")
+		return nil, false, errors.New("the project has no folder")
 	}
 	tracked, err := trackedSetupFiles(ctx, project.Path, referencesGitTimeout)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	rulesFile := normalizeRepoPath(project.Config.AgentRulesFile)
-	var refs []domain.LadoProjectReference
 	for _, rel := range tracked {
 		if !plainRepoPath(rel) {
 			continue
@@ -96,7 +103,7 @@ func (s *Service) ProjectReferences(ctx context.Context, projectID domain.Projec
 		refs = append(refs, ref)
 	}
 	sort.Slice(refs, func(i, j int) bool { return refs[i].Path < refs[j].Path })
-	return refs, nil
+	return refs, true, nil
 }
 
 // referenceKind tells whether a tracked path is a skill, an agent or an

@@ -1597,6 +1597,39 @@ type LadoSetupRepoSplitEntry struct {
 	RulesAfterSha256  string
 }
 
+type LadoSkillNote struct {
+	ID             int64
+	ProjectID      string
+	TaskID         string
+	SessionID      string
+	Kind           string
+	Skill          string
+	Wrong          string
+	RightText      string
+	State          string
+	AssignedTaskID string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type LadoSkillRead struct {
+	SessionID string
+	Skill     string
+	Listed    int64
+	SkillPath string
+	How       string
+	Ambiguous int64
+	ReadAt    sql.NullTime
+}
+
+type LadoSkillScan struct {
+	SessionID  string
+	SourcePath string
+	StateJson  string
+	Problem    string
+	ScannedAt  time.Time
+}
+
 type LadoStageAgent struct {
 	ProjectID string
 	Stage     string

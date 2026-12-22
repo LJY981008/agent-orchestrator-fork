@@ -35,6 +35,24 @@ const knowledgeSameArea = "Before you write a new note, look in the index below 
 	"for a note on the same area, flow or rule. If there is one, read it and update it with --base instead of writing another note; " +
 	"write a new note only for what no note covers."
 
+// knowledgeNotesHold is what notes are for (#236): the section says it to
+// every role that writes, in projects with skills and without, since the
+// references section is left out where the project lists none.
+const knowledgeNotesHold = "Notes hold what the developer told you to keep and facts of the environment or operations that fit no skill, besides maps and investigations. "
+
+// knowledgeCandidate is where a role that writes reports a feature no skill
+// covers.
+func knowledgeCandidate(role knowledgeRole) string {
+	switch role {
+	case knowledgeDesigner:
+		return "When no skill covers one, write a " + skillCandidateLabel + " in the plan's prose instead of a note."
+	case knowledgeGardener:
+		return "When no skill covers one, name it as a " + skillCandidateLabel + " in your report (see your role above)."
+	}
+	return "When no skill covers one, report a " + skillCandidateLabel + " instead of a note: in your evidence file's skills section if you have one, " +
+		"else as `스킬 후보: <name> — <covers>` in your done report or pull request description."
+}
+
 // knowledgeRole is what a session may do with the project's knowledge.
 type knowledgeRole int
 
@@ -112,6 +130,7 @@ func renderKnowledgeSection(role knowledgeRole, idx ladoknowledge.Index) string 
 		b.WriteString("- Add or update a note with `ao lado knowledge write` for each fact the next session would otherwise have to find again: " +
 			"where things are in the code (map), a decision and its reasons (decision), a trap or a fact of the environment (pitfall), " +
 			"a rule the project follows (convention), or an investigation with file:line evidence (research). Keep project facts here rather than in your agent's own memory.\n")
+		b.WriteString("- " + knowledgeNotesHold + skillsHoldFeatures + knowledgeCandidate(role) + "\n")
 		b.WriteString("- " + knowledgeSameArea + "\n")
 		if role == knowledgeDesigner {
 			b.WriteString("- " + knowledgeBeforeFinalSubmit + "\n")

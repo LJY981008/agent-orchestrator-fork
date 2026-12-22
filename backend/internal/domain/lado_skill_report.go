@@ -1,0 +1,134 @@
+package domain
+
+// LADO fork: the skills section of a worker's evidence file (#236). A single
+// or integration worker writes, under `skills:` in lado/evidence.md, the
+// skills it read beyond the plan (extra), the skills that say something
+// wrong (updates) and the skills that should exist (candidates). A part
+// worker writes the same as fixed lines of its done report, which the
+// integration worker moves into the evidence file. LADO stores the section
+// as the session's waiting skill notes (LadoSkillNote); it never enters the
+// verification record or its hash.
+
+import (
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+const (
+	// LadoSkillReportMaxItems is the most entries of each kind a report
+	// keeps; the rest are dropped.
+	LadoSkillReportMaxItems = 20
+	// LadoSkillReportMaxRunes is the most characters a report keeps of one
+	// line; a longer line is cut.
+	LadoSkillReportMaxRunes = 200
+)
+
+// LadoSkillReport is what a worker reported of the project's skills.
+type LadoSkillReport struct {
+	// Extra names the skills the worker read beyond the plan's.
+	Extra []string
+	// Updates are the skills that say something wrong.
+	Updates []LadoSkillUpdate
+	// Candidates are the skills that should exist.
+	Candidates []LadoSkillCandidate
+}
+
+// LadoSkillUpdate is one wrong statement of a skill: Wrong what the skill
+// says, Right what is true now, with a path.
+type LadoSkillUpdate struct {
+	Skill string
+	Wrong string
+	Right string
+}
+
+// LadoSkillCandidate is a skill that should exist: Name the proposed name,
+// Covers the behaviour it would hold.
+type LadoSkillCandidate struct {
+	Name   string
+	Covers string
+}
+
+// Empty reports a report with no entry.
+func (r LadoSkillReport) Empty() bool {
+	return len(r.Extra) == 0 && len(r.Updates) == 0 && len(r.Candidates) == 0
+}
+
+// CleanLadoSkillReport returns the entries of r LADO keeps, in order: each
+// name as LadoStepSkills reads one (backticks and a leading "/" off, "없음",
+// "none" and "-" dropped), each text on one line and cut to
+// LadoSkillReportMaxRunes, and at most LadoSkillReportMaxItems of each kind.
+// An entry without its name, an update without its wrong statement, a
+// repeat, and an entry in which LadoKnowledgeSecret finds a credential form
+// are dropped. Its lists are empty, not nil.
+func CleanLadoSkillReport(r LadoSkillReport) LadoSkillReport {
+	out := LadoSkillReport{Extra: []string{}, Updates: []LadoSkillUpdate{}, Candidates: []LadoSkillCandidate{}}
+	for _, raw := range r.Extra {
+		name := ladoSkillName(raw)
+		if name == "" || ladoSkillReportSecret(raw) || len(out.Extra) >= LadoSkillReportMaxItems || slices.Contains(out.Extra, name) {
+			continue
+		}
+		out.Extra = append(out.Extra, name)
+	}
+	for _, raw := range r.Updates {
+		update := LadoSkillUpdate{Skill: ladoSkillName(raw.Skill), Wrong: ladoSkillReportText(raw.Wrong), Right: ladoSkillReportText(raw.Right)}
+		if update.Skill == "" || update.Wrong == "" || ladoSkillReportSecret(raw.Skill, raw.Wrong, raw.Right) ||
+			len(out.Updates) >= LadoSkillReportMaxItems || slices.ContainsFunc(out.Updates, func(u LadoSkillUpdate) bool { return u.Skill == update.Skill && u.Wrong == update.Wrong }) {
+			continue
+		}
+		out.Updates = append(out.Updates, update)
+	}
+	for _, raw := range r.Candidates {
+		candidate := LadoSkillCandidate{Name: ladoSkillName(raw.Name), Covers: ladoSkillReportText(raw.Covers)}
+		if candidate.Name == "" || ladoSkillReportSecret(raw.Name, raw.Covers) ||
+			len(out.Candidates) >= LadoSkillReportMaxItems || slices.Contains(out.Candidates, candidate) {
+			continue
+		}
+		out.Candidates = append(out.Candidates, candidate)
+	}
+	return out
+}
+
+// Notes are the report's entries as the session's waiting skill notes, in
+// the order updates, candidates, extra reads. A candidate's Covers is its
+// note's Wrong. The store gives each its ID and times.
+func (r LadoSkillReport) Notes(project ProjectID, task LadoTaskID, session SessionID) []LadoSkillNote {
+	notes := make([]LadoSkillNote, 0, len(r.Updates)+len(r.Candidates)+len(r.Extra))
+	note := func(kind LadoSkillNoteKind, skill, wrong, right string) LadoSkillNote {
+		return LadoSkillNote{ProjectID: project, TaskID: task, SessionID: session, Kind: kind, Skill: skill, Wrong: wrong, Right: right, State: LadoSkillNoteWaiting}
+	}
+	for _, u := range r.Updates {
+		notes = append(notes, note(LadoSkillNoteUpdate, u.Skill, u.Wrong, u.Right))
+	}
+	for _, c := range r.Candidates {
+		notes = append(notes, note(LadoSkillNoteCandidate, c.Name, c.Covers, ""))
+	}
+	for _, name := range r.Extra {
+		notes = append(notes, note(LadoSkillNoteExtra, name, "", ""))
+	}
+	return notes
+}
+
+// ladoSkillReportText is a report's text on one line, cut to
+// LadoSkillReportMaxRunes.
+func ladoSkillReportText(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if !utf8.ValidString(text) {
+		return ""
+	}
+	if utf8.RuneCountInString(text) > LadoSkillReportMaxRunes {
+		text = string([]rune(text)[:LadoSkillReportMaxRunes]) + "…"
+	}
+	return text
+}
+
+// ladoSkillReportSecret reports whether any of an entry's texts, as the
+// worker wrote them, holds a common credential form.
+func ladoSkillReportSecret(texts ...string) bool {
+	for _, text := range texts {
+		if LadoKnowledgeSecret([]byte(text)) != "" {
+			return true
+		}
+	}
+	return false
+}
