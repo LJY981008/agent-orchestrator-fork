@@ -62,12 +62,21 @@ func TestPromptsAskForTheSkillsSection(t *testing.T) {
 	wantAll(t, "single", workerPrompt(task, in, "main", false, nil, verifySkills{}), section, []string{move})
 	wantAll(t, "integration", integrationPrompt(task, in, nil, run, parts, nil, nil, verifySkills{}, nil),
 		append(append([]string{move}, section...), lines...), nil)
-	wantAll(t, "part", partPrompt(task, in, part, parts, "b/a", nil), append([]string{"- End that note with your skill findings"}, lines...), []string{"skills:\n"})
+	wantAll(t, "part", partPrompt(task, in, part, parts, "b/a", nil, false), append([]string{"- End that note with your skill findings"}, lines...), []string{"skills:\n"})
 
 	absent := append(append([]string{move, "스킬 갱신 필요"}, section...), lines...)
 	wantAll(t, "workspace single", workerPrompt(task, in, "main", true, nil, verifySkills{}), nil, absent)
 	wantAll(t, "workspace integration", integrationPrompt(task, in, nil, run, parts, workspaceRepos, nil, verifySkills{}, nil), nil, absent)
-	wantAll(t, "workspace part", partPrompt(task, in, part, parts, "b/a", []string{"back/", "front/"}), nil, absent)
+	wantAll(t, "workspace part", partPrompt(task, in, part, parts, "b/a", []string{"back/", "front/"}, true), nil, absent)
+	// A workspace project's run whose plan lies in one child repository has
+	// one repository, in a folder, and no folders for the part worker: it is
+	// still a workspace run, for the part and the integration worker alike.
+	child := []domain.LadoPartRunRepo{{Relative: "back", BaseBranch: "main", BaseSHA: "1", HeadSHA: "2"}}
+	if !workspaceRun(child) {
+		t.Errorf("a run in one child repository is not a workspace run")
+	}
+	wantAll(t, "one-child workspace part", partPrompt(task, in, part, parts, "b/a", nil, workspaceRun(child)), nil, absent)
+	wantAll(t, "one-child workspace integration", integrationPrompt(task, in, nil, run, parts, child, nil, verifySkills{}, nil), nil, absent)
 	// A single repository project's run has one repository with no folder.
 	one := []domain.LadoPartRunRepo{{BaseBranch: "main", BaseSHA: "1", HeadSHA: "2"}}
 	wantAll(t, "one-repo integration", integrationPrompt(task, in, nil, run, parts, one, nil, verifySkills{}, nil), section, nil)

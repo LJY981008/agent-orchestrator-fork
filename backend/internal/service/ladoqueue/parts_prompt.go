@@ -53,10 +53,12 @@ func pathList(paths []string) string {
 // run in several repositories (#64) folders names them, as "back/": the
 // branch is in each, and the worker commits in those its paths lie in. A plan
 // with a contract section gets the contract section (#154) before the plan.
-// Outside a workspace project's run (#236) the done report ends with the part's
+// Outside a workspace project's run (#236, workspaceRun of the run's
+// repositories, as the integration prompt decides it) the done report ends
+// with the part's
 // skill findings, in the lines the integration worker moves into the
 // evidence file.
-func partPrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTaskPart, parts []domain.LadoTaskPart, branch string, folders []string) string {
+func partPrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTaskPart, parts []domain.LadoTaskPart, branch string, folders []string, workspace bool) string {
 	plan, _ := domain.ParseLadoPlan([]byte(in.PlanText), domain.LadoPlanExpectations{})
 	contract := planContract(plan.Body)
 	var b strings.Builder
@@ -81,9 +83,9 @@ func partPrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTask
 	b.WriteString("- Run the build and the tests that cover your change before you finish.\n")
 	b.WriteString("- Commit on that branch before you report done: a part reported done with no commit on its branch stops the whole run, unless the plan marks the part `allow_empty`.\n")
 	b.WriteString("- When your part is done and committed, run `ao report --done --note \"<one paragraph: what you changed, the files, the tests you ran, anything the integration worker must know>\"`. LADO reads that report; your session then ends.\n")
-	if len(folders) == 0 {
+	if !workspace {
 		// #236: the integration worker moves these lines into the evidence
-		// file. A workspace project's run (folders) lists no skills.
+		// file. A workspace project's run lists no skills.
 		b.WriteString("- End that note with your skill findings, each as one of " + partSkillLines + ", for the integration worker to move into its evidence file.\n")
 	}
 	b.WriteString(doneQuestionsLine)

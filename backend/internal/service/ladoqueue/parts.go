@@ -827,7 +827,7 @@ func (s *Service) startPart(ctx context.Context, r *partRun, i int, settings dom
 			return err
 		}
 	}
-	prompt := partPrompt(r.task, in, *part, r.parts, branch, r.folders()) +
+	prompt := partPrompt(r.task, in, *part, r.parts, branch, r.folders(), workspaceRun(r.repos)) +
 		s.completionPrompt(ctx, planOf(in), domain.LadoRolePart, part.PartID, r.multi()) // #122
 	started, err := s.startRunWorker(ctx, r, req, in, branch, r.run.HeadSHA, r.allBranchesAt(), prompt, settings, &next, part.State, hold)
 	if err != nil || started {
