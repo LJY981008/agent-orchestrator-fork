@@ -74,6 +74,7 @@ import { LadoIssueChanges } from "./LadoIssueChanges";
 import { LadoPartsProgress, LadoPlanParts } from "./LadoParts";
 import { LadoPlanReview } from "./LadoPlanReview";
 import { LadoPlanWorkerStatus } from "./LadoPlanWorkerStatus";
+import { LadoSkillNameWarning } from "./LadoSkillNameWarning";
 import { LadoTaskRelays } from "./LadoTaskRelays";
 import { LadoTaskRules } from "./LadoTaskRules";
 import { LadoTaskTimings } from "./LadoTaskTimings";
@@ -835,6 +836,7 @@ function PlanContent({ plan, approvals }: { plan: LadoPlan; approvals: LadoTaskV
 				/>
 			</dl>
 			<PlanList title={t("lado.view.steps")} items={content.steps} ordered />
+			<LadoSkillNameWarning content={content} />
 			<LadoPlanParts content={content} />
 			<PlanList title={t("lado.view.acceptance")} items={content.acceptanceCriteria} />
 			<PlanList title={t("lado.view.affectedPaths")} items={content.affectedPaths} mono />

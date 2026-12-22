@@ -1189,3 +1189,21 @@ describe("LADO repository harness split errors", () => {
 		expect(ladoErrorText(en, new LadoApiError(daemon, "LADO_SETUP_SPLIT_INVALID"))).toBe(en("lado.error.setupSplitInvalid"));
 	});
 });
+
+describe("LADO skill upkeep errors (issue #236)", () => {
+	it("translates the skill use and skill upkeep codes in every language", () => {
+		const daemon = "The daemon's English text";
+		for (const locale of APP_LOCALES) {
+			const t = createFullAppI18n(locale).t;
+			for (const code of ["LADO_SKILL_UPKEEP_OPEN", "LADO_SKILL_NOTES_EMPTY", "LADO_SKILL_NOTE_NOT_FOUND", "LADO_SKILL_USE_FAILED"]) {
+				const text = ladoErrorText(t, new LadoApiError(daemon, code));
+				expect(text, `${locale} ${code}`).not.toBe(daemon);
+				expect(text, `${locale} ${code}`).not.toMatch(/^lado\.|{{|}}/);
+			}
+		}
+		const ko = createFullAppI18n("ko").t;
+		expect(ladoErrorText(ko, new LadoApiError(daemon, "LADO_SKILL_UPKEEP_OPEN"))).toBe(
+			"열려 있는 정리 작업이 있습니다. 그 작업을 끝내거나 취소한 뒤 다시 만드세요.",
+		);
+	});
+});

@@ -40,6 +40,10 @@ vi.mock("./LadoUpstreamSyncCard", () => ({ LadoUpstreamSyncCard: () => <div data
 vi.mock("./LadoReviewMetricsCard", () => ({
 	LadoReviewMetricsCard: ({ projectId }: { projectId: string }) => <div data-testid="lado-review-metrics-card" data-project-id={projectId} />,
 }));
+// So does the skill upkeep card (issue #236).
+vi.mock("./LadoSkillUpkeepCard", () => ({
+	LadoSkillUpkeepCard: ({ projectId }: { projectId: string }) => <div data-testid="lado-skill-upkeep-card" data-project-id={projectId} />,
+}));
 // So does the stage models card (issue #103).
 vi.mock("./LadoStageAgentsCard", () => ({
 	LadoStageAgentsCard: ({ projectId }: { projectId?: string }) => <div data-testid="lado-stage-agents-card" data-project-id={projectId ?? ""} />,
@@ -168,6 +172,11 @@ describe("LadoProjectSection", () => {
 		// The upstream sync card follows the log watch card (issue #136).
 		const upstreamSync = screen.getByTestId("lado-upstream-sync-card");
 		expect(screen.getByTestId("lado-log-watch-card").compareDocumentPosition(upstreamSync) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		// The skill upkeep card sits between the verify skill and the stage models (issue #236).
+		const upkeep = screen.getByTestId("lado-skill-upkeep-card");
+		expect(upkeep).toHaveAttribute("data-project-id", "demo");
+		expect(upkeep.previousElementSibling).toHaveAttribute("data-testid", "lado-verify-skill");
+		expect(upkeep.nextElementSibling).toHaveAttribute("data-testid", "lado-stage-agents-card");
 		// The project's stage models sit before the worker watch, for this project.
 		const stageModels = screen.getByTestId("lado-stage-agents-card");
 		expect(stageModels).toHaveAttribute("data-project-id", "demo");

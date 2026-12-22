@@ -325,6 +325,11 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_KNOWLEDGE_READ_ONLY: "lado.error.knowledgeReadOnly",
 	LADO_KNOWLEDGE_FOREIGN: "lado.error.knowledgeForeign",
 	LADO_KNOWLEDGE_FAILED: "lado.error.internal",
+	// Skill use and the skill upkeep items workers report (issue #236).
+	LADO_SKILL_UPKEEP_OPEN: "lado.error.skillUpkeepOpen",
+	LADO_SKILL_NOTES_EMPTY: "lado.error.skillNotesEmpty",
+	LADO_SKILL_NOTE_NOT_FOUND: "lado.error.skillNoteNotFound",
+	LADO_SKILL_USE_FAILED: "lado.error.skillUseFailed",
 };
 
 // LADO_EXECUTION_FIXED also refuses restoring a run LADO stopped for good;

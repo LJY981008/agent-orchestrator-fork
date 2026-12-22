@@ -3,7 +3,8 @@
 // once, then whether a task waits for another task's overlapping run (§5.4),
 // its check commands, which execution workers get the isolated worker
 // browser (issue #193), whether its base branches are protected, whether
-// they hold a verify skill (issue #123), the model
+// they hold a verify skill (issue #123), the skill upkeep items workers
+// reported (issue #236), the model
 // and effort of each stage's workers over the global defaults (issue #103),
 // and the worker watch with its overrides of the global defaults (issue #42), and the
 // project's knowledge folder (issue #24), the production log watch
@@ -34,6 +35,7 @@ import { LadoProjectProtectionCard } from "./LadoProjectProtectionCard";
 import { LadoReviewMetricsCard } from "./LadoReviewMetricsCard";
 import { LadoRoutineSection } from "./LadoRoutineSection";
 import { LadoSelfWatchCard } from "./LadoSelfWatchCard";
+import { LadoSkillUpkeepCard } from "./LadoSkillUpkeepCard";
 import { LadoStageAgentsCard } from "./LadoStageAgentsCard";
 import { LadoUpstreamSyncCard } from "./LadoUpstreamSyncCard";
 import { LadoVerifySkillCard } from "./LadoVerifySkillCard";
@@ -132,6 +134,7 @@ export function LadoProjectSection({ projectId }: { projectId: string }) {
 			<LadoProjectBrowserCard projectId={projectId} settings={data} />
 			<LadoProjectProtectionCard projectId={projectId} />
 			<LadoVerifySkillCard projectId={projectId} />
+			<LadoSkillUpkeepCard projectId={projectId} />
 			<LadoStageAgentsCard projectId={projectId} />
 			<LadoRoutineSection projectId={projectId} />
 			<LadoWatchSettingsCard projectId={projectId} />
