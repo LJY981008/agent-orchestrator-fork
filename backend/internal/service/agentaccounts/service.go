@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1694,14 +1695,79 @@ func (s *Service) HandoffTarget(ctx context.Context, id domain.SessionID, harnes
 		s.log.Info("account handoff: session is on an API key account", "session", id)
 		return "", nil
 	}
-	accounts, err := s.accounts(ctx)
+	accounts, headroom, err := s.handoffRoom(ctx, p, current.ID, model, nil)
 	if err != nil {
 		return "", err
+	}
+	if after, err := s.boundAccount(ctx, id, p); err != nil {
+		return "", err
+	} else if after.ID != current.ID {
+		return "", ports.ErrAgentAccountChanged
+	}
+	best := mostRoom(headroom)
+	if best < 0 {
+		s.log.Info("account handoff: no target", "session", id, "model", model)
+		return "", nil
+	}
+	s.log.Info("account handoff: target", "session", id, "model", model, "target", accounts[best].ID)
+	return accounts[best].ID, nil
+}
+
+// LaunchTarget picks, by HandoffTarget's rules, the account a new session of
+// harness and model starts on while the provider's default account is at its
+// usage limit (LADO fork, issue #161): the saved account other than the
+// default with the most verified room for model, leaving out the accounts
+// whose ids exclude names. It is "" when none has room, and when the default
+// is a per-token account, which a session never moves away from.
+func (s *Service) LaunchTarget(ctx context.Context, harness domain.AgentHarness, model string, exclude []string) (string, error) {
+	p, ok := domain.AgentAccountProviderFor(harness)
+	if !ok || s.providers[p] == nil {
+		return "", ports.ErrAgentAccountProviderMismatch
+	}
+	defaultID, err := s.defaultID(ctx, p)
+	if err != nil {
+		return "", err
+	}
+	current, err := s.find(ctx, defaultID)
+	if err != nil {
+		return "", err
+	}
+	if current.PerToken() {
+		s.log.Info("account launch: the default account is an API key account", "harness", harness)
+		return "", nil
+	}
+	accounts, headroom, err := s.handoffRoom(ctx, p, current.ID, model, func(account domain.AgentAccount) bool {
+		return slices.Contains(exclude, account.ID)
+	})
+	if err != nil {
+		return "", err
+	}
+	best := mostRoom(headroom)
+	if best < 0 {
+		s.log.Info("account launch: no target", "harness", harness, "model", model)
+		return "", nil
+	}
+	s.log.Info("account launch: target", "harness", harness, "model", model, "target", accounts[best].ID)
+	return accounts[best].ID, nil
+}
+
+// handoffRoom reads, at once, the room for model of every account a session
+// of provider p on account current may move to: a saved account of p other
+// than current, signed in on a subscription and not being removed, that skip
+// (nil skips none) does not rule out. headroom is by index of accounts; an
+// account ruled out or whose login or limits could not be read has none.
+func (s *Service) handoffRoom(ctx context.Context, p domain.AgentAccountProvider, current, model string, skip func(domain.AgentAccount) bool) ([]domain.AgentAccount, []float64, error) {
+	accounts, err := s.accounts(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 	headroom := make([]float64, len(accounts))
 	var wg sync.WaitGroup
 	for i, account := range accounts {
-		if account.Provider != p || account.ID == current.ID || account.Device() || account.PerToken() || s.beingRemoved(account.ID) {
+		if account.Provider != p || account.ID == current || account.Device() || account.PerToken() || s.beingRemoved(account.ID) {
+			continue
+		}
+		if skip != nil && skip(account) {
 			continue
 		}
 		wg.Go(func() {
@@ -1712,25 +1778,21 @@ func (s *Service) HandoffTarget(ctx context.Context, id domain.SessionID, harnes
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return nil, nil, err
 	}
-	if after, err := s.boundAccount(ctx, id, p); err != nil {
-		return "", err
-	} else if after.ID != current.ID {
-		return "", ports.ErrAgentAccountChanged
-	}
+	return accounts, headroom, nil
+}
+
+// mostRoom is the index of the most room in headroom, or -1 when none has
+// any.
+func mostRoom(headroom []float64) int {
 	best := -1
 	for i, room := range headroom {
 		if room > 0 && (best < 0 || room > headroom[best]) {
 			best = i
 		}
 	}
-	if best < 0 {
-		s.log.Info("account handoff: no target", "session", id, "model", model)
-		return "", nil
-	}
-	s.log.Info("account handoff: target", "session", id, "model", model, "target", accounts[best].ID)
-	return accounts[best].ID, nil
+	return best
 }
 
 func (s *Service) boundAccount(ctx context.Context, id domain.SessionID, p domain.AgentAccountProvider) (domain.AgentAccount, error) {
