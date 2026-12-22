@@ -140,7 +140,28 @@ type Deps struct {
 	// Language tells the developer's response language, read each time an
 	// account notice is made (issue #116); nil writes them in Korean.
 	Language Language
-	Log      *slog.Logger
+	// Handoff reads the usage limit account move setting and LaunchTargets
+	// picks another account to start on (issue #161). With both and the
+	// setting on, a new worker whose default account is at its limit starts
+	// on another account that has room; with either nil, or the setting off,
+	// it waits.
+	Handoff       Handoff
+	LaunchTargets LaunchTargets
+	Log           *slog.Logger
+}
+
+// Handoff reads whether the usage limit account move is on
+// (*settings.Service).
+type Handoff interface {
+	AccountHandoffEnabled(ctx context.Context) bool
+}
+
+// LaunchTargets picks the registered account a new session of harness and
+// model starts on when its default account is at its limit: the one with the
+// most room for the model, never one of exclude; "" without one
+// (*agentaccounts.Service).
+type LaunchTargets interface {
+	LaunchTarget(ctx context.Context, harness domain.AgentHarness, model string, exclude []string) (string, error)
 }
 
 // Language reads the developer's response language.
@@ -155,6 +176,9 @@ type Service struct {
 	mu sync.Mutex
 	// checks is the last read of each limited key's login.
 	checks map[string]*identityCheck
+	// picks is the account LADO last picked for new workers of each harness
+	// and model whose default account is at its limit (launch.go).
+	picks map[launchKey]*launchPick
 }
 
 // New returns a Service.
@@ -168,7 +192,7 @@ func New(deps Deps) *Service {
 	if deps.Log == nil {
 		deps.Log = slog.Default()
 	}
-	return &Service{deps: deps, checks: map[string]*identityCheck{}}
+	return &Service{deps: deps, checks: map[string]*identityCheck{}, picks: map[launchKey]*launchPick{}}
 }
 
 // language is the response language notices are written in now.
@@ -223,14 +247,13 @@ type tickPass struct {
 	tasks    map[domain.LadoTaskID]domain.LadoTask
 }
 
-// LaunchAccountLimit returns the usage limit of the account a new session of
+// launchLimit returns the usage limit of the account a new session of
 // harness would start on, when one holds at now: the provider's default
 // account, or the computer's own login without one. ok is false for a
 // harness without accounts and for an account without a limit. A limit
 // whose key now runs on another login than the one it was recorded with is
-// released here (accountChanged). The dispatcher and the plan workers hold new
-// workers while it holds (plan step 15).
-func (s *Service) LaunchAccountLimit(ctx context.Context, harness domain.AgentHarness, now time.Time) (domain.LadoAccountLimit, bool, error) {
+// released here (accountChanged).
+func (s *Service) launchLimit(ctx context.Context, harness domain.AgentHarness, now time.Time) (domain.LadoAccountLimit, bool, error) {
 	p, ok := domain.AgentAccountProviderFor(harness)
 	if !ok {
 		return domain.LadoAccountLimit{}, false, nil
@@ -246,6 +269,12 @@ func (s *Service) LaunchAccountLimit(ctx context.Context, harness domain.AgentHa
 	if !ok {
 		return domain.LadoAccountLimit{}, false, nil
 	}
+	return s.limitHolds(ctx, key, now)
+}
+
+// limitHolds returns the live limit of key at now. A limit whose key now runs
+// on another login is released here (accountChanged) and does not hold.
+func (s *Service) limitHolds(ctx context.Context, key string, now time.Time) (domain.LadoAccountLimit, bool, error) {
 	l, ok, err := s.deps.Store.LadoAccountLimit(ctx, key)
 	if err != nil || !ok || !l.Active(now) {
 		return domain.LadoAccountLimit{}, false, err

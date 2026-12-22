@@ -82,7 +82,7 @@ type resolveRound struct {
 	settings domain.LadoDispatchSettings
 	load     *domain.LadoRunLoad
 	tight    bool
-	holds    launchHolds
+	holds    *launchHolds
 	now      time.Time
 }
 
@@ -101,7 +101,7 @@ func (s *Service) resolvePass(ctx context.Context, now time.Time, settings domai
 	if err != nil {
 		return err
 	}
-	round := &resolveRound{settings: settings, load: &load, holds: launchHolds{}, now: now}
+	round := &resolveRound{settings: settings, load: &load, holds: newLaunchHolds(), now: now}
 	round.tight = settings.HoldOnMemoryTight && s.memoryTight(ctx)
 	var problems []error
 	for _, c := range candidates {
@@ -366,7 +366,8 @@ func (s *Service) startResolve(ctx context.Context, c domain.LadoResolveCandidat
 	if err != nil {
 		return err
 	}
-	if hold := s.launchHold(ctx, task.ID, content.Agent.Harness, now, round.holds); hold.reason != "" {
+	hold := s.launchHold(ctx, task.ID, content.Agent.Harness, content.StageAgent(domain.LadoStageResolve).Model, now, round.holds)
+	if hold.reason != "" {
 		return nil
 	}
 	if s.diskLow(round.settings, repo.dir) {
@@ -415,6 +416,7 @@ func (s *Service) startResolve(ctx context.Context, c domain.LadoResolveCandidat
 		Harness:           content.Agent.Harness,
 		Prompt:            resolvePrompt(task, in, checks, c, repo, branch, headTip, baseTip),
 		AgentConfig:       stageAgentConfig(content, domain.LadoStageResolve),
+		AgentAccountID:    hold.account,
 		RequestedMode:     domain.SessionModeChat,
 		DisplayName:       displayName("[resolve] " + task.Issue.Title),
 		Branch:            branch,
@@ -449,10 +451,10 @@ func (s *Service) startResolve(ctx context.Context, c domain.LadoResolveCandidat
 	}
 	round.load.Workers++
 	s.forgetResolve(exec.SessionID)
-	s.appendAudit(ctx, s.audit("resolve.dispatched", exec.QueueEntryID, stagePayload(content, domain.LadoStageResolve, map[string]any{
+	s.appendAudit(ctx, s.audit("resolve.dispatched", exec.QueueEntryID, stagePayload(content, domain.LadoStageResolve, hold.auditTo(map[string]any{
 		"task": task.ID, "execution": exec.SessionID, "session": id, "attempt": req.Attempt, "branch": branch,
 		"head": headTip, "base": baseTip, "pr": exec.PR.URL,
-	})))
+	}))))
 	return nil
 }
 

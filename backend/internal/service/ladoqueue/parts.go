@@ -113,7 +113,7 @@ func (s *Service) partsPass(ctx context.Context, now time.Time, settings domain.
 		return err
 	}
 	tight := settings.HoldOnMemoryTight && s.memoryTight(ctx)
-	holds := launchHolds{}
+	holds := newLaunchHolds()
 	var problems []error
 	for _, active := range runs {
 		if ctx.Err() != nil {
@@ -136,7 +136,7 @@ type partRun struct {
 	// in is read once, when a worker starts.
 	in *ladotask.RunInput
 	// holds are the pass's launch holds (launch_hold.go).
-	holds launchHolds
+	holds *launchHolds
 	// repos are the run's repositories in merge order (#64): one for a run
 	// in one repository, which keeps to run and the parts' own fields.
 	// partRepos is how each part went in each repository, by part id, read
@@ -161,7 +161,7 @@ func (r *partRun) multi() bool {
 	return len(r.repos) > 1
 }
 
-func (s *Service) advanceRun(ctx context.Context, active domain.LadoActivePartRun, settings domain.LadoDispatchSettings, load *domain.LadoRunLoad, tight bool, holds launchHolds, now time.Time) error {
+func (s *Service) advanceRun(ctx context.Context, active domain.LadoActivePartRun, settings domain.LadoDispatchSettings, load *domain.LadoRunLoad, tight bool, holds *launchHolds, now time.Time) error {
 	task, ok, err := s.deps.Store.LadoTask(ctx, active.Entry.TaskID)
 	if err != nil {
 		return errors.Errorf("read task %s: %w", active.Entry.TaskID, err)
@@ -672,10 +672,11 @@ func (s *Service) startReady(ctx context.Context, r *partRun, settings domain.La
 		if load.Workers >= settings.MaxWorkers || tight || diskLow {
 			return nil
 		}
-		if hold := s.runHold(ctx, r, now); hold.reason != "" {
+		hold := s.runHold(ctx, r, domain.LadoStageIntegration, now)
+		if hold.reason != "" {
 			return nil
 		}
-		return s.startIntegration(ctx, r, settings, load, now)
+		return s.startIntegration(ctx, r, settings, load, hold, now)
 	}
 	// Generated files never hold a part back (#128): the integration worker
 	// makes them again.
@@ -690,6 +691,7 @@ func (s *Service) startReady(ctx context.Context, r *partRun, settings domain.La
 			break
 		}
 		reason, detail := "", ""
+		var hold launchHold
 		switch {
 		case part.State == domain.LadoPartConflict && part.MergeSessionID == "":
 		case part.State == domain.LadoPartWaiting && !retryDue(*part, now):
@@ -713,7 +715,8 @@ func (s *Service) startReady(ctx context.Context, r *partRun, settings domain.La
 		case load.Workers >= settings.MaxWorkers:
 			reason = domain.LadoWaitingSlotWorkers
 		default:
-			if hold := s.runHold(ctx, r, now); hold.reason != "" {
+			// A part's and a merge worker's model is the execution stage's.
+			if hold = s.runHold(ctx, r, domain.LadoStageExecution, now); hold.reason != "" {
 				reason, detail = hold.reason, hold.detail
 			}
 		}
@@ -729,9 +732,9 @@ func (s *Service) startReady(ctx context.Context, r *partRun, settings domain.La
 		}
 		var err error
 		if part.State == domain.LadoPartConflict {
-			err = s.startMergeWorker(ctx, r, i, settings)
+			err = s.startMergeWorker(ctx, r, i, settings, hold)
 		} else {
-			err = s.startPart(ctx, r, i, settings)
+			err = s.startPart(ctx, r, i, settings, hold)
 		}
 		if err != nil {
 			problems = append(problems, errors.Errorf("part %s: %w", part.PartID, err))
@@ -772,9 +775,10 @@ func (r *partRun) overlapping(part domain.LadoTaskPart, ignore []string) (string
 	return "", false
 }
 
-// runHold is the launch hold of the run's next worker. A run whose inputs
-// cannot be read holds nothing here; its start fails on them.
-func (s *Service) runHold(ctx context.Context, r *partRun, now time.Time) launchHold {
+// runHold is the launch hold of the run's next worker of stage, whose model
+// the account check reads. A run whose inputs cannot be read holds nothing
+// here; its start fails on them.
+func (s *Service) runHold(ctx context.Context, r *partRun, stage domain.LadoStage, now time.Time) launchHold {
 	in, err := s.input(ctx, r)
 	if err != nil {
 		return launchHold{}
@@ -783,7 +787,7 @@ func (s *Service) runHold(ctx context.Context, r *partRun, now time.Time) launch
 	if err != nil {
 		return launchHold{}
 	}
-	return s.launchHold(ctx, r.task.ID, content.Agent.Harness, now, r.holds)
+	return s.launchHold(ctx, r.task.ID, content.Agent.Harness, content.StageAgent(stage).Model, now, r.holds)
 }
 
 // input reads the run's approved inputs once a pass needs them.
@@ -803,8 +807,8 @@ func (s *Service) input(ctx context.Context, r *partRun) (ladotask.RunInput, err
 }
 
 // startPart starts a new worker for a waiting part, on a new branch made at
-// the integration branch's tip.
-func (s *Service) startPart(ctx context.Context, r *partRun, i int, settings domain.LadoDispatchSettings) error {
+// the integration branch's tip, on the account hold names.
+func (s *Service) startPart(ctx context.Context, r *partRun, i int, settings domain.LadoDispatchSettings, hold launchHold) error {
 	part := &r.parts[i]
 	attempt := part.Attempts + 1
 	branch := domain.LadoPartBranch(r.task.ID, r.entry.ID, part.PartID, attempt)
@@ -825,11 +829,11 @@ func (s *Service) startPart(ctx context.Context, r *partRun, i int, settings dom
 	}
 	prompt := partPrompt(r.task, in, *part, r.parts, branch, r.folders()) +
 		s.completionPrompt(ctx, planOf(in), domain.LadoRolePart, part.PartID, r.multi()) // #122
-	started, err := s.startRunWorker(ctx, r, req, in, branch, r.run.HeadSHA, r.allBranchesAt(), prompt, settings, &next, part.State)
+	started, err := s.startRunWorker(ctx, r, req, in, branch, r.run.HeadSHA, r.allBranchesAt(), prompt, settings, &next, part.State, hold)
 	if err != nil || started {
 		if started {
 			*part = next
-			s.appendAudit(ctx, s.audit("part.dispatched", r.entry.ID, stagePayloadOf(in, req, map[string]any{"task": r.task.ID, "part": part.PartID, "attempt": attempt, "session": part.SessionID, "branch": branch})))
+			s.appendAudit(ctx, s.audit("part.dispatched", r.entry.ID, hold.auditTo(stagePayloadOf(in, req, map[string]any{"task": r.task.ID, "part": part.PartID, "attempt": attempt, "session": part.SessionID, "branch": branch}))))
 		}
 		return err
 	}
@@ -866,8 +870,9 @@ func retryDue(part domain.LadoTaskPart, now time.Time) bool {
 }
 
 // startMergeWorker starts a new merge worker for a part whose merge
-// conflicts, on a new branch made at the integration branch's tip.
-func (s *Service) startMergeWorker(ctx context.Context, r *partRun, i int, settings domain.LadoDispatchSettings) error {
+// conflicts, on a new branch made at the integration branch's tip, on the
+// account hold names.
+func (s *Service) startMergeWorker(ctx context.Context, r *partRun, i int, settings domain.LadoDispatchSettings, hold launchHold) error {
 	part := &r.parts[i]
 	attempt := part.MergeAttempts + 1
 	branch := domain.LadoMergeBranch(r.task.ID, r.entry.ID, part.PartID, attempt)
@@ -891,11 +896,11 @@ func (s *Service) startMergeWorker(ctx context.Context, r *partRun, i int, setti
 		at, folder, tip, startSHA = []branchAt{{dir: repo.Dir, sha: repo.HeadSHA}}, repo.Relative, r.partRepo(part.PartID, k).MergeTipSHA, repo.HeadSHA
 	}
 	prompt := mergePrompt(r.task, in, *part, branch, folder, tip)
-	started, err := s.startRunWorker(ctx, r, req, in, branch, startSHA, at, prompt, settings, &next, part.State)
+	started, err := s.startRunWorker(ctx, r, req, in, branch, startSHA, at, prompt, settings, &next, part.State, hold)
 	if err != nil || started {
 		if started {
 			*part = next
-			s.appendAudit(ctx, s.audit("part.merge_dispatched", r.entry.ID, stagePayloadOf(in, req, map[string]any{"task": r.task.ID, "part": part.PartID, "attempt": attempt, "session": part.MergeSessionID, "branch": branch})))
+			s.appendAudit(ctx, s.audit("part.merge_dispatched", r.entry.ID, hold.auditTo(stagePayloadOf(in, req, map[string]any{"task": r.task.ID, "part": part.PartID, "attempt": attempt, "session": part.MergeSessionID, "branch": branch}))))
 		}
 		return err
 	}
@@ -909,8 +914,9 @@ func (s *Service) startMergeWorker(ctx context.Context, r *partRun, i int, setti
 
 // startIntegration starts the integration worker on the integration branch,
 // which no worktree has checked out: LADO never checks it out, and every
-// part and merge worker worked on its own branch.
-func (s *Service) startIntegration(ctx context.Context, r *partRun, settings domain.LadoDispatchSettings, load *domain.LadoRunLoad, now time.Time) error {
+// part and merge worker worked on its own branch. It starts on the account
+// hold names.
+func (s *Service) startIntegration(ctx context.Context, r *partRun, settings domain.LadoDispatchSettings, load *domain.LadoRunLoad, hold launchHold, now time.Time) error {
 	if now.Before(r.run.IntegrationRetryAt) {
 		// It waits for its next start after a failed one.
 		return nil
@@ -942,10 +948,10 @@ func (s *Service) startIntegration(ctx context.Context, r *partRun, settings dom
 	skills.browserOff = s.verifyBrowserOff(ctx, r.task.ProjectID, domain.LadoRoleIntegration)
 	prompt := integrationPrompt(r.task, in, checks, r.run, r.parts, r.repos, s.runKnowledge(ctx, r), skills, r.reviewHandoffs()) +
 		s.completionPrompt(ctx, planOf(in), domain.LadoRoleIntegration, "", r.multi()) // #122
-	started, err := s.startRunWorker(ctx, r, req, in, r.run.Branch, r.run.HeadSHA, nil, prompt, settings, nil, "")
+	started, err := s.startRunWorker(ctx, r, req, in, r.run.Branch, r.run.HeadSHA, nil, prompt, settings, nil, "", hold)
 	if started {
 		load.Workers++
-		s.appendAudit(ctx, s.audit("integration.dispatched", r.entry.ID, stagePayloadOf(in, req, map[string]any{"task": r.task.ID, "attempt": attempt, "branch": r.run.Branch, "head": r.run.HeadSHA})))
+		s.appendAudit(ctx, s.audit("integration.dispatched", r.entry.ID, hold.auditTo(stagePayloadOf(in, req, map[string]any{"task": r.task.ID, "attempt": attempt, "branch": r.run.Branch, "head": r.run.HeadSHA}))))
 	}
 	return err
 }
@@ -995,9 +1001,10 @@ func stagePayloadOf(in ladotask.RunInput, req domain.LadoRunRequest, payload map
 // entry's spawn request lets the worker gate grant that one spawn; the
 // session is linked as an execution of the entry with its role, part and
 // branch, and part, when given, is written with it. It reports whether a
-// worker started; a start that failed spends the attempt.
+// worker started; a start that failed spends the attempt. The worker starts
+// on the account of hold, the caller's launch hold (#161).
 func (s *Service) startRunWorker(ctx context.Context, r *partRun, req domain.LadoRunRequest, in ladotask.RunInput, branch, startSHA string, at []branchAt,
-	prompt string, settings domain.LadoDispatchSettings, part *domain.LadoTaskPart, oldState domain.LadoPartState) (bool, error) {
+	prompt string, settings domain.LadoDispatchSettings, part *domain.LadoTaskPart, oldState domain.LadoPartState, hold launchHold) (bool, error) {
 	content, err := snapshotContent(in.Snapshot)
 	if err != nil {
 		return false, err
@@ -1022,6 +1029,7 @@ func (s *Service) startRunWorker(ctx context.Context, r *partRun, req domain.Lad
 		Harness:           content.Agent.Harness,
 		Prompt:            prompt,
 		AgentConfig:       stageAgentConfig(content, runStage(req.Role)),
+		AgentAccountID:    hold.account,
 		RequestedMode:     domain.SessionModeChat,
 		DisplayName:       displayName(roleLabel(req) + " " + r.task.Issue.Title),
 		Branch:            branch,

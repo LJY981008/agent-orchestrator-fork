@@ -18,10 +18,12 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
 
-// AccountLimits tells whether the account a new worker of an agent would
-// start on is at its usage limit. *ladowatch.Service implements it.
+// AccountLimits tells which account a new worker of an agent and model starts
+// on, and whether it waits because that account is at its usage limit
+// (issue #161: with the account move on, another account with room).
+// *ladowatch.Service implements it.
 type AccountLimits interface {
-	LaunchAccountLimit(ctx context.Context, harness domain.AgentHarness, now time.Time) (domain.LadoAccountLimit, bool, error)
+	LaunchAccount(ctx context.Context, harness domain.AgentHarness, model string, now time.Time) (domain.LadoLaunchAccount, error)
 }
 
 // Preflight checks that an agent can start a session now; an agent whose
@@ -30,57 +32,128 @@ type Preflight interface {
 	PreflightLaunch(ctx context.Context, harness domain.AgentHarness) error
 }
 
-// launchHold is why a new worker waits, if it does.
+// launchHold is why a new worker waits, if it does, and the account it starts
+// on when it does not.
 type launchHold struct {
-	// reason is LadoWaitingAccountLimited, LadoWaitingAgentUnavailable or ""
-	// when the worker may start; detail is the reset time or the agent.
+	// reason is LadoWaitingAccountLimited, LadoWaitingAgentUnavailable,
+	// another waiting reason for a part reviewer (reviewHold), or "" when the
+	// worker may start; detail is the reset time or the agent.
 	reason string
 	detail string
 	until  time.Time
+	// account is the agent account the worker starts on, "" for the
+	// provider's default one (ports.SpawnConfig.AgentAccountID). While it is
+	// another, accountKey is its LADO key and limitedAccount the key of the
+	// default account at its limit (#161).
+	account        string
+	accountKey     string
+	limitedAccount string
 }
 
-// launchHolds caches one pass's holds by agent, so a pass asks once.
-type launchHolds map[domain.AgentHarness]launchHold
+// auditTo adds the account a worker started on, and the default account at
+// its limit, to its start's audit payload, when the worker started on another
+// account than the default one (#161). A start on the default account audits
+// as before.
+func (h launchHold) auditTo(payload map[string]any) map[string]any {
+	if h.account != "" {
+		payload["account"], payload["limitedAccount"] = h.accountKey, h.limitedAccount
+	}
+	return payload
+}
 
-// launchHold tells whether a new worker of task with harness waits at now.
-// A limit that cannot be read holds nothing; an agent that fails its check
-// raises the task's alert, once. A check stopped by the pass's end holds
-// nothing either: the caller hands the work back.
-func (s *Service) launchHold(ctx context.Context, task domain.LadoTaskID, harness domain.AgentHarness, now time.Time, cache launchHolds) launchHold {
-	hold, ok := cache[harness]
+// launchKey is what an account check is cached by: each model has its own
+// room on an account.
+type launchKey struct {
+	harness domain.AgentHarness
+	model   string
+}
+
+// launchHolds caches one pass's holds, so a pass asks once: the account by
+// agent and model, the agent's own check by agent. A nil cache caches
+// nothing.
+type launchHolds struct {
+	accounts map[launchKey]launchHold
+	agents   map[domain.AgentHarness]launchHold
+}
+
+func newLaunchHolds() *launchHolds {
+	return &launchHolds{accounts: map[launchKey]launchHold{}, agents: map[domain.AgentHarness]launchHold{}}
+}
+
+// launchHold tells whether a new worker of task with harness and model waits
+// at now, and the account it starts on. A limit that cannot be read holds
+// nothing; an agent that fails its check raises the task's alert, once. A
+// check stopped by the pass's end holds nothing either: the caller hands the
+// work back.
+func (s *Service) launchHold(ctx context.Context, task domain.LadoTaskID, harness domain.AgentHarness, model string, now time.Time, cache *launchHolds) launchHold {
+	key := launchKey{harness: harness, model: model}
+	var hold launchHold
+	var ok bool
+	if cache != nil {
+		hold, ok = cache.accounts[key]
+	}
 	if !ok {
-		hold = s.checkLaunch(ctx, task, harness, now)
+		hold = s.checkAccount(ctx, task, harness, model, now)
 		if cache != nil && ctx.Err() == nil {
-			cache[harness] = hold
+			cache.accounts[key] = hold
 		}
 	}
-	if hold.reason == domain.LadoWaitingAgentUnavailable {
+	if hold.reason != "" {
+		return hold
+	}
+	var agent launchHold
+	if cache != nil {
+		agent, ok = cache.agents[harness]
+	}
+	if !ok {
+		agent = s.checkAgent(ctx, task, harness, now)
+		if cache != nil && ctx.Err() == nil {
+			cache.agents[harness] = agent
+		}
+	}
+	if agent.reason == "" {
+		return hold
+	}
+	if agent.reason == domain.LadoWaitingAgentUnavailable {
 		if _, _, err := s.deps.Store.AddLadoAlert(context.WithoutCancel(ctx), domain.LadoAlert{
 			TaskID: task, Kind: domain.LadoAlertAgentUnavailable, Level: domain.LadoAlertLevelCrossed, CreatedAt: now,
 		}); err != nil {
 			s.deps.Log.Warn("LADO could not raise an alert", "task", task, "kind", domain.LadoAlertAgentUnavailable, "err", err)
 		}
 	}
-	return hold
+	return agent
 }
 
-func (s *Service) checkLaunch(ctx context.Context, task domain.LadoTaskID, harness domain.AgentHarness, now time.Time) launchHold {
-	if s.deps.AccountLimits != nil {
-		limit, ok, err := s.deps.AccountLimits.LaunchAccountLimit(ctx, harness, now)
-		switch {
-		case err != nil:
-			s.deps.Log.Warn("LADO could not read the usage limits of a new worker's account", "task", task, "agent", harness, "err", err)
-		case ok:
-			// The limit may lift before its reset (a turn that completed on
-			// the account, another default account), so the entry checks
-			// again soon; the reset is only the detail.
-			until := now.Add(recheckAfter)
-			if limit.ResetAt.Before(until) {
-				until = limit.ResetAt
-			}
-			return launchHold{reason: domain.LadoWaitingAccountLimited, detail: limit.ResetAt.UTC().Format(time.RFC3339), until: until}
-		}
+// checkAccount reads the account a new worker of harness and model starts on.
+func (s *Service) checkAccount(ctx context.Context, task domain.LadoTaskID, harness domain.AgentHarness, model string, now time.Time) launchHold {
+	if s.deps.AccountLimits == nil {
+		return launchHold{}
 	}
+	a, err := s.deps.AccountLimits.LaunchAccount(ctx, harness, model, now)
+	switch {
+	case err != nil:
+		s.deps.Log.Warn("LADO could not read the usage limits of a new worker's account", "task", task, "agent", harness, "err", err)
+		return launchHold{}
+	case a.Limited:
+		// The limit may lift before its reset (a turn that completed on the
+		// account, another default account, another account with room), so
+		// the entry checks again soon; the reset is only the detail.
+		until := now.Add(recheckAfter)
+		if a.Limit.ResetAt.Before(until) {
+			until = a.Limit.ResetAt
+		}
+		return launchHold{reason: domain.LadoWaitingAccountLimited, detail: a.Limit.ResetAt.UTC().Format(time.RFC3339), until: until}
+	case a.Moved():
+		key, _ := domain.LadoAccountKey(harness, a.AccountID)
+		s.deps.Log.Info("LADO starts a new worker on another account: its default account is at its limit", "task", task,
+			"agent", harness, "model", model, "account", key, "limitedAccount", a.Limit.AccountKey)
+		return launchHold{account: a.AccountID, accountKey: key, limitedAccount: a.Limit.AccountKey}
+	}
+	return launchHold{}
+}
+
+// checkAgent checks that harness can start a session now.
+func (s *Service) checkAgent(ctx context.Context, task domain.LadoTaskID, harness domain.AgentHarness, now time.Time) launchHold {
 	if s.deps.Preflight == nil {
 		return launchHold{}
 	}

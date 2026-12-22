@@ -130,16 +130,16 @@ func (s *Service) closed(ctx context.Context, id domain.LadoPlanRequestID) bool 
 // and records why it waits otherwise. It reports whether the designer
 // started.
 func (s *Service) admitDesigner(ctx context.Context, task domain.LadoTask, req domain.LadoPlanRequest, settings domain.LadoDispatchSettings, running int) bool {
-	var waiting string
+	var hold planHold
 	switch {
 	case running >= max(settings.MaxPlanWorkers, 1):
-		waiting = domain.LadoPlanWaitingCapacity
+		hold.reason = domain.LadoPlanWaitingCapacity
 	case settings.HoldOnMemoryTight && s.deps.Queue != nil && s.deps.Queue.MemoryTight(ctx):
-		waiting = domain.LadoPlanWaitingMemory
+		hold.reason = domain.LadoPlanWaitingMemory
 	default:
-		waiting = s.planWorkerHold(ctx, task, s.deps.Clock().UTC())
+		hold = s.planWorkerHold(ctx, task, domain.LadoStagePlan, s.deps.Clock().UTC())
 	}
-	if waiting != "" {
+	if waiting := hold.reason; waiting != "" {
 		if req.WaitingReason != waiting {
 			if err := s.deps.Store.SetLadoPlanRequestWaiting(ctx, req.ID, waiting); err != nil {
 				s.deps.Log.Warn("LADO could not record why a plan request waits", "request", req.ID, "err", err)
@@ -147,7 +147,7 @@ func (s *Service) admitDesigner(ctx context.Context, task domain.LadoTask, req d
 		}
 		return false
 	}
-	return s.startDesigner(ctx, task, req)
+	return s.startDesigner(ctx, task, req, hold)
 }
 
 // planOrchestrator is the agent plan workers run and the model and effort
@@ -259,8 +259,9 @@ func planWorkerAgentSupported(harness domain.AgentHarness) bool {
 
 // startDesigner spawns a request's designer and records it. A request whose
 // agent LADO cannot keep read-only fails, and so does one whose designer did
-// not start on its second try. It reports whether the designer started.
-func (s *Service) startDesigner(ctx context.Context, task domain.LadoTask, req domain.LadoPlanRequest) bool {
+// not start on its second try. It starts on hold's account. It reports
+// whether the designer started.
+func (s *Service) startDesigner(ctx context.Context, task domain.LadoTask, req domain.LadoPlanRequest, hold planHold) bool {
 	worker, err := s.planAgent(ctx, task, domain.LadoStagePlan)
 	harness, agent := worker.Harness, worker.Config
 	var stageErr planStageReadError
@@ -300,6 +301,7 @@ func (s *Service) startDesigner(ctx context.Context, task domain.LadoTask, req d
 		Harness:           harness,
 		Prompt:            prompt,
 		AgentConfig:       agent,
+		AgentAccountID:    hold.account,
 		RequestedMode:     domain.SessionModeChat,
 		DisplayName:       planWorkerName("계획", task),
 	})
@@ -309,9 +311,9 @@ func (s *Service) startDesigner(ctx context.Context, task domain.LadoTask, req d
 		return false
 	}
 	now := s.deps.Clock().UTC()
-	started, err := s.deps.Store.StartLadoPlanWorker(ctx, req.ID, session, now, s.planEvent(now, "plan_worker.started", req, map[string]any{
+	started, err := s.deps.Store.StartLadoPlanWorker(ctx, req.ID, session, now, s.planEvent(now, "plan_worker.started", req, hold.auditTo(map[string]any{
 		"session": session, "attempt": attempt, "agent": harness, "model": agent.Model, "effort": agent.Effort, "modelSource": worker.Source,
-	}))
+	})))
 	if err != nil || !started {
 		// The request moved on meanwhile, as when a newer one replaced it.
 		s.stopSession(ctx, session)
@@ -547,7 +549,8 @@ func (s *Service) driveCritique(ctx context.Context, task domain.LadoTask, req d
 // plan worker would wait (planworker_hold.go), neither happens: a later pass
 // begins the review, whose time runs from then.
 func (s *Service) beginCritique(ctx context.Context, task domain.LadoTask, req domain.LadoPlanRequest, attempt int, draft []byte, now time.Time) {
-	if s.planWorkerHold(ctx, task, now) != "" {
+	hold := s.planWorkerHold(ctx, task, domain.LadoStageCritic, now)
+	if hold.reason != "" {
 		return
 	}
 	c := domain.LadoPlanCritique{ID: s.newCritiqueID(), RequestID: req.ID, Attempt: attempt, State: domain.LadoCritiqueRunning, StartedAt: now}
@@ -555,12 +558,12 @@ func (s *Service) beginCritique(ctx context.Context, task domain.LadoTask, req d
 		s.deps.Log.Warn("LADO could not record a review", "request", req.ID, "err", err)
 		return
 	}
-	s.startCritic(ctx, task, req, c, draft, now)
+	s.startCritic(ctx, task, req, c, draft, hold, now)
 }
 
-// startCritic spawns a running review's critic. One that does not start
-// fails the attempt.
-func (s *Service) startCritic(ctx context.Context, task domain.LadoTask, req domain.LadoPlanRequest, c domain.LadoPlanCritique, draft []byte, now time.Time) {
+// startCritic spawns a running review's critic on hold's account. One that
+// does not start fails the attempt.
+func (s *Service) startCritic(ctx context.Context, task domain.LadoTask, req domain.LadoPlanRequest, c domain.LadoPlanCritique, draft []byte, hold planHold, now time.Time) {
 	worker, err := s.planAgent(ctx, task, domain.LadoStageCritic)
 	harness, agent := worker.Harness, worker.Config
 	if stageErr := (planStageReadError{}); errors.As(err, &stageErr) {
@@ -583,6 +586,7 @@ func (s *Service) startCritic(ctx context.Context, task domain.LadoTask, req dom
 			Harness:           harness,
 			Prompt:            s.criticMessage(ctx, task, req, draft),
 			AgentConfig:       agent,
+			AgentAccountID:    hold.account,
 			RequestedMode:     domain.SessionModeChat,
 			DisplayName:       planWorkerName("검수", task),
 		})
@@ -592,9 +596,9 @@ func (s *Service) startCritic(ctx context.Context, task domain.LadoTask, req dom
 		s.failCritique(ctx, req, c, "the critic did not start: "+errorMessage(err), now)
 		return
 	}
-	event := s.planEvent(s.deps.Clock().UTC(), "plan_worker.critic_spawned", req, map[string]any{
+	event := s.planEvent(s.deps.Clock().UTC(), "plan_worker.critic_spawned", req, hold.auditTo(map[string]any{
 		"session": session, "attempt": c.Attempt, "agent": harness, "model": agent.Model, "effort": agent.Effort, "modelSource": worker.Source,
-	})
+	}))
 	if ok, err := s.deps.Store.SetLadoPlanCritiqueSession(ctx, req.ID, c.Attempt, session, event); err != nil || !ok {
 		s.stopSession(ctx, session)
 	}
@@ -604,8 +608,8 @@ func (s *Service) startCritic(ctx context.Context, task domain.LadoTask, req dom
 // turn ended twice without findings, and reminds it once.
 func (s *Service) watchCritic(ctx context.Context, task domain.LadoTask, req domain.LadoPlanRequest, c domain.LadoPlanCritique, draft []byte, now time.Time) {
 	if c.SessionID == "" {
-		if s.planWorkerHold(ctx, task, now) == "" {
-			s.startCritic(ctx, task, req, c, draft, now)
+		if hold := s.planWorkerHold(ctx, task, domain.LadoStageCritic, now); hold.reason == "" {
+			s.startCritic(ctx, task, req, c, draft, hold, now)
 		}
 		return
 	}

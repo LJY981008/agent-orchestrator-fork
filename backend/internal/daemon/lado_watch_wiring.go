@@ -25,6 +25,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladousage"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladowatch"
+	settingssvc "github.com/aoagents/agent-orchestrator/backend/internal/service/settings"
 	usagesvc "github.com/aoagents/agent-orchestrator/backend/internal/service/usage"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
@@ -55,6 +56,11 @@ var (
 	// limit lifts once the developer logs in to another account (issue #92).
 	_ ladowatch.Accounts   = (*agentaccounts.Service)(nil)
 	_ ladowatch.Identities = (*agentaccounts.Service)(nil)
+	// The accounts service picks the account a new worker starts on while
+	// its default account is at its limit, and the settings service tells
+	// whether the developer allowed that move (issue #161).
+	_ ladowatch.LaunchTargets = (*agentaccounts.Service)(nil)
+	_ ladowatch.Handoff       = (*settingssvc.Service)(nil)
 	// The store reads the worker's turns, the turn a retry retried, and AO's
 	// account moves, so a limit hit before a move is the old account's
 	// (issue #140).
@@ -84,7 +90,10 @@ type ladoWatchHooks struct {
 // installs their launch hooks. accounts tells a session's agent account and
 // sender delivers the wake messages; without them the watch takes every
 // session to run on the computer's login, and only records and alerts.
-func wireLadoWatch(cfg config.Config, store *sqlite.Store, hooks ladoWatchHooks, accounts ladowatch.Accounts, sender ladoMessageSender, log *slog.Logger) ladoWatchServices {
+// handoff tells whether a new worker whose default account is at its limit
+// may start on another account, which accounts picks (issue #161); without
+// either the worker waits for the reset.
+func wireLadoWatch(cfg config.Config, store *sqlite.Store, hooks ladoWatchHooks, accounts ladowatch.Accounts, handoff ladowatch.Handoff, sender ladoMessageSender, log *slog.Logger) ladoWatchServices {
 	launch := ladolaunch.New(ladolaunch.Options{DataDir: cfg.DataDir, Store: store, Projects: store, Log: log})
 	usage := ladousage.New(ladousage.Deps{Store: store, Usage: newLadoSessionUsageReader(store, usagesvc.NewSummaryReader(store)), Log: log})
 	deps := ladowatch.Deps{
@@ -100,6 +109,10 @@ func wireLadoWatch(cfg config.Config, store *sqlite.Store, hooks ladoWatchHooks,
 		deps.Accounts = accounts
 	}
 	deps.Identities = ladoWatchIdentities(accounts)
+	deps.LaunchTargets = ladoWatchLaunchTargets(accounts)
+	if handoff != nil {
+		deps.Handoff = handoff
+	}
 	if sender != nil {
 		deps.Messenger = ladoWakeMessenger{sender: sender}
 	}
@@ -136,6 +149,17 @@ func wireLadoWatch(cfg config.Config, store *sqlite.Store, hooks ladoWatchHooks,
 func ladoWatchIdentities(accounts ladowatch.Accounts) ladowatch.Identities {
 	if identities, ok := accounts.(ladowatch.Identities); ok && accounts != nil {
 		return identities
+	}
+	return nil
+}
+
+// ladoWatchLaunchTargets is the accounts service as the picker of the
+// account a new worker starts on while its default account is at its limit
+// (issue #161), or nil when it picks none: then that worker waits for the
+// reset, as with the move setting off.
+func ladoWatchLaunchTargets(accounts ladowatch.Accounts) ladowatch.LaunchTargets {
+	if targets, ok := accounts.(ladowatch.LaunchTargets); ok && accounts != nil {
+		return targets
 	}
 	return nil
 }

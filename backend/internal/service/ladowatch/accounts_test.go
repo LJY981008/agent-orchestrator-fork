@@ -45,7 +45,7 @@ func (f *fixture) sentTo(id domain.SessionID) []string {
 
 func (f *fixture) launchHeld(at time.Time) bool {
 	f.t.Helper()
-	_, ok, err := f.svc.LaunchAccountLimit(context.Background(), domain.HarnessClaudeCode, at)
+	_, ok, err := launchHeldBy(context.Background(), f.svc, domain.HarnessClaudeCode, at)
 	if err != nil {
 		f.t.Fatalf("launch account limit: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestLimitRecordsTheLoginAndLiftsWhenItChanges(t *testing.T) {
 	}
 }
 
-func TestLaunchAccountLimitLiftsWhenTheLoginChanged(t *testing.T) {
+func TestLaunchAccountLiftsWhenTheLoginChanged(t *testing.T) {
 	f := newFixture(t)
 	ids := f.withIdentities(fpA)
 	f.limitAt(t0, sessionLimit)
@@ -172,7 +172,7 @@ func TestLaunchDoesNotWaitForARunningCheck(t *testing.T) {
 
 	done := make(chan bool)
 	go func() {
-		_, ok, _ := f.svc.LaunchAccountLimit(context.Background(), domain.HarnessClaudeCode, t0.Add(2*time.Minute))
+		_, ok, _ := launchHeldBy(context.Background(), f.svc, domain.HarnessClaudeCode, t0.Add(2*time.Minute))
 		done <- ok
 	}()
 	<-ids.entered

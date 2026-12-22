@@ -79,6 +79,11 @@ type ladoWorkDeps struct {
 	// accounts tells which agent account a session runs on, for the worker
 	// watch's usage limits (issue #42): AO's agent accounts service.
 	accounts ladowatch.Accounts
+	// handoff reads the usage limit account move setting (issue #161): AO's
+	// settings service. With it on, a new worker whose default account is at
+	// its limit starts on another account the accounts service picks; nil
+	// holds every new worker until its account's reset.
+	handoff ladowatch.Handoff
 	// preflight checks that an agent can start before LADO starts a worker
 	// on it (issue #42): AO's agent service.
 	preflight ladoqueue.Preflight

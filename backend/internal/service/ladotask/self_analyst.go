@@ -153,14 +153,14 @@ func (s *Service) startSelfAnalyst(ctx context.Context, log *slog.Logger, analys
 		s.failSelfAnalysis(ctx, log, analyses, inc.ID, "", domain.LadoSelfAnalysisModeOff, "LADO mode is off for the project")
 		return false, true
 	}
-	var waiting string
+	var hold planHold
 	switch {
 	case settings.HoldOnMemoryTight && s.deps.Queue != nil && s.deps.Queue.MemoryTight(ctx):
-		waiting = domain.LadoPlanWaitingMemory
+		hold.reason = domain.LadoPlanWaitingMemory
 	default:
-		waiting = s.selfAnalystHold(ctx, log, project, now)
+		hold = s.selfAnalystHold(ctx, log, project, now)
 	}
-	if waiting != "" {
+	if waiting := hold.reason; waiting != "" {
 		log.Debug("LADO holds a self-watch analysis", "project", project, "incident", inc.ID, "waiting", waiting)
 		return false, false
 	}
@@ -200,6 +200,7 @@ func (s *Service) startSelfAnalyst(ctx context.Context, log *slog.Logger, analys
 		Harness:           worker.Harness,
 		Prompt:            prompt,
 		AgentConfig:       worker.Config,
+		AgentAccountID:    hold.account,
 		RequestedMode:     domain.SessionModeChat,
 		DisplayName:       selfAnalystName(inc.ID),
 	})
@@ -213,21 +214,20 @@ func (s *Service) startSelfAnalyst(ctx context.Context, log *slog.Logger, analys
 	return s.recordSelfAnalyst(ctx, log, analyses, inc, project, attempt, session), false
 }
 
-// selfAnalystHold is gardenerHold for an analysis session: its account at its
-// limit or its agent that cannot start holds it, with no task to alert.
-func (s *Service) selfAnalystHold(ctx context.Context, log *slog.Logger, project domain.ProjectID, now time.Time) string {
-	if s.deps.AccountLimits == nil && s.deps.Preflight == nil {
-		return ""
-	}
-	harness, _, err := s.planOrchestrator(ctx, project)
-	if err != nil || !planWorkerAgentSupported(harness) {
-		return ""
-	}
-	waiting, cause := s.launchHold(ctx, harness, now)
+// selfAnalystHold is gardenerHold for an analysis session, checked with the
+// plan stage's model it runs: its account at its limit or its agent that
+// cannot start holds it, with no task to alert. A session started on another
+// account is only logged: its start has no audit event.
+func (s *Service) selfAnalystHold(ctx context.Context, log *slog.Logger, project domain.ProjectID, now time.Time) planHold {
+	hold, harness, cause := s.stageHold(ctx, project, domain.LadoStagePlan, now)
 	if cause != nil {
-		log.Debug("LADO checked a self-watch analysis's account and agent", "project", project, "agent", harness, "waiting", waiting, "err", cause)
+		log.Debug("LADO checked a self-watch analysis's account and agent", "project", project, "agent", harness, "waiting", hold.reason, "err", cause)
 	}
-	return waiting
+	if hold.reason == "" && hold.account != "" {
+		log.Info("LADO starts a self-watch analysis on another account: its default account is at its limit", "project", project,
+			"agent", harness, "account", hold.accountKey, "limitedAccount", hold.limitedAccount)
+	}
+	return hold
 }
 
 // recordSelfAnalyst records the session an attempt started; an incident that

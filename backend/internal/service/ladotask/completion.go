@@ -484,7 +484,8 @@ func (s *Service) startJudge(ctx context.Context, store CompletionStore, setting
 	if runs.HoldOnMemoryTight && s.deps.Queue != nil && s.deps.Queue.MemoryTight(ctx) {
 		return false
 	}
-	if s.planWorkerHold(ctx, task, now) != "" {
+	hold := s.planWorkerHold(ctx, task, domain.LadoStageCompletion, now)
+	if hold.reason != "" {
 		return false
 	}
 	worker, err := s.projectAgent(ctx, task.ProjectID, domain.LadoStageCompletion)
@@ -519,6 +520,7 @@ func (s *Service) startJudge(ctx context.Context, store CompletionStore, setting
 		Harness:           worker.Harness,
 		Prompt:            prompt,
 		AgentConfig:       worker.Config,
+		AgentAccountID:    hold.account,
 		RequestedMode:     domain.SessionModeChat,
 		DisplayName:       planWorkerName("완료 판정", task),
 	})
@@ -528,9 +530,9 @@ func (s *Service) startJudge(ctx context.Context, store CompletionStore, setting
 		s.deps.Log.Warn("LADO could not start a completion judge", "check", check.ID, "attempt", attempt, "err", err)
 		return false
 	}
-	event := completionEvent(s.deps.Clock().UTC(), "lado", domain.LadoCompletionAuditJudgeSpawned, check, map[string]any{
+	event := completionEvent(s.deps.Clock().UTC(), "lado", domain.LadoCompletionAuditJudgeSpawned, check, hold.auditTo(map[string]any{
 		"session": session, "attempt": attempt, "agent": worker.Harness, "model": worker.Config.Model, "effort": worker.Config.Effort, "modelSource": worker.Source,
-	})
+	}))
 	if ok, err := store.RecordLadoCompletionJudgeSession(ctx, check.ID, attempt, session, event); err != nil || !ok {
 		s.stopSession(ctx, session)
 		return false

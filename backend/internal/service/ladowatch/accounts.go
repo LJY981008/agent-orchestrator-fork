@@ -199,8 +199,14 @@ func (s *Service) recordAccountLimit(ctx context.Context, key string, session do
 		return err
 	}
 	if !live {
+		// With the account move on new workers start on another account that
+		// has room, so the notice says they wait only without one (#161).
+		notice := domain.LadoNoticeAccountLimitedIn
+		if s.handoffOn(ctx) {
+			notice = domain.LadoNoticeAccountLimitedHandoffIn
+		}
 		s.notice(ctx, "account_limit", key, strconv.FormatInt(now.Unix(), 10),
-			domain.LadoNoticeAccountLimitedIn(s.language(ctx), key, msg.ResetAt, msg.Guessed, now, s.deps.Local), now)
+			notice(s.language(ctx), key, msg.ResetAt, msg.Guessed, now, s.deps.Local), now)
 	}
 	return nil
 }

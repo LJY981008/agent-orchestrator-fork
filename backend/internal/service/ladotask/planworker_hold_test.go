@@ -3,6 +3,7 @@ package ladotask
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -19,20 +20,35 @@ var (
 	_ Preflight     = (*agentsvc.Service)(nil)
 )
 
-// fakeLimits holds every account until resetAt.
+// fakeLimits holds every account until resetAt, unless account names
+// another account to start on; it records the models it is asked about.
 type fakeLimits struct {
 	mu      sync.Mutex
 	resetAt time.Time
+	account string
+	models  []string
 }
 
-func (f *fakeLimits) LaunchAccountLimit(_ context.Context, harness domain.AgentHarness, now time.Time) (domain.LadoAccountLimit, bool, error) {
+func (f *fakeLimits) LaunchAccount(_ context.Context, harness domain.AgentHarness, model string, now time.Time) (domain.LadoLaunchAccount, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.models = append(f.models, model)
 	if !now.Before(f.resetAt) {
-		return domain.LadoAccountLimit{}, false, nil
+		return domain.LadoLaunchAccount{}, nil
 	}
 	key, _ := domain.LadoAccountKey(harness, "")
-	return domain.LadoAccountLimit{AccountKey: key, ResetAt: f.resetAt}, true, nil
+	limit := domain.LadoAccountLimit{AccountKey: key, ResetAt: f.resetAt}
+	if f.account != "" {
+		return domain.LadoLaunchAccount{AccountID: f.account, Limit: limit}, nil
+	}
+	return domain.LadoLaunchAccount{Limit: limit, Limited: true}, nil
+}
+
+// asks returns the models asked about so far.
+func (f *fakeLimits) asks() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.models)
 }
 
 type fakePreflight struct {
