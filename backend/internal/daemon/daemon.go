@@ -1742,6 +1742,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		LadoBundles:        ladoBundles,
 		LadoSelfWatch:      ladoSelfWatch.service,
 		LadoReviewMetrics:  ladoReviewMetrics,
+		LadoSkills:         lado.skills,
 		LadoPresence:       newLadoPresence(browserRuntimeToken, os.Getenv(browserruntime.RuntimeTokenStdinEnv) == "1", log),
 		AgentAuth:          agentAuthSvc,
 		AgentMCP: agentmcp.New(agentmcp.Deps{
