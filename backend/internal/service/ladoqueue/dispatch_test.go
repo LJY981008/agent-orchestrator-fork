@@ -56,7 +56,13 @@ func wantPrompt() string {
 		"run:\n  status: done              # done | none | not_applicable\n  skill: <the verify skill you ran, by its path, or empty>\n" +
 		"  steps:\n    - <one step you took, one line>\n  result: <what you saw, one line>\n" +
 		"  artifacts:\n    - lado/verify/<file>     # a screenshot or log you registered with ao artifact add\n" +
-		"  reason: <why you ran nothing, for none or not_applicable>\n---\n```\n" +
+		"  reason: <why you ran nothing, for none or not_applicable>\n" +
+		"skills:\n  extra: [<a skill you read beyond the plan>]\n" +
+		"  updates:                  # 스킬 갱신 필요\n    - skill: <name>\n" +
+		"      wrong: <the wrong statement, one line>\n      right: <what is true now, one line, with a path>\n" +
+		"  candidates:               # 스킬 후보\n    - name: <kebab-case>\n      covers: <the behaviour it would hold, one line>\n" +
+		"---\n```\n" +
+		"In skills, leave a list empty when you have nothing for it; the verification does not read the section.\n" +
 		"\n" + wantDoneQuestions + "\n" +
 		"\n" + wantAskForm
 }

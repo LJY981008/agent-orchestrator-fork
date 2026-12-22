@@ -207,6 +207,9 @@ type Deps struct {
 	// Branches resolves a repository's base branch for ProjectProtection.
 	// Without it the branch the project configures is read, if any.
 	Branches Branches
+	// SkillReports stores the skills section of the sessions' evidence
+	// files (evidence_skills.go, #236). Without it no report is stored.
+	SkillReports SkillReports
 	// Run runs one check command and waits for it; nil uses RunCommand.
 	Run func(ctx context.Context, spec CommandSpec) CommandResult
 	// Env is the environment check commands start from, before CommandEnv
@@ -292,6 +295,10 @@ type Service struct {
 	// rule outcome rows of the head it verified last (rule_outcomes.go,
 	// #124); made on first use.
 	ruleOutcomes map[ruleOutcomeScope]ruleOutcomeState
+	// skillsReported holds, by session, the sha256 of the evidence file
+	// whose skills section this daemon last handed to Deps.SkillReports
+	// (evidence_skills.go, #236); made on first use.
+	skillsReported map[domain.SessionID]string
 	// runCtx is the context of the loop Start began, while it runs; the
 	// background reads RefreshProtection starts run under it.
 	runCtx context.Context
