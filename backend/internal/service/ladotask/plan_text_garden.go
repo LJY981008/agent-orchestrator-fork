@@ -35,10 +35,17 @@ var gardenerJudgement = []string{
 	"Overlaps other notes on the same area: `merge` them into one note, the area's note or the fullest one, and keep every fact that still holds.",
 	"Out of date, or its sources are gone, with nothing in it that still holds: `archive` it with the reason, and --superseded-by when another note covers it.",
 	"If LADO answers LADO_KNOWLEDGE_CHANGED, someone changed the note meanwhile: read it again, judge it again, and use the revision LADO returned as --base.",
+	gardenerFeatureNote,
 	"When you are not sure a note is wrong, leave it. Change only what needs changing; a note that is right and current stays as it is.",
 	"If nothing needs changing, change nothing and report only keep.",
 	"`restore` brings back a note you archived by mistake in this run.",
 }
+
+// gardenerFeatureNote is what the gardener does with a note on a feature's
+// behaviour (#236): such knowledge belongs in a skill, but a gardener changes
+// no skill and does not move notes for it, so it only names the candidate.
+const gardenerFeatureNote = "A note on a feature's behaviour, intent or constraints belongs in a skill: name it in your report's summary as " +
+	"`스킬 후보: <name>`, and judge the note as any other. Do not archive, merge or rewrite a note for that reason."
 
 // gardenerSection is a gardener's standing instructions for one run of a
 // project's knowledge tidying.
