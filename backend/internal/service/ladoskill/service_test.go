@@ -301,6 +301,18 @@ func (f *fixture) setExec(session domain.SessionID, change func(*domain.LadoExec
 	}
 }
 
+// exec is the session's execution as the store has it now.
+func (f *fixture) exec(session domain.SessionID) domain.LadoExecution {
+	f.t.Helper()
+	for _, e := range f.store.execs {
+		if e.SessionID == session {
+			return e
+		}
+	}
+	f.t.Fatalf("no execution of %s", session)
+	return domain.LadoExecution{}
+}
+
 func (f *fixture) setTask(id domain.LadoTaskID, change func(*domain.LadoTask)) {
 	task := f.store.tasks[id]
 	change(&task)
@@ -535,6 +547,12 @@ func TestNotesFollowTheirPR(t *testing.T) {
 	closedExec := f.addExec(closed, "b", domain.LadoRoleSingle, "")
 	cancelled := f.addTask("cancelled")
 	cancelledExec := f.addExec(cancelled, "c", domain.LadoRoleSingle, "")
+	// A first attempt that ended without a PR, whose task another session's
+	// PR completes, and one whose task the issue closes without any PR.
+	takenOver := f.addTask("taken-over")
+	firstExec := f.addExec(takenOver, "d", domain.LadoRoleSingle, "")
+	issueClosed := f.addTask("issue-closed")
+	noPRExec := f.addExec(issueClosed, "f", domain.LadoRoleSingle, "")
 
 	f.report(mergedExec.SessionID, update("verify", "old statement"))
 	f.report(mergedExec.SessionID, domain.LadoSkillReport{
@@ -543,14 +561,33 @@ func TestNotesFollowTheirPR(t *testing.T) {
 	})
 	f.report(closedExec.SessionID, update("design", "x"))
 	f.report(cancelledExec.SessionID, update("design", "y"))
+	f.report(firstExec.SessionID, update("design", "z"))
+	f.report(noPRExec.SessionID, update("design", "w"))
 	f.scan()
-	if view := f.card(); len(view.Open) != 0 || view.Waiting != 4 {
-		t.Fatalf("card before any merge = %+v, want 4 waiting", view)
+	if view := f.card(); len(view.Open) != 0 || view.Waiting != 6 {
+		t.Fatalf("card before any merge = %+v, want 6 waiting", view)
 	}
 
 	f.setExec(mergedExec.SessionID, func(e *domain.LadoExecution) { e.PR = domain.LadoExecutionPR{URL: "u", Merged: true} })
 	f.setExec(closedExec.SessionID, func(e *domain.LadoExecution) { e.PR = domain.LadoExecutionPR{URL: "u", Closed: true} })
 	f.setTask(cancelled.ID, func(t *domain.LadoTask) { t.CancelledAt = now })
+	f.setExec(firstExec.SessionID, func(e *domain.LadoExecution) { e.SessionTerminated = true })
+	second := f.addExec(takenOver, "e", domain.LadoRoleSingle, "")
+	f.setTask(takenOver.ID, func(t *domain.LadoTask) {
+		t.Execution = second
+		t.Execution.PR = domain.LadoExecutionPR{URL: "u2", Merged: true}
+	})
+	f.setExec(noPRExec.SessionID, func(e *domain.LadoExecution) { e.SessionTerminated = true })
+	f.setTask(issueClosed.ID, func(t *domain.LadoTask) {
+		t.Execution = f.exec(noPRExec.SessionID)
+		t.Issue.State = domain.IssueDone
+	})
+	if got := f.store.tasks[takenOver.ID].State(); got != domain.LadoTaskCompleted {
+		t.Fatalf("taken-over task state = %q, want completed", got)
+	}
+	if got := f.store.tasks[issueClosed.ID].State(); got != domain.LadoTaskClosedUnmerged {
+		t.Fatalf("issue-closed task state = %q, want closed unmerged", got)
+	}
 	f.scan()
 	view := f.card()
 	if view.Waiting != 0 || len(view.Open) != 2 {
@@ -559,7 +596,8 @@ func TestNotesFollowTheirPR(t *testing.T) {
 	if n := view.Open[0]; n.Skill != "verify" || n.Wrong != "new statement" || n.IssueRef != "#merged" {
 		t.Fatalf("open note = %+v", n)
 	}
-	for _, session := range []domain.SessionID{closedExec.SessionID, cancelledExec.SessionID} {
+	// The finished tasks' notes of sessions without a merged PR drop too.
+	for _, session := range []domain.SessionID{closedExec.SessionID, cancelledExec.SessionID, firstExec.SessionID, noPRExec.SessionID} {
 		notes, err := f.store.LadoSkillNotesOfSession(f.ctx, session)
 		if err != nil || len(notes) != 1 || notes[0].State != domain.LadoSkillNoteDropped {
 			t.Fatalf("notes of %s = %+v, %v; want dropped", session, notes, err)

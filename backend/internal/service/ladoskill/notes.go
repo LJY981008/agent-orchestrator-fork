@@ -143,7 +143,13 @@ func (s *Service) settleProjectNotes(ctx context.Context, project domain.Project
 }
 
 // waitingOutcome is where a session's waiting notes go now, or "" while they
-// wait.
+// wait. They open only when the session's own PR merged. They drop when
+// that PR closed, when the task was cancelled or is gone, and when the task
+// finished (taskFinished) without that PR merging: the session ended
+// without a PR, or the issue closed the task. A task whose PR merged is
+// finished too, so the notes of a session whose PR is not the merged one
+// drop as well: what they report is of a change that did not land, and the
+// session whose PR merged reported its own.
 func (s *Service) waitingOutcome(ctx context.Context, session domain.SessionID, taskID domain.LadoTaskID,
 	taskOf func(domain.LadoTaskID) (*domain.LadoTask, error),
 ) (domain.LadoSkillNoteState, error) {
@@ -164,6 +170,8 @@ func (s *Service) waitingOutcome(ctx context.Context, session domain.SessionID, 
 	case exec.PR.Merged:
 		return domain.LadoSkillNoteOpen, nil
 	case exec.PR.Closed:
+		return domain.LadoSkillNoteDropped, nil
+	case taskFinished(*task):
 		return domain.LadoSkillNoteDropped, nil
 	}
 	return "", nil
