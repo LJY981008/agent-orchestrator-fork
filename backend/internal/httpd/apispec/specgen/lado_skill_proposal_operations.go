@@ -50,7 +50,7 @@ func ladoSkillProposalOperations() []operation {
 		},
 		{
 			method: http.MethodPost, path: "/api/v1/lado/projects/{projectId}/skill-proposals/runs", id: "requestLadoSkillProposalRun", tag: "lado",
-			summary:    "Start a skill proposal run over the project now, scheduled runs on or off, and answer it running; a running run of the project is answered instead. 409 LADO_SKILL_PROPOSAL_DAILY_LIMIT when the runs of 24 hours that called the agent reached maxRunsPerDay, 409 LADO_SKILL_PROPOSAL_UNSUPPORTED when LADO cannot list the project's skills",
+			summary:    "Start a skill proposal run over the project now, scheduled runs on or off, and answer it running. The daemon runs one at a time: while a run holds that slot, that run is answered instead and nothing starts, and it may be another project's (see its projectId). 409 LADO_SKILL_PROPOSAL_DAILY_LIMIT when the runs of 24 hours that called the agent reached maxRunsPerDay, 409 LADO_SKILL_PROPOSAL_UNSUPPORTED when LADO cannot list the project's skills",
 			pathParams: project,
 			resps:      ladoResps(http.StatusAccepted, controllers.LadoSkillProposalRunResponse{}, http.StatusNotFound, http.StatusConflict),
 		},
