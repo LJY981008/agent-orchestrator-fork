@@ -330,6 +330,16 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_SKILL_NOTES_EMPTY: "lado.error.skillNotesEmpty",
 	LADO_SKILL_NOTE_NOT_FOUND: "lado.error.skillNoteNotFound",
 	LADO_SKILL_USE_FAILED: "lado.error.skillUseFailed",
+	// Skill proposals from a project's signals (issue #237); an approval's open
+	// upkeep task is LADO_SKILL_UPKEEP_OPEN above.
+	LADO_SKILL_PROPOSAL_SETTINGS_INVALID: "lado.error.skillProposalSettingsInvalid",
+	LADO_SKILL_PROPOSAL_NOT_FOUND: "lado.error.skillProposalNotFound",
+	LADO_SKILL_PROPOSAL_DECIDED: "lado.error.skillProposalDecided",
+	LADO_SKILL_PROPOSAL_STALE: "lado.error.skillProposalStale",
+	LADO_SKILL_PROPOSAL_INTERRUPTED: "lado.error.skillProposalInterrupted",
+	LADO_SKILL_PROPOSAL_DAILY_LIMIT: "lado.error.skillProposalDailyLimit",
+	LADO_SKILL_PROPOSAL_UNSUPPORTED: "lado.error.skillProposalUnsupported",
+	LADO_SKILL_PROPOSAL_FAILED: "lado.error.skillProposalFailed",
 };
 
 // LADO_EXECUTION_FIXED also refuses restoring a run LADO stopped for good;
