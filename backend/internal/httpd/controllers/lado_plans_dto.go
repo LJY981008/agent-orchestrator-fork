@@ -129,6 +129,7 @@ type LadoPlanContentResponse struct {
 	Parts              []LadoPlanPartResponse `json:"parts" description:"The parts LADO runs in parallel workers, in the plan's order; empty when one worker runs the whole plan."`
 	IntegrationSteps   []int                  `json:"integrationSteps" description:"The 1-based numbers of the steps no part takes, which the integration worker does once every part is merged; empty without parts."`
 	Warnings           []string               `json:"warnings" description:"What the plan view warns about without blocking the approval: unsplit_large_plan for ten or more steps without parts, split_small_plan for parts in a plan of seven or fewer steps, few_parts_split for fewer than four parts, chained_split for more than two phases with a small part."`
+	UnknownSkills      []string               `json:"unknownSkills,omitempty" description:"The skill names the steps mark with (스킬: <name>) that the project's repository has no skill of, in step order; a warning that does not block the approval. Omitted when there are none or LADO could not check."`
 	Body               string                 `json:"body" description:"The Markdown after the front matter."`
 }
 

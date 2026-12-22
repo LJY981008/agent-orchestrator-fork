@@ -24,10 +24,12 @@ const criticOpenTasksLimit = 10
 // approved plans of open tasks without a pull request, one <task>.md each.
 const criticOpenPlansDir = "open-plans"
 
-// criticMessage is a critic's first message: criticPrompt with the open
-// tasks of the project.
+// criticMessage is a critic's first message: criticPrompt with the skill
+// names the draft marks that the project has no skill of (plan_skills.go)
+// and the open tasks of the project.
 func (s *Service) criticMessage(ctx context.Context, task domain.LadoTask, req domain.LadoPlanRequest, draft []byte) string {
-	return criticPromptWith(req, draft, s.openTasksSection(ctx, task, req))
+	skills := unknownSkillsSection(s.draftUnknownSkills(ctx, task, draft))
+	return criticPromptWith(req, draft, skills+s.openTasksSection(ctx, task, req))
 }
 
 // criticOpenTask is one open task as the critic's message lists it.

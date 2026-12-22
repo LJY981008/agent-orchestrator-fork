@@ -519,7 +519,7 @@ func (s *Service) driveCritique(ctx context.Context, task domain.LadoTask, req d
 				s.deps.Log.Warn("LADO could not record a skipped review", "request", req.ID, "err", err)
 				return
 			}
-			s.sendFeedback(ctx, req, skippedMessage(req, decision.Reason), now)
+			s.sendFeedback(ctx, req, skippedMessage(req, decision.Reason, s.unknownSkills(ctx, task, plan, draftSkillsTimeout)), now)
 			return
 		}
 		s.beginCritique(ctx, task, req, 1, draft, now)
@@ -528,7 +528,7 @@ func (s *Service) driveCritique(ctx context.Context, task domain.LadoTask, req d
 	latest := critiques[len(critiques)-1]
 	switch latest.State {
 	case domain.LadoCritiqueSkipped:
-		s.sendFeedback(ctx, req, skippedMessage(req, latest.SkipReason), now)
+		s.sendFeedback(ctx, req, skippedMessage(req, latest.SkipReason, s.draftUnknownSkills(ctx, task, draft)), now)
 	case domain.LadoCritiqueDone:
 		s.stopSession(ctx, latest.SessionID)
 		s.forgetCriticReminder(latest.ID)
