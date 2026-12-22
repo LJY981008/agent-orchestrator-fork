@@ -165,18 +165,64 @@
 
 - LADO 스캔(`service/ladosetup/scan_claude.go`·`scan_codex.go`)이 이 위치를 읽는다.
 - 기준선에 없는 항목은 `new_local` drift 로 보여 준다(`service/ladosetup/drift.go:113`).
-- LADO 세션에는 채택한 버전만 들어간다(TDD §9).
+- LADO 세션이 받는 서버는 도구마다 다르다(#162 에서 바로잡음).
+  - Claude: LADO 워커는 늘 린 홈을 받고, 사용자 `mcpServers` 는 채택해야 들어간다(HARNESS §9.4, #187).
+  - Codex: 실제 `CODEX_HOME` 을 그대로 쓰고 채택 서버를 `-c` 나 스레드 설정으로 더할 뿐이다(`service/ladosetup/codex.go`). 채택하지 않은 `config.toml` 서버도 세션에 들어간다.
+  - 사람이 연 세션과 오케스트레이터는 두 도구 모두 폴더의 서버와 채택 서버를 함께 받는다.
 
-**조사 결과.** 충돌은 없다. Connectors 로 더한 서버는 LADO 로컬 설정 화면에 새 로컬 설정으로 나타나고, 프레즌스·감사를 거쳐 채택해야 LADO 세션에 들어간다. 빈틈은 두 가지다.
+**조사 결과.** 충돌은 없다. Connectors 로 더한 서버는 LADO 로컬 설정 화면에 새 로컬 설정으로 나타나고, 프레즌스·감사를 거쳐 채택한다. 빈틈은 두 가지였다(#162 에서 정함).
 
-- 탭 목록이 계정 폴더 기준이라 LADO 세션이 실제로 쓰는 채택 목록과 다르다.
-- 원격 MCP 로그인이 LADO 홈에 닿는지 확인하지 않았다.
+- 탭 목록이 계정 폴더 기준이라 LADO 세션이 실제로 쓰는 채택 목록과 다르다. 채택을 확정하면 원본 항목이 `~/.claude.json`·`config.toml` 에서 빠지므로(`service/ladosetup/adopt.go`) 채택한 서버는 탭에서 사라진다. 이것이 가장 큰 오해 지점이었다.
+- 원격 MCP 로그인이 LADO 홈에 닿는지 확인하지 않았다. 린 홈의 `CLAUDE_SECURESTORAGE_CONFIG_DIR` 은 원래 로그인 폴더를 가리키고(`service/ladosetup/home_lean_test.go:60`), Claude 의 MCP 토큰은 로그인 저장소의 `mcpOAuth` 키에 있다(`pkg/agentcreds/keychain_test.go:91`). 그래서 "닿는다" 는 가설이었고, 아래 probe 로 쟀다.
 
-**결정: 연결(이미 동작), 코드 변경 없음.**
+**결정 (#162).**
 
-**이유.** 채택 규칙이 이미 Connectors 의 변경을 LADO 규칙(drift → 채택)으로 다룬다. 탭 표시와 원격 로그인은 채택 범위를 다시 정하는 #119 와 함께 정해야 한다.
+**(가) 탭은 쓰기 가능하게 두고, 채택 목록과 차이를 함께 보인다.**
 
-**후속.** [#162](https://github.com/LJY981008/agent-orchestrator-fork/issues/162).
+- 이유: LADO 를 쓰지 않는 세션에는 이 탭이 여전히 맞는 설정 화면이고, 탭에서 더한 서버는 이미 `new_local` drift 로 잡힌다. 막으면 upstream 과 갈라지고 얻는 것이 없다.
+- 탭(`frontend/src/renderer/components/settings/harness/HarnessConnectorsPanel.tsx` 의 `LadoAdoptedServers`)이 그 도구의 채택 `mcp_server` 를 읽기 전용 묶음 "LADO 가 채택한 서버" 로 보인다. 이름·버전·Global 켜짐 여부만 보이고 삭제·로그인 버튼은 없다. 값은 Global 기준이고 프로젝트별 켜짐은 로컬 설정에서 본다고 적는다. 채택 서버가 없으면 묶음은 숨는다.
+- 도구별 안내 한 줄은 채택 항목이 없어도 보인다. Claude 린 홈은 첫 채택 전에도 적용되므로, 탭에서 서버를 막 더하고 아직 채택하지 않은 사람에게 이 안내가 가장 필요하다. 채택 항목이 있을 때만 보이면 그 사람에게 닿지 않는다. 탭 자체가 개발자 모드에서 설치된 Claude·Codex 에만 보여 잡음은 작다.
+  - Claude: "LADO 작업 세션은 이 목록 중 채택한 서버만 받습니다. 이 탭에서 더한 서버는 채택해야 들어갑니다."
+  - Codex: "Codex 세션은 이 목록을 그대로 쓰고, 채택한 서버를 더해 받습니다. 채택해야 버전이 고정됩니다."
+- Claude 의 프로젝트 범위 서버(`projects.<path>.mcpServers`)는 채택하지 않아도 린 홈에 남는다(HARNESS §9.4 의 "Remaining shares"). 그래서 화면 문구를 "이 목록 중" 으로 한정하고, 예외는 이 문서에만 적는다.
+- 원격 호스트(`hostId`)나 다른 도구의 탭에서는 LADO 조회도 표시도 하지 않는다. LADO 설정은 이 컴퓨터의 Claude·Codex 에만 있다. 조회(`GET /api/v1/lado/setup/inventory`)는 별도 쿼리라 실패해도 묶음만 숨고 기존 목록과 서버 추가는 그대로 동작한다.
+
+**(나) 채택은 탭에서 바로 열지 않고 로컬 설정으로 보낸다.**
+
+- 안내 줄 옆 버튼 "로컬 설정 열기" 가 `openGlobalSettings("localSetup")` 을 부른다. 그 화면에 스캔·drift·충돌 경고·프레즌스·감사가 있는 채택 창이 이미 있다.
+- 이유: 탭에 채택 창을 또 두면 프레즌스와 감사 경로가 둘이 되어 한쪽만 고쳐질 위험이 생긴다. 얻는 것은 클릭 한 번이다.
+
+**(다) 원격 MCP 로그인은 복사하지 않고 원래 로그인 폴더를 함께 쓴다(연결).**
+
+- 설계 결정이다. 실제로 닿는 것은 **Linux(파일 저장소)에서 확인**했다(아래 표). macOS·Windows 는 **확인하지 못함**이다. macOS 의 Keychain 항목 이름도 `CLAUDE_SECURESTORAGE_CONFIG_DIR` 을 먼저 따른다는 코드 근거가 있으나(`pkg/agentcreds/keychain.go:82-93`, `keychain_test.go:23`) AO 쪽 코드일 뿐, macOS 의 Claude 로 잰 것은 아니다.
+- 복사하지 않는 이유: 갱신 토큰을 두 곳에 두면 한쪽이 갱신할 때 다른 쪽이 무효가 될 수 있고, Claude 는 링크된 자격 증명 파일에 쓰기를 거부한다(HARNESS §9.4 의 측정). probe 의 L5 도 갱신된 토큰이 원래 로그인 파일에 저장되고 홈에는 로그인 파일이 생기지 않음을 보였다.
+- 로그인이 없거나 만료되면 LADO 세션 채팅의 커넥터 메뉴에서 로그인하도록 탭 묶음 아래에 안내한다(이미 있는 세션 로그인 경로). L4 에서 한 워커 홈에서 한 로그인이 다음 워커 홈에서도 쓰였다.
+- 채택한 서버의 헤더 등 설정을 바꾼 새 버전은 Claude 로그인 저장소에서 다른 서버로 잡혀 다시 로그인해야 한다(L3). `mcpOAuth` 항목의 키가 서버 이름과 설정 해시(`<name>|<hash>`)라서다. 이전 로그인은 지워지지 않고 남는다.
+- Claude 계정 세션은 로그인 폴더가 계정마다 달라 MCP 로그인도 계정마다 따로다. 한 계정에서 로그인한 서버는 다른 계정의 세션에서 다시 로그인해야 한다.
+- Codex 는 **확인하지 못함**이다. 이 컴퓨터에 `codex` 바이너리가 없고, 계획대로 새로 설치하지 않았다. 그래서 `TestMCPLoginProbeCodex`(X0~X2)는 PR 에 넣지 않았다. 설계상 Codex 세션은 실제 `CODEX_HOME` 을 쓰므로 로그인 저장소도 그대로이나, 잰 것은 아니다.
+
+**probe 결과.** `TestMCPLoginProbeClaude`(`service/ladosetup/mcp_login_probe_test.go`)는 루프백 `httptest` 가짜 OAuth MCP 서버(메타데이터·동적 등록·authorize·token·Bearer 를 요구하는 MCP)를 띄우고, 탭과 같은 `agentmcp.Service` 의 `StartSignIn`·`FinishSignIn` 으로 로그인한 뒤 실제 `Adopt`·린 `PrepareClaudeHome` 을 거쳐 실제 `claude mcp get` 의 상태와 서버가 받은 Bearer 를 잰다. `HOME`·Claude 폴더·`~/.claude.json` 은 모두 임시 폴더이고, 물려받은 `CLAUDE*`·`ANTHROPIC_*`·`CODEX_*` 변수를 지우고 `DISABLE_AUTOUPDATER=1` 을 넣는다. Linux 가 아니면 건너뛴다. 대조(L0·L2)가 성립하지 않으면 테스트가 실패해 L1 을 결론으로 쓰지 않는다. 관찰값은 L3·L5 까지 모두 단언이라 CLI 새 버전에서 동작이 바뀌면 다시 돌렸을 때 실패로 드러난다.
+
+| 날짜 | OS | 버전 | 사례 | 관찰값 |
+|---|---|---|---|---|
+| 2026-12-22 | Linux (linux/amd64) | claude 2.1.354 (Claude Code) | L0 양성 대조: 계정 폴더 설정으로 로그인, 채택 전 `mcp get` | `✔ Connected`, 1번째 발급 Bearer 를 받음. 로그인 파일에 `mcpOAuth.remote{accessToken,clientId,discoveryState,expiresAt,issuer,redirectUri,refreshToken,serverName,serverUrl}` |
+| 2026-12-22 | Linux (linux/amd64) | claude 2.1.354 (Claude Code) | L1: 채택 → 린 홈 → `mcp get` | `✔ Connected`, L0 과 같은 Bearer. 홈에 `.credentials.json` 없음 — **닿음** |
+| 2026-12-22 | Linux (linux/amd64) | claude 2.1.354 (Claude Code) | L2 음성 대조: L1 에서 `CLAUDE_SECURESTORAGE_CONFIG_DIR` 만 뺌 | `! Needs authentication`, Bearer 없음·거절됨. 원래 로그인 파일은 그대로, 홈 로그인 파일에 갱신 토큰 없는 발견 항목만 생김 |
+| 2026-12-22 | Linux (linux/amd64) | claude 2.1.354 (Claude Code) | L3: 헤더를 바꾼 새 버전으로 홈 다시 준비 | `! Needs authentication`, 거절됨 — **다시 로그인 필요**. 원래 로그인 항목은 남음(로그인 파일의 remote 항목 2개) |
+| 2026-12-22 | Linux (linux/amd64) | claude 2.1.354 (Claude Code) | L4: 로그인 안 한 채택 서버에 린 홈 s-2 에서 로그인 → 다른 홈 s-3 에서 `mcp get` | `✔ Connected`, s-2 홈에 로그인 파일 없음, 원래 로그인 파일에 저장됨 — **다음 세션에도 쓰임** |
+| 2026-12-22 | Linux (linux/amd64) | claude 2.1.354 (Claude Code) | L5: 수명 2초 access token 으로 L1 반복 | `✔ Connected`, 갱신 5→9회, 갱신으로 발급한 access token(7~10번)을 받음. 원래 로그인 파일에 최신 토큰, 홈에 로그인 파일 없음 — **갱신 토큰은 로그인 폴더에 저장** |
+| 2026-12-22 | macOS·Windows | — | L0~L5 | 확인하지 못함(probe 는 Keychain 을 건드리지 않도록 Linux 에서만 돈다) |
+| 2026-12-22 | — | — | X0~X2 (Codex) | 확인하지 못함(`codex` 바이너리 없음, 설치하지 않음, 테스트는 PR 에 넣지 않음) |
+
+다시 재기(CI 는 환경 변수가 없어 건너뛰므로 CLI 버전을 올린 뒤 손으로 돌린다):
+
+```sh
+cd backend && AO_LADO_SETUP_PROBE=1 go test ./internal/service/ladosetup/ -run TestMCPLoginProbe -count=1 -v
+```
+
+사례마다 `RESULT | 사례 | OS | 버전 | 관찰값` 한 줄이 나오고, 위 표도 같은 열이다. probe 는 PATH 에서 처음 찾은 `claude` 를 쓴다. `mcp login` 이 없는 옛 판(예: npm 으로 깐 2.1.72)이 먼저 잡히면 L0 전에 `unknown command 'login'` 으로 실패하므로, `claude --version` 으로 잴 판을 먼저 확인한다.
+
+**후속.** Connectors 탭에서 채택 서버에 바로 로그인하는 기능은 만들지 않았다. LADO 홈이나 `-c` 를 붙인 `mcp login` 이 필요해 로그인 코드가 바뀐다. #162 PR 에 제안으로 적었다.
 
 **메모(#187): 린 홈은 사용자 커넥터를 넘기지 않는다.** LADO 워커는 첫 채택 전에도 늘 린 홈을 받고, 그 `.claude.json` 의 `mcpServers` 는 관리 서버만 담는다. 그래서 Connectors 로 더한 서버(`~/.claude.json` 사용자 범위)도 채택하기 전에는 LADO 워커에 가지 않는다. claude.ai 커넥터는 `ENABLE_CLAUDEAI_MCP_SERVERS=false` 로 막힌다. 프로젝트 범위 서버(`projects.<path>.mcpServers`)는 다시 쓰지 않아 남는 몫이다(HARNESS §9.4). 사람이 연 세션과 오케스트레이터는 그대로다.
 
@@ -309,6 +355,6 @@ Claude Code 자체의 하위 에이전트는 이 경로를 쓰지 않으므로 �
 ## 후속 (1~4절)
 
 - [#161](https://github.com/LJY981008/agent-orchestrator-fork/issues/161) — 사용 한도 계정 이동이 켜져 있고 다른 계정에 여유가 있을 때 LADO 새 워커·계획 워커 대기(`ladoqueue/launch_hold.go`, `ladotask/planworker_hold.go`, `ladowatch.LaunchAccountLimit`)를 어떻게 할지 정한다.
-- [#162](https://github.com/LJY981008/agent-orchestrator-fork/issues/162) — LADO 모드에서 Connectors 탭 목록과 LADO 가 채택해 세션에 넣는 도구 서버의 차이, 원격 MCP 로그인이 LADO 홈에 닿는지(#119 와 함께).
+- [#162](https://github.com/LJY981008/agent-orchestrator-fork/issues/162) — 반영함: Connectors 탭이 채택 서버와 도구별 차이를 보이고 채택은 로컬 설정으로 보낸다. 원격 MCP 로그인은 복사하지 않고 원래 로그인 폴더를 함께 쓰며, Linux 에서 린 홈에 닿음을 확인했다. macOS·Windows·Codex 는 확인하지 못함(3.1절).
 - #129 — 반영함: Ask 탭이 upstream Workers 목록을 재사용한다(4절, ADR 0019).
 - 정하지 않은 것: LADO 알림을 휴대폰 push 에도 보낼지(이번에는 웹훅만).
