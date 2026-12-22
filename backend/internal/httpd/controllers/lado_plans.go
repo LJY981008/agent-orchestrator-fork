@@ -85,7 +85,7 @@ func (c *LadoController) getPlan(w http.ResponseWriter, r *http.Request) {
 		Task:     ladoTaskResponse(view.Task),
 		Revision: ladoPlanRevisionWithMetrics(view.Revision, view.Metrics),
 		Content:  view.Content,
-		Plan:     ladoPlanContentResponse(view.Plan, view.PartFiles),
+		Plan:     ladoPlanContentResponse(view.Plan, view.PartFiles, view.UnknownSkills),
 		Latest:   view.Latest,
 		Approved: view.Approved,
 	}
@@ -344,8 +344,9 @@ func ladoPlanHistoryResponse(history ladotask.PlanHistory) LadoPlanHistoryRespon
 
 // ladoPlanContentResponse reads the plan for the plan view. files is the
 // number of files under each part's paths, by part id; nil leaves the file
-// warnings out.
-func ladoPlanContentResponse(plan domain.LadoPlan, files map[string]int) LadoPlanContentResponse {
+// warnings out. unknownSkills are the skill names the project has no skill
+// of (#236); nil leaves the field out.
+func ladoPlanContentResponse(plan domain.LadoPlan, files map[string]int, unknownSkills []string) LadoPlanContentResponse {
 	orEmpty := func(values []string) []string {
 		if values == nil {
 			return []string{}
@@ -367,6 +368,7 @@ func ladoPlanContentResponse(plan domain.LadoPlan, files map[string]int) LadoPla
 		Parts:              ladoPlanPartResponses(plan.Parts, plan.PartWarnings(files)),
 		IntegrationSteps:   orEmptyInts(plan.IntegrationSteps()),
 		Warnings:           orEmpty(plan.Warnings()),
+		UnknownSkills:      unknownSkills,
 		Body:               plan.Body,
 	}
 }

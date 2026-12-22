@@ -265,6 +265,8 @@ type Service struct {
 	// split are the ports of repository harness splits; unset until
 	// SetRepoSplitPorts.
 	split repoSplitPorts
+	// skillRefs keeps each project's skill list for PlanSkillRefs.
+	skillRefs planSkillRefCache
 
 	// homesMu guards homesPrepared, when each session's config home was last
 	// prepared, which keeps CleanupHomes off a home a launch is using.
