@@ -12575,6 +12575,283 @@ paths:
         is open, 409 LADO_SKILL_NOTES_EMPTY when there is no open note
       tags:
       - lado
+  /api/v1/lado/projects/{projectId}/skill-proposals:
+    get:
+      operationId: getLadoSkillProposals
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSkillProposalsResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Get a project''s skill proposals: the settings (off by default), whether
+        LADO can propose skills for the project, the proposals (pending first, then
+        the latest decided, at most 50, each with its signals counted) and the latest
+        10 runs'
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/skill-proposals/{proposalId}/approve:
+    post:
+      operationId: approveLadoSkillProposal
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      - description: Skill proposal id; a proposal of another project is 404.
+        in: path
+        name: proposalId
+        required: true
+        schema:
+          description: Skill proposal id; a proposal of another project is 404.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LadoSkillProposalApproveRequest'
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSkillProposal'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Approve a pending skill proposal: LADO files an issue in the project''s
+        repository, assigns the proposal''s skill notes to its task and requests its
+        plan. retry approves an interrupted approval again. 404 LADO_SKILL_PROPOSAL_NOT_FOUND,
+        409 LADO_SKILL_PROPOSAL_DECIDED, LADO_SKILL_PROPOSAL_STALE, LADO_SKILL_PROPOSAL_INTERRUPTED
+        (without retry) and LADO_SKILL_UPKEEP_OPEN; the task service''s errors pass
+        through'
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/skill-proposals/{proposalId}/reject:
+    post:
+      operationId: rejectLadoSkillProposal
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      - description: Skill proposal id; a proposal of another project is 404.
+        in: path
+        name: proposalId
+        required: true
+        schema:
+          description: Skill proposal id; a proposal of another project is 404.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LadoSkillProposalRejectRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSkillProposal'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Reject a pending or interrupted skill proposal with a reason; later
+        runs do not count its signals for the same target again. 404 LADO_SKILL_PROPOSAL_NOT_FOUND,
+        409 LADO_SKILL_PROPOSAL_DECIDED
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/skill-proposals/runs:
+    post:
+      operationId: requestLadoSkillProposalRun
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "202":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSkillProposalRun'
+          description: Accepted
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Start a skill proposal run over the project now, scheduled runs on
+        or off, and answer it running; a running run of the project is answered instead.
+        409 LADO_SKILL_PROPOSAL_DAILY_LIMIT when the runs of 24 hours that called
+        the agent reached maxRunsPerDay, 409 LADO_SKILL_PROPOSAL_UNSUPPORTED when
+        LADO cannot list the project's skills
+      tags:
+      - lado
+  /api/v1/lado/projects/{projectId}/skill-proposals/settings:
+    put:
+      operationId: updateLadoSkillProposalSettings
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LadoSkillProposalSettingsRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSkillProposalSettings'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Replace a project's settings of skill proposal runs; a value out of
+        range is 400 LADO_SKILL_PROPOSAL_SETTINGS_INVALID
+      tags:
+      - lado
   /api/v1/lado/projects/{projectId}/stage-agents:
     get:
       operationId: getLadoProjectStageAgents
@@ -51411,6 +51688,346 @@ components:
       required:
       - open
       - waiting
+      type: object
+    LadoSkillProposal:
+      properties:
+        createdAt:
+          format: date-time
+          type: string
+        decidedAt:
+          format: date-time
+          type:
+          - "null"
+          - string
+        decidedBy:
+          type: string
+        evidence:
+          description: The signals the agent cited.
+          items:
+            $ref: '#/components/schemas/LadoSkillSignal'
+          type: array
+        feature:
+          type: string
+        filingState:
+          description: How far an approval got with its issue; omitted before approval.
+            interrupted waits for the developer to retry or reject it.
+          enum:
+          - filing
+          - filed
+          - unconfirmed
+          - interrupted
+          type: string
+        folders:
+          description: The group's folders, relative to the repository root; empty
+            for an update or a name group.
+          items:
+            type: string
+          type: array
+        id:
+          type: string
+        issueRef:
+          type: string
+        kind:
+          enum:
+          - create
+          - update
+          type: string
+        outline:
+          description: What the skill should hold; for update, the items to fix.
+          items:
+            type: string
+          type: array
+        planAttempts:
+          description: How many plan requests LADO made for the task; it stops after
+            6.
+          type: integer
+        planError:
+          type: string
+        planRequestedAt:
+          format: date-time
+          type:
+          - "null"
+          - string
+        projectId:
+          type: string
+        reason:
+          type: string
+        rejectReason:
+          type: string
+        runId:
+          type: string
+        signalCount:
+          description: How many signals the group had; an approval assigns its skill
+            notes to the task.
+          type: integer
+        skill:
+          description: The skill to fix, or the name of the new one.
+          type: string
+        state:
+          enum:
+          - pending
+          - approved
+          - rejected
+          - stale
+          type: string
+        targetKey:
+          description: update:<skill>, create:<first folder> or create-name:<name>.
+          type: string
+        taskId:
+          description: The task an approval made; omitted without one.
+          type: string
+        title:
+          type: string
+      required:
+      - id
+      - projectId
+      - runId
+      - kind
+      - state
+      - targetKey
+      - skill
+      - title
+      - feature
+      - reason
+      - outline
+      - folders
+      - evidence
+      - signalCount
+      - planAttempts
+      - createdAt
+      type: object
+    LadoSkillProposalApproveRequest:
+      properties:
+        retry:
+          description: 'Retry an interrupted approval: it joins the task the proposal''s
+            notes were assigned to, or files a new issue when they are all still open.
+            Without it an interrupted proposal is 409 LADO_SKILL_PROPOSAL_INTERRUPTED.'
+          type: boolean
+      type: object
+    LadoSkillProposalRejectRequest:
+      properties:
+        reason:
+          description: Why; may be empty.
+          maxLength: 500
+          type: string
+      required:
+      - reason
+      type: object
+    LadoSkillProposalRun:
+      properties:
+        calls:
+          description: How many agent calls the run made, at most 2.
+          type: integer
+        finishedAt:
+          description: Omitted while the run is running.
+          format: date-time
+          type:
+          - "null"
+          - string
+        groups:
+          description: How many groups reached the thresholds.
+          type: integer
+        id:
+          type: string
+        projectId:
+          type: string
+        proposed:
+          description: How many proposals the run stored.
+          type: integer
+        reason:
+          description: below_threshold, no_new_signals, all_held, agent_unsupported,
+            interrupted, or a summary of a failed run's error.
+          type: string
+        signalsSha256:
+          type: string
+        startedAt:
+          format: date-time
+          type: string
+        state:
+          enum:
+          - running
+          - done
+          - nothing_to_do
+          - failed
+          type: string
+        trigger:
+          enum:
+          - schedule
+          - manual
+          type: string
+        truncated:
+          description: The project had more than 500 merged task records in the window;
+            the run read only the newest.
+          type: boolean
+      required:
+      - id
+      - projectId
+      - trigger
+      - state
+      - truncated
+      - groups
+      - calls
+      - proposed
+      - startedAt
+      type: object
+    LadoSkillProposalSettings:
+      properties:
+        enabled:
+          description: The scheduled runs are on; off by default. A run by hand works
+            either way.
+          type: boolean
+        intervalHours:
+          description: Hours between two scheduled runs of the project.
+          maximum: 720
+          minimum: 6
+          type: integer
+        maxInputKiB:
+          description: The most signals one run hands the agent, in KiB.
+          maximum: 256
+          minimum: 16
+          type: integer
+        maxProposals:
+          description: The most new proposals of one run.
+          maximum: 5
+          minimum: 1
+          type: integer
+        maxRunsPerDay:
+          description: The most runs in 24 hours that called the agent, scheduled
+            and by hand together. Each run makes at most 2 calls.
+          maximum: 6
+          minimum: 1
+          type: integer
+        minNotes:
+          description: The fewest knowledge notes of a folder group without a candidate
+            note.
+          maximum: 20
+          minimum: 1
+          type: integer
+        minReports:
+          description: The fewest open update notes of one skill, and the fewest tasks
+            that report the same candidate name.
+          maximum: 20
+          minimum: 2
+          type: integer
+        minTasks:
+          description: The fewest merged tasks of a folder group.
+          maximum: 20
+          minimum: 3
+          type: integer
+        projectId:
+          type: string
+        updatedAt:
+          description: When the settings were last saved; omitted for the defaults.
+          format: date-time
+          type:
+          - "null"
+          - string
+        windowDays:
+          description: A run reads the merged tasks and notes of this many days.
+          maximum: 180
+          minimum: 30
+          type: integer
+      required:
+      - projectId
+      - enabled
+      - windowDays
+      - minTasks
+      - minReports
+      - minNotes
+      - maxProposals
+      - intervalHours
+      - maxRunsPerDay
+      - maxInputKiB
+      type: object
+    LadoSkillProposalSettingsRequest:
+      properties:
+        enabled:
+          type: boolean
+        intervalHours:
+          maximum: 720
+          minimum: 6
+          type: integer
+        maxInputKiB:
+          maximum: 256
+          minimum: 16
+          type: integer
+        maxProposals:
+          maximum: 5
+          minimum: 1
+          type: integer
+        maxRunsPerDay:
+          maximum: 6
+          minimum: 1
+          type: integer
+        minNotes:
+          maximum: 20
+          minimum: 1
+          type: integer
+        minReports:
+          maximum: 20
+          minimum: 2
+          type: integer
+        minTasks:
+          maximum: 20
+          minimum: 3
+          type: integer
+        windowDays:
+          maximum: 180
+          minimum: 30
+          type: integer
+      required:
+      - enabled
+      - windowDays
+      - minTasks
+      - minReports
+      - minNotes
+      - maxProposals
+      - intervalHours
+      - maxRunsPerDay
+      - maxInputKiB
+      type: object
+    LadoSkillProposalsResponse:
+      properties:
+        proposals:
+          description: Pending first, then the latest decided; at most 50.
+          items:
+            $ref: '#/components/schemas/LadoSkillProposal'
+          type: array
+        runs:
+          description: The latest runs, newest first; at most 10.
+          items:
+            $ref: '#/components/schemas/LadoSkillProposalRun'
+          type: array
+        settings:
+          $ref: '#/components/schemas/LadoSkillProposalSettings'
+        supported:
+          description: False for a project whose skills LADO cannot list (a workspace
+            with several repositories, a scratch or archived project); runs end with
+            LADO_SKILL_PROPOSAL_UNSUPPORTED.
+          type: boolean
+      required:
+      - supported
+      - settings
+      - proposals
+      - runs
+      type: object
+    LadoSkillSignal:
+      properties:
+        kind:
+          enum:
+          - task
+          - note
+          - knowledge
+          type: string
+        ref:
+          description: The task id, the skill note id in decimal, or the knowledge
+            note slug.
+          type: string
+        title:
+          type: string
+      required:
+      - kind
+      - ref
       type: object
     LadoSkillUpkeepResponse:
       properties:
