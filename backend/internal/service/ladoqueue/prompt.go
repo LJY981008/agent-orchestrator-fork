@@ -50,7 +50,7 @@ func workerPrompt(task domain.LadoTask, in ladotask.RunInput, base string, works
 	b.WriteString(planFileNote(in))
 	b.WriteString("\n## Verification and evidence\n\n")
 	b.WriteString(verificationParagraph(in.Snapshot, checks, skills))
-	b.WriteString("\n\n" + evidenceForm)
+	b.WriteString("\n\n" + evidenceForm(!workspace, false))
 	b.WriteString(doneQuestionsParagraph)
 	b.WriteString("\n" + askFormParagraph())
 	b.WriteString(sharedFilesParagraph(in, roleSingle))
@@ -113,30 +113,66 @@ func planFileNote(in ladotask.RunInput) string {
 		"When your context is summarized (compacted), read that file again before you go on, so you keep to the whole plan.\n", in.PlanFile)
 }
 
-// evidenceForm is the front matter of the evidence file a worker writes, the
-// form ladoverify.ParseEvidence reads. Its run section is what the worker
-// ran of the change for real (#123).
-const evidenceForm = "```markdown\n" +
-	"---\n" +
-	"head: <the full SHA of the commit this evidence describes>\n" +
-	"criteria:\n" +
-	"  - criterion: 1            # the 1-based number of the acceptance criterion in the approved plan\n" +
-	"    evidence:\n" +
-	"      - check: <a CI check name on the pull request>\n" +
-	"      - command: <a LADO check command name>\n" +
-	"      - commit: <a commit SHA in this branch>\n" +
-	"    note: <one line>\n" +
-	"run:\n" +
-	"  status: done              # done | none | not_applicable\n" +
-	"  skill: <the verify skill you ran, by its path, or empty>\n" +
-	"  steps:\n" +
-	"    - <one step you took, one line>\n" +
-	"  result: <what you saw, one line>\n" +
-	"  artifacts:\n" +
-	"    - lado/verify/<file>     # a screenshot or log you registered with ao artifact add\n" +
-	"  reason: <why you ran nothing, for none or not_applicable>\n" +
-	"---\n" +
-	"```\n"
+// evidenceFormHead and evidenceFormTail are the front matter of the evidence
+// file a worker writes, the form ladoverify.ParseEvidence reads. Its run
+// section is what the worker ran of the change for real (#123).
+const (
+	evidenceFormHead = "```markdown\n" +
+		"---\n" +
+		"head: <the full SHA of the commit this evidence describes>\n" +
+		"criteria:\n" +
+		"  - criterion: 1            # the 1-based number of the acceptance criterion in the approved plan\n" +
+		"    evidence:\n" +
+		"      - check: <a CI check name on the pull request>\n" +
+		"      - command: <a LADO check command name>\n" +
+		"      - commit: <a commit SHA in this branch>\n" +
+		"    note: <one line>\n" +
+		"run:\n" +
+		"  status: done              # done | none | not_applicable\n" +
+		"  skill: <the verify skill you ran, by its path, or empty>\n" +
+		"  steps:\n" +
+		"    - <one step you took, one line>\n" +
+		"  result: <what you saw, one line>\n" +
+		"  artifacts:\n" +
+		"    - lado/verify/<file>     # a screenshot or log you registered with ao artifact add\n" +
+		"  reason: <why you ran nothing, for none or not_applicable>\n"
+	evidenceFormTail = "---\n" +
+		"```\n"
+)
+
+// evidenceSkillsForm is the evidence file's skills section (#236), which
+// ladoverify.ParseEvidenceSkills reads: the skills the worker read beyond
+// the plan, the wrong statements of skills and the skills that should
+// exist.
+const evidenceSkillsForm = "skills:\n" +
+	"  extra: [<a skill you read beyond the plan>]\n" +
+	"  updates:                  # 스킬 갱신 필요\n" +
+	"    - skill: <name>\n" +
+	"      wrong: <the wrong statement, one line>\n" +
+	"      right: <what is true now, one line, with a path>\n" +
+	"  candidates:               # 스킬 후보\n" +
+	"    - name: <kebab-case>\n" +
+	"      covers: <the behaviour it would hold, one line>\n"
+
+// partSkillLines are the lines a part worker's done report gives its skill
+// findings in (#236), the same the integration worker moves into the
+// evidence file's skills section.
+const partSkillLines = "`스킬 갱신 필요: <skill> — <wrong> → <right>`, `스킬 후보: <name> — <covers>`, `추가로 읽은 스킬: <name>`"
+
+// evidenceForm is the evidence file's form. With skills (#236), which a
+// workspace project's prompts leave out since LADO lists no skills there, it
+// holds the skills section and a note on it; integration adds that the
+// integration worker moves the parts' skill lines into it.
+func evidenceForm(skills, integration bool) string {
+	if !skills {
+		return evidenceFormHead + evidenceFormTail
+	}
+	note := "In skills, leave a list empty when you have nothing for it; the verification does not read the section."
+	if integration {
+		note += " Move into it, with your own, every " + partSkillLines + " finding the parts' workers reported above."
+	}
+	return evidenceFormHead + evidenceSkillsForm + evidenceFormTail + note + "\n"
+}
 
 // verificationParagraph tells the worker what LADO verifies on its pull
 // request's head, so a failure report does not come as a surprise: the

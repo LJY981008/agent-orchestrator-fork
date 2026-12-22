@@ -23,7 +23,7 @@ func TestWorkerPromptsNameThePlanFileToReadAgain(t *testing.T) {
 	run := domain.LadoPartRun{Branch: "b/root", HeadSHA: "def"}
 	prompts := map[string]string{
 		"single":      workerPrompt(task, in, "main", false, nil, verifySkills{}),
-		"part":        partPrompt(task, in, part, []domain.LadoTaskPart{part}, "b/store", nil),
+		"part":        partPrompt(task, in, part, []domain.LadoTaskPart{part}, "b/store", nil, false),
 		"merge":       mergePrompt(task, in, part, "b/merge", "", part.MergeTipSHA),
 		"integration": integrationPrompt(task, in, nil, run, []domain.LadoTaskPart{part}, nil, nil, verifySkills{}, nil),
 	}
@@ -46,7 +46,7 @@ func TestWorkerPromptsNameThePlanFileToReadAgain(t *testing.T) {
 	in.PlanFile = ""
 	for role, prompt := range map[string]string{
 		"single": workerPrompt(task, in, "main", false, nil, verifySkills{}),
-		"part":   partPrompt(task, in, part, []domain.LadoTaskPart{part}, "b/store", nil),
+		"part":   partPrompt(task, in, part, []domain.LadoTaskPart{part}, "b/store", nil, false),
 	} {
 		if strings.Contains(prompt, "read that file again") {
 			t.Errorf("%s prompt names a plan file it does not have", role)

@@ -991,6 +991,7 @@ func (s *Service) evidenceItem(ctx context.Context, in headInputs, checks []doma
 		default:
 			ref = pinned
 		}
+		s.reportSkills(ctx, in.exec.SessionID, ref, data) // LADO #236
 		if data != nil {
 			if parsed, err := ParseEvidence(data); err == nil {
 				file = &parsed

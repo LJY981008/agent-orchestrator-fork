@@ -117,7 +117,7 @@ func contractTestRun(parts []contractTestPart) []domain.LadoTaskPart {
 func contractTestPrompt(plan string, part domain.LadoTaskPart, run []domain.LadoTaskPart) string {
 	task := domain.LadoTask{ID: "task-1", IssueRef: "github:o/r#154", Issue: domain.LadoObservedIssue{Title: "Contract"}}
 	in := ladotask.RunInput{PlanText: plan, Revision: domain.LadoPlanRevision{Number: 1, SHA256: strings.Repeat("a", 64)}}
-	return partPrompt(task, in, part, run, "b/"+part.PartID, nil)
+	return partPrompt(task, in, part, run, "b/"+part.PartID, nil, false)
 }
 
 func partByID(run []domain.LadoTaskPart, id string) domain.LadoTaskPart {
