@@ -156,8 +156,8 @@ const evidenceSkillsForm = "skills:\n" +
 
 // partSkillLines are the lines a part worker's done report gives its skill
 // findings in (#236), the same the integration worker moves into the
-// evidence file's skills section.
-const partSkillLines = "`스킬 갱신 필요: <skill> — <wrong> → <right>`, `스킬 후보: <name> — <covers>`, `추가로 읽은 스킬: <name>`"
+// evidence file's skills section and the references section names.
+const partSkillLines = ladotask.SkillReportLines
 
 // evidenceForm is the evidence file's form. With skills (#236), which a
 // workspace project's prompts leave out since LADO lists no skills there, it

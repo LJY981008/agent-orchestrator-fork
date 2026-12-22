@@ -19,18 +19,13 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 )
 
-// The kinds of item a skill upkeep issue lists: a skill statement that is out
-// of date, and a feature no skill covers. A worker's extra skill reads are not
-// upkeep items.
-const (
-	skillUpkeepKindUpdate    = "update"
-	skillUpkeepKindCandidate = "candidate"
-)
-
 // skillUpkeepTextMax is how many runes of one item field the issue shows.
 const skillUpkeepTextMax = 200
 
-// SkillUpkeepItem is one reported item. For an update, Skill is the skill's
+// SkillUpkeepItem is one reported item. Kind is a domain.LadoSkillNoteKind:
+// the issue lists updates (a skill statement that is out of date) and
+// candidates (a feature no skill covers); a worker's extra skill reads and
+// any other kind are left out. For an update, Skill is the skill's
 // name, Wrong its out-of-date statement and Right what is true now. For a
 // candidate, Skill is the proposed name, Wrong what it would cover and Right
 // is empty. SourceIssue is the issue ref of the task that reported it, or "".
@@ -90,10 +85,10 @@ func skillUpkeepGroups(items []SkillUpkeepItem) (updates, candidates []skillUpke
 			continue
 		}
 		var group *[]skillUpkeepEntry
-		switch item.Kind {
-		case skillUpkeepKindUpdate:
+		switch domain.LadoSkillNoteKind(item.Kind) {
+		case domain.LadoSkillNoteUpdate:
 			group = &updates
-		case skillUpkeepKindCandidate:
+		case domain.LadoSkillNoteCandidate:
 			group, right = &candidates, ""
 		default:
 			continue

@@ -209,8 +209,8 @@ func wireLadoWork(ctx context.Context, cfg config.Config, store *sqlite.Store, p
 	if work.knowledge != nil {
 		deps.Gardens = work.knowledge
 	}
-	// The plan worker is shown the repository's skill list and a plan's
-	// skill names are checked against it (issue #236).
+	// A plan's skill names are checked against the repository's skill list
+	// (issue #236): the plan view and the critic name those it lacks.
 	deps.References = setup
 	tasks := ladotask.New(deps)
 	// The skill read check (issue #236) reads the transcripts on the worker

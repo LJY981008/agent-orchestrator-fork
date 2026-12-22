@@ -135,9 +135,14 @@ const (
 	skillsHoldFeatures  = "A feature's behaviour, intent and constraints belong in the project's skills, not in knowledge notes. "
 	skillConflictAsk    = "ask the developer with `ao report --needs-input`"
 	skillReportForm     = "Report skills in the skills section of your evidence file when your instructions give one; " +
-		"otherwise put these lines in your done report, or in your pull request description: " +
-		"`스킬 갱신 필요: <skill> — <wrong> → <right>`, `스킬 후보: <name> — <covers>`, `추가로 읽은 스킬: <name>`."
+		"otherwise put these lines in your done report, or in your pull request description: " + SkillReportLines + "."
 )
+
+// SkillReportLines are the fixed lines a worker without an evidence file
+// reports its skill findings in (#236): a part worker's done report ends with
+// them (ladoqueue's part prompt) and the integration worker moves them into
+// the evidence file's skills section, so both prompts name them from here.
+const SkillReportLines = "`스킬 갱신 필요: <skill> — <wrong> → <right>`, `스킬 후보: <name> — <covers>`, `추가로 읽은 스킬: <name>`"
 
 // referenceLine is one list line; count is how many references it stands for.
 type referenceLine struct {
