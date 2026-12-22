@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { appCatalogs } from "../../i18n/all-messages";
 import * as lado from "../../lib/lado";
 import * as dbChanges from "../../lib/lado-db-changes";
+import * as skillUse from "../../lib/lado-skill-use";
 import { LadoVerificationSection } from "./LadoVerificationSection";
 
 vi.mock("../../lib/lado", async (original) => ({
@@ -15,6 +16,12 @@ vi.mock("../../lib/lado", async (original) => ({
 	approveLadoIntegration: vi.fn(),
 	mergeLadoPR: vi.fn(),
 	repostLadoIntegrationStatus: vi.fn(),
+}));
+
+// Whether the run's workers read their plan's skills (issue #236).
+vi.mock("../../lib/lado-skill-use", async (original) => ({
+	...await original<typeof import("../../lib/lado-skill-use")>(),
+	fetchLadoSkillUse: vi.fn(),
 }));
 
 // The run's production SQL (issue #97).
@@ -169,6 +176,7 @@ function dot(element: HTMLElement): Element | null {
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	vi.mocked(skillUse.fetchLadoSkillUse).mockResolvedValue({ sessions: [] });
 });
 
 afterEach(cleanup);
@@ -1483,4 +1491,46 @@ test("words an observed rule and a rule handed over after its block limit", () =
 	expect(
 		within(row("commit_messages")).getByText("Blocked again after 2 fix requests: handed to you · 2 messages are not in Korean"),
 	).toBeInTheDocument();
+});
+
+// Issue #236: the run's skill use, under the items of one PR and under the
+// PRs of several, read for the run's own session.
+const namedSkills: skillUse.LadoSkillUse = {
+	sessions: [
+		{
+			sessionId: "demo-7",
+			role: "",
+			scannedAt: "2026-10-27T09:00:00Z",
+			skills: [
+				{ name: "verify", state: "read", path: ".claude/skills/verify/SKILL.md", how: "skill_tool", readAt: "2026-10-27T08:59:00Z" },
+				{ name: "pr-description", state: "not_read" },
+			],
+			extra: [],
+		},
+	],
+};
+
+test("shows the run's skill use between its items and the next decision", async () => {
+	vi.mocked(skillUse.fetchLadoSkillUse).mockResolvedValue(namedSkills);
+	renderSection();
+
+	const block = await screen.findByTestId("lado-skill-use");
+	expect(skillUse.fetchLadoSkillUse).toHaveBeenCalledWith(execution().sessionId, expect.anything());
+	expect(block).toHaveTextContent("Skill use");
+	expect(block.compareDocumentPosition(screen.getByTestId("lado-verify-items")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+});
+
+test("shows the skill use once for a run with several PRs", async () => {
+	vi.mocked(skillUse.fetchLadoSkillUse).mockResolvedValue(namedSkills);
+	renderSection(twoPRs());
+
+	expect(await screen.findAllByTestId("lado-skill-use")).toHaveLength(1);
+});
+
+test("shows no skill use block when the plan named no skill", async () => {
+	renderSection();
+
+	await waitFor(() => expect(skillUse.fetchLadoSkillUse).toHaveBeenCalled());
+	expect(screen.queryByTestId("lado-skill-use")).not.toBeInTheDocument();
+	expect(screen.queryByTestId("lado-skill-use-error")).not.toBeInTheDocument();
 });
