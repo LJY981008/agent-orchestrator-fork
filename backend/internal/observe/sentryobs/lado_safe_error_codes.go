@@ -62,6 +62,7 @@ var ladoSafeErrorCodes = map[string]struct{}{
 	"LADO_SETUP_LOAD_FAILED":               {},
 	"LADO_SETUP_RESTORE_FAILED":            {},
 	"LADO_SETUP_SPLIT_UNAVAILABLE":         {},
+	"LADO_SKILL_USE_FAILED":                {},
 	"LADO_SNAPSHOT_SAVE_FAILED":            {},
 	"LADO_SSH_KEY_SETUP_FAILED":            {},
 	"LADO_STAGE_LOAD_FAILED":               {},
