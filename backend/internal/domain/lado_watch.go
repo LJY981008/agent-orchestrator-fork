@@ -386,10 +386,18 @@ const (
 	ladoNoticeAccountReleased      = "%s 한도 해제(%s) — 계정 한도 대기 %d건 다시 확인"
 	ladoNoticeAccountReasonUnknown = "알 수 없는 이유"
 
+	// With the usage limit account move on (issue #161) a new worker starts
+	// on another account that has room, and waits only without one.
+	ladoNoticeAccountLimitedHandoff      = "%s 한도 — 여유 있는 다른 계정이 없으면 새 워커 대기, %s 리셋"
+	ladoNoticeAccountLimitedHandoffGuess = "%s 한도 — 여유 있는 다른 계정이 없으면 새 워커 대기, %s 리셋 추정"
+
 	ladoNoticeAccountLimitedEn       = "%s limit — new workers wait, resets at %s"
 	ladoNoticeAccountLimitedGuessEn  = "%s limit — new workers wait, resets at %s (estimated)"
 	ladoNoticeAccountReleasedEn      = "%s limit released (%s) — rechecking %d account-limited wait(s)"
 	ladoNoticeAccountReasonUnknownEn = "unknown reason"
+
+	ladoNoticeAccountLimitedHandoffEn      = "%s limit — new workers wait unless another account has room, resets at %s"
+	ladoNoticeAccountLimitedHandoffGuessEn = "%s limit — new workers wait unless another account has room, resets at %s (estimated)"
 )
 
 // ladoNoticeReleaseReasons are the short reasons a release notice gives.
@@ -463,6 +471,33 @@ func LadoNoticeAccountLimitedIn(lang LadoResponseLanguage, key string, resetAt t
 	}
 	return ladoNoticeLine(format, ladoNoticeAccount(lang, key), ladoNoticeClock(resetAt, now, loc))
 }
+
+// LadoNoticeAccountLimitedHandoffIn is LadoNoticeAccountLimitedIn while the
+// usage limit account move is on (issue #161): new workers start on another
+// account that has room and wait only without one. "LADO 알림: Claude 계정 한도
+// — 여유 있는 다른 계정이 없으면 새 워커 대기, 19:00 리셋".
+func LadoNoticeAccountLimitedHandoffIn(lang LadoResponseLanguage, key string, resetAt time.Time, guessed bool, now time.Time, loc *time.Location) string {
+	format := ladoNoticeText(lang, ladoNoticeAccountLimitedHandoff, ladoNoticeAccountLimitedHandoffEn)
+	if guessed {
+		format = ladoNoticeText(lang, ladoNoticeAccountLimitedHandoffGuess, ladoNoticeAccountLimitedHandoffGuessEn)
+	}
+	return ladoNoticeLine(format, ladoNoticeAccount(lang, key), ladoNoticeClock(resetAt, now, loc))
+}
+
+// LadoLaunchAccount is the account a new LADO worker starts on (issue #161).
+// AccountID "" is the provider's default account. Limit is the default
+// account's live limit, set whenever one holds, also when the worker starts
+// on another account. Limited says the worker waits: the default account is
+// at its limit and no other account was picked.
+type LadoLaunchAccount struct {
+	AccountID string
+	Limit     LadoAccountLimit
+	Limited   bool
+}
+
+// Moved reports whether the worker starts on another account than the
+// provider's default one, because the default one is at its limit.
+func (a LadoLaunchAccount) Moved() bool { return !a.Limited && a.AccountID != "" }
 
 // LadoNoticeAccountReleasedIn is the orchestrator line for a released limit:
 // "LADO 알림: Claude 계정 한도 해제(계정 바뀜) — 계정 한도 대기 n건 다시 확인". waiting is every

@@ -387,14 +387,14 @@ func (s *Service) startGardener(ctx context.Context, r ladoknowledge.ActiveGarde
 		s.failGardener(ctx, project, run.ID, "", GardenFailedModeOff, "LADO mode is off for the project")
 		return false
 	}
-	var waiting string
+	var hold planHold
 	switch {
 	case settings.HoldOnMemoryTight && s.deps.Queue != nil && s.deps.Queue.MemoryTight(ctx):
-		waiting = domain.LadoPlanWaitingMemory
+		hold.reason = domain.LadoPlanWaitingMemory
 	default:
-		waiting = s.gardenerHold(ctx, project, now)
+		hold = s.gardenerHold(ctx, project, now)
 	}
-	if waiting != "" {
+	if waiting := hold.reason; waiting != "" {
 		s.setGardenWaiting(ctx, r, waiting)
 		return false
 	}
@@ -438,6 +438,7 @@ func (s *Service) startGardener(ctx context.Context, r ladoknowledge.ActiveGarde
 		Harness:           worker.Harness,
 		Prompt:            gardenerPrompt(project, run, worklist),
 		AgentConfig:       worker.Config,
+		AgentAccountID:    hold.account,
 		RequestedMode:     domain.SessionModeChat,
 		DisplayName:       gardenerName(project),
 	})
@@ -451,21 +452,20 @@ func (s *Service) startGardener(ctx context.Context, r ladoknowledge.ActiveGarde
 	return s.recordGardener(ctx, r, session, worker)
 }
 
-// gardenerHold is planWorkerHold for a gardener of a project: its account at
-// its limit or its agent that cannot start holds it, with no task to alert.
-func (s *Service) gardenerHold(ctx context.Context, project domain.ProjectID, now time.Time) string {
-	if s.deps.AccountLimits == nil && s.deps.Preflight == nil {
-		return ""
-	}
-	harness, _, err := s.planOrchestrator(ctx, project)
-	if err != nil || !planWorkerAgentSupported(harness) {
-		return ""
-	}
-	waiting, cause := s.launchHold(ctx, harness, now)
+// gardenerHold is planWorkerHold for a gardener of a project, checked with
+// the garden stage's model: its account at its limit or its agent that
+// cannot start holds it, with no task to alert. A gardener started on
+// another account is only logged: its start has no audit event.
+func (s *Service) gardenerHold(ctx context.Context, project domain.ProjectID, now time.Time) planHold {
+	hold, harness, cause := s.stageHold(ctx, project, domain.LadoStageGarden, now)
 	if cause != nil {
-		s.deps.Log.Debug("LADO checked a knowledge gardener's account and agent", "project", project, "agent", harness, "waiting", waiting, "err", cause)
+		s.deps.Log.Debug("LADO checked a knowledge gardener's account and agent", "project", project, "agent", harness, "waiting", hold.reason, "err", cause)
 	}
-	return waiting
+	if hold.reason == "" && hold.account != "" {
+		s.deps.Log.Info("LADO starts a knowledge gardener on another account: its default account is at its limit", "project", project,
+			"agent", harness, "account", hold.accountKey, "limitedAccount", hold.limitedAccount)
+	}
+	return hold
 }
 
 // recordGardener records the session a run started; a run that moved on

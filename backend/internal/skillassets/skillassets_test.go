@@ -285,6 +285,9 @@ func TestEmbeddedLadoGuidanceReleasesAccountLimits(t *testing.T) {
 		"ao lado limits release <account-key> --reason <text>",
 		"`--reason` is required",
 		"Never edit LADO's database to release a limit.",
+		// #161: with the account move on, a new worker starts on another
+		// account that has room.
+		"waits only when no account has room",
 		"ao lado relay --task",
 	} {
 		if !strings.Contains(text, want) {

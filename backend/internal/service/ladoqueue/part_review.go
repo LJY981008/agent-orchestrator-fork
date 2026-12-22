@@ -310,17 +310,18 @@ func (s *Service) startReview(ctx context.Context, r *partRun, i, round, attempt
 		s.stopPartWorker(ctx, r, *part)
 		return s.mergeDone(ctx, r, i)
 	}
-	if reason, detail := s.reviewHold(ctx, r); reason != "" {
-		if part.WaitingReason != reason || part.WaitingDetail != detail {
+	hold := s.reviewHold(ctx, r)
+	if hold.reason != "" {
+		if part.WaitingReason != hold.reason || part.WaitingDetail != hold.detail {
 			next := *part
-			next.WaitingReason, next.WaitingDetail = reason, detail
+			next.WaitingReason, next.WaitingDetail = hold.reason, hold.detail
 			return s.writePart(ctx, part, next)
 		}
 		return nil
 	}
 	request := domain.LadoPartReviewerClientRequestID(row.ID)
 	row.State, row.SpawnRequest, row.SpawnExpiresAt, row.StartedAt = domain.LadoPartReviewStarting, request, s.leaseEnd(now), now
-	ev := s.audit("part_review.started", r.entry.ID, s.reviewPayload(r, row, map[string]any{"waitMs": now.Sub(partDoneAt).Milliseconds()}))
+	ev := s.audit("part_review.started", r.entry.ID, s.reviewPayload(r, row, hold.auditTo(map[string]any{"waitMs": now.Sub(partDoneAt).Milliseconds()})))
 	if err := s.deps.Store.CreateLadoPartReview(context.WithoutCancel(ctx), row, &ev); err != nil {
 		return err
 	}
@@ -342,6 +343,7 @@ func (s *Service) startReview(ctx context.Context, r *partRun, i, round, attempt
 		Harness:           harness,
 		Prompt:            partReviewerPrompt(r.task, in, *part, row, previous),
 		AgentConfig:       agent,
+		AgentAccountID:    hold.account,
 		RequestedMode:     domain.SessionModeChat,
 		DisplayName:       displayName("[review " + part.PartID + "] " + r.task.Issue.Title),
 	}
@@ -385,16 +387,17 @@ func (s *Service) linkReviewer(ctx context.Context, r *partRun, row domain.LadoP
 }
 
 // reviewHold is why a reviewer may not start now: memory, disk or the
-// launch holds of its agent, as for a part's worker; it takes no worker slot.
-func (s *Service) reviewHold(ctx context.Context, r *partRun) (string, string) {
+// launch holds of its agent and the part review stage's model, as for a
+// part's worker; it takes no worker slot. Without a reason it names the
+// account the reviewer starts on (#161).
+func (s *Service) reviewHold(ctx context.Context, r *partRun) launchHold {
 	switch {
 	case r.tight:
-		return domain.LadoWaitingMemoryTight, ""
+		return launchHold{reason: domain.LadoWaitingMemoryTight}
 	case s.diskLow(r.settings, r.run.RepoDir):
-		return domain.LadoWaitingDiskLow, ""
+		return launchHold{reason: domain.LadoWaitingDiskLow}
 	}
-	hold := s.runHold(ctx, r, r.now)
-	return hold.reason, hold.detail
+	return s.runHold(ctx, r, domain.LadoStagePartReview, r.now)
 }
 
 // settleStarting settles a row a stopped pass left starting, once its spawn

@@ -108,7 +108,56 @@
 - `TestGuessedResetTakesTheTurnsUsageLimitReset`
 - `TestGuessedResetWithoutAUsageLimitStaysGuessed`
 
-**후속.** [#161](https://github.com/LJY981008/agent-orchestrator-fork/issues/161)(아래 '후속').
+**후속.** [#161](https://github.com/LJY981008/agent-orchestrator-fork/issues/161) — 반영함(1.4 절).
+
+### 1.4 새 워커·계획 워커의 시작 계정(#161)
+
+**고치기 전.** `ladowatch.LaunchAccountLimit` 은 harness 의 기본 계정(없으면 기기 로그인)의 LADO 한도만 봤다. 이동 설정(accountHandoff)이 켜져 있고 다른 등록 계정에 여유가 있어도 새 워커와 계획 워커는 `account_limited` 로 리셋까지 기다렸다. 실행 중인 워커는 1.1 절대로 다른 계정에서 이어 갔다. 같은 설정이 두 가지로 동작한 셈이다.
+
+**결정과 이유.**
+
+1. **바로 시작한다.** 설정이 켜져 있고 같은 provider 의 다른 등록 계정에 그 모델의 여유가 있으면, 새 워커와 계획 워커를 그 계정으로 바로 시작한다. 설정이 꺼져 있으면 지금처럼 기다린다.
+   - 설정을 켠 것은 "한도에 걸리면 다른 계정으로 이어서 해도 된다"는 뜻이고, 실행 중인 LADO 워커는 이미 그렇게 움직인다.
+   - 대기는 한도에 걸린 계정으로 시작해 시도 횟수를 버리지 않으려는 것이다. 다른 계정으로 시작해도 이 목적이 지켜진다.
+   - 새 설정은 만들지 않는다. 같은 질문에 스위치가 둘이면 서로 어긋난다.
+2. **계정은 upstream 이동과 같은 규칙으로 고른다.** `agentaccounts.LaunchTarget` 은 `HandoffTarget` 과 같은 `handoffRoom`·`mostRoom` 을 쓴다. 로그인이 확인되고 한도를 읽을 수 있는 등록 계정 가운데 그 모델의 여유가 가장 큰 계정이다. 기기 로그인, 토큰 계정, 제거 중 계정은 대상이 아니다.
+   - 다른 점은 하나다. LADO 한도 기록이 살아 있는 계정을 후보에서 뺀다(`exclude`). provider 의 사용량 표시가 늦어도 LADO 가 방금 한도를 본 계정으로 다시 시작하지 않게 하려는 것이다. 로그인이 바뀐 계정의 기록은 기존 `accountChanged` 로 먼저 푼다.
+   - 기본 계정이 토큰 계정이면 upstream 처럼 옮기지 않는다. 기본이 기기 로그인이면 등록 계정으로 옮길 수 있다.
+   - harness 와 model 은 계획 승인 때(계획 워커는 프로젝트 설정에서) 정한 값 그대로다. 바뀌는 것은 `SpawnConfig.AgentAccountID` 뿐이다. 이 모델의 여유가 있는 계정이 없으면 모델을 바꾸지 않고 기다린다.
+3. **모든 계정이 한도이면 지금처럼 기다린다.** 이유 코드는 `account_limited` 그대로이고, 표시하는 리셋 시각은 기본 계정의 것이다.
+   - 여러 계정의 리셋 시각 가운데 가장 이른 것을 보여 주지 않는다. LADO 는 한도를 본 계정의 시각만 안다.
+   - 고르기가 오류나 시간 초과(20초)로 끝나면 경고 로그를 남기고 기다린다. 한도에 걸린 기본 계정으로 시작하지 않는다.
+   - 설정이 켜진 때의 새 한도 알림은 "여유 있는 다른 계정이 없으면 새 워커 대기"라고 말한다(`domain.LadoNoticeAccountLimitedHandoffIn`). 알림을 만들 때 계정을 조회하지 않아도 늘 맞는 문장이다. 꺼진 때의 문구는 그대로다.
+4. **감사와 보드.** `lado.limit_detected`·`lado.limit_released` 는 지금처럼 한도에 걸린 계정을 가리킨다.
+   - 다른 계정으로 시작했을 때만 시작 감사 기록에 `account`(시작한 계정 키)와 `limitedAccount`(한도에 걸린 기본 계정 키)를 더한다. 대상은 `execution.dispatched`, `part.dispatched`, `part.merge_dispatched`, `integration.dispatched`, `resolve.dispatched`, `part_review.started`, `plan_worker.started`, `plan_worker.critic_spawned`, 판정자 시작 기록이다. 정원사와 분석 워커는 시작 감사 기록이 없어 Info 로그만 남긴다.
+   - 보드는 바꾸지 않는다. `account_limited` 는 실제로 기다리는 작업에만 보인다.
+
+**고친 것.**
+
+- `service/agentaccounts/service.go`: `HandoffTarget` 의 후보 읽기·고르기를 `handoffRoom`·`mostRoom` 으로 빼고, 세션 없이 쓰는 `LaunchTarget(ctx, harness, model, exclude)` 를 더했다. `HandoffTarget` 의 시그니처와 동작은 그대로다.
+- `service/ladowatch/launch.go`: `LaunchAccountLimit` 을 `LaunchAccount(ctx, harness, model, now)` 로 바꿨다. 결과는 `domain.LadoLaunchAccount{AccountID, Limit, Limited}` 다.
+  - 순서는 기본 계정의 한도 → 설정 → 기억한 결과나 `LaunchTarget` 이다. 한도가 없으면 더 하는 일이 없다.
+  - 고른 결과("없음" 포함)를 harness+model 별로 1분 기억하고, 같은 키의 동시 요청은 한 번만 조회한다. 잠금을 쥔 채 조회하지 않는다. 기억한 계정은 쓸 때마다 LADO 한도를 다시 보고, 한도면 버리고 다시 고른다.
+  - 선택 Deps `Handoff`·`LaunchTargets` 가 nil 이면 옛 동작과 같다.
+- `service/ladoqueue`: `launchHold` 에 고른 계정과 한도 계정 키를 더했다. 단일(`dispatch.go`), 파트·파트 병합·통합(`parts.go` 의 `startRunWorker`), 충돌 해결(`resolve.go`), 파트 리뷰(`part_review.go` 의 `startReview`)가 그 판정의 계정으로 시작한다. 판정은 시작마다 한 번이고, 시작 함수는 판정을 인자로 받는다. `launchHolds` 캐시의 키는 harness+model 이다.
+- `service/ladotask`: 설계자·검수자(`planworker.go`), 판정자(`completion.go`), 정원사(`garden.go`), 분석 워커(`self_analyst.go`)의 대기 판정이 단계 모델로 고르고, 고른 계정을 시작에 넘긴다(`planworker_hold.go` 의 `planHold`).
+- `daemon/daemon.go`·`lado_plans_wiring.go`·`lado_wiring.go`·`lado_watch_wiring.go`: `settingsSvc` 를 `ladoWorkDeps.handoff` 로, `agentAccountSvc` 를 `ladoWatchLaunchTargets` 로 ladowatch 에 연결하고 컴파일 단언을 뒀다.
+
+**테스트.**
+
+- `service/agentaccounts`: `TestLaunchTargetPicksMostRoomBesideTheDefault`. 기존 `HandoffTarget` 테스트는 고치지 않고 통과한다.
+- `service/ladowatch`: `TestLaunchAccountStartsOnAnotherAccountWithRoom`, `TestLaunchAccountWaitsWithoutAnotherAccount`, `TestLaunchAccountWaitsWithTheMoveOff`, `TestLaunchAccountWithoutALimitPicksNothing`, `TestLaunchAccountWaitsWhenThePickFails`, `TestLaunchAccountWaitsWhenThePickTimesOut`, `TestLaunchAccountRemembersThePickForAMinute`, `TestLaunchAccountDropsARememberedAccountAtItsLimit`, `TestLaunchAccountPicksOnceForLaunchesAtOnce`, `TestLimitNoticeWithTheMoveOn`.
+- `domain`: `TestLadoNoticeAccountLimitedHandoffIn`, `TestLadoLaunchAccountMoved`.
+- `service/ladoqueue`: `TestASingleWorkerStartsOnTheAccountThePickChose`, `TestPartsMergeAndIntegrationWorkersStartOnThePickedAccount`, `TestAResolveWorkerStartsOnThePickedAccount`, `TestAPartReviewerStartsOnThePickedAccount`.
+- `service/ladotask`: `TestPlanWorkersStartOnThePickedAccount`, `TestACompletionJudgeStartsOnThePickedAccount`, `TestAGardenerStartsOnThePickedAccount`, `TestASelfAnalystStartsOnThePickedAccount`.
+- `daemon`: `TestWireLadoWorkGivesTheWatchTheAccountMove`, `TestLadoWatchLaunchTargetsComeFromTheAccounts`, `TestDaemonGivesLadoTheAccountMoveSetting`.
+
+**한계.**
+
+- 고른 뒤 시작 전에 그 계정이 로그아웃되면 시작이 실패하고 기존 재시도 규칙이 처리한다. 기억 시간은 1분을 넘지 않는다.
+- 사용량 표시가 늦어 고른 계정이 곧 한도에 걸릴 수 있다. 실행 중 한도는 1.1 절의 감시와 upstream 이동이 처리하고, LADO 한도가 기록되면 다음 선택에서 빠진다.
+- 같은 처리 한 번에 시작하는 워커는 같은 계정으로 몰린다. 계정별 분산은 범위 밖이다.
+- 조회가 느리면 대기열 처리가 최대 20초 늦어진다. 기본 계정이 한도이고 설정이 켜진 때만, 모델마다 1분에 한 번 정도다.
 
 ## 2. 알림 — upstream 웹훅(#9855) ↔ LADO 알림 outbox
 
@@ -354,7 +403,7 @@ Claude Code 자체의 하위 에이전트는 이 경로를 쓰지 않으므로 �
 
 ## 후속 (1~4절)
 
-- [#161](https://github.com/LJY981008/agent-orchestrator-fork/issues/161) — 사용 한도 계정 이동이 켜져 있고 다른 계정에 여유가 있을 때 LADO 새 워커·계획 워커 대기(`ladoqueue/launch_hold.go`, `ladotask/planworker_hold.go`, `ladowatch.LaunchAccountLimit`)를 어떻게 할지 정한다.
+- [#161](https://github.com/LJY981008/agent-orchestrator-fork/issues/161) — 반영함: 이동 설정이 켜져 있고 다른 계정에 여유가 있으면 새 워커·계획 워커를 그 계정으로 바로 시작한다(1.4 절, `ladowatch.LaunchAccount`).
 - [#162](https://github.com/LJY981008/agent-orchestrator-fork/issues/162) — 반영함: Connectors 탭이 채택 서버와 도구별 차이를 보이고 채택은 로컬 설정으로 보낸다. 원격 MCP 로그인은 복사하지 않고 원래 로그인 폴더를 함께 쓰며, Linux 에서 린 홈에 닿음을 확인했다. macOS·Windows·Codex 는 확인하지 못함(3.1절).
 - #129 — 반영함: Ask 탭이 upstream Workers 목록을 재사용한다(4절, ADR 0019).
 - 정하지 않은 것: LADO 알림을 휴대폰 push 에도 보낼지(이번에는 웹훅만).

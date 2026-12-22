@@ -433,3 +433,47 @@ func checkLadoNoticeEnglishInternal(t *testing.T, line string) {
 		}
 	}
 }
+
+// With the account move on, the limit notice says new workers wait only
+// without another account that has room (issue #161); the notice with the
+// move off is TestLadoNoticeAccountLinesIn's.
+func TestLadoNoticeAccountLimitedHandoffIn(t *testing.T) {
+	seoul := time.FixedZone("KST", 9*60*60)
+	now := time.Date(2026, 11, 10, 14, 0, 0, 0, seoul)
+	reset := time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC) // 19:00 KST
+	ko, en := LadoResponseLanguageKorean, LadoResponseLanguageEnglish
+	for _, tc := range []struct{ got, want string }{
+		{LadoNoticeAccountLimitedHandoffIn(ko, "claude:device-claude", reset, false, now, seoul), "LADO 알림: Claude 계정 한도 — 여유 있는 다른 계정이 없으면 새 워커 대기, 19:00 리셋"},
+		{LadoNoticeAccountLimitedHandoffIn(ko, "codex:work", reset, true, now, seoul), "LADO 알림: Codex 계정(work) 한도 — 여유 있는 다른 계정이 없으면 새 워커 대기, 19:00 리셋 추정"},
+		{LadoNoticeAccountLimitedHandoffIn(en, "claude:device-claude", reset, false, now, seoul), "LADO 알림: Claude account limit — new workers wait unless another account has room, resets at 19:00"},
+		{LadoNoticeAccountLimitedHandoffIn(en, "codex:work", reset.Add(12*time.Hour), true, now, seoul), "LADO 알림: Codex account (work) limit — new workers wait unless another account has room, resets at 11/11 07:00 (estimated)"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("notice = %q, want %q", tc.got, tc.want)
+		}
+	}
+	for _, lang := range ladoNoticeNonKoreanInternal() {
+		checkLadoNoticeEnglishInternal(t, LadoNoticeAccountLimitedHandoffIn(lang, "codex:work", reset, true, now, seoul))
+	}
+	for _, lang := range []LadoResponseLanguage{ko, en} {
+		if line := LadoNoticeAccountLimitedHandoffIn(lang, "claude:"+strings.Repeat("a", 300), reset, true, now, seoul); len([]rune(line)) > LadoNoticeMaxRunes {
+			t.Fatalf("a long %q account makes a %d-rune line", lang, len([]rune(line)))
+		}
+	}
+}
+
+func TestLadoLaunchAccountMoved(t *testing.T) {
+	for _, tc := range []struct {
+		a    LadoLaunchAccount
+		want bool
+	}{
+		{LadoLaunchAccount{}, false},
+		{LadoLaunchAccount{Limited: true}, false},
+		{LadoLaunchAccount{AccountID: "b"}, true},
+		{LadoLaunchAccount{AccountID: "b", Limited: true}, false},
+	} {
+		if got := tc.a.Moved(); got != tc.want {
+			t.Errorf("%+v moved = %v, want %v", tc.a, got, tc.want)
+		}
+	}
+}

@@ -22,7 +22,10 @@ List the account usage limits LADO recorded, held or released.
 
 While an account is at its usage limit, LADO holds every new worker on that
 account until the reset time: plan workers and queued runs wait as
-`account_limited`. LADO releases a limit by itself at its reset, when a worker
+`account_limited`. When the usage limit account move setting is on, a new
+worker starts at once on another registered account of the same agent that
+has room for its model, with the same agent and model, and waits only when no
+account has room. LADO releases a limit by itself at its reset, when a worker
 stopped at the limit completes its next turn, and when it sees the account
 logged in to another login (it records only a hash of the login, never the
 email). The table shows each account key (such as `claude:device-claude`, the

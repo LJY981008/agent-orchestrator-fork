@@ -206,7 +206,9 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 
 	// 8. The account the worker would run on is not at its usage limit, and
 	// its agent can start (launch_hold.go). Neither spends the attempt.
-	if hold := s.launchHold(ctx, task.ID, agent.Harness, now, nil); hold.reason != "" {
+	// A parts run checks again for each of its workers (parts.go).
+	hold := s.launchHold(ctx, task.ID, agent.Harness, content.StageAgent(domain.LadoStageExecution).Model, now, nil)
+	if hold.reason != "" {
 		return false, s.holdFor(ctx, entry, hold.reason, hold.detail, hold.until)
 	}
 
@@ -244,6 +246,7 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 	skills := s.singleVerifySkills(ctx, dir, dispatchSHA, children != nil)
 	skills.browserOff = s.verifyBrowserOff(ctx, task.ProjectID, domain.LadoRoleSingle)
 	cfg := spawnConfig(task, entry, in, content, base.Branch, children != nil, checks, skills)
+	cfg.AgentAccountID = hold.account // #161
 	// #122: the conditions a separate model checks the worker's done against.
 	cfg.Prompt += s.completionPrompt(ctx, plan, domain.LadoRoleSingle, "", len(plan.Repos) > 1)
 	session, _, _, err := s.deps.Sessions.Spawn(ctx, cfg)
@@ -284,9 +287,9 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 	case err != nil:
 		return true, err
 	}
-	s.appendAudit(ctx, s.audit("execution.dispatched", entry.ID, stagePayload(content, domain.LadoStageExecution, map[string]any{
+	s.appendAudit(ctx, s.audit("execution.dispatched", entry.ID, stagePayload(content, domain.LadoStageExecution, hold.auditTo(map[string]any{
 		"task": entry.TaskID, "attempt": entry.AttemptCount, "session": exec.SessionID,
-	})))
+	}))))
 	s.deps.Log.Info("LADO started a task's worker", "entry", entry.ID, "task", entry.TaskID, "session", exec.SessionID, "attempt", entry.AttemptCount)
 	s.stopIfUnwanted(ctx, entry, exec.SessionID)
 	return true, nil

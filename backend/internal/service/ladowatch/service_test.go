@@ -192,7 +192,7 @@ func TestLimitLiftsWhenALaterTurnCompletes(t *testing.T) {
 	if l, ok := f2.store.limit(key); !ok || l.ReleaseReason != domain.LadoLimitReleaseTurnCompleted || l.Active(back.Add(time.Minute)) {
 		t.Fatalf("the account's limit was not released after a completed turn: %+v", l)
 	}
-	if _, ok, _ := f2.svc.LaunchAccountLimit(context.Background(), domain.HarnessClaudeCode, back.Add(time.Minute)); ok {
+	if _, ok, _ := launchHeldBy(context.Background(), f2.svc, domain.HarnessClaudeCode, back.Add(time.Minute)); ok {
 		t.Fatal("new workers are still held after the completed turn")
 	}
 }
@@ -341,29 +341,29 @@ func TestEndedSessionsAreLeftAlone(t *testing.T) {
 	}
 }
 
-func TestLaunchAccountLimitReadsTheDefaultAccount(t *testing.T) {
+func TestLaunchAccountReadsTheDefaultAccount(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	f.store.limits["claude:device-claude"] = domain.LadoAccountLimit{AccountKey: "claude:device-claude", ResetAt: reset}
 
-	l, ok, err := f.svc.LaunchAccountLimit(ctx, domain.HarnessClaudeCode, t0)
+	l, ok, err := launchHeldBy(ctx, f.svc, domain.HarnessClaudeCode, t0)
 	if err != nil || !ok || !l.ResetAt.Equal(reset) {
 		t.Fatalf("got %+v %v %v", l, ok, err)
 	}
-	if _, ok, _ := f.svc.LaunchAccountLimit(ctx, domain.HarnessClaudeCode, reset); ok {
+	if _, ok, _ := launchHeldBy(ctx, f.svc, domain.HarnessClaudeCode, reset); ok {
 		t.Fatalf("a limit held at its reset")
 	}
 	// A saved default account is its own account.
 	f.store.defaults[domain.AgentAccountProviderClaude] = "acct-2"
-	if _, ok, _ := f.svc.LaunchAccountLimit(ctx, domain.HarnessClaudeCode, t0); ok {
+	if _, ok, _ := launchHeldBy(ctx, f.svc, domain.HarnessClaudeCode, t0); ok {
 		t.Fatalf("another account's limit held")
 	}
 	// Codex's accounts are apart from Claude's.
-	if _, ok, _ := f.svc.LaunchAccountLimit(ctx, domain.HarnessCodex, t0); ok {
+	if _, ok, _ := launchHeldBy(ctx, f.svc, domain.HarnessCodex, t0); ok {
 		t.Fatalf("Claude's limit held Codex")
 	}
 	// An agent without accounts never holds.
-	if _, ok, err := f.svc.LaunchAccountLimit(ctx, domain.HarnessAider, t0); ok || err != nil {
+	if _, ok, err := launchHeldBy(ctx, f.svc, domain.HarnessAider, t0); ok || err != nil {
 		t.Fatalf("got %v %v", ok, err)
 	}
 }

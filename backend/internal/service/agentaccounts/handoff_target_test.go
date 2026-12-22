@@ -80,3 +80,65 @@ func TestHandoffTargetPicksMostVerifiedRoomForTheModel(t *testing.T) {
 		t.Fatalf("a move during the probes: target %q, err %v", got, err)
 	}
 }
+
+// LaunchTarget picks by HandoffTarget's rules from the provider's default
+// account (issue #161): never the computer's own login, a per-token account,
+// an account being removed or one the caller excludes, and nothing while the
+// default is a per-token account.
+func TestLaunchTargetPicksMostRoomBesideTheDefault(t *testing.T) {
+	store := &memStore{
+		accounts: []domain.AgentAccount{
+			{ID: "a", Provider: domain.AgentAccountProviderClaude, Home: "/a", Email: "a@example.com"},
+			{ID: "b", Provider: domain.AgentAccountProviderClaude, Home: "/b", Email: "b@example.com"},
+			{ID: "c", Provider: domain.AgentAccountProviderClaude, Home: "/c", Email: "c@example.com"},
+			{ID: "key", Provider: domain.AgentAccountProviderClaude, Home: "/key", Kind: domain.AgentAccountKindAPIKey},
+			{ID: "gone", Provider: domain.AgentAccountProviderClaude, Home: "/gone", Email: "gone@example.com"},
+		},
+		defaults: map[domain.AgentAccountProvider]string{domain.AgentAccountProviderClaude: "a"},
+		bindings: map[domain.SessionID]string{},
+	}
+	provider := &handoffLimitsProvider{
+		fakeClaude: &fakeClaude{
+			signedInAs: map[string]string{
+				"": "device@example.com", "/a": "a@example.com", "/b": "b@example.com", "/c": "c@example.com",
+				"/key": "key@example.com", "/gone": "gone@example.com",
+			},
+			failing: map[string]bool{},
+		},
+		// The computer's own login, the key account and the one being
+		// removed have the most room; none of them is picked.
+		used: map[string]float64{"": 0, "/a": 100, "/b": 50, "/c": 20, "/key": 0, "/gone": 0},
+	}
+	svc := New(store, []ports.AgentAccountProviderCLI{provider}, t.TempDir(), nil, nil)
+	svc.removing["gone"] = true
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name    string
+		def     string
+		model   string
+		exclude []string
+		want    string
+	}{
+		{"most room beside the default", "a", "claude-sonnet-5", nil, "c"},
+		{"an excluded account is passed over", "a", "claude-sonnet-5", []string{"c"}, "b"},
+		{"every account excluded", "a", "claude-sonnet-5", []string{"b", "c"}, ""},
+		{"the model's full meter rules every account out", "a", "claude-opus-5", nil, ""},
+		{"from the computer's own login to a saved account", "", "claude-sonnet-5", nil, "c"},
+		{"never away from a per-token default", "key", "claude-sonnet-5", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.def == "" {
+				delete(store.defaults, domain.AgentAccountProviderClaude)
+			} else {
+				store.defaults[domain.AgentAccountProviderClaude] = tc.def
+			}
+			got, err := svc.LaunchTarget(ctx, domain.HarnessClaudeCode, tc.model, tc.exclude)
+			if err != nil || got != tc.want {
+				t.Fatalf("LaunchTarget = %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+	if _, err := svc.LaunchTarget(ctx, domain.HarnessCodex, "", nil); !errors.Is(err, ports.ErrAgentAccountProviderMismatch) {
+		t.Fatalf("a harness without this provider: %v", err)
+	}
+}

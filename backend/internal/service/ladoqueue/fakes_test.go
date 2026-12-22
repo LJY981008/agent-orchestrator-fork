@@ -396,22 +396,38 @@ func (f *fakeStore) raised() []domain.LadoAlert {
 	return slices.Clone(f.alerts)
 }
 
-// fakeAccountLimits holds every agent's account until resetAt, while set.
+// fakeAccountLimits holds every agent's account until resetAt, while set,
+// unless account names another account to start on; it records the models it
+// is asked about.
 type fakeAccountLimits struct {
 	mu      sync.Mutex
 	resetAt time.Time
+	account string
 	asked   int
+	models  []string
 }
 
-func (f *fakeAccountLimits) LaunchAccountLimit(_ context.Context, harness domain.AgentHarness, now time.Time) (domain.LadoAccountLimit, bool, error) {
+func (f *fakeAccountLimits) LaunchAccount(_ context.Context, harness domain.AgentHarness, model string, now time.Time) (domain.LadoLaunchAccount, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked++
+	f.models = append(f.models, model)
 	if f.resetAt.IsZero() || !now.Before(f.resetAt) {
-		return domain.LadoAccountLimit{}, false, nil
+		return domain.LadoLaunchAccount{}, nil
 	}
 	key, _ := domain.LadoAccountKey(harness, "")
-	return domain.LadoAccountLimit{AccountKey: key, ResetAt: f.resetAt}, true, nil
+	limit := domain.LadoAccountLimit{AccountKey: key, ResetAt: f.resetAt}
+	if f.account != "" {
+		return domain.LadoLaunchAccount{AccountID: f.account, Limit: limit}, nil
+	}
+	return domain.LadoLaunchAccount{Limit: limit, Limited: true}, nil
+}
+
+// asks returns the models asked about so far.
+func (f *fakeAccountLimits) asks() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.models)
 }
 
 // release lifts the limit before its reset.
