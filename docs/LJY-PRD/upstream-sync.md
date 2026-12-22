@@ -8,6 +8,16 @@
 - 공유 파일 목록 표의 "처리" 열은 merge 파트(3단계)가 채웠고, `#214:` 뒤가 이번 동기화의 처리다. 첫 동기화에서 점검표의 "병합 뒤 결과" 열은 통합(22단계)이 채웠다. 파트를 서로 맞춰 본 결과는 "통합 검수" 절에 있다.
 - 격리 데몬·앱 절차와 그 도구는 "격리 절차 기록" 절에 있다. 통합(20·21단계)이 같은 절차를 병합 빌드로 다시 돈다.
 
+## 미리 가져온 upstream 커밋
+
+다음 동기화 범위에 들어올 upstream 커밋 가운데, 포크가 먼저 필요해 일부를 미리 옮긴 것이다. 다음 동기화 때 그 커밋이 범위에 들어오면 아래 처리대로 한다.
+
+| upstream 커밋 | 포크 PR | 옮긴 부분 | 옮기지 않은 부분 | 다음 동기화 처리 |
+|---|---|---|---|---|
+| `5d9f2e5d09`(upstream PR 11883) | #233 (#232) | `acp/client.go` 의 `mergePermissionToolCall` 과 `RequestPermission` 안의 호출(잠금 안에서 `c.tools[id]` 와 병합한 뒤 Qwen 질문 판정·정책·사람 승인). `acp/permissions_test.go` 의 `newPermissionTestConversation`·`TestRequestPermissionMergesStoredToolCallForPolicy`·`TestRequestPermissionMergesStoredToolCallForInteractiveApproval`, `claudeacp/driver_test.go` 의 kind 없는 거부 행 | `noFileEdits` 관련 변경(포크에 그 기능이 없음)과 그 밖의 파일 | `acp/client.go` 는 upstream 쪽을 받고, 정책 뒤·사람 승인 앞의 포크 #196 훅 블록(`hook != nil` 부터 `approvalToolDetailNoted` 까지)만 다시 넣는다. 훅은 병합된 `params.ToolCall` 을 봐야 한다. 두 테스트 파일은 upstream 쪽을 받으면 같아진다. 105행으로 본다 |
+
+`claude-agent-acp` 0.118.0 은 AIR 클라이언트에게 `session/request_permission` 을 `toolCallId`·`title`·`rawInput` 만으로 보낸다. 병합이 빠지면 읽기 전용 리뷰어의 제출이 모두 거부되고 워커 자동 허용(#196)이 '요청한 도구를 알 수 없음' 으로 사람에게 묻는다.
+
 ## 다음 동기화 절차
 
 - 절차 전체는 TDD §1.4(Upstream sync)를 따른다.
@@ -185,7 +195,7 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 
 | | 파일 수 |
 |---|---|
-| 포크가 고친 upstream 파일 | 270행. 지금 upstream 과 다른 파일은 258개(이번에 upstream 도 바꾼 파일 211개, 그대로인 파일 47개)다. 나머지 12행은 이제 upstream 과 같거나(7) 이미 지운(5) 파일로, 이유를 남기려고 둔다 |
+| 포크가 고친 upstream 파일 | 271행. 지금 upstream 과 다른 파일은 259개(이번에 upstream 도 바꾼 파일 212개, 그대로인 파일 47개)다. 나머지 12행은 이제 upstream 과 같거나(7) 이미 지운(5) 파일로, 이유를 남기려고 둔다 |
 | 포크가 더한 lado 접두어 없는 파일 | 121행, 파일 199개(`docs/work-history` 등은 한 행으로 묶음) |
 
 ### PR 마다 CI 가 검사한다 (#184)
@@ -214,9 +224,9 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 - **마이그레이션 0216**: `storage/sqlite/migrations/0216_conversation_turn_lookup_indexes.sql` 과 그 테스트는 storage 파트(6단계)가 지운다(upstream 의 216 금지 번호).
 - **CI**: `.github/scripts/sqlite-race-shard.sh`·`.github/sqlite-race-weights.tsv`(#100)는 upstream storage-race 로 대체하며 지운다(merge 파트, 5단계).
 
-### 포크가 고친 upstream 파일 (273)
+### 포크가 고친 upstream 파일 (274)
 
-`httpd/router.go`·`service/chat/queue.go` 두 행은 #130 뒤 #143(PR #180)이 처음 고친 파일이라 #119(PR #181)에서 더했다. `frontend/src/preload.test.ts` 행은 #130 뒤 #124(PR #200)가 처음 고친 파일이라 PR #200 에서 더했다. `cli/report.go`·`httpd/controllers/reports.go`·`service/report/service.go`·`storage/sqlite/store/report_store.go`·`skillassets/using-ao/commands/report.md` 다섯 행은 #130 뒤 #191(PR #205)이 처음 고친 파일이라 PR #205 에서 더했다. `i18n/ru.json`·`tr.json` 두 행은 공통 조상에 없고 upstream(117d16aa17)이 더한 파일인데, #130(PR #131)이 포크 LADO 키를 더해 그 뒤 PR 마다 고쳐 왔다. 위 목록 명령(`--diff-filter=M $B`)에는 잡히지 않아 #184 에서 더했다. `service/session/kept_artifacts_test.go` 행도 공통 조상에 없고 upstream 이 더한 테스트를 #131 이 그대로 받은 파일인데, #106(PR #197)이 날짜 시한폭탄을 고치려고 처음 고쳤고 같은 까닭으로 목록 명령에 잡히지 않아 #201 에서 더했다. `frontend/src/renderer/components/chat/ChatTimelineItems.test.tsx` 행은 #130 뒤 #192(PR #207)가 처음 고친 파일이라 PR #207 에서 더했다. `.gitignore` 행은 #130 뒤 #194(PR #213)가 처음 고친 파일이라 PR #213 에서 더했다. 이 행들의 upstream 쪽 열은 #130 기준으로 재지 않았다. `chatdriver/acp/client.go`·`conversation.go`·`driver.go`·`chatdriver/registry/registry.go`·`registry_test.go` 다섯 행은 #130 뒤 #196(PR #215)이 처음 고친 파일이라 PR #215 에서 더했다. `.github/workflows/ci.yml`·`CONTRIBUTING.md`·`botrepos/workspace_test.go`·`cli/bot_test.go`·`cli/dto_drift_e2e_test.go`·`cli/serve.go`·`scripts/ci-lanes.test.mjs` 일곱 행은 #130 뒤 #222(PR #223)가 처음 고친 파일이라 PR #223 에서 더했다. #214 는 두 표를 고정 커밋과의 diff 로 다시 계산해, #130 뒤 처음 고친 파일과 upstream 이 공통 조상 뒤 더한 파일까지 빠진 행을 모두 더했다. upstream 쪽 열도 이번 범위(`117d16aa17..95c23fa329`)의 값으로 바꿨다. `settings/harness/HarnessConnectorsPanel.tsx`·`HarnessConnectorsPanel.test.tsx` 두 행은 #214 뒤 #162(PR #229)가 처음 고친 파일이라 PR #229 에서 더했다. upstream 쪽 열은 #214 범위의 값이다. `service/agentaccounts/service.go`·`handoff_target_test.go` 두 행은 #214 뒤 #161(PR #228)이 처음 고친 파일이라 PR #228 에서 더했다.
+`httpd/router.go`·`service/chat/queue.go` 두 행은 #130 뒤 #143(PR #180)이 처음 고친 파일이라 #119(PR #181)에서 더했다. `frontend/src/preload.test.ts` 행은 #130 뒤 #124(PR #200)가 처음 고친 파일이라 PR #200 에서 더했다. `cli/report.go`·`httpd/controllers/reports.go`·`service/report/service.go`·`storage/sqlite/store/report_store.go`·`skillassets/using-ao/commands/report.md` 다섯 행은 #130 뒤 #191(PR #205)이 처음 고친 파일이라 PR #205 에서 더했다. `i18n/ru.json`·`tr.json` 두 행은 공통 조상에 없고 upstream(117d16aa17)이 더한 파일인데, #130(PR #131)이 포크 LADO 키를 더해 그 뒤 PR 마다 고쳐 왔다. 위 목록 명령(`--diff-filter=M $B`)에는 잡히지 않아 #184 에서 더했다. `service/session/kept_artifacts_test.go` 행도 공통 조상에 없고 upstream 이 더한 테스트를 #131 이 그대로 받은 파일인데, #106(PR #197)이 날짜 시한폭탄을 고치려고 처음 고쳤고 같은 까닭으로 목록 명령에 잡히지 않아 #201 에서 더했다. `frontend/src/renderer/components/chat/ChatTimelineItems.test.tsx` 행은 #130 뒤 #192(PR #207)가 처음 고친 파일이라 PR #207 에서 더했다. `.gitignore` 행은 #130 뒤 #194(PR #213)가 처음 고친 파일이라 PR #213 에서 더했다. 이 행들의 upstream 쪽 열은 #130 기준으로 재지 않았다. `chatdriver/acp/client.go`·`conversation.go`·`driver.go`·`chatdriver/registry/registry.go`·`registry_test.go` 다섯 행은 #130 뒤 #196(PR #215)이 처음 고친 파일이라 PR #215 에서 더했다. `.github/workflows/ci.yml`·`CONTRIBUTING.md`·`botrepos/workspace_test.go`·`cli/bot_test.go`·`cli/dto_drift_e2e_test.go`·`cli/serve.go`·`scripts/ci-lanes.test.mjs` 일곱 행은 #130 뒤 #222(PR #223)가 처음 고친 파일이라 PR #223 에서 더했다. #214 는 두 표를 고정 커밋과의 diff 로 다시 계산해, #130 뒤 처음 고친 파일과 upstream 이 공통 조상 뒤 더한 파일까지 빠진 행을 모두 더했다. upstream 쪽 열도 이번 범위(`117d16aa17..95c23fa329`)의 값으로 바꿨다. `settings/harness/HarnessConnectorsPanel.tsx`·`HarnessConnectorsPanel.test.tsx` 두 행은 #214 뒤 #162(PR #229)가 처음 고친 파일이라 PR #229 에서 더했다. upstream 쪽 열은 #214 범위의 값이다. `service/agentaccounts/service.go`·`handoff_target_test.go` 두 행은 #214 뒤 #161(PR #228)이 처음 고친 파일이라 PR #228 에서 더했다. `chatdriver/acp/permissions_test.go` 행은 공통 조상에 없고 upstream 이 #214 범위에서 더한 파일인데, #214 뒤 #232(PR #233)가 처음 고친 파일이라 PR #233 에서 더했다. upstream 쪽 열은 #214 범위의 값이다.
 
 | 파일 | 포크 커밋(PR) | 종류 | upstream 쪽 | 맡을 파트 | 처리(3단계) |
 |---|---|---|---|---|---|
@@ -243,14 +253,15 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 | `backend/internal/adapters/agent/codex/codex_test.go` | #47 | 포크 기능(§1.2 밖) (테스트) | 수정(+6/-0) | adapters | 자동 병합(포크 줄 + upstream 쪽); #214: 자동 병합 |
 | `backend/internal/adapters/agent/codex/hooks.go` | #14 | TDD §1.2 훅 | 수정(+16/-16) | adapters | 자동 병합(포크 줄 + upstream 쪽); #214: 자동 병합 |
 | `backend/internal/adapters/agentaccount/claude.go` | #14 | TDD §1.2 훅 | 수정(+9/-10) | adapters | 자동 병합(포크 줄 + upstream 쪽); #214: 자동 병합 |
-| `backend/internal/adapters/chatdriver/acp/client.go` | #215, #226 | TDD §1.2 훅 | 수정(+174/-16) | adapters | `RequestPermission` 에서 읽기 전용 정책·`PermissionPolicy` 뒤, 요청을 맡기기 전의 훅 호출 블록과 `policyPermissionResponse`(두 정책이 쓰던 응답 코드를 뽑음)·`approvalToolDetailNoted`; #214: 충돌, upstream 쪽 + 포크 훅, 병합 뒤 보정 |
+| `backend/internal/adapters/chatdriver/acp/client.go` | #215, #226, #233 | TDD §1.2 훅 | 수정(+174/-16) | adapters | `RequestPermission` 에서 읽기 전용 정책·`PermissionPolicy` 뒤, 요청을 맡기기 전의 훅 호출 블록과 `policyPermissionResponse`(두 정책이 쓰던 응답 코드를 뽑음)·`approvalToolDetailNoted`; #214: 충돌, upstream 쪽 + 포크 훅, 병합 뒤 보정; #232: upstream `5d9f2e5d09` 의 `mergePermissionToolCall` 과 그 호출을 미리 가져옴. 다음 동기화: upstream 쪽을 받고 훅 블록만 다시 넣는다("미리 가져온 upstream 커밋" 절, 105행) |
 | `backend/internal/adapters/chatdriver/acp/conversation.go` | #215 | TDD §1.2 훅 | 수정(+165/-67) | adapters | 필드 `permissionHook` 과 `setPermissionHook`; #214: 자동 병합 |
 | `backend/internal/adapters/chatdriver/acp/driver.go` | #215 | TDD §1.2 훅 | 수정(+239/-56) | adapters | `Config.SessionPermissionHook`·`SessionPermissionHook`·`PermissionNote` 타입, `sessionPermissionHook(cfg)`(읽기 전용이면 nil), 대화를 만드는 세 곳(`openNewSession`·`Resume`·`resumeSession`)의 `conv.setPermissionHook(...)`. upstream 이 대화를 만드는 곳을 더하면 거기에도 넣는다; #214: 자동 병합 |
 | `backend/internal/adapters/chatdriver/acp/driver_test.go` | #55 | 포크 기능(§1.2 밖) (테스트) | 수정(+457/-25) | adapters | 자동 병합(포크 줄 + upstream 쪽); #214: 자동 병합 |
 | `backend/internal/adapters/chatdriver/acp/fork.go` | #131, #159 | 포크 기능(§1.2 밖) | 수정(+12/-12) | 통합 | #214: 자동 병합 |
 | `backend/internal/adapters/chatdriver/acp/history.go` | #55 | TDD §1.2 훅 | 수정(+6/-5) | adapters | 자동 병합(포크 줄 + upstream 쪽); #214: 자동 병합 |
+| `backend/internal/adapters/chatdriver/acp/permissions_test.go` | #233 | 포크 기능(§1.2 밖) (테스트) | 수정(+166/-0) | adapters | #232: upstream `5d9f2e5d09` 의 `newPermissionTestConversation`·`TestRequestPermissionMergesStoredToolCallForPolicy`·`TestRequestPermissionMergesStoredToolCallForInteractiveApproval` 과 import 를 미리 가져옴. 다음 동기화: upstream 쪽을 받으면 같아진다 |
 | `backend/internal/adapters/chatdriver/claudeacp/driver.go` | #37, #215 | TDD §1.2 훅 | 수정(+105/-29) | adapters | R4: upstream 쪽 + 포크 훅 재적용; upstream `claudeSessionMeta` 끝에서 `withLadoPlanWorkerTools(cfg, meta)`; lado_plan_worker.go 가 기존 `claudeCode.options` 에 도구 목록을 합치게 바꿈; #196: `New` 의 `acpdriver.Config` 에 `SessionPermissionHook: ladoRoutinePermissionHook`(본체 `lado_routine.go`). 빠져도 빌드되고 Claude 자동 허용만 조용히 꺼진다; #214: 자동 병합 |
-| `backend/internal/adapters/chatdriver/claudeacp/driver_test.go` | #45 | 포크 기능(§1.2 밖) (테스트) | 수정(+138/-7) | adapters | R4: upstream 쪽 + 포크 훅 재적용; #214: 자동 병합 |
+| `backend/internal/adapters/chatdriver/claudeacp/driver_test.go` | #45, #233 | 포크 기능(§1.2 밖) (테스트) | 수정(+138/-7) | adapters | R4: upstream 쪽 + 포크 훅 재적용; #214: 자동 병합; #232: upstream `5d9f2e5d09` 의 kind 없는 요청 거부 행을 미리 가져옴. 다음 동기화: upstream 쪽을 받으면 같아진다 |
 | `backend/internal/adapters/chatdriver/codexappserver/conversation.go` | #47, #215 | 포크 기능(§1.2 밖) | 수정(+76/-28) | adapters | 자동 병합(포크 줄 + upstream 쪽); #196: 필드 `ladoRoutine`, `handleServerRequest` 가 승인을 맡기기 직전 `ladoRoutineCheck` 블록; #214: 자동 병합 |
 | `backend/internal/adapters/chatdriver/codexappserver/driver.go` | #14, #47, #215, #226 | TDD §1.2 훅 | 수정(+122/-50) | adapters | 자동 병합(포크 줄 + upstream 쪽); #196: 필드 `ladoRoutine`, `connectSession` 의 `newLadoRoutineCarrier`·`routine.observe`·`routine.wrap`·`conv.ladoRoutine.set`; #214: 충돌, upstream 쪽 + 포크 훅 |
 | `backend/internal/adapters/chatdriver/registry/registry.go` | #215 | TDD §1.2 훅 | 수정(+104/-3) | adapters | `codexappserver.New` 결과를 변수로 받아 `SetLadoRoutine(ladoroutine.ForLaunch)` 를 부른 뒤 등록. 빠져도 빌드되고 Codex 자동 허용만 조용히 꺼진다; #214: 자동 병합 |
@@ -802,6 +813,8 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 
 104행은 #161(PR #228)이 더했다([upstream-overlap.md](upstream-overlap.md) §1.4). 공유 파일은 두 가지다. `service/agentaccounts/service.go` 의 `LaunchTarget` 이 빠지면 `daemon/lado_watch_wiring.go` 의 컴파일 단언(`_ ladowatch.LaunchTargets = (*agentaccounts.Service)(nil)`)이 실패해 바로 드러난다. 그러나 upstream 이 `HandoffTarget` 의 고르기를 바꾸고 충돌 덩어리를 upstream 쪽으로 고르면, `HandoffTarget` 이 `handoffRoom`·`mostRoom` 을 더는 부르지 않아도 빌드는 되고 두 이동이 다른 규칙으로 계정을 고른다. 그래서 `s.handoffRoom(ctx` 호출이 두 개인지 grep 으로 본다. `daemon/daemon.go` 의 `handoff: settingsSvc` 한 항목은 **빠져도 빌드되고 오류도 없다.** 설정이 켜져 있어도 새 워커가 한도 리셋까지 기다릴 뿐이라 `TestDaemonGivesLadoTheAccountMoveSetting` 이 그 줄을 본다.
 
+105행은 #232(PR #233)가 더했다. 공유 파일은 `acp/client.go`·`acp/permissions_test.go`·`claudeacp/driver_test.go` 다. upstream `5d9f2e5d09` 를 미리 가져온 것이라 다음 동기화 때 그 커밋이 범위에 들어오면 upstream 쪽을 받고 포크 훅 블록만 다시 넣는다("미리 가져온 upstream 커밋" 절). 포크 회귀 테스트는 `acp/lado_permission_merge_test.go` 와 `claudeacp/lado_permission_wire_test.go`(가짜 어댑터가 0.118.0 모양의 축약 요청을 보냄)다. 실제 어댑터 확인 `TestLiveLadoClaudeRoutineAutoAllow`·`TestLiveLadoClaudeReviewerSubmitsGitLabBatch` 는 `AO_LIVE_CLAUDE_ACP=1` 일 때만 돌아 CI 가 재지 않는다. Claude 어댑터를 올린 뒤 손으로 다시 돌린다. 위 두 요약의 행 수에는 들지 않는다.
+
 ### 결과 값과 나빠짐
 
 - 결과 값: `통과`, `실패(환경: <원인>)`, `실패`, `확인함(<캡처 파일>)`, `대체(<이전 동작 → 새 동작, 확인 값>)`, `병합 뒤 카나리 확인(C<n>)`, `해당 없음(<이유>)`.
@@ -923,6 +936,7 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 | 102 | 기반 | upstream 규칙에 맞춘 LADO 코드(원본 새 마이그레이션 25개와 LADO 0001~0042 의 새 DB·포크 main DB 적용, 모든 `ao lado` 명령의 `--json` 출력 또는 거절, LADO 화면의 글자·아이콘·모서리 크기 규칙) | #226 (#214) | `cd backend && go test ./internal/storage/sqlite/ -count=1 -timeout 45m -run '^(TestSyncedBuildCreatesANewDatabase\|TestSyncedBuildOpensForkMainDatabase)$'`<br>`cd backend && go test ./internal/cli/ -count=1 -run '^TestEveryCommandPrintsJSONOrRefusesIt$'`<br>`npm --prefix frontend test -- src/renderer/design-system-guard.test.ts` | 해당 없음(#214 에서 더함) | 통과 | 통합 |
 | 103 | 기반 | Connectors 탭의 LADO 채택 서버 묶음·도구별 안내·로컬 설정 버튼(로컬 호스트의 Claude Code·Codex 만 inventory 를 읽음, 그 도구의 `mcp_server` 만 읽기 전용, 조회 실패 때 기존 목록·서버 추가 유지; 공유 파일 `HarnessConnectorsPanel.tsx` 끝의 `LadoAdoptedServers`) | #229 (#162) | `npm --prefix frontend test -- src/renderer/components/settings/harness/HarnessConnectorsPanel.test.tsx` | 해당 없음(#162 에서 더함) | 통과 | 통합 |
 | 104 | 운영 | 한도 때 새 워커의 시작 계정(이동 설정 accountHandoff 가 켜져 있고 기본 계정이 LADO 한도이면 `ladowatch.LaunchAccount` 가 `agentaccounts.LaunchTarget` 으로 고른 다른 등록 계정으로 새 워커·계획 워커를 시작, 꺼져 있거나 여유 계정이 없으면 대기, `daemon/daemon.go` 의 `wireLadoWork` deps `handoff: settingsSvc` 한 항목) | #228 (#161) | `cd backend && go test ./internal/service/agentaccounts/ -count=1 -run '^TestLaunchTargetPicksMostRoomBesideTheDefault$'`<br>`cd backend && go test ./internal/service/ladowatch/ ./internal/service/ladoqueue/ ./internal/service/ladotask/ -count=1`<br>`cd backend && go test ./internal/domain/ -count=1 -run '^(TestLadoNoticeAccountLimitedHandoffIn\|TestLadoLaunchAccountMoved)$'`<br>`cd backend && go test ./internal/daemon/ -count=1 -run '^(TestWireLadoWorkGivesTheWatchTheAccountMove\|TestLadoWatchLaunchTargetsComeFromTheAccounts\|TestDaemonGivesLadoTheAccountMoveSetting)$'`<br>`grep -c 's.handoffRoom(ctx' backend/internal/service/agentaccounts/service.go` 가 2(`HandoffTarget`·`LaunchTarget`) | 해당 없음(#161 에서 더함) | 통과(PR #228 의 head) | 통합 |
+| 105 | 리뷰 | 권한 요청에 저장된 `tool_call` 병합(새 Claude 어댑터의 축약 요청에도 읽기 전용 리뷰어의 GitHub·GitLab 제출 허용과 다른 워커 거부, 워커 자동 허용(#196)의 도구 판정, accept-edits 의 저장된 kind, Qwen 질문 판정; 알림이 없던 id 는 전처럼 거부·사람 승인; 공유 파일 `acp/client.go` 의 `mergePermissionToolCall`) | #233 (#232) | `cd backend && go test ./internal/adapters/chatdriver/acp/ ./internal/adapters/chatdriver/claudeacp/ -count=1 -run '^(TestRequestPermissionMergesStoredToolCallForPolicy\|TestRequestPermissionMergesStoredToolCallForInteractiveApproval\|TestLadoPermissionMergeFillsTheHookRequest\|TestLadoPermissionMergeStandardPolicyAcceptEdits\|TestLadoPermissionMergeQwenQuestionFromStoredCall\|TestReviewerPermissionPolicyAllowsOnlyTheSubmitCommands\|TestLadoPermissionWireReviewerSubmits\|TestLadoPermissionWireWorkerRoutine)$'` | 해당 없음(#232 에서 더함) | 통과 | 통합 |
 
 ### 첫 부모 커밋과 행의 대조
 
@@ -1532,6 +1546,9 @@ cd backend && go test ./internal/service/ladowatch/ ./internal/service/ladoqueue
 cd backend && go test ./internal/domain/ -count=1 -run '^(TestLadoNoticeAccountLimitedHandoffIn|TestLadoLaunchAccountMoved)$'
 cd backend && go test ./internal/daemon/ -count=1 -run '^(TestWireLadoWorkGivesTheWatchTheAccountMove|TestLadoWatchLaunchTargetsComeFromTheAccounts|TestDaemonGivesLadoTheAccountMoveSetting)$'
 test "$(grep -c 's.handoffRoom(ctx' backend/internal/service/agentaccounts/service.go)" = 2
+
+# 105. 권한 요청의 저장된 tool_call 병합 (#233 (#232))
+cd backend && go test ./internal/adapters/chatdriver/acp/ ./internal/adapters/chatdriver/claudeacp/ -count=1 -run '^(TestRequestPermissionMergesStoredToolCallForPolicy|TestRequestPermissionMergesStoredToolCallForInteractiveApproval|TestLadoPermissionMergeFillsTheHookRequest|TestLadoPermissionMergeStandardPolicyAcceptEdits|TestLadoPermissionMergeQwenQuestionFromStoredCall|TestReviewerPermissionPolicyAllowsOnlyTheSubmitCommands|TestLadoPermissionWireReviewerSubmits|TestLadoPermissionWireWorkerRoutine)$'
 ```
 
 </details>
