@@ -108,12 +108,12 @@ func TestShellHitsSeveralTargetsAndPaths(t *testing.T) {
 func TestFileHitsBothPaths(t *testing.T) {
 	both := Target{Name: "verify", Paths: []string{".claude/skills/verify/SKILL.md", ".agents/skills/verify/SKILL.md"}}
 	for _, file := range []string{"/wt/.claude/skills/verify/SKILL.md", "/wt/.agents/skills/verify/SKILL.md", ".agents/skills/verify/SKILL.md"} {
-		hits := fileHits(file, HowFileRead, []Target{both}, time.Time{})
+		hits := fileHits(file, []Target{both}, time.Time{})
 		if len(hits) != 1 || hits[0].Name != "verify" || hits[0].How != HowFileRead {
 			t.Errorf("fileHits(%q) = %+v, want verify", file, hits)
 		}
 	}
-	if hits := fileHits("/wt/.claude/skills/verify/README.md", HowFileRead, []Target{both}, time.Time{}); len(hits) != 0 {
+	if hits := fileHits("/wt/.claude/skills/verify/README.md", []Target{both}, time.Time{}); len(hits) != 0 {
 		t.Errorf("a README counted as the skill: %+v", hits)
 	}
 }

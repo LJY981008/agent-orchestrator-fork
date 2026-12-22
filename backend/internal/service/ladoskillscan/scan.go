@@ -40,12 +40,22 @@ const (
 )
 
 // Target is one skill to look for. Reading any one of its paths counts.
-// Paths are repository-relative SKILL.md paths, such as
+// Paths are SKILL.md paths relative to the session's work folder, such as
 // ".claude/skills/verify/SKILL.md"; the same skill may live under both
-// .claude/skills and .agents/skills.
+// .claude/skills and .agents/skills. In a project of several repositories
+// (#239) a path starts with its repository's folder, such as
+// "back/.claude/skills/verify/SKILL.md".
+//
+// Rivals are the SKILL.md paths, in the same form, of the skills of the
+// same folder name in the project's other repositories. A read the scanner
+// cannot tell apart from a read of a rival is ambiguous: a relative path
+// inside the repository (".claude/skills/verify/SKILL.md" after
+// "cd back"), or a Skill tool call by the bare name. With no rivals both
+// are reads, as they are in a single repository.
 type Target struct {
-	Name  string
-	Paths []string
+	Name   string
+	Paths  []string
+	Rivals []string
 }
 
 // Hit is one read of a target. Path is the file read (for a Skill tool call,
