@@ -1,18 +1,38 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { apiClient } from "../../../lib/api-client";
 import { aoBridge } from "../../../lib/bridge";
 import * as hostClients from "../../../lib/host-clients";
 import type { AgentMcpServer } from "../../../hooks/useAgentMcpServers";
+import type { AgentId } from "../../../lib/agent-options";
+import { useUiStore } from "../../../stores/ui-store";
+import { daemonCalls, routeDaemon, setupInventory, setupItem, type DaemonAnswer } from "../../../test/lado-setup-fixtures";
 import { HarnessConnectorsPanel } from "./HarnessConnectorsPanel";
+
+vi.mock("../../../lib/api-client", async (original) => ({
+	...(await original<typeof import("../../../lib/api-client")>()),
+	apiClient: { GET: vi.fn(), POST: vi.fn(), PUT: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() },
+}));
+
+const INVENTORY = "/api/v1/lado/setup/inventory";
 
 const server = (over: Partial<AgentMcpServer>): AgentMcpServer => ({
 	name: "", source: "user", transport: "http", target: "", status: "connected",
 	canSignIn: false, canSignOut: false, canRemove: false, canToggle: false, ...over,
 });
 
-function mount(agentId: "claude-code" | "codex", servers: AgentMcpServer[], hostId?: string) {
+/** LADO's local setup as the daemon answers it; by default nothing adopted. */
+let inventory: DaemonAnswer;
+
+beforeEach(() => {
+	inventory = { data: setupInventory() };
+	routeDaemon(apiClient, { [`GET ${INVENTORY}`]: () => inventory });
+	useUiStore.setState({ settingsModal: null });
+});
+
+function mount(agentId: AgentId, servers: AgentMcpServer[], hostId?: string) {
 	const post = vi.fn(async () => ({ data: undefined }));
 	const client = { GET: vi.fn(async () => ({ data: { servers } })), POST: post, DELETE: vi.fn() };
 	const forHost = vi.spyOn(hostClients, "clientForSessionHost").mockReturnValue(client as never);
@@ -115,4 +135,103 @@ it("turns a Codex server off with its switch and adds one from a URL", async () 
 	await user.click(within(dialog).getByRole("button", { name: "Add" }));
 	expect(post).toHaveBeenCalledWith("/api/v1/agents/{agent}/mcp-servers", { params: { path: { agent: "codex" } }, body: { name: "linear", target: "https://mcp.linear.app/mcp" } });
 	await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+// LADO fork (#162): what LADO sessions get from this list.
+
+const CLAUDE_NOTICE = "LADO work sessions get only the servers you adopt from this list. A server you add here reaches them once you adopt it.";
+const CODEX_NOTICE = "Codex sessions use this list as it is and also get the servers you adopt. Adopt a server to pin its version.";
+
+function adoptedGroup() {
+	return screen.getByRole("heading", { name: "Adopted by LADO" }).closest("section")!;
+}
+
+it("shows only this tool's adopted MCP servers, read-only, beside its own", async () => {
+	inventory = { data: setupInventory({ items: [
+		setupItem({ itemId: "m1", kind: "mcp_server", name: "linear", tool: "claude-code", version: 3 }),
+		setupItem({ itemId: "m2", kind: "mcp_server", name: "sentry", tool: "claude-code", global: "off" }),
+		setupItem({ itemId: "m3", kind: "mcp_server", name: "tracker", tool: "codex" }),
+		setupItem({ itemId: "s1", kind: "skill", name: "review", tool: "claude-code" }),
+	] }) };
+	mount("claude-code", [server({ name: "notion", canRemove: true })]);
+	await screen.findByRole("heading", { name: "Adopted by LADO" });
+	const group = adoptedGroup();
+	expect(within(group).getByText("linear")).toBeInTheDocument();
+	expect(within(group).getByText("Version 3")).toBeInTheDocument();
+	expect(within(group).getByText("On at Global")).toBeInTheDocument();
+	expect(within(group).getByText("sentry")).toBeInTheDocument();
+	expect(within(group).getByText("Off at Global")).toBeInTheDocument();
+	expect(within(group).queryByText("tracker")).not.toBeInTheDocument();
+	expect(within(group).queryByText("review")).not.toBeInTheDocument();
+	expect(within(group).queryByRole("button")).not.toBeInTheDocument();
+	expect(within(group).queryByRole("switch")).not.toBeInTheDocument();
+	expect(screen.getByText(/each project's are in Local setup/)).toHaveTextContent("sign in from the Connectors menu in a LADO session's chat");
+	expect(within(screen.getByRole("heading", { name: "Your servers" }).closest("section")!).getByText("notion")).toBeInTheDocument();
+});
+
+it("shows the adopted group when the tool has no servers of its own, and only the notice when nothing is adopted", async () => {
+	inventory = { data: setupInventory({ items: [setupItem({ itemId: "m3", kind: "mcp_server", name: "tracker", tool: "codex" })] }) };
+	mount("codex", []);
+	expect(await screen.findByText("No servers yet")).toBeInTheDocument();
+	expect(await screen.findByRole("heading", { name: "Adopted by LADO" })).toBeInTheDocument();
+	expect(within(adoptedGroup()).getByText("tracker")).toBeInTheDocument();
+	cleanup();
+
+	inventory = { data: setupInventory() };
+	mount("claude-code", []);
+	expect(await screen.findByText("No servers yet")).toBeInTheDocument();
+	await vi.waitFor(() => expect(daemonCalls(apiClient, "GET", INVENTORY).length).toBeGreaterThan(0));
+	expect(screen.getByText(CLAUDE_NOTICE)).toBeInTheDocument();
+	expect(screen.queryByRole("heading", { name: "Adopted by LADO" })).not.toBeInTheDocument();
+});
+
+it("words the notice for Claude Code and Codex differently", async () => {
+	mount("claude-code", []);
+	expect(await screen.findByText(CLAUDE_NOTICE)).toBeInTheDocument();
+	expect(screen.queryByText(CODEX_NOTICE)).not.toBeInTheDocument();
+	cleanup();
+
+	mount("codex", []);
+	expect(await screen.findByText(CODEX_NOTICE)).toBeInTheDocument();
+	expect(screen.queryByText(CLAUDE_NOTICE)).not.toBeInTheDocument();
+});
+
+it("sends adopting to Settings → Local setup", async () => {
+	mount("claude-code", []);
+	const user = userEvent.setup();
+	await user.click(await screen.findByRole("button", { name: "Open local setup" }));
+	expect(useUiStore.getState().settingsModal).toMatchObject({ scope: "global", section: "localSetup" });
+});
+
+it("asks LADO nothing and shows nothing for a remote host or another agent", async () => {
+	inventory = { data: setupInventory({ items: [setupItem({ itemId: "m1", kind: "mcp_server", name: "linear", tool: "claude-code" })] }) };
+	mount("claude-code", [server({ name: "notion" })], "air");
+	expect(await screen.findByText("notion")).toBeInTheDocument();
+	expect(screen.queryByText(CLAUDE_NOTICE)).not.toBeInTheDocument();
+	expect(screen.queryByRole("heading", { name: "Adopted by LADO" })).not.toBeInTheDocument();
+	cleanup();
+	mount("cursor", [server({ name: "notion" })]);
+	expect(await screen.findByText("notion")).toBeInTheDocument();
+
+	expect(daemonCalls(apiClient, "GET", INVENTORY)).toHaveLength(0);
+	expect(screen.queryByText(CLAUDE_NOTICE)).not.toBeInTheDocument();
+	expect(screen.queryByRole("button", { name: "Open local setup" })).not.toBeInTheDocument();
+	expect(screen.queryByRole("heading", { name: "Adopted by LADO" })).not.toBeInTheDocument();
+});
+
+it("keeps the tool's own list and Add server working when LADO cannot answer", async () => {
+	inventory = { error: { code: "INTERNAL", message: "LADO is down" } };
+	const { post } = mount("claude-code", [server({ name: "notion" })]);
+	expect(await screen.findByText("notion")).toBeInTheDocument();
+	await vi.waitFor(() => expect(daemonCalls(apiClient, "GET", INVENTORY)).toHaveLength(1));
+	expect(screen.queryByRole("heading", { name: "Adopted by LADO" })).not.toBeInTheDocument();
+	expect(screen.queryByText("LADO is down")).not.toBeInTheDocument();
+
+	const user = userEvent.setup();
+	await user.click(screen.getByRole("button", { name: "Add server" }));
+	const dialog = await screen.findByRole("dialog");
+	await user.type(within(dialog).getByLabelText("Name"), "linear");
+	await user.type(within(dialog).getByLabelText("URL or command"), "https://mcp.linear.app/mcp");
+	await user.click(within(dialog).getByRole("button", { name: "Add" }));
+	expect(post).toHaveBeenCalledWith("/api/v1/agents/{agent}/mcp-servers", { params: { path: { agent: "claude-code" } }, body: { name: "linear", target: "https://mcp.linear.app/mcp" } });
 });
