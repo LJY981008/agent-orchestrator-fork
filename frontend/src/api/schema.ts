@@ -3404,6 +3404,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/executions/{sessionId}/skill-use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List whether the workers of a LADO execution's plan approval read the skills their plan named, and the extra skills they reported, one entry per session; empty for a workspace project or when no session has a skill */
+        get: operations["getLadoSkillUse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/issue-write-checks": {
         parameters: {
             query?: never;
@@ -4084,6 +4101,57 @@ export interface paths {
         put?: never;
         /** Preview a repository harness split with dryRun, or approve the previewed plan with a human-presence proof: the split waits for its cleanup task's pull request to merge before LADO delivers what moved */
         post: operations["approveLadoSetupRepoSplit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/skill-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List a project's open skill notes (skills to fix and skills to make, reported by workers whose PR was approved), how many still wait for their PR, and the open upkeep task */
+        get: operations["listLadoSkillNotes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/skill-notes/{noteId}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss one of a project's open skill notes (404 when the project has no such open note) */
+        post: operations["dismissLadoSkillNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/skill-notes/upkeep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make one LADO task, with no approved plan, that fixes the skills of all of a project's open skill notes; 409 LADO_SKILL_UPKEEP_OPEN while one is open, 409 LADO_SKILL_NOTES_EMPTY when there is no open note */
+        post: operations["createLadoSkillUpkeep"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15948,6 +16016,8 @@ export interface components {
             risk?: string;
             steps: string[];
             testCommands: string[];
+            /** @description The skill names the steps mark with (스킬: <name>) that the project's repository has no skill of, in step order; a warning that does not block the approval. Omitted when there are none or LADO could not check. */
+            unknownSkills?: string[];
             /** @description What the plan view warns about without blocking the approval: unsplit_large_plan for ten or more steps without parts, split_small_plan for parts in a plan of seven or fewer steps, few_parts_split for fewer than four parts, chained_split for more than two phases with a small part. */
             warnings: string[];
         };
@@ -17859,6 +17929,60 @@ export interface components {
             /** @description Omitted when LADO could not read it. */
             content?: components["schemas"]["LadoSetupContentResponse"];
             version: components["schemas"]["LadoSetupItemVersionResponse"];
+        };
+        LadoSkillNoteBody: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int64 */
+            id: number;
+            issueRef?: string;
+            /** @enum {string} */
+            kind: "update" | "candidate";
+            right?: string;
+            skill: string;
+            taskId: string;
+            wrong: string;
+        };
+        LadoSkillNotesResponse: {
+            open: components["schemas"]["LadoSkillNoteBody"][];
+            upkeepTaskId?: string;
+            waiting: number;
+        };
+        LadoSkillUpkeepResponse: {
+            items: number;
+            taskId: string;
+        };
+        LadoSkillUseExtraBody: {
+            name: string;
+            /** @enum {string} */
+            state: "read" | "not_read" | "unconfirmed";
+        };
+        LadoSkillUseResponse: {
+            sessions: components["schemas"]["LadoSkillUseSessionBody"][];
+        };
+        LadoSkillUseSessionBody: {
+            extra: components["schemas"]["LadoSkillUseExtraBody"][];
+            partId?: string;
+            problem?: string;
+            /**
+             * @description Empty for a run of one worker; part, merge or integration otherwise.
+             * @enum {string}
+             */
+            role: "" | "part" | "merge" | "integration";
+            /** Format: date-time */
+            scannedAt?: null | string;
+            sessionId: string;
+            skills: components["schemas"]["LadoSkillUseSkillBody"][];
+        };
+        LadoSkillUseSkillBody: {
+            /** @enum {string} */
+            how?: "skill_tool" | "file_read" | "shell_read";
+            name: string;
+            path?: string;
+            /** Format: date-time */
+            readAt?: null | string;
+            /** @enum {string} */
+            state: "read" | "not_read" | "unconfirmed";
         };
         LadoSnapshotSetupItemResponse: {
             installedSha256: string;
@@ -35413,6 +35537,56 @@ export interface operations {
             };
         };
     };
+    getLadoSkillUse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description AO session id of the worker. */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSkillUseResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     checkLadoIssueWrite: {
         parameters: {
             query?: never;
@@ -38365,6 +38539,165 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    listLadoSkillNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSkillNotesResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    dismissLadoSkillNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+                /** @description Skill note id. */
+                noteId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    createLadoSkillUpkeep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSkillUpkeepResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
                 headers: {
                     [name: string]: unknown;
                 };
