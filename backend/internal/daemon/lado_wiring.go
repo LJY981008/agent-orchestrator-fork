@@ -19,6 +19,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoqueue"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladorelay"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladosetup"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoskill"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladostage"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoverify"
@@ -128,6 +129,9 @@ type ladoWork struct {
 	// blobs is LADO's blob store, which the database change service keeps
 	// its commands' redacted outputs in (issue #97).
 	blobs *ladoblob.Store
+	// skills is the skill read check and the skill notes (issue #236), which
+	// the API serves.
+	skills *ladoskill.Service
 }
 
 // wireLadoWork builds LADO's repository connections, the local setup it
@@ -205,7 +209,14 @@ func wireLadoWork(ctx context.Context, cfg config.Config, store *sqlite.Store, p
 	if work.knowledge != nil {
 		deps.Gardens = work.knowledge
 	}
+	// The plan worker is shown the repository's skill list and a plan's
+	// skill names are checked against it (issue #236).
+	deps.References = setup
 	tasks := ladotask.New(deps)
+	// The skill read check (issue #236) reads the transcripts on the worker
+	// watch's tick and creates its upkeep task through the task service.
+	skills := wireLadoSkills(store, blobs, setup, tasks, ladoResponseLanguage(cfg, log), log)
+	watch.watch.SetSkillUse(skills)
 	queueDeps := ladoqueue.Deps{
 		Store:    store,
 		Tasks:    tasks,
@@ -238,10 +249,10 @@ func wireLadoWork(ctx context.Context, cfg config.Config, store *sqlite.Store, p
 		tasks.SetKiller(queue)
 	}
 	tasks.SetPlanQueue(queue)
-	verify := wireLadoVerify(store, blobs, clients, work, log)
+	verify := wireLadoVerify(store, blobs, clients, work, skills, log)
 	chrome := wireLadoClaudeChrome(cfg, store, work.setup.sessions, log)
 	relay := wireLadoRelay(store, blobs, work.sender, log)
-	return ladoWork{connections: connections, clients: clients, tasks: tasks, rules: rules, queue: queue, setup: setup, verify: verify, chrome: chrome, watch: watch, relay: relay, blobs: blobs}
+	return ladoWork{connections: connections, clients: clients, tasks: tasks, rules: rules, queue: queue, setup: setup, verify: verify, chrome: chrome, watch: watch, relay: relay, blobs: blobs, skills: skills}
 }
 
 // ladoQueueSender is how the dispatcher tells a running resolve worker about
