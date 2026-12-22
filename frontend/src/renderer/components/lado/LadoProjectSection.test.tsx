@@ -44,6 +44,10 @@ vi.mock("./LadoReviewMetricsCard", () => ({
 vi.mock("./LadoSkillUpkeepCard", () => ({
 	LadoSkillUpkeepCard: ({ projectId }: { projectId: string }) => <div data-testid="lado-skill-upkeep-card" data-project-id={projectId} />,
 }));
+// So does the skill proposal card (issue #237).
+vi.mock("./LadoSkillProposalCard", () => ({
+	LadoSkillProposalCard: ({ projectId }: { projectId: string }) => <div data-testid="lado-skill-proposal-card" data-project-id={projectId} />,
+}));
 // So does the stage models card (issue #103).
 vi.mock("./LadoStageAgentsCard", () => ({
 	LadoStageAgentsCard: ({ projectId }: { projectId?: string }) => <div data-testid="lado-stage-agents-card" data-project-id={projectId ?? ""} />,
@@ -172,11 +176,15 @@ describe("LadoProjectSection", () => {
 		// The upstream sync card follows the log watch card (issue #136).
 		const upstreamSync = screen.getByTestId("lado-upstream-sync-card");
 		expect(screen.getByTestId("lado-log-watch-card").compareDocumentPosition(upstreamSync) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		// The skill upkeep card sits between the verify skill and the stage models (issue #236).
+		// The skill upkeep card follows the verify skill (issue #236).
 		const upkeep = screen.getByTestId("lado-skill-upkeep-card");
 		expect(upkeep).toHaveAttribute("data-project-id", "demo");
 		expect(upkeep.previousElementSibling).toHaveAttribute("data-testid", "lado-verify-skill");
-		expect(upkeep.nextElementSibling).toHaveAttribute("data-testid", "lado-stage-agents-card");
+		// The skill proposal card follows it, before the stage models (issue #237).
+		const skillProposals = screen.getByTestId("lado-skill-proposal-card");
+		expect(skillProposals).toHaveAttribute("data-project-id", "demo");
+		expect(upkeep.nextElementSibling).toBe(skillProposals);
+		expect(skillProposals.nextElementSibling).toHaveAttribute("data-testid", "lado-stage-agents-card");
 		// The project's stage models sit before the worker watch, for this project.
 		const stageModels = screen.getByTestId("lado-stage-agents-card");
 		expect(stageModels).toHaveAttribute("data-project-id", "demo");
