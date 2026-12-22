@@ -4,8 +4,10 @@ import { useTranslation } from "react-i18next";
 import { ExternalLink, Loader2, LogOut, MoreHorizontal, Plus, Trash2 } from "@/components/app-icons";
 import { cn } from "@/lib/utils";
 import { agentMcpApi, agentMcpServersQueryKey, useAgentMcpServers, type AgentMcpServer } from "../../../hooks/useAgentMcpServers";
+import { useLadoSetupInventory } from "../../../hooks/useLadoSetup";
 import { agentLabel, type AgentId } from "../../../lib/agent-options";
 import { aoBridge } from "../../../lib/bridge";
+import { useUiStore } from "../../../stores/ui-store";
 import { ConfirmDialog } from "../../ConfirmDialog";
 import { EmptyState } from "../../EmptyState";
 import { Button } from "../../ui/button";
@@ -64,16 +66,19 @@ export function HarnessConnectorsPanel({ agentId, hostId }: { agentId: AgentId; 
 
 	if (!servers.data) {
 		return (
-			<HarnessDetailGroup title={t("settings.harness.mcp.yours")}>
-				<HarnessDetailRow label={servers.error ? <span role="alert" className="text-error">{servers.error.message}</span> : (
-					<span className="flex items-center gap-2 text-settings-muted" role="status">
-						<Loader2 className="size-icon-md animate-spin" aria-hidden="true" />
-						{t("settings.harness.mcp.checking", { agent })}
-					</span>
-				)}>
-					{servers.error ? <Button type="button" variant="secondary" size="sm" onClick={() => void servers.refetch()}>{t("settings.harness.mcp.retry")}</Button> : null}
-				</HarnessDetailRow>
-			</HarnessDetailGroup>
+			<div className="flex min-w-0 flex-col gap-5 pb-4">
+				<LadoAdoptedServers agentId={agentId} hostId={hostId} />
+				<HarnessDetailGroup title={t("settings.harness.mcp.yours")}>
+					<HarnessDetailRow label={servers.error ? <span role="alert" className="text-error">{servers.error.message}</span> : (
+						<span className="flex items-center gap-2 text-settings-muted" role="status">
+							<Loader2 className="size-icon-md animate-spin" aria-hidden="true" />
+							{t("settings.harness.mcp.checking", { agent })}
+						</span>
+					)}>
+						{servers.error ? <Button type="button" variant="secondary" size="sm" onClick={() => void servers.refetch()}>{t("settings.harness.mcp.retry")}</Button> : null}
+					</HarnessDetailRow>
+				</HarnessDetailGroup>
+			</div>
 		);
 	}
 
@@ -140,6 +145,7 @@ export function HarnessConnectorsPanel({ agentId, hostId }: { agentId: AgentId; 
 
 	return (
 		<div className="flex min-w-0 flex-col gap-5 pb-4">
+			<LadoAdoptedServers agentId={agentId} hostId={hostId} />
 			{SOURCES.map(({ source, title }) => {
 				const group = servers.data.filter((server) => server.source === source);
 				if (source !== "user" && group.length === 0) return null;
@@ -227,5 +233,47 @@ function AddServerDialog({ agentId, hostId, onClose }: { agentId: AgentId; hostI
 				</form>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+// LADO fork (#162): what LADO sessions get from this list. Adopting moves a
+// server out of the tool's own config, so it leaves the list above; this shows
+// the adopted ones read-only and sends adopting to Local setup, which owns
+// presence and audit. Only this computer's Claude Code and Codex: a remote host
+// or another agent has no LADO setup, so nothing is asked or shown.
+// docs/LJY-PRD/upstream-overlap.md §3.1.
+const LADO_TOOLS = { "claude-code": "lado.setup.connectors.noticeClaude", codex: "lado.setup.connectors.noticeCodex" } as const;
+
+function LadoAdoptedServers({ agentId, hostId }: { agentId: AgentId; hostId?: string }) {
+	const tool = !hostId && (agentId === "claude-code" || agentId === "codex") ? agentId : undefined;
+	if (!tool) return null;
+	return <LadoAdoptedServersFor tool={tool} />;
+}
+
+function LadoAdoptedServersFor({ tool }: { tool: keyof typeof LADO_TOOLS }) {
+	const { t } = useTranslation();
+	const openGlobalSettings = useUiStore((state) => state.openGlobalSettings);
+	const inventory = useLadoSetupInventory();
+	// A failed or pending inventory hides only the group; the notice stays.
+	const adopted = (inventory.data?.items ?? []).filter((item) => item.kind === "mcp_server" && item.tool === tool);
+	return (
+		<>
+			<div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+				<p className="min-w-0 flex-1 text-pretty text-xs leading-4 text-settings-muted">{t(LADO_TOOLS[tool])}</p>
+				<Button type="button" variant="secondary" size="sm" onClick={() => openGlobalSettings("localSetup")}>{t("lado.setup.connectors.open")}</Button>
+			</div>
+			{adopted.length > 0 ? (
+				<div className="flex min-w-0 max-w-full flex-col gap-1.5">
+					<HarnessDetailGroup title={t("lado.setup.connectors.adopted")}>
+						{adopted.map((item) => (
+							<HarnessDetailRow key={item.itemId} label={item.name} description={t("lado.setup.connectors.version", { number: item.version })}>
+								<HarnessStateText tone={item.global === "on" ? "ok" : "off"}>{t(item.global === "on" ? "lado.setup.connectors.globalOn" : "lado.setup.connectors.globalOff")}</HarnessStateText>
+							</HarnessDetailRow>
+						))}
+					</HarnessDetailGroup>
+					<p className="text-pretty text-xs leading-4 text-settings-muted">{t("lado.setup.connectors.note")}</p>
+				</div>
+			) : null}
+		</>
 	);
 }
