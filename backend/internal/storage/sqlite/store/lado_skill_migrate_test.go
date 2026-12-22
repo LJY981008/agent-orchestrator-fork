@@ -34,10 +34,21 @@ func ladoSkillProvider(t *testing.T, raw *sql.DB) *goose.Provider {
 // before and after a migration.
 func ladoTableSnapshot(t *testing.T, raw *sql.DB, skip []string) string {
 	t.Helper()
+	var out strings.Builder
+	for _, table := range ladoTableNames(t, raw, skip) {
+		ladoTableRows(t, raw, table, &out)
+	}
+	return out.String()
+}
+
+// ladoTableNames lists the tables ladoTableSnapshot renders.
+func ladoTableNames(t *testing.T, raw *sql.DB, skip []string) []string {
+	t.Helper()
 	rows, err := raw.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
 	if err != nil {
 		t.Fatalf("list tables: %v", err)
 	}
+	defer func() { _ = rows.Close() }()
 	var tables []string
 	for rows.Next() {
 		var name string
@@ -48,28 +59,35 @@ func ladoTableSnapshot(t *testing.T, raw *sql.DB, skip []string) string {
 			tables = append(tables, name)
 		}
 	}
-	_ = rows.Close()
-	var out strings.Builder
-	for _, table := range tables {
-		data, err := raw.Query(`SELECT * FROM "` + table + `" ORDER BY 1`)
-		if err != nil {
-			t.Fatalf("read %s: %v", table, err)
-		}
-		columns, _ := data.Columns()
-		for data.Next() {
-			values := make([]any, len(columns))
-			pointers := make([]any, len(columns))
-			for i := range values {
-				pointers[i] = &values[i]
-			}
-			if err := data.Scan(pointers...); err != nil {
-				t.Fatal(err)
-			}
-			fmt.Fprintf(&out, "%s %v\n", table, values)
-		}
-		_ = data.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatalf("list tables: %v", err)
 	}
-	return out.String()
+	return tables
+}
+
+// ladoTableRows renders every row of one table into out.
+func ladoTableRows(t *testing.T, raw *sql.DB, table string, out *strings.Builder) {
+	t.Helper()
+	rows, err := raw.Query(`SELECT * FROM "` + table + `" ORDER BY 1`)
+	if err != nil {
+		t.Fatalf("read %s: %v", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+	columns, _ := rows.Columns()
+	for rows.Next() {
+		values := make([]any, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(out, "%s %v\n", table, values)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read %s: %v", table, err)
+	}
 }
 
 // 0043 applies on a database at 0042 without changing a row of the tables

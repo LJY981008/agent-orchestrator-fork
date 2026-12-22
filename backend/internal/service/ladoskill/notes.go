@@ -121,10 +121,9 @@ func (s *Service) settleProjectNotes(ctx context.Context, project domain.Project
 			return err
 		}
 		var to domain.LadoSkillNoteState
-		switch {
-		case task == nil:
+		if task == nil {
 			to = domain.LadoSkillNoteOpen
-		default:
+		} else {
 			switch task.State() {
 			case domain.LadoTaskCompleted:
 				to = domain.LadoSkillNoteDone
