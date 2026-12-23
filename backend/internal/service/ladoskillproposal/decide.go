@@ -217,13 +217,15 @@ func (s *Service) linkTask(ctx context.Context, p domain.LadoSkillProposal, task
 func (s *Service) input(ctx context.Context, p domain.LadoSkillProposal, notes map[domain.LadoSkillNoteID]domain.LadoSkillNote) (ladotask.SkillProposalInput, error) {
 	in := ladotask.SkillProposalInput{
 		ProjectID: p.ProjectID,
-		Language:  s.language(ctx),
-		Kind:      string(p.Kind),
-		Skill:     p.Skill,
-		Title:     p.Title,
-		Feature:   p.Feature,
-		Reason:    p.Reason,
-		Outline:   append([]string{}, p.Outline...),
+		// A workspace proposal's issue goes to its repository's tracker.
+		Folder:   p.Repo,
+		Language: s.language(ctx),
+		Kind:     string(p.Kind),
+		Skill:    p.Skill,
+		Title:    p.Title,
+		Feature:  p.Feature,
+		Reason:   p.Reason,
+		Outline:  append([]string{}, p.Outline...),
 	}
 	issues := map[domain.LadoTaskID]string{}
 	for _, id := range proposalNotes(p) {

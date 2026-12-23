@@ -18,7 +18,7 @@ import (
 type SourceNote struct {
 	Slug    string
 	Title   string
-	Sources []string // paths relative to the repository root
+	Sources []string // paths relative to the repository root; in a workspace, to the workspace root, so a child's start with its folder
 }
 
 // SourceNotes returns the project's active notes in slug order, each with

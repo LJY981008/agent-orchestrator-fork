@@ -1,6 +1,7 @@
 package ladoskillproposal
 
 import (
+	"cmp"
 	"context"
 	"regexp"
 	"slices"
@@ -92,7 +93,7 @@ func (s *Service) work(ctx context.Context, run *domain.LadoSkillProposalRun) er
 	if err != nil {
 		return err
 	}
-	snap, err := s.collect(ctx, run.ProjectID, settings, skills)
+	snap, err := s.collectSet(ctx, run.ProjectID, settings, skills)
 	if err != nil {
 		return err
 	}
@@ -281,31 +282,36 @@ func openTask(t domain.LadoTask) bool {
 	return t.CancelledAt.IsZero() && t.Issue.State != domain.IssueDone && t.Issue.State != domain.IssueCancelled
 }
 
-// pendingNames are the lower-case names of new skills pending proposals
-// hold.
+// pendingNames are the names of new skills pending proposals hold, lower
+// case, in a workspace with their repository in front (skillKey).
 func pendingNames(proposals []domain.LadoSkillProposal) map[string]bool {
 	out := map[string]bool{}
 	for _, p := range proposals {
 		if p.State == domain.LadoSkillProposalPending && p.Kind == domain.LadoSkillProposalCreate && p.Skill != "" {
-			out[foldName(p.Skill)] = true
+			out[skillKey(p.Repo, p.Skill)] = true
 		}
 	}
 	return out
 }
 
-// promptContext reads what both prompts share: the language, the
-// repository's skills with their descriptions and the taken names.
+// promptContext reads what both prompts share: the language, the project's
+// skills with their descriptions (in a workspace named with their
+// repository, domain.LadoSkillDisplayName) and the taken names.
 func (s *Service) promptContext(ctx context.Context, project domain.ProjectID, taken map[string]bool) (promptContext, error) {
-	refs, err := s.deps.Skills.ProjectReferences(ctx, project)
+	list, _, err := s.deps.Skills.ReferenceList(ctx, project)
 	if err != nil {
 		return promptContext{}, errors.Errorf("list the project references of %s: %w", project, err)
 	}
-	pc := promptContext{Language: s.language(ctx), Skills: []promptSkill{}, Taken: []string{}}
-	for _, ref := range refs {
+	pc := promptContext{Language: s.language(ctx), Workspace: list.Workspace, Skills: []promptSkill{}, Taken: []string{}}
+	for _, ref := range list.Refs {
 		if ref.Kind != domain.LadoSetupKindSkill || ref.Name == "" || len(pc.Skills) == maxPromptSkills {
 			continue
 		}
-		pc.Skills = append(pc.Skills, promptSkill{Name: ref.Name, Description: clip(ref.Description, maxPromptText)})
+		name := ref.Name
+		if list.Workspace {
+			name = domain.LadoSkillDisplayName(cmp.Or(ref.Repo, domain.LadoSkillRepoRoot), ref.Name)
+		}
+		pc.Skills = append(pc.Skills, promptSkill{Name: name, Description: clip(ref.Description, maxPromptText)})
 	}
 	for name := range taken {
 		pc.Taken = append(pc.Taken, name)
@@ -323,7 +329,7 @@ type candidate struct {
 // screen keeps the drafts the code accepts, at most maxProposals: a
 // "propose" for a group it sent, one per group, with a valid name, texts in
 // their bounds, cites from the group's signals and no secret.
-func screen(drafts []draftProposal, sent []sentGroup, skills map[string]string, taken map[string]bool, maxProposals int) []candidate {
+func screen(drafts []draftProposal, sent []sentGroup, skills skillSet, taken map[string]bool, maxProposals int) []candidate {
 	byID := map[string]sentGroup{}
 	for _, g := range sent {
 		byID[g.ID] = g
@@ -345,7 +351,7 @@ func screen(drafts []draftProposal, sent []sentGroup, skills map[string]string, 
 		}
 		seen[g.ID] = true
 		if p.Kind == domain.LadoSkillProposalCreate {
-			names[foldName(p.Skill)] = true
+			names[skillKey(p.Repo, p.Skill)] = true
 		}
 		out = append(out, candidate{group: g, proposal: p})
 	}
@@ -353,16 +359,19 @@ func screen(drafts []draftProposal, sent []sentGroup, skills map[string]string, 
 }
 
 // checkDraft turns one draft into the proposal it makes, or false when the
-// code refuses it.
-func checkDraft(d draftProposal, g sentGroup, skills map[string]string, taken, names map[string]bool) (domain.LadoSkillProposal, bool) {
+// code refuses it. The proposal's repositories are the group's, whatever the
+// draft says.
+func checkDraft(d draftProposal, g sentGroup, skills skillSet, taken, names map[string]bool) (domain.LadoSkillProposal, bool) {
 	p := domain.LadoSkillProposal{
-		Kind:      g.proposalKind(),
-		TargetKey: g.Target,
-		Title:     strings.TrimSpace(d.Title),
-		Feature:   strings.TrimSpace(d.Feature),
-		Reason:    strings.TrimSpace(d.Reason),
-		Folders:   append([]string{}, g.Folders...),
-		Signals:   g.signals(),
+		Kind:       g.proposalKind(),
+		TargetKey:  g.Target,
+		Repo:       g.Repo,
+		OtherRepos: slices.Clone(g.OtherRepos),
+		Title:      strings.TrimSpace(d.Title),
+		Feature:    strings.TrimSpace(d.Feature),
+		Reason:     strings.TrimSpace(d.Reason),
+		Folders:    append([]string{}, g.Folders...),
+		Signals:    g.signals(),
 	}
 	name := strings.TrimSpace(d.Skill)
 	if p.Kind == domain.LadoSkillProposalUpdate {
@@ -374,7 +383,7 @@ func checkDraft(d draftProposal, g sentGroup, skills map[string]string, taken, n
 		if !skillName.MatchString(name) {
 			return domain.LadoSkillProposal{}, false
 		}
-		if _, exists := skills[name]; exists || taken[name] || names[name] {
+		if key := skillKey(g.Repo, name); skills.exists(g.Repo, name) || taken[key] || names[key] {
 			return domain.LadoSkillProposal{}, false
 		}
 		p.Skill = name
@@ -465,7 +474,8 @@ func critiqueItems(candidates []candidate) []critiqueItem {
 			}
 		}
 		items = append(items, critiqueItem{
-			Group: c.group.ID, Kind: string(c.proposal.Kind), Skill: c.proposal.Skill, Title: c.proposal.Title,
+			Group: c.group.ID, Kind: string(c.proposal.Kind), Repo: c.proposal.Repo, OtherRepos: c.proposal.OtherRepos,
+			Skill: c.proposal.Skill, Title: c.proposal.Title,
 			Feature: c.proposal.Feature, Reason: c.proposal.Reason, Outline: c.proposal.Outline, Cited: nonNil(signals),
 		})
 	}

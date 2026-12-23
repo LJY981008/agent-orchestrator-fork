@@ -57,8 +57,13 @@ type snapshot struct {
 	Notes []domain.LadoSkillNote
 	// Knowledge are the project's knowledge notes with their sources.
 	Knowledge []ladoknowledge.SourceNote
-	// Skills are the repository's skills by their lower-case name.
+	// Skills are the repository's skills by their lower-case name; nil in a
+	// workspace.
 	Skills map[string]string
+	// Repos is set in a workspace project: then the tasks' folders start
+	// with their child's folder and the groups are formed child by child
+	// (repos.go).
+	Repos *repoSkills
 }
 
 // groupKind tells how a group was formed.
@@ -79,10 +84,15 @@ type group struct {
 	// candidates proposed; empty for a folder group.
 	Skill string
 	// Folders are a folder group's folders, the first the strongest.
-	Folders   []string
-	Tasks     []mergedTask
-	Knowledge []ladoknowledge.SourceNote
-	Notes     []domain.LadoSkillNote
+	Folders []string
+	// Repo is the workspace child the proposal is filed in and OtherRepos
+	// the other children a joined folder group's feature touches; both
+	// empty in a single repository project.
+	Repo       string
+	OtherRepos []string
+	Tasks      []mergedTask
+	Knowledge  []ladoknowledge.SourceNote
+	Notes      []domain.LadoSkillNote
 }
 
 // proposalKind is the kind of the proposal the group makes.
@@ -127,11 +137,16 @@ func noteSignal(n domain.LadoSkillNote) domain.LadoSkillSignal {
 
 func noteRef(id domain.LadoSkillNoteID) string { return strconv.FormatInt(int64(id), 10) }
 
-// collect reads the project's signals of the settings' window.
+// collect reads the signals of a single repository project.
 func (s *Service) collect(ctx context.Context, project domain.ProjectID, settings domain.LadoSkillProposalSettings, skills map[string]string) (snapshot, error) {
+	return s.collectSet(ctx, project, settings, skillSet{Names: skills})
+}
+
+// collectSet reads the project's signals of the settings' window.
+func (s *Service) collectSet(ctx context.Context, project domain.ProjectID, settings domain.LadoSkillProposalSettings, skills skillSet) (snapshot, error) {
 	since := s.now().Add(-time.Duration(settings.WindowDays) * 24 * time.Hour)
-	snap := snapshot{Skills: skills}
-	tasks, truncated, err := s.mergedTasks(ctx, project, since)
+	snap := snapshot{Skills: skills.Names, Repos: skills.Repos}
+	tasks, truncated, err := s.mergedTasks(ctx, project, since, skills.Repos)
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -157,8 +172,9 @@ func (s *Service) collect(ctx context.Context, project domain.ProjectID, setting
 // mergedTasks reads the newest LadoSkillProposalExecutionMax execution
 // records of the window and keeps, for each task not cancelled, its newest
 // merged execution with the folders its plan changed. A task whose plan LADO
-// cannot read is left out and logged.
-func (s *Service) mergedTasks(ctx context.Context, project domain.ProjectID, since time.Time) ([]mergedTask, bool, error) {
+// cannot read is left out and logged. In a workspace the folders start
+// with their child's folder.
+func (s *Service) mergedTasks(ctx context.Context, project domain.ProjectID, since time.Time, repos *repoSkills) ([]mergedTask, bool, error) {
 	execs, err := s.deps.Store.ListLadoMetricsExecutions(ctx, project, since, domain.LadoSkillProposalExecutionMax+1)
 	if err != nil {
 		return nil, false, errors.Errorf("read the task records of %s: %w", project, err)
@@ -198,7 +214,7 @@ func (s *Service) mergedTasks(ctx context.Context, project domain.ProjectID, sin
 		seen[e.TaskID] = true
 		folders, ok := plans[e.RevisionID]
 		if !ok {
-			folders = s.planFolders(ctx, project, e)
+			folders = s.planFolders(ctx, project, e, repos)
 			plans[e.RevisionID] = folders
 		}
 		if len(folders) == 0 {
@@ -214,7 +230,7 @@ func (s *Service) mergedTasks(ctx context.Context, project domain.ProjectID, sin
 
 // planFolders reads the folders an execution's approved plan changed; nil,
 // logged, when the plan cannot be read.
-func (s *Service) planFolders(ctx context.Context, project domain.ProjectID, e domain.LadoMetricsExecution) []string {
+func (s *Service) planFolders(ctx context.Context, project domain.ProjectID, e domain.LadoMetricsExecution, repos *repoSkills) []string {
 	if e.RevisionID == "" {
 		s.deps.Log.Warn("lado skill proposal: task without a plan revision left out", "project", project, "task", e.TaskID)
 		return nil
@@ -223,6 +239,9 @@ func (s *Service) planFolders(ctx context.Context, project domain.ProjectID, e d
 	if err != nil {
 		s.deps.Log.Warn("lado skill proposal: task whose plan cannot be read left out", "project", project, "task", e.TaskID, "revision", e.RevisionID, "error", err)
 		return nil
+	}
+	if repos != nil {
+		return repos.foldersOf(plan.AffectedPaths)
 	}
 	return foldersOf(plan.AffectedPaths)
 }
@@ -330,15 +349,18 @@ type holding []domain.LadoSkillProposal
 
 // sameTarget reports whether a proposal is about the group's target: the
 // same skill for an update; for a create, a shared folder or the same name.
+// In a workspace a skill is the same only in a shared repository, the
+// proposal's or one of its OtherRepos; a folder starts with its child's
+// folder, so a shared folder finds a joined proposal whatever its base.
 func sameTarget(p domain.LadoSkillProposal, g group) bool {
 	if p.Kind != g.proposalKind() {
 		return false
 	}
 	switch g.Kind {
 	case groupUpdate:
-		return strings.EqualFold(p.Skill, g.Skill)
+		return sameRepos(p, g) && strings.EqualFold(p.Skill, g.Skill)
 	case groupName:
-		return p.TargetKey == g.Target || (p.Skill != "" && strings.EqualFold(p.Skill, g.Skill))
+		return p.TargetKey == g.Target || (p.Skill != "" && sameRepos(p, g) && strings.EqualFold(p.Skill, g.Skill))
 	}
 	for _, f := range p.Folders {
 		if slices.Contains(g.Folders, f) {
@@ -397,7 +419,7 @@ func (g group) capNotes() group {
 func judge(snap snapshot, settings domain.LadoSkillProposalSettings, used usedSignals) []group {
 	var out []group
 	inFolder := map[domain.LadoSkillNoteID]bool{}
-	for _, g := range folderGroups(snap) {
+	for _, g := range snap.folderGroups() {
 		g = g.without(used.keys(g)).capNotes()
 		if !folderReaches(g, settings) {
 			continue
@@ -407,13 +429,13 @@ func judge(snap snapshot, settings domain.LadoSkillProposalSettings, used usedSi
 		}
 		out = append(out, g)
 	}
-	for _, g := range nameGroups(snap, inFolder) {
+	for _, g := range snap.nameGroups(inFolder) {
 		g = g.without(used.keys(g)).capNotes()
 		if distinctTasks(g.Notes) >= settings.MinReports {
 			out = append(out, g)
 		}
 	}
-	for _, g := range updateGroups(snap) {
+	for _, g := range snap.updateGroups() {
 		g = g.without(used.keys(g)).capNotes()
 		if len(g.Notes) >= settings.MinReports && distinctTasks(g.Notes) >= minUpdateTasks {
 			out = append(out, g)
@@ -421,6 +443,29 @@ func judge(snap snapshot, settings domain.LadoSkillProposalSettings, used usedSi
 	}
 	strongestFirst(out)
 	return out
+}
+
+// folderGroups, nameGroups and updateGroups form the snapshot's groups, in a
+// workspace child by child.
+func (snap snapshot) folderGroups() []group {
+	if snap.Repos != nil {
+		return snap.Repos.folderGroups(snap)
+	}
+	return folderGroups(snap)
+}
+
+func (snap snapshot) nameGroups(inFolder map[domain.LadoSkillNoteID]bool) []group {
+	if snap.Repos != nil {
+		return snap.Repos.nameGroups(snap, inFolder)
+	}
+	return nameGroups(snap, inFolder)
+}
+
+func (snap snapshot) updateGroups() []group {
+	if snap.Repos != nil {
+		return snap.Repos.updateGroups(snap)
+	}
+	return updateGroups(snap)
 }
 
 // folderReaches: enough merged tasks and a sign that there is knowledge to
