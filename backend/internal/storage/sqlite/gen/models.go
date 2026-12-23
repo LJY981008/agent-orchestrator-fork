@@ -1612,6 +1612,62 @@ type LadoSkillNote struct {
 	UpdatedAt      time.Time
 }
 
+type LadoSkillProposal struct {
+	ID              string
+	ProjectID       string
+	RunID           string
+	Kind            string
+	State           string
+	TargetKey       string
+	Skill           string
+	Title           string
+	Feature         string
+	Reason          string
+	OutlineJson     string
+	FoldersJson     string
+	EvidenceJson    string
+	SignalsJson     string
+	RejectReason    string
+	FilingState     string
+	TaskID          sql.NullString
+	IssueRef        string
+	PlanRequestedAt sql.NullTime
+	PlanAttempts    int64
+	PlanError       string
+	CreatedAt       time.Time
+	DecidedAt       sql.NullTime
+	DecidedBy       string
+}
+
+type LadoSkillProposalRun struct {
+	ID            string
+	ProjectID     string
+	RunTrigger    string
+	State         string
+	Reason        string
+	SignalsSha256 string
+	Truncated     int64
+	GroupsCount   int64
+	Calls         int64
+	Proposed      int64
+	StartedAt     time.Time
+	FinishedAt    sql.NullTime
+}
+
+type LadoSkillProposalSetting struct {
+	ProjectID     string
+	Enabled       int64
+	WindowDays    int64
+	MinTasks      int64
+	MinReports    int64
+	MinNotes      int64
+	MaxProposals  int64
+	IntervalHours int64
+	MaxRunsPerDay int64
+	MaxInputKib   int64
+	UpdatedAt     time.Time
+}
+
 type LadoSkillRead struct {
 	SessionID string
 	Skill     string

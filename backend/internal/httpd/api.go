@@ -150,6 +150,10 @@ type APIDeps struct {
 	// LadoSkills is whether LADO workers read the skills their plan named,
 	// and the skill notes they report (issue #236).
 	LadoSkills controllers.LadoSkillService
+	// LadoSkillProposals proposes making or fixing a project's skills from
+	// the signals LADO holds, and files an approved one as an issue (issue
+	// #237).
+	LadoSkillProposals controllers.LadoSkillProposalService
 	// LadoAsk is the Ask list of LADO workers' questions (issue #129).
 	LadoAsk controllers.LadoAskService
 	// LadoBundles are the approval bundles orchestrators propose and the
@@ -319,6 +323,8 @@ type API struct {
 	ladoAutos     *controllers.LadoAutomationsController // LADO fork (issue #135)
 	ladoRoutine   *controllers.LadoRoutineController     // LADO fork (issue #196)
 	ladoSkills    *controllers.LadoSkillsController      // LADO fork (issue #236)
+	// LADO fork (issue #237)
+	ladoSkillProp *controllers.LadoSkillProposalsController
 	projectMemos  *controllers.ProjectMemoController
 	conversations *controllers.ConversationsController
 	settings      *controllers.SettingsController
@@ -417,6 +423,8 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		ladoAutos:     &controllers.LadoAutomationsController{Svc: deps.LadoAutomations, Presence: deps.LadoPresence},     // LADO fork (issue #135)
 		ladoRoutine:   &controllers.LadoRoutineController{Store: deps.LadoRoutine, Presence: deps.LadoPresence, Log: log}, // LADO fork (issue #196)
 		ladoSkills:    &controllers.LadoSkillsController{Service: deps.LadoSkills, Log: log},                              // LADO fork (issue #236)
+		// LADO fork (issue #237)
+		ladoSkillProp: &controllers.LadoSkillProposalsController{Service: deps.LadoSkillProposals, Log: log},
 		projectMemos:  &controllers.ProjectMemoController{Svc: projectMemoServiceFor(cfg, deps)},
 		conversations: &controllers.ConversationsController{Svc: deps.Conversations, Renders: attachmentstore.New(cfg.DataDir), Search: deps.ConversationSearch, UserMessages: userMessageRecorder(deps.Sessions), Models: deps.Agents, Tasks: deps.TaskStatus},
 		settings:      &controllers.SettingsController{Svc: deps.Settings, ClaudeInChrome: deps.ClaudeInChrome, DataDir: cfg.DataDir, Orchestrators: orchestratorModeMarker(deps.Sessions)},
@@ -704,6 +712,8 @@ func (a *API) Register(root chi.Router) {
 			a.ladoAutos.Register(r)   // LADO fork (issue #135)
 			a.ladoRoutine.Register(r) // LADO fork (issue #196)
 			a.ladoSkills.Register(r)  // LADO fork (issue #236)
+			// LADO fork (issue #237)
+			a.ladoSkillProp.Register(r)
 			a.projectMemos.Register(r)
 			a.conversations.Register(r)
 			a.settings.Register(r)

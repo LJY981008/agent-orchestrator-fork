@@ -4158,6 +4158,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/projects/{projectId}/skill-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a project's skill proposals: the settings (off by default), whether LADO can propose skills for the project, the proposals (pending first, then the latest decided, at most 50, each with its signals counted) and the latest 10 runs */
+        get: operations["getLadoSkillProposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/skill-proposals/{proposalId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a pending skill proposal: LADO files an issue in the project's repository, assigns the proposal's skill notes to its task and requests its plan. retry approves an interrupted approval again. 404 LADO_SKILL_PROPOSAL_NOT_FOUND, 409 LADO_SKILL_PROPOSAL_DECIDED, LADO_SKILL_PROPOSAL_STALE, LADO_SKILL_PROPOSAL_INTERRUPTED (without retry) and LADO_SKILL_UPKEEP_OPEN; the task service's errors pass through */
+        post: operations["approveLadoSkillProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/skill-proposals/{proposalId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a pending or interrupted skill proposal with a reason; later runs do not count its signals for the same target again. 404 LADO_SKILL_PROPOSAL_NOT_FOUND, 409 LADO_SKILL_PROPOSAL_DECIDED */
+        post: operations["rejectLadoSkillProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/skill-proposals/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a skill proposal run over the project now, scheduled runs on or off, and answer it running. The daemon runs one at a time: while a run holds that slot, that run is answered instead and nothing starts, and it may be another project's (see its projectId). 409 LADO_SKILL_PROPOSAL_DAILY_LIMIT when the runs of 24 hours that called the agent reached maxRunsPerDay, 409 LADO_SKILL_PROPOSAL_UNSUPPORTED when LADO cannot list the project's skills */
+        post: operations["requestLadoSkillProposalRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/projects/{projectId}/skill-proposals/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace a project's settings of skill proposal runs; a value out of range is 400 LADO_SKILL_PROPOSAL_SETTINGS_INVALID */
+        put: operations["updateLadoSkillProposalSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/projects/{projectId}/stage-agents": {
         parameters: {
             query?: never;
@@ -17947,6 +18032,136 @@ export interface components {
             open: components["schemas"]["LadoSkillNoteBody"][];
             upkeepTaskId?: string;
             waiting: number;
+        };
+        LadoSkillProposal: {
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            decidedAt?: null | string;
+            decidedBy?: string;
+            /** @description The signals the agent cited. */
+            evidence: components["schemas"]["LadoSkillSignal"][];
+            feature: string;
+            /**
+             * @description How far an approval got with its issue; omitted before approval. interrupted waits for the developer to retry or reject it.
+             * @enum {string}
+             */
+            filingState?: "filing" | "filed" | "unconfirmed" | "interrupted";
+            /** @description The group's folders, relative to the repository root; empty for an update or a name group. */
+            folders: string[];
+            id: string;
+            issueRef?: string;
+            /** @enum {string} */
+            kind: "create" | "update";
+            /** @description What the skill should hold; for update, the items to fix. */
+            outline: string[];
+            /** @description How many plan requests LADO made for the task; it stops after 6. */
+            planAttempts: number;
+            planError?: string;
+            /** Format: date-time */
+            planRequestedAt?: null | string;
+            projectId: string;
+            reason: string;
+            rejectReason?: string;
+            runId: string;
+            /** @description How many signals the group had; an approval assigns its skill notes to the task. */
+            signalCount: number;
+            /** @description The skill to fix, or the name of the new one. */
+            skill: string;
+            /** @enum {string} */
+            state: "pending" | "approved" | "rejected" | "stale";
+            /** @description update:<skill>, create:<first folder> or create-name:<name>. */
+            targetKey: string;
+            /** @description The task an approval made; omitted without one. */
+            taskId?: string;
+            title: string;
+        };
+        LadoSkillProposalApproveRequest: {
+            /** @description Retry an interrupted approval: it joins the task the proposal's notes were assigned to, or files a new issue when they are all still open. Without it an interrupted proposal is 409 LADO_SKILL_PROPOSAL_INTERRUPTED. */
+            retry?: boolean;
+        };
+        LadoSkillProposalRejectRequest: {
+            /** @description Why; may be empty. */
+            reason: string;
+        };
+        LadoSkillProposalRun: {
+            /** @description How many agent calls the run made, at most 2. */
+            calls: number;
+            /**
+             * Format: date-time
+             * @description Omitted while the run is running.
+             */
+            finishedAt?: null | string;
+            /** @description How many groups reached the thresholds. */
+            groups: number;
+            id: string;
+            projectId: string;
+            /** @description How many proposals the run stored. */
+            proposed: number;
+            /** @description below_threshold, no_new_signals, all_held, agent_unsupported, interrupted, or a summary of a failed run's error. */
+            reason?: string;
+            signalsSha256?: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** @enum {string} */
+            state: "running" | "done" | "nothing_to_do" | "failed";
+            /** @enum {string} */
+            trigger: "schedule" | "manual";
+            /** @description The project had more than 500 merged task records in the window; the run read only the newest. */
+            truncated: boolean;
+        };
+        LadoSkillProposalSettings: {
+            /** @description The scheduled runs are on; off by default. A run by hand works either way. */
+            enabled: boolean;
+            /** @description Hours between two scheduled runs of the project. */
+            intervalHours: number;
+            /** @description The most signals one run hands the agent, in KiB. */
+            maxInputKiB: number;
+            /** @description The most new proposals of one run. */
+            maxProposals: number;
+            /** @description The most runs in 24 hours that called the agent, scheduled and by hand together. Each run makes at most 2 calls. */
+            maxRunsPerDay: number;
+            /** @description The fewest knowledge notes of a folder group without a candidate note. */
+            minNotes: number;
+            /** @description The fewest open update notes of one skill, and the fewest tasks that report the same candidate name. */
+            minReports: number;
+            /** @description The fewest merged tasks of a folder group. */
+            minTasks: number;
+            projectId: string;
+            /**
+             * Format: date-time
+             * @description When the settings were last saved; omitted for the defaults.
+             */
+            updatedAt?: null | string;
+            /** @description A run reads the merged tasks and notes of this many days. */
+            windowDays: number;
+        };
+        LadoSkillProposalSettingsRequest: {
+            enabled: boolean;
+            intervalHours: number;
+            maxInputKiB: number;
+            maxProposals: number;
+            maxRunsPerDay: number;
+            minNotes: number;
+            minReports: number;
+            minTasks: number;
+            windowDays: number;
+        };
+        LadoSkillProposalsResponse: {
+            /** @description Pending first, then the latest decided; at most 50. */
+            proposals: components["schemas"]["LadoSkillProposal"][];
+            /** @description The latest runs, newest first; at most 10. */
+            runs: components["schemas"]["LadoSkillProposalRun"][];
+            settings: components["schemas"]["LadoSkillProposalSettings"];
+            /** @description False for a project whose skills LADO cannot list (a workspace with several repositories, a scratch or archived project); runs end with LADO_SKILL_PROPOSAL_UNSUPPORTED. */
+            supported: boolean;
+        };
+        LadoSkillSignal: {
+            /** @enum {string} */
+            kind: "task" | "note" | "knowledge";
+            /** @description The task id, the skill note id in decimal, or the knowledge note slug. */
+            ref: string;
+            title?: string;
         };
         LadoSkillUpkeepResponse: {
             items: number;
@@ -38680,6 +38895,326 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoSkillProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSkillProposalsResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    approveLadoSkillProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+                /** @description Skill proposal id; a proposal of another project is 404. */
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LadoSkillProposalApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSkillProposal"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    rejectLadoSkillProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+                /** @description Skill proposal id; a proposal of another project is 404. */
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LadoSkillProposalRejectRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSkillProposal"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    requestLadoSkillProposalRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSkillProposalRun"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    updateLadoSkillProposalSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LadoSkillProposalSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSkillProposalSettings"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

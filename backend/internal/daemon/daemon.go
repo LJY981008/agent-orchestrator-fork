@@ -1068,6 +1068,11 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	// LADO fork: rule change proposals (issue #125), drafted from repeated
 	// review comments and verification failures in the plan stage's model.
 	ladoRuleProposals := wireLadoRuleProposals(store, ladoRules, sessMgr, ladoTasks, ladoKnowledge, ladoResponseLanguage(cfg, log), log)
+	// LADO fork: skill proposals (issue #237), drafted per project from the
+	// merged tasks' folders, the skill notes and the knowledge notes; an
+	// approval files an issue and requests its plan.
+	ladoSkillProposals := wireLadoSkillProposals(store, ladoSkillProposalDeps{sessions: sessMgr, tasks: ladoTasks, setup: ladoSetup,
+		knowledge: ladoKnowledge, notes: lado.skills, blobs: lado.blobs, language: ladoResponseLanguage(cfg, log)}, log)
 	// LADO fork: approval bundles an orchestrator proposes and the developer
 	// approves from the chat card with one proof (issue #141).
 	ladoBundles := wireLadoBundles(store, ladoTasks, log)
@@ -1534,6 +1539,9 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	ladoChatRetention.Start(ctx) // LADO fork: cleans old chat events and output while on (issue #110)
 	ladoRuleProposals.Start(ctx) // LADO fork: drafts rule change proposals while on (issue #125)
 	ladoSelfWatch.Start(ctx)     // LADO fork: self-watch may create issues and request plans (issue #170)
+	// LADO fork: proposes skills while on and follows the approved ones'
+	// plan requests always (issue #237).
+	ladoSkillProposals.Start(ctx)
 	autoReview := autoreview.New(store, reviewSvc, autoreview.Config{Logger: log})
 	lcStack.autoReviewDone = autoReview.Start(ctx)
 	lcStack.reviewDoneDone = lcStack.LCM.StartReviewDoneSweep(ctx, 0)
@@ -1743,6 +1751,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		LadoSelfWatch:      ladoSelfWatch.service,
 		LadoReviewMetrics:  ladoReviewMetrics,
 		LadoSkills:         lado.skills,
+		LadoSkillProposals: ladoSkillProposals,
 		LadoPresence:       newLadoPresence(browserRuntimeToken, os.Getenv(browserruntime.RuntimeTokenStdinEnv) == "1", log),
 		AgentAuth:          agentAuthSvc,
 		AgentMCP: agentmcp.New(agentmcp.Deps{
@@ -2179,6 +2188,8 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	ladoChatRetention.Wait()
 	// LADO fork: the rule proposal loop and its run; they write to the store.
 	ladoRuleProposals.Wait()
+	// LADO fork: the skill proposal loop and its run; they write to the store.
+	ladoSkillProposals.Wait()
 	// LADO fork: the self-watch loops; they write to the store.
 	ladoSelfWatch.Wait()
 	// LADO fork: the upstream sync loop; it writes to the store.
