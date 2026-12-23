@@ -9,16 +9,12 @@ import { apiClient } from "./api-client";
 import { ladoError } from "./lado";
 import { ladoSkillDisplayName } from "./lado-skill-repos";
 
-// The repository fields (#239) are typed here until the integration
-// regenerates schema.ts with them; the daemon leaves them out for a
+// The repository fields (#239) are optional: the daemon leaves them out for a
 // single-repository project and for a name it could not place.
-export type LadoSkillUseSkill = components["schemas"]["LadoSkillUseSkillBody"] & { repo?: string };
-export type LadoSkillUseExtra = components["schemas"]["LadoSkillUseExtraBody"] & { repo?: string };
-export type LadoSkillUseSession = Omit<components["schemas"]["LadoSkillUseSessionBody"], "skills" | "extra"> & {
-	skills: LadoSkillUseSkill[];
-	extra: LadoSkillUseExtra[];
-};
-export type LadoSkillUse = Omit<components["schemas"]["LadoSkillUseResponse"], "sessions"> & { sessions: LadoSkillUseSession[] };
+export type LadoSkillUseSkill = components["schemas"]["LadoSkillUseSkillBody"];
+export type LadoSkillUseExtra = components["schemas"]["LadoSkillUseExtraBody"];
+export type LadoSkillUseSession = components["schemas"]["LadoSkillUseSessionBody"];
+export type LadoSkillUse = components["schemas"]["LadoSkillUseResponse"];
 export type LadoSkillUseState = LadoSkillUseSkill["state"];
 
 /** The states in the order the block lists them: what needs a look first. */

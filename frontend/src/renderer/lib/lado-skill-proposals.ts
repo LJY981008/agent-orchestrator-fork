@@ -14,15 +14,12 @@ import { apiClient } from "./api-client";
 import { ladoError } from "./lado";
 import { compareLadoSkillRepos } from "./lado-skill-repos";
 
-// The repository fields (#239) are typed here until the integration
-// regenerates schema.ts with them; the daemon leaves them out for a
+// The repository fields (#239) are optional: the daemon leaves them out for a
 // single-repository project. repo is the workspace child the proposal's issue
 // goes to; otherRepos are the other children the feature spans, whose skills
 // only point at the proposal's skill.
-export type LadoSkillProposal = components["schemas"]["LadoSkillProposal"] & { repo?: string; otherRepos?: string[] };
-export type LadoSkillProposalsView = Omit<components["schemas"]["LadoSkillProposalsResponse"], "proposals"> & {
-	proposals: LadoSkillProposal[];
-};
+export type LadoSkillProposal = components["schemas"]["LadoSkillProposal"];
+export type LadoSkillProposalsView = components["schemas"]["LadoSkillProposalsResponse"];
 export type LadoSkillProposalKind = LadoSkillProposal["kind"];
 export type LadoSkillProposalState = LadoSkillProposal["state"];
 export type LadoSkillProposalFilingState = NonNullable<LadoSkillProposal["filingState"]>;

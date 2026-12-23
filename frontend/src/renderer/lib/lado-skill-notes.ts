@@ -12,29 +12,19 @@ import { apiClient } from "./api-client";
 import { ladoError } from "./lado";
 import { compareLadoSkillRepos, LADO_SKILL_REPO_ROOT } from "./lado-skill-repos";
 
-// The repository fields (#239) are typed here until the integration
-// regenerates schema.ts with them; they are all optional, as the daemon
-// leaves them out for a single-repository project.
+// The repository fields (#239) are optional: the daemon leaves them out for a
+// single-repository project.
 
+/**
+ * One workspace repository's notes as the daemon counts them. repo "" holds
+ * the notes whose repository LADO could not tell; "." is the root folder.
+ */
+export type LadoSkillNoteRepo = components["schemas"]["LadoSkillNoteRepoBody"];
 /** Why a workspace repository's notes cannot go to an upkeep task (domain.LadoSkillNoteRepo.Blocked). */
-export type LadoSkillNoteRepoBlocked = "root" | "no_origin" | "unread" | "unknown_repo";
-/** One workspace repository's notes as the daemon counts them. */
-export type LadoSkillNoteRepo = {
-	/** "" holds the notes whose repository LADO could not tell; "." is the root folder. */
-	repo: string;
-	open: number;
-	waiting: number;
-	upkeepTaskId?: string;
-	blocked?: LadoSkillNoteRepoBlocked;
-};
-export type LadoSkillNote = components["schemas"]["LadoSkillNoteBody"] & { repo?: string };
-export type LadoSkillNotes = Omit<components["schemas"]["LadoSkillNotesResponse"], "open"> & {
-	open: LadoSkillNote[];
-	/** A workspace's notes by repository; empty or left out for a single-repository project. */
-	repos?: LadoSkillNoteRepo[];
-	/** The workspace repositories whose skills LADO could not read. */
-	unread?: string[];
-};
+export type LadoSkillNoteRepoBlocked = NonNullable<LadoSkillNoteRepo["blocked"]>;
+export type LadoSkillNote = components["schemas"]["LadoSkillNoteBody"];
+/** repos is a workspace's notes by repository; unread the repositories whose skills LADO could not read. */
+export type LadoSkillNotes = components["schemas"]["LadoSkillNotesResponse"];
 export type LadoSkillNoteKind = LadoSkillNote["kind"];
 export type LadoSkillUpkeep = components["schemas"]["LadoSkillUpkeepResponse"];
 
@@ -66,10 +56,11 @@ export async function dismissLadoSkillNote(projectId: string, noteId: number): P
  * LADO_SKILL_REPO_REQUIRED for a workspace request without a repository.
  */
 export async function createLadoSkillUpkeep(projectId: string, repo?: string): Promise<LadoSkillUpkeep> {
-	// The request body (#239) is cast in until schema.ts has it; a
-	// single-repository request sends none, as before.
-	const init = { params: { path: { projectId } }, ...(repo === undefined ? {} : { body: { repo } }) } as { params: { path: { projectId: string } } };
-	const { data, error } = await apiClient.POST("/api/v1/lado/projects/{projectId}/skill-notes/upkeep", init);
+	// A single-repository request sends no body, as before #239.
+	const { data, error } = await apiClient.POST("/api/v1/lado/projects/{projectId}/skill-notes/upkeep", {
+		params: { path: { projectId } },
+		...(repo === undefined ? {} : { body: { repo } }),
+	});
 	if (error) throw ladoError(error, "Could not create the skill upkeep task");
 	return data;
 }
