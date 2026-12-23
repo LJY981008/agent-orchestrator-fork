@@ -55,7 +55,7 @@ func TestCreateFromNotesAssignsTheNotes(t *testing.T) {
 	if view.UpkeepTaskID != task.ID || len(view.Open) != 1 || view.Open[0].ID != ids[2] {
 		t.Fatalf("card = %+v, want the third note open and the task holding two", view)
 	}
-	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project); !errors.Is(err, domain.ErrLadoSkillUpkeepOpen) {
+	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, ""); !errors.Is(err, domain.ErrLadoSkillUpkeepOpen) {
 		t.Fatalf("upkeep while the proposal's task holds notes: %v", err)
 	}
 	again := &countingCreate{task: task}
@@ -100,7 +100,7 @@ func TestCreateFromNotesRefusesWithoutCreating(t *testing.T) {
 	f.store.tasks[upkeep.ID] = upkeep
 	f.upkeep.task = upkeep
 	f.openNotes(f.addExec(src, "b", domain.LadoRoleSingle, "").SessionID, src.ID, "design", "x")
-	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project); err != nil {
+	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.CreateFromNotes(f.ctx, f.project, []domain.LadoSkillNoteID{ids[0]}, c.create); !errors.Is(err, domain.ErrLadoSkillUpkeepOpen) {
@@ -171,7 +171,7 @@ func TestCreateFromNotesHoldsTheUpkeepLock(t *testing.T) {
 	<-entered
 	upkeepErr := make(chan error, 1)
 	go func() {
-		_, err := f.svc.CreateSkillUpkeep(f.ctx, f.project)
+		_, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, "")
 		upkeepErr <- err
 	}()
 	select {

@@ -38,6 +38,10 @@ type LadoSkillUseSessionBody struct {
 // LadoSkillUseSkillBody is one named skill and whether the worker read it.
 type LadoSkillUseSkillBody struct {
 	Name string `json:"name"`
+	// Repo is the skill's repository in a workspace project: "." for the
+	// root folder, otherwise the child's folder; omitted in a
+	// single-repository project and for a name LADO could not place (#239).
+	Repo string `json:"repo,omitempty"`
 	// Path is the file the worker read; omitted when it read none.
 	Path  string `json:"path,omitempty"`
 	State string `json:"state" enum:"read,not_read,unconfirmed"`
@@ -49,7 +53,9 @@ type LadoSkillUseSkillBody struct {
 // LadoSkillUseExtraBody is a skill the worker reported reading that the plan
 // did not name.
 type LadoSkillUseExtraBody struct {
-	Name  string `json:"name"`
+	Name string `json:"name"`
+	// Repo is the skill's repository, as LadoSkillUseSkillBody.Repo.
+	Repo  string `json:"repo,omitempty"`
 	State string `json:"state" enum:"read,not_read,unconfirmed"`
 }
 
@@ -60,6 +66,30 @@ type LadoSkillNotesResponse struct {
 	Waiting int                 `json:"waiting"`
 	// UpkeepTaskID is the open upkeep task; omitted when there is none.
 	UpkeepTaskID string `json:"upkeepTaskId,omitempty"`
+	// Repos are a workspace project's notes by repository, in folder order
+	// with the notes of no repository last; omitted for a single-repository
+	// project (#239).
+	Repos []LadoSkillNoteRepoBody `json:"repos,omitempty"`
+	// Unread are the workspace's repositories whose skills LADO could not
+	// read; omitted when there are none.
+	Unread []string `json:"unread,omitempty"`
+}
+
+// LadoSkillNoteRepoBody is one workspace repository's skill notes.
+type LadoSkillNoteRepoBody struct {
+	// Repo is the repository: "." for the root folder, otherwise the
+	// child's folder; "" holds the notes whose repository LADO could not
+	// tell.
+	Repo string `json:"repo"`
+	// Open and Waiting count the repository's open, and waiting, notes.
+	Open    int `json:"open"`
+	Waiting int `json:"waiting"`
+	// UpkeepTaskID is the repository's open upkeep task; omitted when there
+	// is none.
+	UpkeepTaskID string `json:"upkeepTaskId,omitempty"`
+	// Blocked is why the repository's notes cannot go to an upkeep task;
+	// omitted when they can.
+	Blocked string `json:"blocked,omitempty" enum:"root,no_origin,unread,unknown_repo"`
 }
 
 // LadoSkillNoteBody is one open skill note: a skill to fix (update) or a
@@ -67,6 +97,9 @@ type LadoSkillNotesResponse struct {
 type LadoSkillNoteBody struct {
 	ID   int64  `json:"id"`
 	Kind string `json:"kind" enum:"update,candidate"`
+	// Repo is the note's repository in a workspace project, as
+	// LadoSkillNoteRepoBody.Repo; omitted when there is none (#239).
+	Repo string `json:"repo,omitempty"`
 	// Skill is the skill to fix, or the proposed name of a new one.
 	Skill string `json:"skill"`
 	// Wrong is what the skill says wrongly, or what a new skill would cover.
@@ -78,6 +111,15 @@ type LadoSkillNoteBody struct {
 	// IssueRef is that task's issue; omitted when it has none.
 	IssueRef  string    `json:"issueRef,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+// LadoSkillUpkeepRequest names the workspace repository whose open notes
+// the upkeep task takes (#239). A single-repository project sends no body,
+// or no repo.
+type LadoSkillUpkeepRequest struct {
+	// Repo is the workspace child's folder; required for a workspace
+	// project (400 LADO_SKILL_REPO_REQUIRED without it).
+	Repo string `json:"repo,omitempty"`
 }
 
 // LadoSkillUpkeepResponse is the upkeep task made from the open notes.

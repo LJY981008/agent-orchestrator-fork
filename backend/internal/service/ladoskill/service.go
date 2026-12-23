@@ -19,8 +19,12 @@
 // open ones, which assigns them; the upkeep task's merge finishes them and its
 // cancellation opens them again.
 //
-// A workspace project gets no skill list (ladosetup.PlanSkillRefs reports
-// known=false), so none of this runs for one.
+// A workspace project (#239) has the skills of its root folder and of each
+// registered child (ladosetup.SkillList). A name is read for, shown and
+// stored as the repository it resolves to (repo.go); a note waits for its
+// own repository's PR, and each repository gets its own upkeep task. A
+// project without a skill list (known=false), such as a scratch project, has
+// none of this.
 package ladoskill
 
 import (
@@ -41,6 +45,7 @@ type Store interface {
 	LadoExecutionsForEntry(ctx context.Context, entry domain.LadoQueueEntryID) ([]domain.LadoExecution, error)
 	ListLadoSessionTranscriptSources(ctx context.Context, session domain.SessionID) ([]domain.LadoTranscriptSource, error)
 	ListProjects(ctx context.Context) ([]domain.ProjectRecord, error)
+	ListWorkspaceRepos(ctx context.Context, projectID string) ([]domain.WorkspaceRepoRecord, error)
 
 	LadoSkillScans(ctx context.Context, session domain.SessionID) ([]domain.LadoSkillScan, error)
 	SaveLadoSkillScan(ctx context.Context, scan domain.LadoSkillScan, reads []domain.LadoSkillReadRecord) error
@@ -57,10 +62,11 @@ type Plans interface {
 	SkillPlan(ctx context.Context, id domain.LadoPlanRevisionID) (domain.LadoPlan, error)
 }
 
-// References lists the skills of a project's repository; known is false for
-// a project that has no list, such as a workspace (ladosetup.Service).
+// References lists the skills of a project with the repositories they were
+// read from; known is false for a project that has no list, such as a
+// scratch project (ladosetup.Service).
 type References interface {
-	PlanSkillRefs(ctx context.Context, projectID domain.ProjectID) (refs []domain.LadoSkillRef, known bool, err error)
+	SkillList(ctx context.Context, projectID domain.ProjectID) (list domain.LadoSkillList, known bool, err error)
 }
 
 // Upkeep creates the skill upkeep issue and its task (ladotask.Service).

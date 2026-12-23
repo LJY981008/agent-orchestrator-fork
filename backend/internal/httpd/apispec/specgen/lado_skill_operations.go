@@ -23,6 +23,8 @@ var ladoSkillSchemaNames = map[string]string{
 	"ControllersLadoSkillUseExtraBody":   "LadoSkillUseExtraBody",
 	"ControllersLadoSkillNotesResponse":  "LadoSkillNotesResponse",
 	"ControllersLadoSkillNoteBody":       "LadoSkillNoteBody",
+	"ControllersLadoSkillNoteRepoBody":   "LadoSkillNoteRepoBody",
+	"ControllersLadoSkillUpkeepRequest":  "LadoSkillUpkeepRequest",
 	"ControllersLadoSkillUpkeepResponse": "LadoSkillUpkeepResponse",
 }
 
@@ -31,13 +33,13 @@ func ladoSkillOperations() []operation {
 	return []operation{
 		{
 			method: http.MethodGet, path: "/api/v1/lado/executions/{sessionId}/skill-use", id: "getLadoSkillUse", tag: "lado",
-			summary:    "List whether the workers of a LADO execution's plan approval read the skills their plan named, and the extra skills they reported, one entry per session; empty for a workspace project or when no session has a skill",
+			summary:    "List whether the workers of a LADO execution's plan approval read the skills their plan named, and the extra skills they reported, one entry per session, with each skill's repository in a workspace project; empty when the project has no skill list or no session has a skill",
 			pathParams: []any{controllers.LadoSessionIDParam{}},
 			resps:      ladoResps(http.StatusOK, controllers.LadoSkillUseResponse{}, http.StatusNotFound),
 		},
 		{
 			method: http.MethodGet, path: "/api/v1/lado/projects/{projectId}/skill-notes", id: "listLadoSkillNotes", tag: "lado",
-			summary:    "List a project's open skill notes (skills to fix and skills to make, reported by workers whose PR was approved), how many still wait for their PR, and the open upkeep task",
+			summary:    "List a project's open skill notes (skills to fix and skills to make, reported by workers whose PR was approved), how many still wait for their PR, and the open upkeep task; a workspace project also gets them by repository and the repositories whose skills LADO could not read",
 			pathParams: []any{controllers.LadoProjectIDParam{}},
 			resps:      ladoResps(http.StatusOK, controllers.LadoSkillNotesResponse{}, http.StatusNotFound),
 		},
@@ -49,9 +51,11 @@ func ladoSkillOperations() []operation {
 		},
 		{
 			method: http.MethodPost, path: "/api/v1/lado/projects/{projectId}/skill-notes/upkeep", id: "createLadoSkillUpkeep", tag: "lado",
-			summary:    "Make one LADO task, with no approved plan, that fixes the skills of all of a project's open skill notes; 409 LADO_SKILL_UPKEEP_OPEN while one is open, 409 LADO_SKILL_NOTES_EMPTY when there is no open note",
-			pathParams: []any{controllers.LadoProjectIDParam{}},
-			resps:      ladoResps(http.StatusOK, controllers.LadoSkillUpkeepResponse{}, http.StatusNotFound, http.StatusConflict),
+			summary:         "Make one LADO task, with no approved plan, that fixes the skills of all of a project's open skill notes, or in a workspace project of the open notes of the repository the body names, whose repository gets the issue; 400 LADO_SKILL_REPO_REQUIRED when a workspace's body names none, 409 LADO_SKILL_UPKEEP_OPEN while one is open, 409 LADO_SKILL_NOTES_EMPTY when there is no open note",
+			pathParams:      []any{controllers.LadoProjectIDParam{}},
+			reqBody:         controllers.LadoSkillUpkeepRequest{},
+			optionalReqBody: true,
+			resps:           ladoResps(http.StatusOK, controllers.LadoSkillUpkeepResponse{}, http.StatusBadRequest, http.StatusNotFound, http.StatusConflict),
 		},
 	}
 }
