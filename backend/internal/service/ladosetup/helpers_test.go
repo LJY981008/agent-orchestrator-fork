@@ -178,6 +178,10 @@ type fakeProjects []domain.ProjectRecord
 
 func (p fakeProjects) ListProjects(context.Context) ([]domain.ProjectRecord, error) { return p, nil }
 
+func (p fakeProjects) ListWorkspaceRepos(context.Context, string) ([]domain.WorkspaceRepoRecord, error) {
+	return nil, nil
+}
+
 // fakeSessions lists fixed sessions.
 type fakeSessions []domain.SessionRecord
 

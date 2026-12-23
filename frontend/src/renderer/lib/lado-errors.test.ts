@@ -1207,3 +1207,41 @@ describe("LADO skill upkeep errors (issue #236)", () => {
 		);
 	});
 });
+
+describe("LADO skill proposal errors (issue #237)", () => {
+	const codes = [
+		"LADO_SKILL_PROPOSAL_SETTINGS_INVALID",
+		"LADO_SKILL_PROPOSAL_NOT_FOUND",
+		"LADO_SKILL_PROPOSAL_DECIDED",
+		"LADO_SKILL_PROPOSAL_STALE",
+		"LADO_SKILL_PROPOSAL_INTERRUPTED",
+		"LADO_SKILL_PROPOSAL_DAILY_LIMIT",
+		"LADO_SKILL_PROPOSAL_UNSUPPORTED",
+		"LADO_SKILL_PROPOSAL_FAILED",
+	];
+
+	it("translates every skill proposal code in every language, each with its own text", () => {
+		const daemon = "The daemon's English text";
+		for (const locale of APP_LOCALES) {
+			const t = createFullAppI18n(locale).t;
+			const texts = codes.map((code) => ladoErrorText(t, new LadoApiError(daemon, code)));
+			for (const [index, text] of texts.entries()) {
+				expect(text, `${locale} ${codes[index]}`).not.toBe(daemon);
+				expect(text, `${locale} ${codes[index]}`).not.toMatch(/^lado\.|{{|}}/);
+			}
+			expect(new Set(texts).size, locale).toBe(codes.length);
+		}
+	});
+
+	it("tells the developer what to do about an interrupted approval and the day's limit", () => {
+		const daemon = "The daemon's English text";
+		const en = createFullAppI18n("en").t;
+		expect(ladoErrorText(en, new LadoApiError(daemon, "LADO_SKILL_PROPOSAL_INTERRUPTED"))).toBe(
+			"This approval stopped while its issue was being created. Check the board and the repository for the issue, then retry or reject it.",
+		);
+		const ko = createFullAppI18n("ko").t;
+		expect(ladoErrorText(ko, new LadoApiError(daemon, "LADO_SKILL_PROPOSAL_DAILY_LIMIT"))).toBe(
+			"오늘 확인할 수 있는 횟수를 다 썼습니다. 나중에 다시 하거나 하루 실행 수를 늘리세요.",
+		);
+	});
+});
