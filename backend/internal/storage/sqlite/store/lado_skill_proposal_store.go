@@ -110,6 +110,10 @@ func (s *Store) CreateLadoSkillProposal(ctx context.Context, p domain.LadoSkillP
 	if err != nil {
 		return false, err
 	}
+	otherRepos, err := ladoSkillProposalJSON(p.OtherRepos)
+	if err != nil {
+		return false, err
+	}
 	evidence, err := ladoSkillProposalJSON(p.Evidence)
 	if err != nil {
 		return false, err
@@ -133,6 +137,8 @@ func (s *Store) CreateLadoSkillProposal(ctx context.Context, p domain.LadoSkillP
 			RunID:        string(p.RunID),
 			Kind:         string(p.Kind),
 			TargetKey:    p.TargetKey,
+			Repo:         p.Repo,
+			OtherRepos:   otherRepos,
 			Skill:        p.Skill,
 			Title:        p.Title,
 			Feature:      p.Feature,
@@ -533,6 +539,10 @@ func ladoSkillProposalFromGen(row gen.LadoSkillProposal) (domain.LadoSkillPropos
 	if err != nil {
 		return domain.LadoSkillProposal{}, err
 	}
+	otherRepos, err := ladoSkillProposalList[string](row.OtherRepos, "other repositories", row.ID)
+	if err != nil {
+		return domain.LadoSkillProposal{}, err
+	}
 	evidence, err := ladoSkillProposalList[domain.LadoSkillSignal](row.EvidenceJson, "evidence", row.ID)
 	if err != nil {
 		return domain.LadoSkillProposal{}, err
@@ -548,6 +558,8 @@ func ladoSkillProposalFromGen(row gen.LadoSkillProposal) (domain.LadoSkillPropos
 		Kind:            domain.LadoSkillProposalKind(row.Kind),
 		State:           domain.LadoSkillProposalState(row.State),
 		TargetKey:       row.TargetKey,
+		Repo:            row.Repo,
+		OtherRepos:      otherRepos,
 		Skill:           row.Skill,
 		Title:           row.Title,
 		Feature:         row.Feature,

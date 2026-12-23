@@ -250,12 +250,24 @@ const (
 )
 
 // The prefixes of a proposal's TargetKey: "update:<skill>",
-// "create:<first folder>" and "create-name:<name>".
+// "create:<first folder>" and "create-name:<name>". A workspace proposal's
+// key starts with "repo:<folder>:" before them (#239).
 const (
 	LadoSkillProposalTargetUpdate     = "update:"
 	LadoSkillProposalTargetCreate     = "create:"
 	LadoSkillProposalTargetCreateName = "create-name:"
+	LadoSkillProposalTargetRepo       = "repo:"
 )
+
+// LadoSkillProposalRepoTarget is a proposal's TargetKey for the repository
+// repo (#239): key as it is for a single-repository project (repo ""), and
+// "repo:<repo>:<key>" for a workspace child.
+func LadoSkillProposalRepoTarget(repo, key string) string {
+	if repo == "" {
+		return key
+	}
+	return LadoSkillProposalTargetRepo + repo + ":" + key
+}
 
 // LadoSkillProposalSettings are one project's settings of skill proposal
 // runs. A project without a stored row has the defaults: off.
@@ -338,8 +350,18 @@ type LadoSkillProposal struct {
 	State     LadoSkillProposalState
 	// TargetKey names what the proposal is about, so later runs hold a
 	// target with a pending proposal: "update:<skill>", "create:<first
-	// folder>" or "create-name:<name>".
+	// folder>" or "create-name:<name>", after "repo:<folder>:" in a
+	// workspace (LadoSkillProposalRepoTarget).
 	TargetKey string
+	// Repo is the repository the proposal's issue goes to (#239): "" for a
+	// single-repository project, otherwise a workspace child's folder
+	// (WorkspaceRepoRecord.RelativePath). A workspace proposal never targets
+	// the root folder.
+	Repo string
+	// OtherRepos are the other workspace children the feature spans, sorted;
+	// empty for a single-repository project. Their skills only point at the
+	// proposal's skill in Repo.
+	OtherRepos []string
 	// Skill is the skill to fix (update) or the name of the new one (create).
 	Skill   string
 	Title   string
@@ -347,7 +369,8 @@ type LadoSkillProposal struct {
 	Reason  string
 	// Outline is what the skill should hold; for update, the items to fix.
 	Outline []string
-	// Folders are the group's folders, relative to the repository root;
+	// Folders are the group's folders, relative to the repository root, or
+	// in a workspace to the root folder, with the child's folder in front;
 	// empty for an update or a name group.
 	Folders []string
 	// Evidence are the signals the agent cited.
