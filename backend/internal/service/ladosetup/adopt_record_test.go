@@ -54,6 +54,10 @@ func (c countingProjects) ListProjects(context.Context) ([]domain.ProjectRecord,
 	return nil, nil
 }
 
+func (countingProjects) ListWorkspaceRepos(context.Context, string) ([]domain.WorkspaceRepoRecord, error) {
+	return nil, nil
+}
+
 func TestAdoptionRecordsPendingBeforeRemoving(t *testing.T) {
 	ctx := context.Background()
 	f := newAdoption(t)
