@@ -1195,7 +1195,7 @@ describe("LADO skill upkeep errors (issue #236)", () => {
 		const daemon = "The daemon's English text";
 		for (const locale of APP_LOCALES) {
 			const t = createFullAppI18n(locale).t;
-			for (const code of ["LADO_SKILL_UPKEEP_OPEN", "LADO_SKILL_NOTES_EMPTY", "LADO_SKILL_NOTE_NOT_FOUND", "LADO_SKILL_USE_FAILED"]) {
+			for (const code of ["LADO_SKILL_UPKEEP_OPEN", "LADO_SKILL_NOTES_EMPTY", "LADO_SKILL_NOTE_NOT_FOUND", "LADO_SKILL_USE_FAILED", "LADO_SKILL_REPO_REQUIRED"]) {
 				const text = ladoErrorText(t, new LadoApiError(daemon, code));
 				expect(text, `${locale} ${code}`).not.toBe(daemon);
 				expect(text, `${locale} ${code}`).not.toMatch(/^lado\.|{{|}}/);
@@ -1204,6 +1204,10 @@ describe("LADO skill upkeep errors (issue #236)", () => {
 		const ko = createFullAppI18n("ko").t;
 		expect(ladoErrorText(ko, new LadoApiError(daemon, "LADO_SKILL_UPKEEP_OPEN"))).toBe(
 			"열려 있는 정리 작업이 있습니다. 그 작업을 끝내거나 취소한 뒤 다시 만드세요.",
+		);
+		// A workspace's upkeep task is of one repository (#239).
+		expect(ladoErrorText(ko, new LadoApiError(daemon, "LADO_SKILL_REPO_REQUIRED"))).toBe(
+			"정리 작업을 만들 저장소를 고르세요. 저장소가 여럿인 프로젝트는 저장소마다 정리 작업을 만듭니다.",
 		);
 	});
 });

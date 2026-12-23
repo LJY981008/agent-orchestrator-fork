@@ -7,13 +7,29 @@
 // an issue in the project's tracker, then the usual plan approval, pull
 // request and integration approval. Nothing is made without the button, and
 // while an upkeep task is open the card says so and offers no second one.
+// In a project with several repositories (#239) the card groups the items by
+// repository, each with its own button and upkeep task, and says why a
+// repository cannot have one: the root folder, a child without an origin, a
+// child whose skills LADO could not read, or items whose repository LADO
+// could not tell. A single-repository project's card stays as it was.
 import type { TFunction } from "i18next";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useCreateLadoSkillUpkeep, useDismissLadoSkillNote, useLadoSkillNotes } from "../../hooks/useLadoSkillNotes";
 import type { MessageKey } from "../../i18n/messages";
 import { ladoErrorText } from "../../lib/lado-errors";
-import { type LadoSkillNote, type LadoSkillNoteKind, ladoSkillUpkeepOffered } from "../../lib/lado-skill-notes";
+import {
+	type LadoSkillNote,
+	type LadoSkillNoteKind,
+	type LadoSkillNoteRepoBlocked,
+	type LadoSkillNoteRepoGroup,
+	type LadoSkillNotes,
+	ladoSkillNoteRepoGroups,
+	ladoSkillNotesByRepo,
+	ladoSkillUpkeepOffered,
+} from "../../lib/lado-skill-notes";
+import { LADO_SKILL_REPO_ROOT, ladoSkillRepoLabel } from "../../lib/lado-skill-repos";
+import { cn } from "../../lib/utils";
 import { SettingsRow } from "../settings/SettingsRow";
 import { SettingsSection } from "../settings/SettingsSection";
 import { Button } from "../ui/button";
@@ -23,22 +39,34 @@ const kindKeys: Record<LadoSkillNoteKind, MessageKey> = {
 	candidate: "lado.skillUpkeep.kind.candidate",
 };
 
+const blockedKeys: Record<LadoSkillNoteRepoBlocked, MessageKey> = {
+	root: "lado.skillUpkeep.blocked.root",
+	no_origin: "lado.skillUpkeep.blocked.no_origin",
+	unread: "lado.skillUpkeep.blocked.unread",
+	unknown_repo: "lado.skillUpkeep.blocked.unknown_repo",
+};
+
+/** The upkeep task made from this card and how many items it took, until the card closes; repo is a workspace's. */
+type Created = { repo?: string; items: number };
+
 export function LadoSkillUpkeepCard({ projectId }: { projectId: string }) {
 	const { t } = useTranslation();
 	const notes = useLadoSkillNotes(projectId);
 	const dismiss = useDismissLadoSkillNote(projectId);
 	const create = useCreateLadoSkillUpkeep(projectId);
-	// How many items the task made from this card took, until the card closes.
-	const [created, setCreated] = useState<number | null>(null);
+	const [created, setCreated] = useState<Created | null>(null);
 	const data = notes.data;
 	const open = data?.open ?? [];
-	const offered = data ? ladoSkillUpkeepOffered(data) : false;
+	const byRepo = data ? ladoSkillNotesByRepo(data) : false;
+	const groups = data && byRepo ? ladoSkillNoteRepoGroups(data) : [];
+	const offered = data ? (byRepo ? groups.some((group) => group.offered) : ladoSkillUpkeepOffered(data)) : false;
 	const busy = dismiss.isPending || create.isPending;
 
-	const createTask = () => {
+	/** repo is the workspace repository whose items the task fixes; a single repository sends none. */
+	const createTask = (repo?: string) => {
 		if (busy) return;
 		dismiss.reset();
-		create.mutate(undefined, { onSuccess: (result) => setCreated(result.items) });
+		create.mutate(repo, { onSuccess: (result) => setCreated({ repo, items: result.items }) });
 	};
 	const dismissNote = (note: LadoSkillNote) => {
 		if (busy) return;
@@ -58,15 +86,34 @@ export function LadoSkillUpkeepCard({ projectId }: { projectId: string }) {
 					<p className="px-(--settings-row-inset) text-xs text-error" role="alert">
 						{t("lado.skillUpkeep.loadError", { error: ladoErrorText(t, notes.error) })}
 					</p>
+				) : byRepo ? (
+					<>
+						<SettingsRow
+							data-testid="lado-skill-upkeep-summary"
+							label={open.length > 0 ? t("lado.skillUpkeep.count", { count: open.length }) : t("lado.skillUpkeep.empty")}
+						/>
+						{groups.map((group) => (
+							<RepoGroup
+								key={group.repo}
+								group={group}
+								created={created && created.repo === group.repo ? created.items : null}
+								busy={busy}
+								creating={create.isPending && create.variables === group.repo}
+								onCreate={() => createTask(group.repo)}
+								onDismiss={dismissNote}
+							/>
+						))}
+						<UnreadRow data={data} />
+					</>
 				) : (
 					<>
 						<SettingsRow
 							data-testid="lado-skill-upkeep-summary"
 							label={open.length > 0 ? t("lado.skillUpkeep.count", { count: open.length }) : t("lado.skillUpkeep.empty")}
-							description={summaryDescription(t, data.waiting, data.upkeepTaskId, created)}
+							description={summaryDescription(t, data.waiting, data.upkeepTaskId, created?.items ?? null)}
 						>
 							{offered ? (
-								<Button type="button" variant="outline" size="sm" disabled={busy} onClick={createTask}>
+								<Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => createTask()}>
 									<span className="text-control">{create.isPending ? t("lado.skillUpkeep.creating") : t("lado.skillUpkeep.create")}</span>
 								</Button>
 							) : null}
@@ -79,12 +126,13 @@ export function LadoSkillUpkeepCard({ projectId }: { projectId: string }) {
 								onDismiss={() => dismissNote(note)}
 							/>
 						))}
+						<UnreadRow data={data} />
 					</>
 				)}
 			</SettingsSection>
 			{offered ? (
 				<p className="px-(--settings-row-inset) text-control leading-4 text-settings-muted" data-testid="lado-skill-upkeep-note">
-					{t("lado.skillUpkeep.createNote")}
+					{t(byRepo ? "lado.skillUpkeep.createNoteRepo" : "lado.skillUpkeep.createNote")}
 				</p>
 			) : null}
 			{failed ? (
@@ -116,6 +164,89 @@ function summaryDescription(t: TFunction, waiting: number, upkeepTaskId: string 
 		) : null,
 	].filter(Boolean);
 	return lines.length > 0 ? <>{lines}</> : undefined;
+}
+
+/**
+ * One workspace repository's items: its count and why it cannot have an
+ * upkeep task, or its own button, then its items.
+ */
+function RepoGroup({
+	group,
+	created,
+	busy,
+	creating,
+	onCreate,
+	onDismiss,
+}: {
+	group: LadoSkillNoteRepoGroup;
+	created: number | null;
+	busy: boolean;
+	creating: boolean;
+	onCreate: () => void;
+	onDismiss: (note: LadoSkillNote) => void;
+}) {
+	const { t } = useTranslation();
+	const label = ladoSkillRepoLabel(t, group.repo);
+	const folder = group.repo !== "" && group.repo !== LADO_SKILL_REPO_ROOT;
+	const summary = summaryDescription(t, group.waiting, group.upkeepTaskId, created);
+	return (
+		<>
+			<SettingsRow
+				data-testid="lado-skill-upkeep-repo"
+				data-repo={group.repo}
+				data-blocked={group.blocked ?? ""}
+				label={
+					<span className="flex min-w-0 items-baseline gap-2">
+						<span className={cn("min-w-0 truncate", folder && "font-mono")} title={label} data-testid="lado-skill-upkeep-repo-name">
+							{label}
+						</span>
+						<span className="shrink-0 text-settings-muted">
+							{group.notes.length > 0 ? t("lado.skillUpkeep.count", { count: group.notes.length }) : t("lado.skillUpkeep.empty")}
+						</span>
+					</span>
+				}
+				description={
+					summary || group.blocked ? (
+						<>
+							{summary}
+							{group.blocked ? (
+								<span className="block" data-testid="lado-skill-upkeep-blocked" data-reason={group.blocked}>
+									{t(blockedKeys[group.blocked])}
+								</span>
+							) : null}
+						</>
+					) : undefined
+				}
+			>
+				{group.offered ? (
+					<Button type="button" variant="outline" size="sm" disabled={busy} onClick={onCreate} aria-label={`${t("lado.skillUpkeep.create")}: ${label}`}>
+						<span className="text-control">{creating ? t("lado.skillUpkeep.creating") : t("lado.skillUpkeep.create")}</span>
+					</Button>
+				) : null}
+			</SettingsRow>
+			{group.notes.map((note) => (
+				<SkillNoteRow key={note.id} note={note} disabled={busy} onDismiss={() => onDismiss(note)} />
+			))}
+		</>
+	);
+}
+
+/** The workspace repositories whose skills LADO could not read: not "no skills", only not known now. */
+function UnreadRow({ data }: { data: LadoSkillNotes }) {
+	const { t } = useTranslation();
+	const unread = data.unread ?? [];
+	if (unread.length === 0) return null;
+	return (
+		<SettingsRow
+			data-testid="lado-skill-upkeep-unread"
+			label={t("lado.skillUpkeep.unread")}
+			description={
+				<span className="block break-words" role="status">
+					{unread.map((repo) => ladoSkillRepoLabel(t, repo)).join(", ")}
+				</span>
+			}
+		/>
+	);
 }
 
 function SkillNoteRow({

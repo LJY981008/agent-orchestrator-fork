@@ -7,7 +7,11 @@
 // target, evidence and outline. Only Approve files an issue in the project's
 // tracker and requests its plan; Reject closes the proposal and its signals
 // no longer count toward the same target. An approval that stopped while its
-// issue was being created waits here for a retry or a rejection.
+// issue was being created waits here for a retry or a rejection. In a
+// project with several repositories (#239) the waiting proposals are grouped
+// by the repository their issue goes to, and each names the other
+// repositories its feature spans; a single-repository project's card stays
+// as it was.
 import type { TFunction } from "i18next";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -25,6 +29,8 @@ import {
 	ladoSkillProposalInterrupted,
 	ladoSkillProposalKindKeys,
 	ladoSkillProposalNumberSettings,
+	ladoSkillProposalRepoGroups,
+	ladoSkillProposalsByRepo,
 	ladoSkillProposalRunReasonKey,
 	ladoSkillProposalRunStateKeys,
 	ladoSkillProposalSettingKeys,
@@ -42,6 +48,7 @@ import {
 	type LadoSkillProposalSettings as Settings,
 	type LadoSkillProposalsView,
 } from "../../lib/lado-skill-proposals";
+import { LADO_SKILL_REPO_ROOT, ladoSkillDisplayName, ladoSkillRepoLabel } from "../../lib/lado-skill-repos";
 import { cn } from "../../lib/utils";
 import { SettingsRow } from "../settings/SettingsRow";
 import { SettingsSection } from "../settings/SettingsSection";
@@ -80,6 +87,7 @@ function CardBody({ projectId, view }: { projectId: string; view: LadoSkillPropo
 	const { t } = useTranslation();
 	const waiting = ladoSkillProposalsWaiting(view);
 	const decided = view.proposals.filter((proposal) => !waiting.includes(proposal)).slice(0, RECENT_DECIDED);
+	const byRepo = ladoSkillProposalsByRepo(view.proposals);
 	return (
 		<>
 			{view.supported ? (
@@ -94,9 +102,11 @@ function CardBody({ projectId, view }: { projectId: string; view: LadoSkillPropo
 					description={<span role="status">{t("lado.skillProposal.unsupportedHint")}</span>}
 				/>
 			)}
-			{waiting.map((proposal) => (
-				<ProposalItem key={proposal.id} projectId={projectId} proposal={proposal} />
-			))}
+			{byRepo
+				? ladoSkillProposalRepoGroups(waiting).map((group) => (
+						<RepoGroup key={group.repo} projectId={projectId} repo={group.repo} proposals={group.proposals} />
+					))
+				: waiting.map((proposal) => <ProposalItem key={proposal.id} projectId={projectId} proposal={proposal} />)}
 			{decided.length > 0 ? (
 				<div className="settings-content-row flex flex-col gap-2" data-testid="lado-skill-proposal-decided-list">
 					<span className="text-sm text-settings-label">{t("lado.skillProposal.decided")}</span>
@@ -109,6 +119,35 @@ function CardBody({ projectId, view }: { projectId: string; view: LadoSkillPropo
 			) : null}
 		</>
 	);
+}
+
+/** A workspace repository's waiting proposals under its name. */
+function RepoGroup({ projectId, repo, proposals }: { projectId: string; repo: string; proposals: LadoSkillProposal[] }) {
+	const { t } = useTranslation();
+	const label = ladoSkillRepoLabel(t, repo);
+	return (
+		<>
+			<SettingsRow
+				data-testid="lado-skill-proposal-repo"
+				data-repo={repo}
+				label={
+					<span className="flex min-w-0 items-baseline gap-2">
+						<span className={cn("min-w-0 truncate", repoIsFolder(repo) && "font-mono")} title={label}>
+							{label}
+						</span>
+						<span className="shrink-0 text-settings-muted">{t("lado.skillProposal.count", { count: proposals.length })}</span>
+					</span>
+				}
+			/>
+			{proposals.map((proposal) => (
+				<ProposalItem key={proposal.id} projectId={projectId} proposal={proposal} />
+			))}
+		</>
+	);
+}
+
+function repoIsFolder(repo: string): boolean {
+	return repo !== "" && repo !== LADO_SKILL_REPO_ROOT;
 }
 
 /** How many proposals wait, the latest run, and the check by hand. */
@@ -374,6 +413,18 @@ function ProposalItem({ projectId, proposal }: { projectId: string; proposal: La
 					{proposal.taskId ? <TaskLink taskId={proposal.taskId} issueRef={proposal.issueRef} /> : null}
 				</p>
 			) : null}
+			{proposal.repo ? (
+				<Detail label={t("lado.skillProposal.repo")}>
+					<span className="break-all font-mono text-caption leading-4 text-settings-label" data-testid="lado-skill-proposal-repo-name">
+						{ladoSkillRepoLabel(t, proposal.repo)}
+					</span>
+					{proposal.otherRepos && proposal.otherRepos.length > 0 ? (
+						<span className="break-words text-caption leading-4 text-settings-muted" data-testid="lado-skill-proposal-other-repos">
+							{t("lado.skillProposal.otherRepos", { repos: proposal.otherRepos.map((repo) => ladoSkillRepoLabel(t, repo)).join(", ") })}
+						</span>
+					) : null}
+				</Detail>
+			) : null}
 			{proposal.feature ? (
 				<Detail label={t("lado.skillProposal.feature")}>
 					<span className="break-words text-control leading-4 text-settings-label">{proposal.feature}</span>
@@ -484,7 +535,10 @@ function DecidedItem({ proposal }: { proposal: LadoSkillProposal }) {
 			<span className="min-w-0">
 				<span className="text-settings-label">{proposal.title}</span>
 				{" · "}
-				{t(ladoSkillProposalKindKeys[proposal.kind])} <span className="font-mono">{proposal.skill}</span>
+				{t(ladoSkillProposalKindKeys[proposal.kind])}{" "}
+				<span className="font-mono" data-testid="lado-skill-proposal-decided-skill">
+					{ladoSkillDisplayName(proposal.repo, proposal.skill)}
+				</span>
 				{" · "}
 				{t(ladoSkillProposalStateKeys[proposal.state])}
 				{filing ? ` · ${filing}` : null}

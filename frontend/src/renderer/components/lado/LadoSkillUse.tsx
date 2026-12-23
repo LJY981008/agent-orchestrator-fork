@@ -6,7 +6,8 @@
 // plan approval gets its names by state, when LADO last read its transcript
 // and why it could not, then the skills it reported reading beyond the plan.
 // The block ends with what LADO cannot see. A run whose plan named no skill
-// shows nothing.
+// shows nothing. In a project with several repositories (#239) a skill is
+// named with its repository (back/verify, ./verify for the root folder).
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useLadoSkillUse } from "../../hooks/useLadoSkillUse";
@@ -17,6 +18,7 @@ import {
 	type LadoSkillUseSession,
 	type LadoSkillUseState,
 	ladoSkillUseByState,
+	ladoSkillUseName,
 	ladoSkillUseSessions,
 } from "../../lib/lado-skill-use";
 import { cn } from "../../lib/utils";
@@ -109,14 +111,14 @@ function SkillUseSession({ session }: { session: LadoSkillUseSession }) {
 /** The skills the worker reported reading beyond the plan, each with what its transcript shows. */
 function ExtraSkills({ session }: { session: LadoSkillUseSession }) {
 	const { t } = useTranslation();
-	const text = session.extra.map((skill) => `${skill.name} (${t(stateKeys[skill.state])})`).join(", ");
+	const text = session.extra.map((skill) => `${ladoSkillUseName(skill)} (${t(stateKeys[skill.state])})`).join(", ");
 	return (
 		<p className="truncate pl-3.5 text-xs text-muted-foreground" title={text} data-testid="lado-skill-use-extra">
 			{t("lado.skillUse.extra")}:{" "}
 			{session.extra.map((skill, index) => (
-				<span key={skill.name} data-state={skill.state}>
+				<span key={ladoSkillUseName(skill)} data-state={skill.state}>
 					{index > 0 ? ", " : null}
-					<span className="font-mono">{skill.name}</span> ({t(stateKeys[skill.state])})
+					<span className="font-mono">{ladoSkillUseName(skill)}</span> ({t(stateKeys[skill.state])})
 				</span>
 			))}
 		</p>
