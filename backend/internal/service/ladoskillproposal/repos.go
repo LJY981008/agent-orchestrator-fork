@@ -188,7 +188,8 @@ func (r *repoSkills) folderGroups(snap snapshot) []group {
 // tasks, then most folders, then the first repository. The joined group is
 // the base's, with the others' repositories as OtherRepos, their folders
 // after its own, the tasks of all of them as tasks holds them, and only the
-// base's candidate notes, since one task takes one repository's notes.
+// base's candidate notes as notes, since one task takes one repository's
+// notes; the others' candidate notes are Covered.
 func joinRepos(groups []group, tasks []mergedTask) []group {
 	ordered := slices.Clone(groups)
 	slices.SortStableFunc(ordered, func(a, b group) int {
@@ -225,6 +226,8 @@ func joinRepos(groups []group, tasks []mergedTask) []group {
 		for _, m := range c[1:] {
 			joined.OtherRepos = append(joined.OtherRepos, m.Repo)
 			joined.Folders = append(joined.Folders, m.Folders...)
+			joined.Covered = append(joined.Covered, m.Notes...)
+			joined.Covered = append(joined.Covered, m.Covered...)
 			for id := range taskSet(m) {
 				ids[id] = true
 			}

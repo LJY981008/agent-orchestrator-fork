@@ -93,6 +93,11 @@ type group struct {
 	Tasks      []mergedTask
 	Knowledge  []ladoknowledge.SourceNote
 	Notes      []domain.LadoSkillNote
+	// Covered are the candidate notes of the other children's groups a
+	// joined folder group took in. They are not its signals, since an
+	// approval assigns one child's notes to its task, but they count as its
+	// candidate reports and form no name group of their own.
+	Covered []domain.LadoSkillNote
 }
 
 // proposalKind is the kind of the proposal the group makes.
@@ -402,6 +407,7 @@ func (g group) without(used map[string]bool) group {
 	g.Tasks = slices.DeleteFunc(slices.Clone(g.Tasks), func(t mergedTask) bool { return used[taskSignal(t).Key()] })
 	g.Knowledge = slices.DeleteFunc(slices.Clone(g.Knowledge), func(k ladoknowledge.SourceNote) bool { return used[knowledgeSignal(k).Key()] })
 	g.Notes = slices.DeleteFunc(slices.Clone(g.Notes), func(n domain.LadoSkillNote) bool { return used[noteSignal(n).Key()] })
+	g.Covered = slices.DeleteFunc(slices.Clone(g.Covered), func(n domain.LadoSkillNote) bool { return used[noteSignal(n).Key()] })
 	return g
 }
 
@@ -424,7 +430,7 @@ func judge(snap snapshot, settings domain.LadoSkillProposalSettings, used usedSi
 		if !folderReaches(g, settings) {
 			continue
 		}
-		for _, n := range g.Notes {
+		for _, n := range slices.Concat(g.Notes, g.Covered) {
 			inFolder[n.ID] = true
 		}
 		out = append(out, g)
@@ -469,9 +475,10 @@ func (snap snapshot) updateGroups() []group {
 }
 
 // folderReaches: enough merged tasks and a sign that there is knowledge to
-// keep, enough knowledge notes or a candidate report.
+// keep, enough knowledge notes or a candidate report, its own or one a
+// joined group covers.
 func folderReaches(g group, settings domain.LadoSkillProposalSettings) bool {
-	return len(g.Tasks) >= settings.MinTasks && (len(g.Knowledge) >= settings.MinNotes || len(g.Notes) >= 1)
+	return len(g.Tasks) >= settings.MinTasks && (len(g.Knowledge) >= settings.MinNotes || len(g.Notes)+len(g.Covered) >= 1)
 }
 
 // strongestFirst sorts groups by their number of signals, then target.

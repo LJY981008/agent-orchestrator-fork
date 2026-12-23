@@ -414,3 +414,24 @@ func TestWorkspaceNewNames(t *testing.T) {
 		t.Fatalf("kept = %+v, want only front's api-flow", got)
 	}
 }
+
+// The other child's candidate notes of a joined feature count for the joined
+// group, without knowledge notes, and form no name group of that child; an
+// approval still takes only the base's notes.
+func TestWorkspaceJoinedGroupCoversTheOtherRepositorysNotes(t *testing.T) {
+	h := newWorkspaceHarness(t)
+	h.addMergedN("j", 4, "back/internal/api/x.go", "front/src/api/client.ts")
+	h.addMerged("j5", 5*time.Hour, "back/internal/api/y.go")
+	for i, task := range []string{"j1", "j2", "j3"} {
+		h.addRepoNote(int64(i+1), domain.LadoSkillNoteCandidate, "front", "api-flow", task)
+	}
+
+	groups := h.judgeNow(t, nil)
+	want := []string{"repo:back:create:internal/api repo=back others=front folders=back/internal/api,front/src/api signals=5"}
+	if got := groupSummary(groups); !slices.Equal(got, want) {
+		t.Fatalf("groups = %q, want %q", got, want)
+	}
+	if len(groups[0].Notes) != 0 || len(groups[0].Covered) != 3 {
+		t.Fatalf("notes %d covered %d, want 0 and 3", len(groups[0].Notes), len(groups[0].Covered))
+	}
+}
