@@ -227,6 +227,13 @@ func renderWorkspaceReferences(role referenceRole, harness domain.AgentHarness, 
 	var head strings.Builder
 	head.WriteString(referencesHeading + "\n\n" + referencesWorkspaceIntro + "\n\n")
 	bullets := referenceBullets(role, harness)
+	for i, bullet := range bullets {
+		if bullet == skillReportForm {
+			// A workspace worker names each finding's repository, as its
+			// done report's lines in ladoqueue's prompts do.
+			bullets[i] = skillReportWorkspaceForm
+		}
+	}
 	switch role {
 	case referenceDesigner:
 		bullets = append(bullets, referencesWorkspaceDesigner)

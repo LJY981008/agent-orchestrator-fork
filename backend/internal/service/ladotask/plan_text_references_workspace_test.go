@@ -132,6 +132,11 @@ func TestWorkspaceReferencesGroupByRepository(t *testing.T) {
 		if designer := strings.Contains(section, referencesWorkspaceDesigner); designer != (name == "designer") {
 			t.Fatalf("%s: the designer's naming sentence is there: %v", name, designer)
 		}
+		// A worker reports its skill findings with their repository, in the
+		// lines ladoqueue's workspace prompts give (#239 integration).
+		if name == "worker" && (!strings.Contains(section, SkillReportWorkspaceLines) || strings.Contains(section, SkillReportLines)) {
+			t.Fatalf("worker: section without the workspace report lines:\n%s", section)
+		}
 	}
 }
 

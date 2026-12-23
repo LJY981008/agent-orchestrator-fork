@@ -178,7 +178,7 @@ const partSkillLines = ladotask.SkillReportLines
 // partSkillWorkspaceLines are partSkillLines in a workspace project's run
 // (#239): each finding's skill goes after its repository folder, which the
 // integration worker moves into repo.
-const partSkillWorkspaceLines = "`스킬 갱신 필요: <repo>/<skill> — <wrong> → <right>`, `스킬 후보: <repo>/<name> — <covers>`, `추가로 읽은 스킬: <repo>/<name>`"
+const partSkillWorkspaceLines = ladotask.SkillReportWorkspaceLines
 
 // skillLines are the done report's skill lines of a run, partSkillLines or,
 // in a workspace project (#239), partSkillWorkspaceLines.

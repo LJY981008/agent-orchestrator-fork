@@ -136,6 +136,10 @@ const (
 	skillConflictAsk    = "ask the developer with `ao report --needs-input`"
 	skillReportForm     = "Report skills in the skills section of your evidence file when your instructions give one; " +
 		"otherwise put these lines in your done report, or in your pull request description: " + SkillReportLines + "."
+	// skillReportWorkspaceForm is skillReportForm in a workspace project
+	// (#239), with the lines that name each finding's repository.
+	skillReportWorkspaceForm = "Report skills in the skills section of your evidence file when your instructions give one, with each update's and candidate's repository folder in repo; " +
+		"otherwise put these lines in your done report, or in your pull request description: " + SkillReportWorkspaceLines + "."
 )
 
 // SkillReportLines are the fixed lines a worker without an evidence file
@@ -143,6 +147,12 @@ const (
 // them (ladoqueue's part prompt) and the integration worker moves them into
 // the evidence file's skills section, so both prompts name them from here.
 const SkillReportLines = "`스킬 갱신 필요: <skill> — <wrong> → <right>`, `스킬 후보: <name> — <covers>`, `추가로 읽은 스킬: <name>`"
+
+// SkillReportWorkspaceLines are SkillReportLines in a workspace project
+// (#239): each finding's skill goes after its repository folder, which the
+// integration worker moves into the evidence file's repo field and LADO
+// reads off the name when the field is missing (ladoskill's reportRepo).
+const SkillReportWorkspaceLines = "`스킬 갱신 필요: <repo>/<skill> — <wrong> → <right>`, `스킬 후보: <repo>/<name> — <covers>`, `추가로 읽은 스킬: <repo>/<name>`"
 
 // referenceLine is one list line; count is how many references it stands for.
 type referenceLine struct {
