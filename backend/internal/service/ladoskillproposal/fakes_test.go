@@ -69,6 +69,14 @@ type fakeStore struct {
 	notices      []domain.LadoOrchestratorNotice
 	// execLimit is the limit the last ListLadoMetricsExecutions asked for.
 	execLimit int
+	// children are a workspace project's child repositories.
+	children []domain.WorkspaceRepoRecord
+}
+
+func (s *fakeStore) ListWorkspaceRepos(context.Context, string) ([]domain.WorkspaceRepoRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.children), nil
 }
 
 func newFakeStore() *fakeStore {
@@ -83,6 +91,7 @@ func newFakeStore() *fakeStore {
 func cloneProposal(p domain.LadoSkillProposal) domain.LadoSkillProposal {
 	p.Outline = slices.Clone(p.Outline)
 	p.Folders = slices.Clone(p.Folders)
+	p.OtherRepos = slices.Clone(p.OtherRepos)
 	p.Evidence = slices.Clone(p.Evidence)
 	p.Signals = slices.Clone(p.Signals)
 	return p
@@ -507,27 +516,60 @@ func (p *fakePlans) SkillPlan(_ context.Context, id domain.LadoPlanRevisionID) (
 }
 
 type fakeSkills struct {
+	mu    sync.Mutex
 	known bool
+	// names are a single repository project's skills.
 	names []string
+	// workspace makes the project a workspace of the child folders repos,
+	// LADO having failed to read unread, with the skills wsSkills
+	// ("<repo>/<name>", "./<name>" for the root folder).
+	workspace bool
+	repos     []string
+	unread    []string
+	wsSkills  []string
 }
 
-func (s *fakeSkills) PlanSkillRefs(context.Context, domain.ProjectID) ([]domain.LadoSkillRef, bool, error) {
+func (s *fakeSkills) ReferenceList(context.Context, domain.ProjectID) (domain.LadoReferenceList, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if !s.known {
-		return nil, false, nil
+		return domain.LadoReferenceList{}, false, nil
 	}
-	refs := make([]domain.LadoSkillRef, 0, len(s.names))
-	for _, n := range s.names {
-		refs = append(refs, domain.LadoSkillRef{Name: n, Path: ".claude/skills/" + n + "/SKILL.md"})
+	if !s.workspace {
+		refs := make([]domain.LadoProjectReference, 0, len(s.names))
+		for _, n := range s.names {
+			refs = append(refs, domain.LadoProjectReference{
+				Kind: domain.LadoSetupKindSkill, Name: n, Path: ".claude/skills/" + n + "/SKILL.md", Description: "about " + n,
+			})
+		}
+		return domain.LadoReferenceList{Refs: refs}, true, nil
 	}
-	return refs, true, nil
+	list := domain.LadoReferenceList{Workspace: true, Repos: slices.Clone(s.repos), Unread: slices.Clone(s.unread)}
+	for _, full := range s.wsSkills {
+		i := strings.LastIndex(full, "/")
+		repo, name := full[:i], full[i+1:]
+		dir := repo + "/"
+		if repo == domain.LadoSkillRepoRoot {
+			dir = ""
+		}
+		list.Refs = append(list.Refs, domain.LadoProjectReference{
+			Kind: domain.LadoSetupKindSkill, Name: name, Path: dir + ".claude/skills/" + name + "/SKILL.md",
+			Repo: repo, Description: "about " + name,
+		})
+	}
+	return list, true, nil
 }
 
-func (s *fakeSkills) ProjectReferences(context.Context, domain.ProjectID) ([]domain.LadoProjectReference, error) {
-	refs := make([]domain.LadoProjectReference, 0, len(s.names))
-	for _, n := range s.names {
-		refs = append(refs, domain.LadoProjectReference{Kind: domain.LadoSetupKindSkill, Name: n, Description: "about " + n})
+func (s *fakeSkills) SkillList(ctx context.Context, project domain.ProjectID) (domain.LadoSkillList, bool, error) {
+	refs, known, err := s.ReferenceList(ctx, project)
+	if err != nil || !known {
+		return domain.LadoSkillList{}, known, err
 	}
-	return refs, nil
+	list := domain.LadoSkillList{Refs: []domain.LadoSkillRef{}, Workspace: refs.Workspace, Repos: refs.Repos, Unread: refs.Unread}
+	for _, ref := range refs.Refs {
+		list.Refs = append(list.Refs, domain.LadoSkillRef{Name: ref.Name, Path: ref.Path, Repo: ref.Repo})
+	}
+	return list, true, nil
 }
 
 type fakeKnowledge struct {
@@ -562,8 +604,10 @@ func (n *fakeNotes) CreateFromNotes(ctx context.Context, project domain.ProjectI
 	if n.upkeepOpen {
 		return domain.LadoTask{}, domain.ErrLadoSkillUpkeepOpen
 	}
+	repo := n.store.note(ids[0]).Repo
 	for _, id := range ids {
-		if note := n.store.note(id); note.ProjectID != project || note.State != domain.LadoSkillNoteOpen {
+		// As ladoskill does, the notes of one task are one repository's.
+		if note := n.store.note(id); note.ProjectID != project || note.State != domain.LadoSkillNoteOpen || note.Repo != repo {
 			return domain.LadoTask{}, ladoskill.ErrNotesChanged
 		}
 	}

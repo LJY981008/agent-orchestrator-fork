@@ -16,7 +16,7 @@ type LadoSkillProposalIDParam struct {
 
 // LadoSkillProposalsResponse is what a project's skill proposal card shows.
 type LadoSkillProposalsResponse struct {
-	Supported bool                              `json:"supported" description:"False for a project whose skills LADO cannot list (a workspace with several repositories, a scratch or archived project); runs end with LADO_SKILL_PROPOSAL_UNSUPPORTED."`
+	Supported bool                              `json:"supported" description:"False for a project whose skills LADO cannot list (a scratch or archived project); runs end with LADO_SKILL_PROPOSAL_UNSUPPORTED."`
 	Settings  LadoSkillProposalSettingsResponse `json:"settings"`
 	Proposals []LadoSkillProposalResponse       `json:"proposals" description:"Pending first, then the latest decided; at most 50."`
 	Runs      []LadoSkillProposalRunResponse    `json:"runs" description:"The latest runs, newest first; at most 10."`
@@ -67,13 +67,15 @@ type LadoSkillProposalResponse struct {
 	RunID           string                `json:"runId"`
 	Kind            string                `json:"kind" enum:"create,update"`
 	State           string                `json:"state" enum:"pending,approved,rejected,stale"`
-	TargetKey       string                `json:"targetKey" description:"update:<skill>, create:<first folder> or create-name:<name>."`
+	TargetKey       string                `json:"targetKey" description:"update:<skill>, create:<first folder> or create-name:<name>; in a workspace prefixed with repo:<repository>:, the folder relative to that repository."`
 	Skill           string                `json:"skill" description:"The skill to fix, or the name of the new one."`
+	Repo            string                `json:"repo,omitempty" description:"In a workspace, the child folder whose skill this is and where an approval files its issue; omitted for a project of one repository."`
+	OtherRepos      []string              `json:"otherRepos,omitempty" description:"In a workspace, the other child folders the feature's tasks changed, sorted; omitted when there are none."`
 	Title           string                `json:"title"`
 	Feature         string                `json:"feature"`
 	Reason          string                `json:"reason"`
 	Outline         []string              `json:"outline" description:"What the skill should hold; for update, the items to fix."`
-	Folders         []string              `json:"folders" description:"The group's folders, relative to the repository root; empty for an update or a name group."`
+	Folders         []string              `json:"folders" description:"The group's folders, relative to the repository root (in a workspace, to the workspace root, so each starts with its child folder); empty for an update or a name group."`
 	Evidence        []LadoSkillSignalBody `json:"evidence" description:"The signals the agent cited."`
 	SignalCount     int                   `json:"signalCount" description:"How many signals the group had; an approval assigns its skill notes to the task."`
 	RejectReason    string                `json:"rejectReason,omitempty"`

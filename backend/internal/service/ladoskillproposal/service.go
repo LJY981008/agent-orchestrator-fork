@@ -10,7 +10,9 @@
 // one critique call without tools (run.go); what both keep becomes a pending
 // proposal. Nothing changes in the repository until the developer approves
 // one: then the task service files an issue and LADO requests its plan
-// (decide.go, follow.go).
+// (decide.go, follow.go). In a workspace project the signals are grouped by
+// the child repository they lie in and a proposal is filed in its
+// repository's tracker (repos.go, #239).
 //
 // The runs are off by default and capped: a scheduled run calls no agent
 // when no group reaches the thresholds or when the signals are the last
@@ -63,6 +65,9 @@ type Store interface {
 	LadoTask(ctx context.Context, id domain.LadoTaskID) (domain.LadoTask, bool, error)
 	ListLadoPlanRequests(ctx context.Context, taskID domain.LadoTaskID) ([]domain.LadoPlanRequest, error)
 	AddLadoOrchestratorNotice(ctx context.Context, n domain.LadoOrchestratorNotice) (bool, error)
+	// ListWorkspaceRepos lists a workspace project's child repositories
+	// with their origins.
+	ListWorkspaceRepos(ctx context.Context, projectID string) ([]domain.WorkspaceRepoRecord, error)
 }
 
 // Runner makes one short-lived model call without a session or tools
@@ -82,12 +87,12 @@ type Plans interface {
 	SkillPlan(ctx context.Context, id domain.LadoPlanRevisionID) (domain.LadoPlan, error)
 }
 
-// Skills lists a project's skills (*ladosetup.Service). known is false for a
-// project LADO cannot list them for: a workspace with several repositories,
-// a scratch or an archived project.
+// Skills lists a project's skills and references with the repositories
+// they were read from (*ladosetup.Service). known is false for a project LADO
+// cannot list them for: a scratch, an archived or an unknown project.
 type Skills interface {
-	PlanSkillRefs(ctx context.Context, projectID domain.ProjectID) (refs []domain.LadoSkillRef, known bool, err error)
-	ProjectReferences(ctx context.Context, projectID domain.ProjectID) ([]domain.LadoProjectReference, error)
+	SkillList(ctx context.Context, projectID domain.ProjectID) (list domain.LadoSkillList, known bool, err error)
+	ReferenceList(ctx context.Context, projectID domain.ProjectID) (list domain.LadoReferenceList, known bool, err error)
 }
 
 // Knowledge lists a project's knowledge notes with their sources
@@ -204,23 +209,52 @@ func (s *Service) settings(ctx context.Context, project domain.ProjectID) (domai
 	return settings, nil
 }
 
-// skillList returns the project's skills by their lower-case name, or
-// ErrLadoSkillProposalUnsupported when LADO cannot list them.
-func (s *Service) skillList(ctx context.Context, project domain.ProjectID) (map[string]string, error) {
-	refs, known, err := s.deps.Skills.PlanSkillRefs(ctx, project)
+// skillSet is what a run knows of a project's skills.
+type skillSet struct {
+	// Names are a single repository project's skills by their lower-case
+	// name; nil in a workspace.
+	Names map[string]string
+	// Repos is set in a workspace project.
+	Repos *repoSkills
+}
+
+// exists reports whether a new skill of repo would take an existing
+// skill's name: in a single repository any of its skills, in a workspace a
+// skill of repo or of the root folder.
+func (k skillSet) exists(repo, name string) bool {
+	if k.Repos != nil {
+		return k.Repos.exists(repo, name)
+	}
+	_, ok := k.Names[foldName(name)]
+	return ok
+}
+
+// skillList returns the project's skills, or
+// ErrLadoSkillProposalUnsupported when LADO cannot list them. For a
+// workspace it also reads which child repositories a skill may be proposed
+// for (repoSkills.Proposable).
+func (s *Service) skillList(ctx context.Context, project domain.ProjectID) (skillSet, error) {
+	list, known, err := s.deps.Skills.SkillList(ctx, project)
 	if err != nil {
-		return nil, errors.Errorf("list the skills of %s: %w", project, err)
+		return skillSet{}, errors.Errorf("list the skills of %s: %w", project, err)
 	}
 	if !known {
-		return nil, domain.ErrLadoSkillProposalUnsupported
+		return skillSet{}, domain.ErrLadoSkillProposalUnsupported
 	}
-	skills := make(map[string]string, len(refs))
-	for _, ref := range refs {
-		if ref.Name != "" {
-			skills[foldName(ref.Name)] = ref.Name
+	if !list.Workspace {
+		names := make(map[string]string, len(list.Refs))
+		for _, ref := range list.Refs {
+			if ref.Name != "" {
+				names[foldName(ref.Name)] = ref.Name
+			}
 		}
+		return skillSet{Names: names}, nil
 	}
-	return skills, nil
+	children, err := s.deps.Store.ListWorkspaceRepos(ctx, string(project))
+	if err != nil {
+		return skillSet{}, errors.Errorf("list the repositories of %s: %w", project, err)
+	}
+	return skillSet{Repos: newRepoSkills(list, children)}, nil
 }
 
 // View returns what the project's skill proposal card shows: whether LADO
