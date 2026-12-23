@@ -209,7 +209,7 @@ func (s LadoSkillNoteState) CanMoveTo(to LadoSkillNoteState) bool {
 type LadoSkillNoteID int64
 
 // LadoSkillNote is one skill note a worker reported. A session has at most
-// one note of a kind, skill and wrong statement.
+// one note of a kind, repository, skill and wrong statement.
 type LadoSkillNote struct {
 	ID        LadoSkillNoteID
 	ProjectID ProjectID
@@ -217,6 +217,11 @@ type LadoSkillNote struct {
 	TaskID    LadoTaskID
 	SessionID SessionID
 	Kind      LadoSkillNoteKind
+	// Repo is the repository of the skill (#239): "" for a single-repository
+	// project and for a workspace note whose repository LADO could not tell,
+	// LadoSkillRepoRoot for a workspace's root folder, otherwise the
+	// workspace child's folder (WorkspaceRepoRecord.RelativePath).
+	Repo string
 	// Skill is the skill's name, or the proposed name of a candidate.
 	Skill string
 	// Wrong is the wrong statement of an update, or what a candidate would
@@ -249,6 +254,9 @@ func (n LadoSkillNote) Validate() error {
 // it.
 type LadoSkillUse struct {
 	Name string
+	// Repo is the skill's repository (LadoSkillNote.Repo's values); "" for a
+	// single-repository project or a name LADO could not place (#239).
+	Repo string
 	// Path is the SKILL.md read, or "" when none was.
 	Path  string
 	State LadoSkillReadState
@@ -260,7 +268,9 @@ type LadoSkillUse struct {
 
 // LadoSkillUseExtra is a skill a session reported reading beyond its plan.
 type LadoSkillUseExtra struct {
-	Name  string
+	Name string
+	// Repo is the skill's repository, as LadoSkillUse.Repo (#239).
+	Repo  string
 	State LadoSkillReadState
 }
 
@@ -305,6 +315,45 @@ type LadoSkillNotesView struct {
 	Waiting int
 	// UpkeepTaskID is the open upkeep task, "" when there is none.
 	UpkeepTaskID LadoTaskID
+	// Repos is the workspace's notes by repository (#239); empty for a
+	// single-repository project, which uses the fields above.
+	Repos []LadoSkillNoteRepo
+	// Unread are the workspace's repositories whose skills LADO could not
+	// read (LadoSkillList.Unread).
+	Unread []string
+}
+
+// The reasons a workspace repository's notes cannot go to an upkeep task
+// (LadoSkillNoteRepo.Blocked).
+const (
+	// LadoSkillNoteRepoRoot: the workspace's root folder, which has no
+	// tracker of its own.
+	LadoSkillNoteRepoRoot = "root"
+	// LadoSkillNoteRepoNoOrigin: the child has no origin LADO can file an
+	// issue in.
+	LadoSkillNoteRepoNoOrigin = "no_origin"
+	// LadoSkillNoteRepoUnread: LADO could not read the child's skills.
+	LadoSkillNoteRepoUnread = "unread"
+	// LadoSkillNoteRepoUnknown: the notes name no repository, or one the
+	// workspace no longer registers.
+	LadoSkillNoteRepoUnknown = "unknown_repo"
+)
+
+// LadoSkillNoteRepo is one workspace repository's notes as the skill card
+// shows them.
+type LadoSkillNoteRepo struct {
+	// Repo is the repository, as LadoSkillNote.Repo; "" holds the notes whose
+	// repository LADO could not tell.
+	Repo string
+	// Open and Waiting count the repository's open, and waiting, update and
+	// candidate notes.
+	Open, Waiting int
+	// UpkeepTaskID is the repository's open upkeep task, "" when there is
+	// none.
+	UpkeepTaskID LadoTaskID
+	// Blocked is why the repository's notes cannot go to an upkeep task
+	// (LadoSkillNoteRepoRoot, ...); "" when they can.
+	Blocked string
 }
 
 // LadoSkillUpkeepResult is the upkeep task a request created and how many

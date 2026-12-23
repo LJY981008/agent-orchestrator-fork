@@ -93,3 +93,44 @@ func TestLadoSkillReportNotes(t *testing.T) {
 		}
 	}
 }
+
+// A workspace report names the repository of each update and candidate
+// (#239): the same skill and statement in two repositories are two entries,
+// and the repository goes to the note.
+func TestCleanLadoSkillReportRepos(t *testing.T) {
+	got := CleanLadoSkillReport(LadoSkillReport{
+		Updates: []LadoSkillUpdate{
+			{Repo: " `back/` ", Skill: "verify", Wrong: "port 3000", Right: "5173"},
+			{Repo: "front", Skill: "verify", Wrong: "port 3000", Right: "5173"},
+			{Repo: "back", Skill: "verify", Wrong: "port 3000", Right: "repeat"},
+			{Repo: "services/app", Skill: "deploy", Wrong: "w"},
+		},
+		Candidates: []LadoSkillCandidate{
+			{Repo: "./", Name: "root-only", Covers: "c"},
+			{Repo: "../outside", Name: "billing", Covers: "c"},
+			{Repo: "/abs", Name: "sync", Covers: "c"},
+			{Repo: "two words", Name: "tidy", Covers: "c"},
+		},
+	})
+	want := LadoSkillReport{
+		Extra: []string{},
+		Updates: []LadoSkillUpdate{
+			{Repo: "back", Skill: "verify", Wrong: "port 3000", Right: "5173"},
+			{Repo: "front", Skill: "verify", Wrong: "port 3000", Right: "5173"},
+			{Repo: "services/app", Skill: "deploy", Wrong: "w"},
+		},
+		Candidates: []LadoSkillCandidate{
+			{Repo: LadoSkillRepoRoot, Name: "root-only", Covers: "c"},
+			{Name: "billing", Covers: "c"},
+			{Name: "sync", Covers: "c"},
+			{Name: "tidy", Covers: "c"},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("CleanLadoSkillReport = %+v\nwant %+v", got, want)
+	}
+	notes := got.Notes("p1", "task-1", "app-1")
+	if notes[0].Repo != "back" || notes[1].Repo != "front" || notes[3].Repo != LadoSkillRepoRoot || notes[4].Repo != "" {
+		t.Fatalf("note repos = %+v", notes)
+	}
+}

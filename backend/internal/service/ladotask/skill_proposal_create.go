@@ -42,6 +42,9 @@ type SkillProposalEvidence struct{ Kind, Ref, Title string }
 // SkillProposalInput is an approved proposal, in the developer's response
 // language. Kind is "create" or "update"; Skill is the skill's name; Items
 // are the proposal's skill notes, whose text the issue shows as it is.
+// Folder is "" for a single-repository project; for a workspace it is the
+// child folder (domain.WorkspaceRepoRecord.RelativePath) the skill is in,
+// and the issue goes to that child's repository (#239).
 type SkillProposalInput struct {
 	ProjectID domain.ProjectID
 	Language  domain.LadoResponseLanguage
@@ -53,6 +56,7 @@ type SkillProposalInput struct {
 	Outline   []string
 	Items     []SkillUpkeepItem
 	Evidence  []SkillProposalEvidence
+	Folder    string
 }
 
 // CreateFromSkillProposal creates the skill proposal issue and its task, with
@@ -62,16 +66,27 @@ type SkillProposalInput struct {
 // and the body to 65,000, and when the issue may exist while the task stays
 // pending (LADO_ISSUE_CREATE_UNCONFIRMED, LADO_TASK_LINK_FAILED) it also
 // returns the pending task, so the caller can keep its id and does not create
-// a second issue.
+// a second issue. A Folder picks the workspace child's repository as
+// CreateFromSkillUpkeep does, with the same errors before any issue.
 func (s *Service) CreateFromSkillProposal(ctx context.Context, in SkillProposalInput) (domain.LadoTask, error) {
+	if in.Folder != "" {
+		in.Skill = skillFolderName(in.Skill, in.Folder)
+		in.Items = skillFolderItems(in.Items, in.Folder)
+	}
 	p, err := cleanSkillProposal(in)
 	if err != nil {
 		return domain.LadoTask{}, err
 	}
+	repo, err := s.skillFolderRepo(ctx, in.ProjectID, in.Folder)
+	if err != nil {
+		return domain.LadoTask{}, err
+	}
+	p.repo = repo
 	return s.create(ctx, newTask{
-		ProjectID: in.ProjectID,
-		Title:     logCut(skillProposalTitle(in.Language, p), maxTitleRunes),
-		Body:      logCut(strings.TrimSpace(skillProposalBody(in.Language, p)), maxBodyRunes),
+		ProjectID:  in.ProjectID,
+		Repository: repo.ref,
+		Title:      logCut(skillProposalTitle(in.Language, p), maxTitleRunes),
+		Body:       logCut(strings.TrimSpace(skillProposalBody(in.Language, p)), maxBodyRunes),
 	})
 }
 
@@ -83,6 +98,9 @@ type skillProposal struct {
 	outline                             []string
 	updates, candidates                 []skillUpkeepEntry
 	evidence                            []SkillProposalEvidence
+	// repo is the workspace child the skill is in; zero for a
+	// single-repository project.
+	repo skillRepo
 }
 
 func cleanSkillProposal(in SkillProposalInput) (skillProposal, error) {
@@ -191,6 +209,9 @@ func skillProposalBody(lang domain.LadoResponseLanguage, p skillProposal) string
 		fmt.Fprintf(&b, "- %s%s\n", t("종류: 기존 스킬 수정 ", "Kind: update the existing skill "), code(p.skill))
 	} else {
 		fmt.Fprintf(&b, "- %s%s\n", t("종류: 새 스킬 ", "Kind: create a new skill "), code(p.skill))
+	}
+	for _, line := range skillRepoLines(ko, p.repo) {
+		b.WriteString("- " + line + "\n")
 	}
 	if p.feature != "" {
 		fmt.Fprintf(&b, "- %s%s\n", t("기능: ", "Feature: "), p.feature)

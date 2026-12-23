@@ -29,9 +29,9 @@ WHERE project_id = ? AND target_key = ? AND state = 'pending';
 -- A new proposal is pending, so it has no decision and no filing yet.
 -- name: InsertLadoSkillProposal :exec
 INSERT INTO lado_skill_proposals (
-    id, project_id, run_id, kind, state, target_key, skill, title, feature, reason,
+    id, project_id, run_id, kind, state, target_key, repo, other_repos, skill, title, feature, reason,
     outline_json, folders_json, evidence_json, signals_json, created_at
-) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetLadoSkillProposal :one
 SELECT * FROM lado_skill_proposals

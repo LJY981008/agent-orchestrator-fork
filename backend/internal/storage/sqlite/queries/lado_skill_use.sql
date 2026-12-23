@@ -42,13 +42,13 @@ WHERE session_id = sqlc.arg(session_id) AND state = 'waiting';
 -- Adds a waiting note; a note the session already has (in any state) stays
 -- as it is.
 INSERT INTO lado_skill_notes (
-    project_id, task_id, session_id, kind, skill, wrong, right_text, state, assigned_task_id, created_at, updated_at
+    project_id, task_id, session_id, kind, repo, skill, wrong, right_text, state, assigned_task_id, created_at, updated_at
 )
 VALUES (
-    sqlc.arg(project_id), sqlc.arg(task_id), sqlc.arg(session_id), sqlc.arg(kind), sqlc.arg(skill),
+    sqlc.arg(project_id), sqlc.arg(task_id), sqlc.arg(session_id), sqlc.arg(kind), sqlc.arg(repo), sqlc.arg(skill),
     sqlc.arg(wrong), sqlc.arg(right_text), 'waiting', '', sqlc.arg(created_at), sqlc.arg(created_at)
 )
-ON CONFLICT (session_id, kind, skill, wrong) DO NOTHING;
+ON CONFLICT (session_id, kind, repo, skill, wrong) DO NOTHING;
 
 -- name: ListLadoSkillNotesByProject :many
 -- A project's update and candidate notes that are not finished: waiting,

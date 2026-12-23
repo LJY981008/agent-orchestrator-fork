@@ -162,3 +162,12 @@ func TestLadoNoticeSkillProposedIn(t *testing.T) {
 		t.Fatalf("long line has %d runes (want %d) or a newline: %q", n, LadoNoticeMaxRunes, long)
 	}
 }
+
+func TestLadoSkillProposalRepoTarget(t *testing.T) {
+	if got := LadoSkillProposalRepoTarget("", "update:verify"); got != "update:verify" {
+		t.Fatalf("single repository = %q, want the #237 key as it is", got)
+	}
+	if got := LadoSkillProposalRepoTarget("services/app", "create:src/billing"); got != "repo:services/app:create:src/billing" {
+		t.Fatalf("workspace child = %q", got)
+	}
+}
