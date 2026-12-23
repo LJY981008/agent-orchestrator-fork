@@ -29,6 +29,43 @@ var evidenceSkillsWant = domain.LadoSkillReport{
 	Candidates: []domain.LadoSkillCandidate{{Name: "log-watch", Covers: "how the log watch picks its targets"}},
 }
 
+// evidenceSkillsWorkspaceSection is the skills section in a workspace
+// project's form (#239): repo on each update and candidate, and extra names
+// prefixed by their repository where two repositories have the skill.
+const evidenceSkillsWorkspaceSection = "skills:\n" +
+	"  extra: [back/verify, ./pr-description, ao-desktop-dev]\n" +
+	"  updates:\n" +
+	"    - repo: back\n" +
+	"      skill: verify\n" +
+	"      wrong: It runs on port 3000.\n" +
+	"      right: It runs on 3001 (back/vite.config.ts).\n" +
+	"    - repo: front\n" +
+	"      skill: verify\n" +
+	"      wrong: It runs on port 3000.\n" +
+	"      right: It runs on 3002.\n" +
+	"    - skill: ao-desktop-dev\n" +
+	"      wrong: w\n" +
+	"  candidates:\n" +
+	"    - repo: services/app/\n" +
+	"      name: log-watch\n" +
+	"      covers: how the log watch picks its targets\n" +
+	"    - repo: .\n" +
+	"      name: log-watch\n" +
+	"      covers: how the log watch picks its targets\n"
+
+var evidenceSkillsWorkspaceWant = domain.LadoSkillReport{
+	Extra: []string{"back/verify", "./pr-description", "ao-desktop-dev"},
+	Updates: []domain.LadoSkillUpdate{
+		{Repo: "back", Skill: "verify", Wrong: "It runs on port 3000.", Right: "It runs on 3001 (back/vite.config.ts)."},
+		{Repo: "front", Skill: "verify", Wrong: "It runs on port 3000.", Right: "It runs on 3002."},
+		{Skill: "ao-desktop-dev", Wrong: "w"},
+	},
+	Candidates: []domain.LadoSkillCandidate{
+		{Repo: "services/app", Name: "log-watch", Covers: "how the log watch picks its targets"},
+		{Repo: domain.LadoSkillRepoRoot, Name: "log-watch", Covers: "how the log watch picks its targets"},
+	},
+}
+
 func TestEvidenceParsesTheSkillsSection(t *testing.T) {
 	empty := domain.CleanLadoSkillReport(domain.LadoSkillReport{})
 	const criteria = "head: abc1234\ncriteria:\n  - criterion: 1\n    evidence:\n      - check: build\n"
@@ -45,6 +82,12 @@ func TestEvidenceParsesTheSkillsSection(t *testing.T) {
 		{name: "unknown keys", content: "---\nskills:\n  agents: [x]\n  extra: [verify]\n  updates:\n    - skill: verify\n      wrong: w\n      confidence: high\n---\n",
 			want: domain.LadoSkillReport{Extra: []string{"verify"}, Updates: []domain.LadoSkillUpdate{{Skill: "verify", Wrong: "w"}}, Candidates: []domain.LadoSkillCandidate{}}, wantOK: true},
 		{name: "criteria of the wrong shape", content: "---\ncriteria: all of them\n" + evidenceSkillsSection + "---\n", want: evidenceSkillsWant, wantOK: true},
+		// #239: a workspace report names each entry's repository, and extra
+		// a skill as "<repo>/<skill>"; an entry without repo is as before.
+		{name: "a workspace report", content: "---\n" + criteria + evidenceSkillsWorkspaceSection + "---\n", want: evidenceSkillsWorkspaceWant, wantOK: true},
+		{name: "repo of the wrong shape", content: "---\nskills:\n  updates:\n    - repo: ../back\n      skill: verify\n      wrong: w\n  candidates:\n    - repo: \"`./`\"\n      name: x\n---\n",
+			want: domain.LadoSkillReport{Extra: []string{}, Updates: []domain.LadoSkillUpdate{{Skill: "verify", Wrong: "w"}}, Candidates: []domain.LadoSkillCandidate{{Repo: domain.LadoSkillRepoRoot, Name: "x"}}}, wantOK: true},
+		{name: "repo that is a list", content: "---\nskills:\n  updates:\n    - repo: [back]\n      skill: verify\n      wrong: w\n---\n"},
 		{name: "a section that is text", content: "---\n" + criteria + "skills: verify was read\n---\n"},
 		{name: "a section that is a list", content: "---\n" + criteria + "skills:\n  - verify\n---\n"},
 		{name: "extra as text", content: "---\nskills:\n  extra: verify\n---\n"},
