@@ -1603,6 +1603,7 @@ type LadoSkillNote struct {
 	TaskID         string
 	SessionID      string
 	Kind           string
+	Repo           string
 	Skill          string
 	Wrong          string
 	RightText      string
@@ -1637,6 +1638,8 @@ type LadoSkillProposal struct {
 	CreatedAt       time.Time
 	DecidedAt       sql.NullTime
 	DecidedBy       string
+	Repo            string
+	OtherRepos      string
 }
 
 type LadoSkillProposalRun struct {

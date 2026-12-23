@@ -23,13 +23,13 @@ func (q *Queries) DeleteWaitingLadoSkillNotes(ctx context.Context, sessionID str
 
 const insertLadoSkillNote = `-- name: InsertLadoSkillNote :execrows
 INSERT INTO lado_skill_notes (
-    project_id, task_id, session_id, kind, skill, wrong, right_text, state, assigned_task_id, created_at, updated_at
+    project_id, task_id, session_id, kind, repo, skill, wrong, right_text, state, assigned_task_id, created_at, updated_at
 )
 VALUES (
-    ?1, ?2, ?3, ?4, ?5,
-    ?6, ?7, 'waiting', '', ?8, ?8
+    ?1, ?2, ?3, ?4, ?5, ?6,
+    ?7, ?8, 'waiting', '', ?9, ?9
 )
-ON CONFLICT (session_id, kind, skill, wrong) DO NOTHING
+ON CONFLICT (session_id, kind, repo, skill, wrong) DO NOTHING
 `
 
 type InsertLadoSkillNoteParams struct {
@@ -37,6 +37,7 @@ type InsertLadoSkillNoteParams struct {
 	TaskID    string
 	SessionID string
 	Kind      string
+	Repo      string
 	Skill     string
 	Wrong     string
 	RightText string
@@ -51,6 +52,7 @@ func (q *Queries) InsertLadoSkillNote(ctx context.Context, arg InsertLadoSkillNo
 		arg.TaskID,
 		arg.SessionID,
 		arg.Kind,
+		arg.Repo,
 		arg.Skill,
 		arg.Wrong,
 		arg.RightText,
@@ -63,7 +65,7 @@ func (q *Queries) InsertLadoSkillNote(ctx context.Context, arg InsertLadoSkillNo
 }
 
 const listLadoSkillNotesByProject = `-- name: ListLadoSkillNotesByProject :many
-SELECT id, project_id, task_id, session_id, kind, skill, wrong, right_text, state, assigned_task_id, created_at, updated_at FROM lado_skill_notes
+SELECT id, project_id, task_id, session_id, kind, repo, skill, wrong, right_text, state, assigned_task_id, created_at, updated_at FROM lado_skill_notes
 WHERE project_id = ?1
   AND kind <> 'extra'
   AND state IN ('waiting', 'open', 'assigned')
@@ -87,6 +89,7 @@ func (q *Queries) ListLadoSkillNotesByProject(ctx context.Context, projectID str
 			&i.TaskID,
 			&i.SessionID,
 			&i.Kind,
+			&i.Repo,
 			&i.Skill,
 			&i.Wrong,
 			&i.RightText,
@@ -109,7 +112,7 @@ func (q *Queries) ListLadoSkillNotesByProject(ctx context.Context, projectID str
 }
 
 const listLadoSkillNotesBySession = `-- name: ListLadoSkillNotesBySession :many
-SELECT id, project_id, task_id, session_id, kind, skill, wrong, right_text, state, assigned_task_id, created_at, updated_at FROM lado_skill_notes
+SELECT id, project_id, task_id, session_id, kind, repo, skill, wrong, right_text, state, assigned_task_id, created_at, updated_at FROM lado_skill_notes
 WHERE session_id = ?1
 ORDER BY created_at, id
 `
@@ -129,6 +132,7 @@ func (q *Queries) ListLadoSkillNotesBySession(ctx context.Context, sessionID str
 			&i.TaskID,
 			&i.SessionID,
 			&i.Kind,
+			&i.Repo,
 			&i.Skill,
 			&i.Wrong,
 			&i.RightText,

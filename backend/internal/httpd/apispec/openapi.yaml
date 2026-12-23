@@ -9967,7 +9967,8 @@ paths:
           description: Not Implemented
       summary: List whether the workers of a LADO execution's plan approval read the
         skills their plan named, and the extra skills they reported, one entry per
-        session; empty for a workspace project or when no session has a skill
+        session, with each skill's repository in a workspace project; empty when the
+        project has no skill list or no session has a skill
       tags:
       - lado
   /api/v1/lado/issue-write-checks:
@@ -12480,7 +12481,8 @@ paths:
           description: Not Implemented
       summary: List a project's open skill notes (skills to fix and skills to make,
         reported by workers whose PR was approved), how many still wait for their
-        PR, and the open upkeep task
+        PR, and the open upkeep task; a workspace project also gets them by repository
+        and the repositories whose skills LADO could not read
       tags:
       - lado
   /api/v1/lado/projects/{projectId}/skill-notes/{noteId}/dismiss:
@@ -12539,6 +12541,11 @@ paths:
         schema:
           description: Project whose LADO settings are read or changed.
           type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LadoSkillUpkeepRequest'
       responses:
         "200":
           content:
@@ -12546,6 +12553,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/LadoSkillUpkeepResponse'
           description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
         "404":
           content:
             application/json:
@@ -12571,8 +12584,10 @@ paths:
                 $ref: '#/components/schemas/APIError'
           description: Not Implemented
       summary: Make one LADO task, with no approved plan, that fixes the skills of
-        all of a project's open skill notes; 409 LADO_SKILL_UPKEEP_OPEN while one
-        is open, 409 LADO_SKILL_NOTES_EMPTY when there is no open note
+        all of a project's open skill notes, or in a workspace project of the open
+        notes of the repository the body names, whose repository gets the issue; 400
+        LADO_SKILL_REPO_REQUIRED when a workspace's body names none, 409 LADO_SKILL_UPKEEP_OPEN
+        while one is open, 409 LADO_SKILL_NOTES_EMPTY when there is no open note
       tags:
       - lado
   /api/v1/lado/projects/{projectId}/skill-proposals:
@@ -46951,6 +46966,15 @@ components:
           items:
             type: string
           type: array
+        ambiguousSkills:
+          description: 'The skill names the steps mark with (스킬: <name>) that skills
+            of more than one of a workspace project''s repositories have, in step
+            order, which the plan should write as <repository>/<skill>; a warning
+            that does not block the approval. Omitted when there are none or LADO
+            could not check.'
+          items:
+            type: string
+          type: array
         baseRef:
           type: string
         body:
@@ -51660,6 +51684,8 @@ components:
           - update
           - candidate
           type: string
+        repo:
+          type: string
         right:
           type: string
         skill:
@@ -51676,11 +51702,41 @@ components:
       - taskId
       - createdAt
       type: object
+    LadoSkillNoteRepoBody:
+      properties:
+        blocked:
+          enum:
+          - root
+          - no_origin
+          - unread
+          - unknown_repo
+          type: string
+        open:
+          type: integer
+        repo:
+          type: string
+        upkeepTaskId:
+          type: string
+        waiting:
+          type: integer
+      required:
+      - repo
+      - open
+      - waiting
+      type: object
     LadoSkillNotesResponse:
       properties:
         open:
           items:
             $ref: '#/components/schemas/LadoSkillNoteBody'
+          type: array
+        repos:
+          items:
+            $ref: '#/components/schemas/LadoSkillNoteRepoBody'
+          type: array
+        unread:
+          items:
+            type: string
           type: array
         upkeepTaskId:
           type: string
@@ -51719,8 +51775,9 @@ components:
           - interrupted
           type: string
         folders:
-          description: The group's folders, relative to the repository root; empty
-            for an update or a name group.
+          description: The group's folders, relative to the repository root (in a
+            workspace, to the workspace root, so each starts with its child folder);
+            empty for an update or a name group.
           items:
             type: string
           type: array
@@ -51733,6 +51790,12 @@ components:
           - create
           - update
           type: string
+        otherRepos:
+          description: In a workspace, the other child folders the feature's tasks
+            changed, sorted; omitted when there are none.
+          items:
+            type: string
+          type: array
         outline:
           description: What the skill should hold; for update, the items to fix.
           items:
@@ -51755,6 +51818,10 @@ components:
           type: string
         rejectReason:
           type: string
+        repo:
+          description: In a workspace, the child folder whose skill this is and where
+            an approval files its issue; omitted for a project of one repository.
+          type: string
         runId:
           type: string
         signalCount:
@@ -51772,7 +51839,9 @@ components:
           - stale
           type: string
         targetKey:
-          description: update:<skill>, create:<first folder> or create-name:<name>.
+          description: update:<skill>, create:<first folder> or create-name:<name>;
+            in a workspace prefixed with repo:<repository>:, the folder relative to
+            that repository.
           type: string
         taskId:
           description: The task an approval made; omitted without one.
@@ -52002,9 +52071,8 @@ components:
         settings:
           $ref: '#/components/schemas/LadoSkillProposalSettings'
         supported:
-          description: False for a project whose skills LADO cannot list (a workspace
-            with several repositories, a scratch or archived project); runs end with
-            LADO_SKILL_PROPOSAL_UNSUPPORTED.
+          description: False for a project whose skills LADO cannot list (a scratch
+            or archived project); runs end with LADO_SKILL_PROPOSAL_UNSUPPORTED.
           type: boolean
       required:
       - supported
@@ -52030,6 +52098,11 @@ components:
       - kind
       - ref
       type: object
+    LadoSkillUpkeepRequest:
+      properties:
+        repo:
+          type: string
+      type: object
     LadoSkillUpkeepResponse:
       properties:
         items:
@@ -52043,6 +52116,8 @@ components:
     LadoSkillUseExtraBody:
       properties:
         name:
+          type: string
+        repo:
           type: string
         state:
           enum:
@@ -52115,6 +52190,8 @@ components:
           type:
           - "null"
           - string
+        repo:
+          type: string
         state:
           enum:
           - read

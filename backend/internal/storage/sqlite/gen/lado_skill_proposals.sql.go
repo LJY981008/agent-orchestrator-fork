@@ -156,7 +156,7 @@ func (q *Queries) FinishLadoSkillProposalRun(ctx context.Context, arg FinishLado
 }
 
 const getLadoSkillProposal = `-- name: GetLadoSkillProposal :one
-SELECT id, project_id, run_id, kind, state, target_key, skill, title, feature, reason, outline_json, folders_json, evidence_json, signals_json, reject_reason, filing_state, task_id, issue_ref, plan_requested_at, plan_attempts, plan_error, created_at, decided_at, decided_by FROM lado_skill_proposals
+SELECT id, project_id, run_id, kind, state, target_key, skill, title, feature, reason, outline_json, folders_json, evidence_json, signals_json, reject_reason, filing_state, task_id, issue_ref, plan_requested_at, plan_attempts, plan_error, created_at, decided_at, decided_by, repo, other_repos FROM lado_skill_proposals
 WHERE id = ?
 `
 
@@ -188,6 +188,8 @@ func (q *Queries) GetLadoSkillProposal(ctx context.Context, id string) (LadoSkil
 		&i.CreatedAt,
 		&i.DecidedAt,
 		&i.DecidedBy,
+		&i.Repo,
+		&i.OtherRepos,
 	)
 	return i, err
 }
@@ -253,9 +255,9 @@ func (q *Queries) GetLastJudgedLadoSkillProposalRun(ctx context.Context, project
 
 const insertLadoSkillProposal = `-- name: InsertLadoSkillProposal :exec
 INSERT INTO lado_skill_proposals (
-    id, project_id, run_id, kind, state, target_key, skill, title, feature, reason,
+    id, project_id, run_id, kind, state, target_key, repo, other_repos, skill, title, feature, reason,
     outline_json, folders_json, evidence_json, signals_json, created_at
-) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLadoSkillProposalParams struct {
@@ -264,6 +266,8 @@ type InsertLadoSkillProposalParams struct {
 	RunID        string
 	Kind         string
 	TargetKey    string
+	Repo         string
+	OtherRepos   string
 	Skill        string
 	Title        string
 	Feature      string
@@ -283,6 +287,8 @@ func (q *Queries) InsertLadoSkillProposal(ctx context.Context, arg InsertLadoSki
 		arg.RunID,
 		arg.Kind,
 		arg.TargetKey,
+		arg.Repo,
+		arg.OtherRepos,
 		arg.Skill,
 		arg.Title,
 		arg.Feature,
@@ -401,7 +407,7 @@ func (q *Queries) ListLadoSkillProposalRuns(ctx context.Context, arg ListLadoSki
 }
 
 const listLadoSkillProposals = `-- name: ListLadoSkillProposals :many
-SELECT id, project_id, run_id, kind, state, target_key, skill, title, feature, reason, outline_json, folders_json, evidence_json, signals_json, reject_reason, filing_state, task_id, issue_ref, plan_requested_at, plan_attempts, plan_error, created_at, decided_at, decided_by FROM lado_skill_proposals
+SELECT id, project_id, run_id, kind, state, target_key, skill, title, feature, reason, outline_json, folders_json, evidence_json, signals_json, reject_reason, filing_state, task_id, issue_ref, plan_requested_at, plan_attempts, plan_error, created_at, decided_at, decided_by, repo, other_repos FROM lado_skill_proposals
 WHERE project_id = ?
 ORDER BY (state = 'pending') DESC, decided_at DESC, created_at DESC, rowid DESC
 `
@@ -442,6 +448,8 @@ func (q *Queries) ListLadoSkillProposals(ctx context.Context, projectID string) 
 			&i.CreatedAt,
 			&i.DecidedAt,
 			&i.DecidedBy,
+			&i.Repo,
+			&i.OtherRepos,
 		); err != nil {
 			return nil, err
 		}
@@ -457,7 +465,7 @@ func (q *Queries) ListLadoSkillProposals(ctx context.Context, projectID string) 
 }
 
 const listLadoSkillProposalsToFollow = `-- name: ListLadoSkillProposalsToFollow :many
-SELECT id, project_id, run_id, kind, state, target_key, skill, title, feature, reason, outline_json, folders_json, evidence_json, signals_json, reject_reason, filing_state, task_id, issue_ref, plan_requested_at, plan_attempts, plan_error, created_at, decided_at, decided_by FROM lado_skill_proposals
+SELECT id, project_id, run_id, kind, state, target_key, skill, title, feature, reason, outline_json, folders_json, evidence_json, signals_json, reject_reason, filing_state, task_id, issue_ref, plan_requested_at, plan_attempts, plan_error, created_at, decided_at, decided_by, repo, other_repos FROM lado_skill_proposals
 WHERE state = 'approved'
   AND filing_state IN ('filed', 'unconfirmed')
   AND plan_requested_at IS NULL
@@ -502,6 +510,8 @@ func (q *Queries) ListLadoSkillProposalsToFollow(ctx context.Context, maxAttempt
 			&i.CreatedAt,
 			&i.DecidedAt,
 			&i.DecidedBy,
+			&i.Repo,
+			&i.OtherRepos,
 		); err != nil {
 			return nil, err
 		}
