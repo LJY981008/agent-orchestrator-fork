@@ -12,7 +12,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -20,10 +19,6 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
-
-// referencesGitTimeout bounds the git call a session's instructions wait
-// for. A slower repository starts the session without the list.
-const referencesGitTimeout = 5 * time.Second
 
 // referenceReadLimit is the most of a SKILL.md or an agent file read for its
 // front matter. A larger file is listed without a description.
