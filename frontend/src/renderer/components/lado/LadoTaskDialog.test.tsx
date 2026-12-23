@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as lado from "../../lib/lado";
 import * as logWatch from "../../lib/lado-log-watch";
+import type { LadoPlanSkillNames } from "../../lib/lado-skill-names";
 import { TooltipProvider } from "../ui/tooltip";
 import { LadoTaskDialog } from "./LadoTaskDialog";
 
@@ -382,10 +383,36 @@ test("warns about skill names the project does not list without holding the appr
 	expect(warning).toHaveTextContent(
 		"The plan names skills the project does not list: deploy-notes, verify-web. Workers cannot read them, so check the names unless the work creates these skills.",
 	);
-	expect(warning).toHaveClass("text-[var(--color-status-in-review)]");
+	expect(warning).toHaveClass("text-status-in-review");
+	expect(within(plan).queryByTestId("lado-plan-ambiguous-skills")).not.toBeInTheDocument();
 	// It follows the steps it is about.
 	const steps = within(plan).getByText("Add the form").closest("div");
 	expect(steps?.compareDocumentPosition(warning)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+	fireEvent.click(within(dialog).getByRole("button", { name: "Approve plan" }));
+	await waitFor(() => expect(lado.approveLadoPlan).toHaveBeenCalledWith("lado-plan-1", revision.sha256, "e".repeat(64)));
+});
+
+// LADO fork (#239): a name that skills of more than one repository have is
+// its own warning, and the plan can still be approved.
+test("warns about skill names more than one repository has without holding the approval", async () => {
+	const base = planned();
+	const plan: LadoPlanSkillNames = { ...base.plan, ambiguousSkills: ["verify"] };
+	const named = planned({ plan });
+	vi.mocked(lado.fetchLadoTaskView).mockResolvedValue(plannedView(named));
+	vi.mocked(lado.fetchLadoPlan).mockResolvedValue(named);
+	vi.mocked(lado.approveLadoPlan).mockResolvedValue(approval);
+	renderDialog();
+	const dialog = await screen.findByTestId("lado-task-dialog");
+
+	const view = await within(dialog).findByTestId("lado-plan");
+	const warning = within(view).getByTestId("lado-plan-ambiguous-skills");
+	expect(warning).toHaveAttribute("role", "note");
+	expect(warning).toHaveTextContent(
+		"The plan names skills that more than one repository has: verify. Write them with their repository, such as back/verify, so workers read the right one.",
+	);
+	expect(warning).toHaveClass("text-status-in-review");
+	expect(within(view).queryByTestId("lado-plan-unknown-skills")).not.toBeInTheDocument();
 
 	fireEvent.click(within(dialog).getByRole("button", { name: "Approve plan" }));
 	await waitFor(() => expect(lado.approveLadoPlan).toHaveBeenCalledWith("lado-plan-1", revision.sha256, "e".repeat(64)));

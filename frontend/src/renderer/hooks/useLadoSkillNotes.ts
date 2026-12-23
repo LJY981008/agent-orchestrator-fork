@@ -30,14 +30,15 @@ export function useDismissLadoSkillNote(projectId: string) {
 }
 
 /**
- * Makes the upkeep task. A refusal reads the notes again as well: the daemon
- * ties the notes to a task whose issue it could not confirm, and another
- * window may have made the task first.
+ * Makes the upkeep task; in a workspace, of the repository the card names
+ * (#239), and a single-repository project names none. A refusal reads the
+ * notes again as well: the daemon ties the notes to a task whose issue it
+ * could not confirm, and another window may have made the task first.
  */
 export function useCreateLadoSkillUpkeep(projectId: string) {
 	const queryClient = useQueryClient();
 	return useMutation({
-		mutationFn: () => createLadoSkillUpkeep(projectId),
+		mutationFn: (repo?: string) => (repo === undefined ? createLadoSkillUpkeep(projectId) : createLadoSkillUpkeep(projectId, repo)),
 		onSettled: () =>
 			Promise.all([
 				queryClient.invalidateQueries({ queryKey: ladoSkillNotesQueryKey(projectId) }),

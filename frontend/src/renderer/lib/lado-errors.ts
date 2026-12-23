@@ -330,6 +330,7 @@ const errorKeys: Partial<Record<string, LadoErrorKey>> = {
 	LADO_SKILL_NOTES_EMPTY: "lado.error.skillNotesEmpty",
 	LADO_SKILL_NOTE_NOT_FOUND: "lado.error.skillNoteNotFound",
 	LADO_SKILL_USE_FAILED: "lado.error.skillUseFailed",
+	LADO_SKILL_REPO_REQUIRED: "lado.error.skillRepoRequired",
 	// Skill proposals from a project's signals (issue #237); an approval's open
 	// upkeep task is LADO_SKILL_UPKEEP_OPEN above.
 	LADO_SKILL_PROPOSAL_SETTINGS_INVALID: "lado.error.skillProposalSettingsInvalid",
