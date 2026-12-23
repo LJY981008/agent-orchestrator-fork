@@ -53,11 +53,10 @@ func pathList(paths []string) string {
 // run in several repositories (#64) folders names them, as "back/": the
 // branch is in each, and the worker commits in those its paths lie in. A plan
 // with a contract section gets the contract section (#154) before the plan.
-// Outside a workspace project's run (#236, workspaceRun of the run's
-// repositories, as the integration prompt decides it) the done report ends
-// with the part's
-// skill findings, in the lines the integration worker moves into the
-// evidence file.
+// The done report ends with the part's skill findings (#236), in the lines
+// the integration worker moves into the evidence file; in a workspace
+// project's run (#239, workspaceRun of the run's repositories, as the
+// integration prompt decides it) the lines name each finding's repository.
 func partPrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTaskPart, parts []domain.LadoTaskPart, branch string, folders []string, workspace bool) string {
 	plan, _ := domain.ParseLadoPlan([]byte(in.PlanText), domain.LadoPlanExpectations{})
 	contract := planContract(plan.Body)
@@ -83,11 +82,9 @@ func partPrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTask
 	b.WriteString("- Run the build and the tests that cover your change before you finish.\n")
 	b.WriteString("- Commit on that branch before you report done: a part reported done with no commit on its branch stops the whole run, unless the plan marks the part `allow_empty`.\n")
 	b.WriteString("- When your part is done and committed, run `ao report --done --note \"<one paragraph: what you changed, the files, the tests you ran, anything the integration worker must know>\"`. LADO reads that report; your session then ends.\n")
-	if !workspace {
-		// #236: the integration worker moves these lines into the evidence
-		// file. A workspace project's run lists no skills.
-		b.WriteString("- End that note with your skill findings, each as one of " + partSkillLines + ", for the integration worker to move into its evidence file.\n")
-	}
+	// #236: the integration worker moves these lines into the evidence file;
+	// in a workspace project's run (#239) each names its repository.
+	b.WriteString("- End that note with your skill findings, each as one of " + skillLines(workspace) + ", for the integration worker to move into its evidence file.\n")
 	b.WriteString(doneQuestionsLine)
 	b.WriteString("- If you cannot go on without a decision, run `ao report --needs-input --note \"" + askDecisionNote + "\"` with the choices on the lines below, and wait.\n\n")
 	b.WriteString(askFormParagraph() + "\n")
@@ -222,7 +219,7 @@ func integrationPrompt(task domain.LadoTask, in ladotask.RunInput, checks []doma
 	b.WriteString(planSection(in))
 	b.WriteString("\n## Verification and evidence\n\n")
 	b.WriteString(verificationParagraph(in.Snapshot, checks, skills))
-	b.WriteString("\n\n" + evidenceForm(!workspaceRun(repos), true))
+	b.WriteString("\n\n" + evidenceForm(workspaceRun(repos), true))
 	b.WriteString(doneQuestionsParagraph)
 	b.WriteString("\n" + askFormParagraph())
 	b.WriteString(sharedFilesParagraph(in, roleIntegration))
