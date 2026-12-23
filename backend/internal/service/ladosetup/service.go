@@ -271,8 +271,6 @@ type Service struct {
 	// split are the ports of repository harness splits; unset until
 	// SetRepoSplitPorts.
 	split repoSplitPorts
-	// skillRefs keeps each project's skill list for PlanSkillRefs.
-	skillRefs planSkillRefCache
 	// repoRefs keeps each repository's references for ReferenceList.
 	repoRefs repoRefCache
 	// listTracked lists the setup files git tracks in a folder:

@@ -38,10 +38,10 @@ func skillPaths(list domain.LadoSkillList) []string {
 	return out
 }
 
-// A single repository project lists what ProjectReferences and
-// PlanSkillRefs list, with no repository; scratch, archived and unknown
-// projects are not known.
-func TestReferenceListSingleRepositoryMatchesOldLists(t *testing.T) {
+// A single repository project lists its tracked references with no
+// repository, and its skills are those references' skills; scratch, archived
+// and unknown projects are not known.
+func TestReferenceListSingleRepository(t *testing.T) {
 	h := newFakeHome(t)
 	app := filepath.Join(h.root, "work", "app")
 	referenceRepo(t, h, app, map[string]string{
@@ -63,14 +63,25 @@ func TestReferenceListSingleRepositoryMatchesOldLists(t *testing.T) {
 	if err != nil || !known || list.Workspace || list.Repos != nil || list.Unread != nil {
 		t.Fatalf("ReferenceList = %+v, %v, %v", list, known, err)
 	}
-	old, err := svc.ProjectReferences(ctx, "app")
-	if err != nil || !slices.Equal(list.Refs, old) {
-		t.Fatalf("refs = %+v, want what ProjectReferences lists: %+v (%v)", list.Refs, old, err)
+	var paths []string
+	for _, ref := range list.Refs {
+		if ref.Repo != "" || ref.Untracked {
+			t.Fatalf("ref %+v names a repository or is untracked", ref)
+		}
+		paths = append(paths, ref.Path)
+	}
+	// AGENTS.md is the agent rules file AO already puts into instructions.
+	want := []string{".agents/skills/verify/SKILL.md", ".claude/agents/sync-job-debugger.md", ".claude/skills/verify/SKILL.md", "CLAUDE.md"}
+	if !slices.Equal(paths, want) {
+		t.Fatalf("paths = %v, want %v", paths, want)
 	}
 	skills, known, err := svc.SkillList(ctx, "app")
-	oldSkills, _, oldErr := svc.PlanSkillRefs(ctx, "app")
-	if err != nil || oldErr != nil || !known || !slices.Equal(skills.Refs, oldSkills) || skills.Workspace {
-		t.Fatalf("SkillList = %+v, %v, %v, want %+v (%v)", skills, known, err, oldSkills, oldErr)
+	wantSkills := []domain.LadoSkillRef{
+		{Name: "verify", Path: ".agents/skills/verify/SKILL.md"},
+		{Name: "verify", Path: ".claude/skills/verify/SKILL.md"},
+	}
+	if err != nil || !known || !slices.Equal(skills.Refs, wantSkills) || skills.Workspace {
+		t.Fatalf("SkillList = %+v, %v, %v, want %+v", skills, known, err, wantSkills)
 	}
 	for _, id := range []domain.ProjectID{"scratch", "archived", "unknown", ""} {
 		if list, known, err := svc.ReferenceList(ctx, id); err != nil || known || list.Refs != nil {

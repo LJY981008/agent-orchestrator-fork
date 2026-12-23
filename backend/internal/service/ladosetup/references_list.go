@@ -1,12 +1,11 @@
 package ladosetup
 
 // LADO fork: a project's references with the repositories they were read
-// from (#239). A single repository project lists what ProjectReferences
-// lists. A workspace project lists its root folder and every registered
+// from (#239). A single repository project lists the references its git
+// tracks. A workspace project lists its root folder and every registered
 // child repository, read at the same time within one time limit; a
 // repository LADO could not read is named in Unread instead of being taken
-// for one without references. ProjectReferences and PlanSkillRefs stay until
-// their callers use ReferenceList and SkillList.
+// for one without references.
 
 import (
 	"context"
@@ -62,7 +61,7 @@ func (s *Service) referenceLimits() ReferenceLimits {
 // ReferenceList lists the skills, agents and instruction files of the
 // project's repositories, sorted by path. known is false for a project that
 // is unknown, archived or a scratch, and without Projects. A single
-// repository project lists what ProjectReferences lists, with Repo "", and a
+// repository project lists the references its git tracks, with Repo "", and a
 // git call that fails is an error. A workspace project is known even when
 // none of its repositories could be read: its paths are relative to the
 // workspace's root and Unread names the repositories that could not be read.
@@ -159,7 +158,7 @@ func (r repoRead) key() repoRefKey {
 }
 
 // singleRepoReferences reads a single repository project: the files git
-// tracks, as ProjectReferences lists them.
+// tracks, without the agent rules file AO already puts into instructions.
 func (s *Service) singleRepoReferences(ctx context.Context, r repoRead, timeout time.Duration) ([]domain.LadoProjectReference, error) {
 	tracked, err := s.listTracked(ctx, r.dir, timeout)
 	if err != nil {
