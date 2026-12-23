@@ -426,11 +426,22 @@ func judge(snap snapshot, settings domain.LadoSkillProposalSettings, used usedSi
 	var out []group
 	inFolder := map[domain.LadoSkillNoteID]bool{}
 	for _, g := range snap.folderGroups() {
-		g = g.without(used.keys(g)).capNotes()
-		if !folderReaches(g, settings) {
+		keys := used.keys(g)
+		g = g.without(keys).capNotes()
+		reaches := folderReaches(g, settings)
+		// The notes a joined group covers are not its signals, so a decided
+		// proposal of its target does not record them: they stay covered
+		// while it is decided, or they would propose the feature again in
+		// another child.
+		if reaches || len(keys) > 0 {
+			for _, n := range g.Covered {
+				inFolder[n.ID] = true
+			}
+		}
+		if !reaches {
 			continue
 		}
-		for _, n := range slices.Concat(g.Notes, g.Covered) {
+		for _, n := range g.Notes {
 			inFolder[n.ID] = true
 		}
 		out = append(out, g)

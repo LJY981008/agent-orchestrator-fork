@@ -435,3 +435,30 @@ func TestWorkspaceJoinedGroupCoversTheOtherRepositorysNotes(t *testing.T) {
 		t.Fatalf("notes %d covered %d, want 0 and 3", len(groups[0].Notes), len(groups[0].Covered))
 	}
 }
+
+// A decided joined proposal keeps the other child's notes it covered from
+// proposing the feature again as a name group of that child, though they
+// are not among its signals and its tasks no longer reach.
+func TestWorkspaceDecidedJoinedProposalKeepsCoveredNotes(t *testing.T) {
+	for _, state := range []domain.LadoSkillProposalState{domain.LadoSkillProposalRejected, domain.LadoSkillProposalApproved} {
+		t.Run(string(state), func(t *testing.T) {
+			h := newWorkspaceHarness(t)
+			h.addMergedN("j", 4, "back/internal/api/x.go", "front/src/api/client.ts")
+			h.addMerged("j5", 5*time.Hour, "back/internal/api/y.go")
+			for i, task := range []string{"j1", "j2", "j3"} {
+				h.addRepoNote(int64(i+1), domain.LadoSkillNoteCandidate, "front", "api-flow", task)
+			}
+			decided := domain.LadoSkillProposal{
+				Kind: domain.LadoSkillProposalCreate, State: state,
+				TargetKey: "repo:back:create:internal/api", Repo: "back", OtherRepos: []string{"front"},
+				Folders: []string{"back/internal/api", "front/src/api"},
+			}
+			for _, id := range []string{"j1", "j2", "j3", "j4", "j5"} {
+				decided.Signals = append(decided.Signals, domain.LadoSkillSignal{Kind: domain.LadoSkillSignalTask, Ref: id})
+			}
+			if groups := h.judgeNow(t, usedSignals{decided}); len(groups) != 0 {
+				t.Fatalf("groups = %q, want none", groupSummary(groups))
+			}
+		})
+	}
+}
