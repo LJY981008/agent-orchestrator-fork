@@ -2,6 +2,7 @@ package ladoskill
 
 import (
 	"context"
+	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
@@ -11,8 +12,9 @@ import (
 // session's execution ran for, oldest first, so the integration session's
 // view shows its parts too. A session whose steps name no skill and that
 // reported no extra one is left out; a session that is not an execution and
-// a workspace project have none. The reads are the stored ones: the skill
-// list is not read again, so a skill deleted after its read still shows it.
+// a project without a skill list have none. The reads are the stored ones;
+// the skill list only finds a name's record and repository (resolveName),
+// so a skill deleted after its read still shows it.
 func (s *Service) SkillUse(ctx context.Context, session domain.SessionID) (domain.LadoSkillUseView, error) {
 	view := domain.LadoSkillUseView{Sessions: []domain.LadoSkillUseSession{}}
 	exec, ok, err := s.deps.Store.LadoExecution(ctx, session)
@@ -23,10 +25,11 @@ func (s *Service) SkillUse(ctx context.Context, session domain.SessionID) (domai
 	if err != nil || !ok {
 		return view, err
 	}
-	if _, known, err := s.deps.References.PlanSkillRefs(ctx, task.ProjectID); err != nil {
-		// The list decides only whether the project is a workspace; the
-		// stored reads are shown without it.
+	list, known, err := s.deps.References.SkillList(ctx, task.ProjectID)
+	if err != nil {
+		// The stored reads are shown without it, found by the written name.
 		s.deps.Log.Debug("LADO could not list the project's skills for the skill use view", "project", task.ProjectID, "err", err)
+		list = domain.LadoSkillList{}
 	} else if !known {
 		return view, nil
 	}
@@ -44,7 +47,7 @@ func (s *Service) SkillUse(ctx context.Context, session domain.SessionID) (domai
 		}
 	}
 	for _, e := range siblings {
-		use, ok, err := s.sessionUse(ctx, e)
+		use, ok, err := s.sessionUse(ctx, e, list)
 		if err != nil {
 			return domain.LadoSkillUseView{}, err
 		}
@@ -55,7 +58,7 @@ func (s *Service) SkillUse(ctx context.Context, session domain.SessionID) (domai
 	return view, nil
 }
 
-func (s *Service) sessionUse(ctx context.Context, exec domain.LadoExecution) (domain.LadoSkillUseSession, bool, error) {
+func (s *Service) sessionUse(ctx context.Context, exec domain.LadoExecution, list domain.LadoSkillList) (domain.LadoSkillUseSession, bool, error) {
 	plan, err := s.plan(ctx, exec.PlanRevisionID)
 	if err != nil {
 		return domain.LadoSkillUseSession{}, false, errors.Errorf("read the plan of session %s: %w", exec.SessionID, err)
@@ -80,6 +83,32 @@ func (s *Service) sessionUse(ctx context.Context, exec domain.LadoExecution) (do
 	for i := range reads {
 		byName[reads[i].Skill] = &reads[i]
 	}
+	// find is the record of a name and the name's repository.
+	find := func(name string) (*domain.LadoSkillReadRecord, string) {
+		n := resolveName(name, list)
+		record := byName[n.key]
+		if record == nil {
+			record = byName[name]
+		}
+		if record == nil {
+			// Without the list a workspace's "<repository>/<name>" record
+			// is still the name's when it is the only one.
+			for i := range reads {
+				if strings.HasSuffix(reads[i].Skill, "/"+name) {
+					if record != nil {
+						record = nil
+						break
+					}
+					record = &reads[i]
+				}
+			}
+		}
+		repo := n.repo
+		if list.Workspace && record != nil && record.SkillPath != "" && !record.ReadAt.IsZero() {
+			repo = pathRepo(record.SkillPath, list.Repos)
+		}
+		return record, repo
+	}
 	use := domain.LadoSkillUseSession{
 		SessionID: exec.SessionID,
 		Role:      exec.Role,
@@ -96,15 +125,16 @@ func (s *Service) sessionUse(ctx context.Context, exec domain.LadoExecution) (do
 		}
 	}
 	for _, name := range named {
-		record := byName[name]
-		skill := domain.LadoSkillUse{Name: name, State: domain.LadoSkillStateOf(record, scans)}
+		record, repo := find(name)
+		skill := domain.LadoSkillUse{Name: name, Repo: repo, State: domain.LadoSkillStateOf(record, scans)}
 		if skill.State == domain.LadoSkillRead {
 			skill.Path, skill.How, skill.ReadAt = record.SkillPath, record.How, record.ReadAt
 		}
 		use.Skills = append(use.Skills, skill)
 	}
 	for _, name := range extra {
-		use.Extra = append(use.Extra, domain.LadoSkillUseExtra{Name: name, State: domain.LadoSkillStateOf(byName[name], scans)})
+		record, repo := find(name)
+		use.Extra = append(use.Extra, domain.LadoSkillUseExtra{Name: name, Repo: repo, State: domain.LadoSkillStateOf(record, scans)})
 	}
 	return use, true, nil
 }

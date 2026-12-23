@@ -14,7 +14,9 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
+	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/controllers"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoskill"
 )
 
 // fakeLadoSkillService answers from its fields and records the calls.
@@ -27,6 +29,7 @@ type fakeLadoSkillService struct {
 	session domain.SessionID
 	project domain.ProjectID
 	noteID  domain.LadoSkillNoteID
+	repo    string
 }
 
 func (f *fakeLadoSkillService) SkillUse(_ context.Context, session domain.SessionID) (domain.LadoSkillUseView, error) {
@@ -44,8 +47,8 @@ func (f *fakeLadoSkillService) DismissSkillNote(_ context.Context, project domai
 	return f.err
 }
 
-func (f *fakeLadoSkillService) CreateSkillUpkeep(_ context.Context, project domain.ProjectID) (domain.LadoSkillUpkeepResult, error) {
-	f.calls, f.project = append(f.calls, "upkeep"), project
+func (f *fakeLadoSkillService) CreateSkillUpkeep(_ context.Context, project domain.ProjectID, repo string) (domain.LadoSkillUpkeepResult, error) {
+	f.calls, f.project, f.repo = append(f.calls, "upkeep"), project, repo
 	return f.upkeep, f.err
 }
 
@@ -62,7 +65,18 @@ func ladoSkillsServer(t *testing.T, service controllers.LadoSkillService) *httpt
 // ladoSkillsCall sends a request and returns the status and the raw body.
 func ladoSkillsCall(t *testing.T, srv *httptest.Server, method, path string) (int, string) {
 	t.Helper()
-	req, err := http.NewRequest(method, srv.URL+path, nil)
+	return ladoSkillsSend(t, srv, method, path, "")
+}
+
+// ladoSkillsSend is ladoSkillsCall with a request body; an empty body sends
+// none.
+func ladoSkillsSend(t *testing.T, srv *httptest.Server, method, path, payload string) (int, string) {
+	t.Helper()
+	var reqBody io.Reader
+	if payload != "" {
+		reqBody = strings.NewReader(payload)
+	}
+	req, err := http.NewRequest(method, srv.URL+path, reqBody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,10 +96,10 @@ func TestLadoSkillUseRoute(t *testing.T) {
 		{
 			SessionID: "w-1", Role: domain.LadoRolePart, PartID: "core", ScannedAt: scanned,
 			Skills: []domain.LadoSkillUse{
-				{Name: "verify", Path: ".claude/skills/verify/SKILL.md", State: domain.LadoSkillRead, How: domain.LadoSkillHowSkillTool, ReadAt: read},
+				{Name: "verify", Path: "back/.claude/skills/verify/SKILL.md", Repo: "back", State: domain.LadoSkillRead, How: domain.LadoSkillHowSkillTool, ReadAt: read},
 				{Name: "bug-triage", State: domain.LadoSkillNotRead},
 			},
-			Extra: []domain.LadoSkillUseExtra{{Name: "pr-description", State: domain.LadoSkillUnconfirmed}},
+			Extra: []domain.LadoSkillUseExtra{{Name: "pr-description", Repo: ".", State: domain.LadoSkillUnconfirmed}},
 		},
 		{SessionID: "w-2", Role: domain.LadoRoleIntegration, Problem: "transcript not found"},
 	}}}
@@ -99,9 +113,9 @@ func TestLadoSkillUseRoute(t *testing.T) {
 	}
 	want := `{"sessions":[` +
 		`{"sessionId":"w-1","role":"part","partId":"core","scannedAt":"2026-12-04T01:00:00Z",` +
-		`"skills":[{"name":"verify","path":".claude/skills/verify/SKILL.md","state":"read","how":"skill_tool","readAt":"2026-12-04T00:30:00Z"},` +
+		`"skills":[{"name":"verify","repo":"back","path":"back/.claude/skills/verify/SKILL.md","state":"read","how":"skill_tool","readAt":"2026-12-04T00:30:00Z"},` +
 		`{"name":"bug-triage","state":"not_read"}],` +
-		`"extra":[{"name":"pr-description","state":"unconfirmed"}]},` +
+		`"extra":[{"name":"pr-description","repo":".","state":"unconfirmed"}]},` +
 		`{"sessionId":"w-2","role":"integration","problem":"transcript not found","skills":[],"extra":[]}]}`
 	if got := strings.TrimSpace(body); got != want {
 		t.Fatalf("body =\n%s\nwant\n%s", got, want)
@@ -143,6 +157,29 @@ func TestLadoSkillNotesRoute(t *testing.T) {
 		t.Fatalf("body =\n%s\nwant\n%s", got, want)
 	}
 
+	// A workspace project's notes carry their repository and the card counts
+	// them per repository.
+	service.notes = domain.LadoSkillNotesView{
+		Open: []domain.LadoSkillOpenNote{{LadoSkillNote: domain.LadoSkillNote{
+			ID: 9, ProjectID: "p", TaskID: "task-3", SessionID: "w-3", Kind: domain.LadoSkillNoteUpdate,
+			Repo: "back", Skill: "verify", Wrong: "a", Right: "b", State: domain.LadoSkillNoteOpen, CreatedAt: created,
+		}}},
+		Repos: []domain.LadoSkillNoteRepo{
+			{Repo: "back", Open: 1, Waiting: 0, UpkeepTaskID: "upkeep-3"},
+			{Repo: ".", Open: 0, Waiting: 2, Blocked: domain.LadoSkillNoteRepoRoot},
+		},
+		Unread: []string{"front"},
+	}
+	_, body = ladoSkillsCall(t, srv, http.MethodGet, "/api/v1/lado/projects/p/skill-notes")
+	want = `{"open":[` +
+		`{"id":9,"kind":"update","repo":"back","skill":"verify","wrong":"a","right":"b","taskId":"task-3","createdAt":"2026-12-05T09:00:00Z"}],` +
+		`"waiting":0,` +
+		`"repos":[{"repo":"back","open":1,"waiting":0,"upkeepTaskId":"upkeep-3"},{"repo":".","open":0,"waiting":2,"blocked":"root"}],` +
+		`"unread":["front"]}`
+	if got := strings.TrimSpace(body); got != want {
+		t.Fatalf("workspace body =\n%s\nwant\n%s", got, want)
+	}
+
 	service.notes = domain.LadoSkillNotesView{}
 	if _, body := ladoSkillsCall(t, srv, http.MethodGet, "/api/v1/lado/projects/p/skill-notes"); strings.TrimSpace(body) != `{"open":[],"waiting":0}` {
 		t.Fatalf("empty body = %s", body)
@@ -179,6 +216,44 @@ func TestLadoSkillUpkeepRoute(t *testing.T) {
 	}
 	if got := strings.TrimSpace(body); got != `{"taskId":"upkeep-2","items":4}` {
 		t.Fatalf("body = %s", got)
+	}
+	if service.repo != "" {
+		t.Fatalf("repo without a body = %q, want none", service.repo)
+	}
+
+	// A workspace project names the repository whose notes to fix.
+	status, body = ladoSkillsSend(t, srv, http.MethodPost, "/api/v1/lado/projects/p/skill-notes/upkeep", `{"repo":" back "}`)
+	if status != http.StatusOK || service.repo != "back" {
+		t.Fatalf("status = %d repo %q, body %s", status, service.repo, body)
+	}
+	status, _ = ladoSkillsSend(t, srv, http.MethodPost, "/api/v1/lado/projects/p/skill-notes/upkeep", `{}`)
+	if status != http.StatusOK || service.repo != "" {
+		t.Fatalf("empty object: status = %d repo %q", status, service.repo)
+	}
+
+	// A broken or unknown body is refused before the service is asked.
+	for _, payload := range []string{`{"repo":`, `{"folder":"back"}`, `["back"]`} {
+		service.calls = nil
+		status, body := ladoSkillsSend(t, srv, http.MethodPost, "/api/v1/lado/projects/p/skill-notes/upkeep", payload)
+		if status != http.StatusBadRequest || ladoSkillCode(t, body) != "INVALID_JSON" || len(service.calls) != 0 {
+			t.Errorf("body %s: status %d body %s calls %v", payload, status, body, service.calls)
+		}
+	}
+}
+
+// A workspace project without a repository is told to choose one; a single
+// repository project with one is refused as a folder outside the project.
+func TestLadoSkillUpkeepRepoErrors(t *testing.T) {
+	service := &fakeLadoSkillService{err: errors.Errorf("upkeep: %w", ladoskill.ErrRepoRequired)}
+	srv := ladoSkillsServer(t, service)
+	status, body := ladoSkillsCall(t, srv, http.MethodPost, "/api/v1/lado/projects/p/skill-notes/upkeep")
+	if status != http.StatusBadRequest || ladoSkillCode(t, body) != "LADO_SKILL_REPO_REQUIRED" {
+		t.Fatalf("status = %d, body %s", status, body)
+	}
+	service.err = apierr.Invalid("LADO_REPOSITORY_NOT_IN_PROJECT", "not a workspace project", nil)
+	status, body = ladoSkillsSend(t, srv, http.MethodPost, "/api/v1/lado/projects/p/skill-notes/upkeep", `{"repo":"back"}`)
+	if status != http.StatusBadRequest || ladoSkillCode(t, body) != "LADO_REPOSITORY_NOT_IN_PROJECT" {
+		t.Fatalf("status = %d, body %s", status, body)
 	}
 }
 

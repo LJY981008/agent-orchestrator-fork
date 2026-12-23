@@ -54,6 +54,7 @@ type fakeStore struct {
 	execs    []domain.LadoExecution
 	sources  map[domain.SessionID][]domain.LadoTranscriptSource
 	projects []domain.ProjectRecord
+	repos    map[string][]domain.WorkspaceRepoRecord
 	// sourceReads counts the transcript lookups.
 	sourceReads int
 }
@@ -113,6 +114,12 @@ func (f *fakeStore) ListProjects(context.Context) ([]domain.ProjectRecord, error
 	return f.projects, nil
 }
 
+func (f *fakeStore) ListWorkspaceRepos(_ context.Context, project string) ([]domain.WorkspaceRepoRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.repos[project], nil
+}
+
 type fakePlans map[domain.LadoPlanRevisionID]domain.LadoPlan
 
 func (p fakePlans) SkillPlan(_ context.Context, id domain.LadoPlanRevisionID) (domain.LadoPlan, error) {
@@ -126,6 +133,9 @@ func (p fakePlans) SkillPlan(_ context.Context, id domain.LadoPlanRevisionID) (d
 type refsResult struct {
 	refs  []domain.LadoSkillRef
 	known bool
+	// list, when set, is the whole list of a workspace project; refs and
+	// known are then left out.
+	list *domain.LadoSkillList
 }
 
 type fakeRefs struct {
@@ -134,12 +144,15 @@ type fakeRefs struct {
 	calls int
 }
 
-func (r *fakeRefs) PlanSkillRefs(_ context.Context, project domain.ProjectID) ([]domain.LadoSkillRef, bool, error) {
+func (r *fakeRefs) SkillList(_ context.Context, project domain.ProjectID) (domain.LadoSkillList, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls++
 	res := r.by[project]
-	return res.refs, res.known, nil
+	if res.list != nil {
+		return *res.list, true, nil
+	}
+	return domain.LadoSkillList{Refs: res.refs}, res.known, nil
 }
 
 type fakeUpkeep struct {
@@ -439,8 +452,9 @@ func TestPlanWithoutSkillsReadsNothing(t *testing.T) {
 	}
 }
 
-// A workspace project: no check, no stored report, no sessions.
-func TestWorkspaceProjectIsLeftOut(t *testing.T) {
+// A project whose skill list is unknown (a scratch project, say): no
+// check, no stored report, no sessions.
+func TestUnknownSkillListIsLeftOut(t *testing.T) {
 	f := newFixture(t)
 	f.refs.by[f.project] = refsResult{known: false}
 	task := f.addTask("t")
@@ -637,7 +651,7 @@ func (f *fixture) openNotes(session domain.SessionID, task domain.LadoTaskID, sk
 // open, finishes them on its merge and opens them again on its cancellation.
 func TestSkillUpkeep(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project); !errors.Is(err, domain.ErrLadoSkillNotesEmpty) {
+	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, ""); !errors.Is(err, domain.ErrLadoSkillNotesEmpty) {
 		t.Fatalf("upkeep without notes: %v", err)
 	}
 	src := f.addTask("src")
@@ -649,7 +663,7 @@ func TestSkillUpkeep(t *testing.T) {
 	upkeep := domain.LadoTask{ID: domain.LadoTaskID(f.id("upkeep")), ProjectID: f.project}
 	f.store.tasks[upkeep.ID] = upkeep
 	f.upkeep.task = upkeep
-	res, err := f.svc.CreateSkillUpkeep(f.ctx, f.project)
+	res, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, "")
 	if err != nil || res.TaskID != upkeep.ID || res.Items != 3 {
 		t.Fatalf("upkeep = %+v, %v", res, err)
 	}
@@ -660,7 +674,7 @@ func TestSkillUpkeep(t *testing.T) {
 	if view := f.card(); len(view.Open) != 0 || view.UpkeepTaskID != upkeep.ID {
 		t.Fatalf("card with the upkeep task = %+v", view)
 	}
-	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project); !errors.Is(err, domain.ErrLadoSkillUpkeepOpen) {
+	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, ""); !errors.Is(err, domain.ErrLadoSkillUpkeepOpen) {
 		t.Fatalf("second upkeep: %v", err)
 	}
 
@@ -673,7 +687,7 @@ func TestSkillUpkeep(t *testing.T) {
 	again := domain.LadoTask{ID: domain.LadoTaskID(f.id("again")), ProjectID: f.project}
 	f.store.tasks[again.ID] = again
 	f.upkeep.task = again
-	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project); err != nil {
+	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.setTask(again.ID, func(t *domain.LadoTask) {
@@ -701,7 +715,7 @@ func TestSkillUpkeepPendingTaskTakesTheNotes(t *testing.T) {
 	pending := domain.LadoTask{ID: domain.LadoTaskID(f.id("pending")), ProjectID: f.project}
 	f.store.tasks[pending.ID] = pending
 	f.upkeep.task, f.upkeep.err = pending, errors.New("LADO_ISSUE_CREATE_UNCONFIRMED")
-	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project); err == nil || !strings.Contains(err.Error(), "UNCONFIRMED") {
+	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, ""); err == nil || !strings.Contains(err.Error(), "UNCONFIRMED") {
 		t.Fatalf("upkeep error = %v", err)
 	}
 	if view := f.card(); view.UpkeepTaskID != pending.ID || len(view.Open) != 0 {
@@ -717,7 +731,7 @@ func TestSkillUpkeepFailureKeepsTheNotesOpen(t *testing.T) {
 	a := f.addExec(src, "a", domain.LadoRoleSingle, "")
 	f.openNotes(a.SessionID, src.ID, "verify", "w")
 	f.upkeep.err = errors.New("boom")
-	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project); err == nil {
+	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, ""); err == nil {
 		t.Fatal("no error")
 	}
 	if view := f.card(); len(view.Open) != 1 {
@@ -736,7 +750,7 @@ func TestSkillUpkeepTakesFiftyItems(t *testing.T) {
 	}
 	f.openNotes(a.SessionID, src.ID, "verify", wrongs...)
 	f.upkeep.task = domain.LadoTask{ID: domain.LadoTaskID(f.id("upkeep"))}
-	res, err := f.svc.CreateSkillUpkeep(f.ctx, f.project)
+	res, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, "")
 	if err != nil || res.Items != 50 || len(f.upkeep.inputs[0].Items) != 50 {
 		t.Fatalf("upkeep = %+v, %v", res, err)
 	}
