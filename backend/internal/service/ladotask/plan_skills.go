@@ -5,11 +5,16 @@ package ladotask
 // skill of the project's repository has is a warning in the plan view, a
 // section of the critic's first message and a line of the message that says
 // LADO skipped the review. It never blocks the approval: a later step may use
-// a skill an earlier step of the same work creates.
+// a skill an earlier step of the same work creates. In a project with several
+// repositories (#239) a name that skills of more than one repository have is
+// an ambiguous name, warned about the same way, and a name that may be a
+// skill of a repository LADO could not read is no warning.
 
 import (
 	"context"
 	"fmt"
+	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,32 +35,63 @@ const draftSkillsTimeout = 5 * time.Second
 // the rest are counted.
 const unknownSkillsListed = 20
 
-// unknownSkills returns the names plan marks that the task's project has no
-// skill of, or nil. It does not ask for the project's skills when the plan
-// names none, and warns about nothing without References, for a project
-// References does not know, such as a workspace project, or when the list
-// cannot be read within timeout.
-func (s *Service) unknownSkills(ctx context.Context, task domain.LadoTask, plan domain.LadoPlan, timeout time.Duration) []string {
+// skillNameCheck is what LADO found of the skill names a plan marks: the
+// names no skill of the project has (unknown) and, in a project with several
+// repositories (#239), the names skills of more than one repository have
+// (ambiguous), each with the names that pick one of them (choices).
+type skillNameCheck struct {
+	unknown   []string
+	ambiguous []string
+	choices   map[string][]string
+}
+
+// checkSkillNames checks the names plan marks against the task's project's
+// skills, and finds nothing when the plan names none (it does not ask for
+// the list then), without References, for a project References does not
+// know or when the list cannot be read within timeout. A name that may be a
+// skill of a repository LADO could not read is neither unknown nor
+// ambiguous.
+func (s *Service) checkSkillNames(ctx context.Context, task domain.LadoTask, plan domain.LadoPlan, timeout time.Duration) skillNameCheck {
 	if s.deps.References == nil || len(domain.LadoPlanSkills(plan, domain.LadoRoleSingle, "")) == 0 {
-		return nil
+		return skillNameCheck{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	refs, known, err := s.deps.References.PlanSkillRefs(ctx, task.ProjectID)
+	list, known, err := s.deps.References.SkillList(ctx, task.ProjectID)
 	if err != nil {
 		s.deps.Log.Debug("LADO could not list the project's skills to check a plan's skill names", "task", task.ID, "err", err)
-		return nil
+		return skillNameCheck{}
 	}
 	if !known {
-		return nil
+		return skillNameCheck{}
 	}
-	return domain.LadoUnknownSkills(plan, refs)
+	var check skillNameCheck
+	check.unknown, check.ambiguous = domain.LadoCheckSkillNames(plan, list)
+	for _, name := range check.ambiguous {
+		var choices []string
+		for _, ref := range domain.LadoResolveSkill(name, list).Refs {
+			if choice := domain.LadoSkillDisplayName(ref.Repo, skillRefFolder(ref)); !slices.Contains(choices, choice) {
+				choices = append(choices, choice)
+			}
+		}
+		if check.choices == nil {
+			check.choices = map[string][]string{}
+		}
+		check.choices[name] = choices
+	}
+	return check
 }
 
-// draftUnknownSkills is unknownSkills for a plan worker's draft.
-func (s *Service) draftUnknownSkills(ctx context.Context, task domain.LadoTask, draft []byte) []string {
+// skillRefFolder is the <n> of a skill's <dir>/skills/<n>/SKILL.md, the
+// name a "<repository>/<n>" mark resolves by.
+func skillRefFolder(ref domain.LadoSkillRef) string {
+	return path.Base(path.Dir(ref.Path))
+}
+
+// draftSkillNames is checkSkillNames for a plan worker's draft.
+func (s *Service) draftSkillNames(ctx context.Context, task domain.LadoTask, draft []byte) skillNameCheck {
 	plan, _ := domain.ParseLadoPlan(draft, domain.LadoPlanExpectations{Task: task.ID, Issue: task.IssueRef})
-	return s.unknownSkills(ctx, task, plan, draftSkillsTimeout)
+	return s.checkSkillNames(ctx, task, plan, draftSkillsTimeout)
 }
 
 // skillNamesText lists names in backticks, separated by commas, with the
@@ -76,26 +112,68 @@ func skillNamesText(names []string) string {
 	return text
 }
 
-// unknownSkillsSection asks the critic to check the names the draft marks
-// that the project has no skill of; empty when there are none.
-func unknownSkillsSection(names []string) string {
-	if len(names) == 0 {
-		return ""
+// skillNamesSection asks the critic to check the names the draft marks
+// that the project has no skill of, and the names more than one of its
+// repositories has a skill of; empty when there are none.
+func skillNamesSection(check skillNameCheck) string {
+	var b strings.Builder
+	if len(check.unknown) > 0 {
+		b.WriteString("## Skill names\n\n" +
+			"The draft marks these skills with `(스킬: <name>)`, but the project's repository tracks no skill of that name or folder: " + skillNamesText(check.unknown) + ". " +
+			"A worker cannot read a skill that does not exist. Unless a step of this plan creates the skill before the step that names it, " +
+			"report each name as a minor finding that asks for a skill the project has, or for a skill candidate in the plan's prose instead. " +
+			"LADO only warns about these names; they do not block the approval.\n\n")
 	}
-	return "## Skill names\n\n" +
-		"The draft marks these skills with `(스킬: <name>)`, but the project's repository tracks no skill of that name or folder: " + skillNamesText(names) + ". " +
-		"A worker cannot read a skill that does not exist. Unless a step of this plan creates the skill before the step that names it, " +
-		"report each name as a minor finding that asks for a skill the project has, or for a skill candidate in the plan's prose instead. " +
-		"LADO only warns about these names; they do not block the approval.\n\n"
+	if len(check.ambiguous) > 0 {
+		if b.Len() == 0 {
+			b.WriteString("## Skill names\n\n")
+		}
+		b.WriteString("The draft marks these skills with `(스킬: <name>)` by a name that skills of more than one of the project's repositories have: " + ambiguousSkillsText(check) + ". " +
+			"A worker cannot tell which repository's skill the step means. Report each name as a minor finding that asks for one of the names in brackets. " +
+			ambiguousSkillsForm + " LADO only warns about these names; they do not block the approval.\n\n")
+	}
+	return b.String()
 }
 
-// unknownSkillsNote tells the designer, when LADO skipped the review, which
-// names the project has no skill of; empty when there are none.
-func unknownSkillsNote(names []string) string {
-	if len(names) == 0 {
-		return ""
+// skillNamesNote tells the designer, when LADO skipped the review, which
+// names the project has no skill of and which more than one of its
+// repositories has a skill of; empty when there are none.
+func skillNamesNote(check skillNameCheck) string {
+	var b strings.Builder
+	if len(check.unknown) > 0 {
+		b.WriteString("LADO found no skill of the project named " + skillNamesText(check.unknown) + ". " +
+			"Mark only skills the project has, or a skill an earlier step of this plan creates, with `(스킬: <name>)`; " +
+			"for knowledge no skill holds, write a skill candidate in the plan's prose instead. This warning does not block the approval.\n\n")
 	}
-	return "LADO found no skill of the project named " + skillNamesText(names) + ". " +
-		"Mark only skills the project has, or a skill an earlier step of this plan creates, with `(스킬: <name>)`; " +
-		"for knowledge no skill holds, write a skill candidate in the plan's prose instead. This warning does not block the approval.\n\n"
+	if len(check.ambiguous) > 0 {
+		b.WriteString("More than one of the project's repositories has a skill named " + ambiguousSkillsText(check) + ". " +
+			ambiguousSkillsForm + " This warning does not block the approval.\n\n")
+	}
+	return b.String()
+}
+
+// ambiguousSkillsForm is how a plan names a skill more than one repository
+// of a workspace project has (#239).
+const ambiguousSkillsForm = "Write a name that skills of more than one repository have as `<repository>/<skill>`, such as `back/verify`, and a skill of the root folder as `./<skill>`."
+
+// ambiguousSkillsText lists the ambiguous names as skillNamesText does,
+// each with the names that pick one repository's skill in brackets.
+func ambiguousSkillsText(check skillNameCheck) string {
+	shown := check.ambiguous
+	if len(shown) > unknownSkillsListed {
+		shown = shown[:unknownSkillsListed]
+	}
+	quoted := make([]string, 0, len(shown))
+	for _, name := range shown {
+		text := "`" + oneLineText(name) + "`"
+		if choices := check.choices[name]; len(choices) > 0 {
+			text += " (" + skillNamesText(choices) + ")"
+		}
+		quoted = append(quoted, text)
+	}
+	text := strings.Join(quoted, ", ")
+	if more := len(check.ambiguous) - len(shown); more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text
 }

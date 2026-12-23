@@ -188,58 +188,92 @@ func skillFolder(ref domain.LadoProjectReference) string {
 	return path.Base(path.Dir(ref.Path))
 }
 
-// renderReferencesSection renders the section for a role on harness, or ""
-// when it would list nothing.
-func renderReferencesSection(role referenceRole, harness domain.AgentHarness, refs []domain.LadoProjectReference) string {
-	self := domain.LadoSetupTool(harness)
-	toolName, otherSkills, selfFolder := "Claude Code", ".agents/skills/", ".claude/"
-	if harness == domain.HarnessCodex {
-		toolName, otherSkills, selfFolder = "Codex", ".claude/skills/", ".agents/skills/"
-	}
-	refs = append([]domain.LadoProjectReference(nil), refs...)
-	sort.SliceStable(refs, func(i, j int) bool { return refs[i].Path < refs[j].Path })
+// referenceTool is the tool a session runs: the loader of its own files,
+// its name, the skills folder of the other tool and the folder of its own.
+type referenceTool struct {
+	self                          domain.LadoSetupTool
+	name, otherSkills, selfFolder string
+}
 
+func referenceToolOf(harness domain.AgentHarness) referenceTool {
+	tool := referenceTool{self: domain.LadoSetupTool(harness), name: "Claude Code", otherSkills: ".agents/skills/", selfFolder: ".claude/"}
+	if harness == domain.HarnessCodex {
+		tool.name, tool.otherSkills, tool.selfFolder = "Codex", ".claude/skills/", ".agents/skills/"
+	}
+	return tool
+}
+
+// referenceFolders name, in the line that sums up the lines over a limit,
+// where the left-out skills, agents and instruction files are.
+type referenceFolders struct {
+	skills, agents, instructions string
+}
+
+// referenceLists sorts refs, sorted by path, into the section's titled
+// lists for a role on tool. When loads is set the tool reads its own files
+// by itself: its skills and agents are listed by name and path under their
+// own title, the other tool's copy of a skill it has is left out, and so are
+// its own instruction files. Otherwise every file is one to read with the
+// file reading tool, the other tool's copy of a skill the tool has a copy of
+// is left out, and every instruction file is listed.
+func referenceLists(role referenceRole, tool referenceTool, refs []domain.LadoProjectReference, loads bool, folders referenceFolders) []referenceList {
 	ownSkills := map[string]bool{}
 	for _, ref := range refs {
-		if ref.Kind == domain.LadoSetupKindSkill && ref.Loader == self {
+		if ref.Kind == domain.LadoSetupKindSkill && ref.Loader == tool.self {
 			ownSkills[skillFolder(ref)] = true
 		}
 	}
 	var loadedSkills, loadedAgents, skills, agents, instructions []string
 	for _, ref := range refs {
-		own := ref.Loader == self
+		own := ref.Loader == tool.self
 		switch ref.Kind {
 		case domain.LadoSetupKindSkill:
 			switch {
-			case own:
+			case own && loads:
 				loadedSkills = append(loadedSkills, referenceItem(ref, role.planWorker()))
-			case !ownSkills[skillFolder(ref)]:
+			case own || !ownSkills[skillFolder(ref)]:
 				skills = append(skills, referenceItem(ref, true))
 			}
 		case domain.LadoSetupKindAgent:
-			if own {
+			if own && loads {
 				loadedAgents = append(loadedAgents, referenceItem(ref, role.planWorker()))
 			} else {
 				agents = append(agents, referenceItem(ref, true))
 			}
 		case domain.LadoSetupKindInstructions:
 			// The tool reads its own instruction files by itself.
-			if !own {
+			if !own || !loads {
 				instructions = append(instructions, "- instructions "+ref.Path)
 			}
 		}
 	}
 
 	var lists []referenceList
-	if loaded := capReferenceLines(append(loadedSkills, loadedAgents...), referencesLoadedMax, selfFolder); len(loaded) > 0 {
-		lists = append(lists, referenceList{title: "Loaded by " + toolName + " itself:", lines: loaded})
+	if loaded := capReferenceLines(append(loadedSkills, loadedAgents...), referencesLoadedMax, tool.selfFolder); len(loaded) > 0 {
+		lists = append(lists, referenceList{title: "Loaded by " + tool.name + " itself:", lines: loaded})
 	}
-	other := capReferenceLines(skills, referencesSkillsMax, otherSkills)
-	other = append(other, capReferenceLines(agents, referencesAgentsMax, ".claude/agents/")...)
-	other = append(other, capReferenceLines(instructions, referencesInstructionsMax, "the repository")...)
+	other := capReferenceLines(skills, referencesSkillsMax, folders.skills)
+	other = append(other, capReferenceLines(agents, referencesAgentsMax, folders.agents)...)
+	other = append(other, capReferenceLines(instructions, referencesInstructionsMax, folders.instructions)...)
 	if len(other) > 0 {
-		lists = append(lists, referenceList{title: "Not loaded by " + toolName + "; read them with your file reading tool:", lines: other})
+		lists = append(lists, referenceList{title: "Not loaded by " + tool.name + "; read them with your file reading tool:", lines: other})
 	}
+	return lists
+}
+
+// sortedReferences is a copy of refs sorted by path.
+func sortedReferences(refs []domain.LadoProjectReference) []domain.LadoProjectReference {
+	refs = append([]domain.LadoProjectReference(nil), refs...)
+	sort.SliceStable(refs, func(i, j int) bool { return refs[i].Path < refs[j].Path })
+	return refs
+}
+
+// renderReferencesSection renders the section of a single repository
+// project for a role on harness, or "" when it would list nothing.
+func renderReferencesSection(role referenceRole, harness domain.AgentHarness, refs []domain.LadoProjectReference) string {
+	tool := referenceToolOf(harness)
+	lists := referenceLists(role, tool, sortedReferences(refs), true,
+		referenceFolders{skills: tool.otherSkills, agents: ".claude/agents/", instructions: "the repository"})
 	if len(lists) == 0 {
 		return ""
 	}
@@ -287,7 +321,9 @@ func renderReferencesSection(role referenceRole, harness domain.AgentHarness, re
 // a session that is not an orchestrator or a worker, for a knowledge
 // gardener, for a tool other than Claude Code or Codex, and when the project
 // lists nothing. harness "" is
-// the one the session's row names. The list is helper context, so a failure
+// the one the session's row names. A workspace project's section is grouped
+// by repository, and a run worker's or a part reviewer's holds the
+// repositories it works in (referenceScope, #239). The list is helper context, so a failure
 // to read it is logged and leaves the section out instead of failing the
 // session's start.
 func (p PromptSource) ReferencesSection(ctx context.Context, kind domain.SessionKind, projectID domain.ProjectID, sessionID domain.SessionID, harness domain.AgentHarness) string {
@@ -310,8 +346,10 @@ func (p PromptSource) ReferencesSection(ctx context.Context, kind domain.Session
 		return ""
 	}
 	role := referenceOrchestrator
+	var rec domain.SessionRecord
 	if kind == domain.KindWorker || harness == "" {
-		rec, found, err := p.Sessions.GetSession(ctx, sessionID)
+		var found bool
+		rec, found, err = p.Sessions.GetSession(ctx, sessionID)
 		if err != nil {
 			return warn(err)
 		}
@@ -348,9 +386,19 @@ func (p PromptSource) ReferencesSection(ctx context.Context, kind domain.Session
 	if harness != domain.HarnessClaudeCode && harness != domain.HarnessCodex {
 		return ""
 	}
-	refs, err := p.References.ProjectReferences(ctx, projectID)
+	list, known, err := p.References.ReferenceList(ctx, projectID)
 	if err != nil {
 		return warn(err)
 	}
-	return renderReferencesSection(role, harness, refs)
+	if !known {
+		return ""
+	}
+	if !list.Workspace {
+		return renderReferencesSection(role, harness, list.Refs)
+	}
+	scope := workspaceScope{all: true}
+	if role == referenceImplementer || role == referencePartReviewer {
+		scope.repos, scope.named, scope.all = p.referenceScope(ctx, rec, list.Repos)
+	}
+	return renderWorkspaceReferences(role, harness, list, scope)
 }

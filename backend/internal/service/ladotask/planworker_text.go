@@ -314,11 +314,12 @@ func draftSizeWarnings(draft []byte) []string {
 }
 
 // skippedMessage tells the designer LADO skipped the review, and which skill
-// names of the draft the project has no skill of (unknownSkillsNote).
-func skippedMessage(req domain.LadoPlanRequest, reason string, unknownSkills []string) string {
+// names of the draft the project has no skill of or more than one of its
+// repositories has (skillNamesNote).
+func skippedMessage(req domain.LadoPlanRequest, reason string, skills skillNameCheck) string {
 	return fmt.Sprintf("LADO skipped the review of your draft: %s.\n\n%s"+
 		"Say so in the plan's \"## %s\" section, for example \"검수를 건너뜀: <reason>\", make any change you still want, and submit the final plan:\n\n%s\n",
-		reason, unknownSkillsNote(unknownSkills), domain.LadoPlanReviewHeading, commandBlock(submitCommand(req.ID, false)))
+		reason, skillNamesNote(skills), domain.LadoPlanReviewHeading, commandBlock(submitCommand(req.ID, false)))
 }
 
 // findingsMessage gives the designer the critique.

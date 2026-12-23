@@ -513,6 +513,11 @@ type PlanView struct {
 	// that the project has no skill of (#236). They warn without blocking
 	// the approval; nil when there are none or LADO could not check.
 	UnknownSkills []string
+	// AmbiguousSkills are the names the steps mark that skills of more than
+	// one of a workspace project's repositories have (#239), which a plan
+	// writes as "<repository>/<skill>". They warn the same way; nil when
+	// there are none or LADO could not check.
+	AmbiguousSkills []string
 }
 
 // Plan returns one revision with its pinned content.
@@ -543,7 +548,8 @@ func (s *Service) Plan(ctx context.Context, revisionID domain.LadoPlanRevisionID
 	view.Content = string(content)
 	view.Plan, _ = domain.ParseLadoPlan(content, domain.LadoPlanExpectations{Task: task.ID, Issue: task.IssueRef})
 	view.PartFiles = s.partFiles(ctx, task, rev, view.Plan)
-	view.UnknownSkills = s.unknownSkills(ctx, task, view.Plan, planViewSkillsTimeout)
+	names := s.checkSkillNames(ctx, task, view.Plan, planViewSkillsTimeout)
+	view.UnknownSkills, view.AmbiguousSkills = names.unknown, names.ambiguous
 	return view, nil
 }
 

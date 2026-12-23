@@ -14,16 +14,24 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoknowledge"
 )
 
-// fakeReferences answers ProjectReferences like ladosetup.Service.
+// fakeReferences answers ReferenceList like ladosetup.Service: refs as a
+// single repository project's, or list when it is set.
 type fakeReferences struct {
 	refs  []domain.LadoProjectReference
+	list  *domain.LadoReferenceList
 	err   error
 	asked int
 }
 
-func (f *fakeReferences) ProjectReferences(context.Context, domain.ProjectID) ([]domain.LadoProjectReference, error) {
+func (f *fakeReferences) ReferenceList(context.Context, domain.ProjectID) (domain.LadoReferenceList, bool, error) {
 	f.asked++
-	return f.refs, f.err
+	if f.err != nil {
+		return domain.LadoReferenceList{}, false, f.err
+	}
+	if f.list != nil {
+		return *f.list, true, nil
+	}
+	return domain.LadoReferenceList{Refs: f.refs}, true, nil
 }
 
 // referenceSessions are the demo project's sessions of every role on one

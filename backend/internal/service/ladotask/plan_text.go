@@ -313,10 +313,17 @@ type PromptSource struct {
 		Index(ctx context.Context, projectID domain.ProjectID) (ladoknowledge.Index, error)
 	}
 	// References lists the skills, agents and instruction files the
-	// project's repository tracks (service/ladosetup, #29); nil adds no
-	// project skills and agents section.
+	// project's repositories track, with the repository of each
+	// (service/ladosetup, #29, #239); nil adds no project skills and agents
+	// section.
 	References interface {
-		ProjectReferences(ctx context.Context, projectID domain.ProjectID) ([]domain.LadoProjectReference, error)
+		ReferenceList(ctx context.Context, projectID domain.ProjectID) (domain.LadoReferenceList, bool, error)
+	}
+	// PartReviews reads a part reviewer's review, whose ranges name the
+	// repositories it reads (#239); nil lists every repository's skills and
+	// agents for a part reviewer of a workspace project.
+	PartReviews interface {
+		LadoPartReview(ctx context.Context, id domain.LadoPartReviewID) (domain.LadoPartReview, bool, error)
 	}
 	// DBChanges reads the project's production database change settings
 	// (#97); nil adds no database changes section.

@@ -13,25 +13,30 @@ import (
 )
 
 // fakeSkillRefs is the smallest stand-in for ladosetup.Service's
-// PlanSkillRefs: fixed skills, whether the project is known, an error, and
-// the calls it got.
+// SkillList: fixed skills of a single repository project, or list when it is
+// a workspace's, whether the project is known, an error, and the calls it
+// got.
 type fakeSkillRefs struct {
 	mu       sync.Mutex
 	refs     []domain.LadoSkillRef
+	list     *domain.LadoSkillList
 	known    bool
 	err      error
 	calls    []domain.ProjectID
 	deadline time.Duration
 }
 
-func (f *fakeSkillRefs) PlanSkillRefs(ctx context.Context, id domain.ProjectID) ([]domain.LadoSkillRef, bool, error) {
+func (f *fakeSkillRefs) SkillList(ctx context.Context, id domain.ProjectID) (domain.LadoSkillList, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, id)
 	if d, ok := ctx.Deadline(); ok {
 		f.deadline = time.Until(d)
 	}
-	return f.refs, f.known, f.err
+	if f.list != nil {
+		return *f.list, f.known, f.err
+	}
+	return domain.LadoSkillList{Refs: f.refs}, f.known, f.err
 }
 
 func (f *fakeSkillRefs) callCount() int {
@@ -69,7 +74,7 @@ func TestPlanViewListsUnknownSkills(t *testing.T) {
 		t.Fatalf("unknown skills = %q, want [missing-skill]", view.UnknownSkills)
 	}
 	if len(refs.calls) != 1 || refs.calls[0] != pf.task.ProjectID {
-		t.Fatalf("PlanSkillRefs calls = %v, want one for the task's project", refs.calls)
+		t.Fatalf("SkillList calls = %v, want one for the task's project", refs.calls)
 	}
 	if refs.deadline <= 0 || refs.deadline > planViewSkillsTimeout {
 		t.Fatalf("the plan view waited up to %s, want at most %s", refs.deadline, planViewSkillsTimeout)
@@ -176,11 +181,11 @@ func TestSkippedReviewNamesUnknownSkills(t *testing.T) {
 // format verb does not break it.
 func TestSkippedMessageText(t *testing.T) {
 	req := domain.LadoPlanRequest{ID: "req-1"}
-	plain := skippedMessage(req, "1 affected path", nil)
+	plain := skippedMessage(req, "1 affected path", skillNameCheck{})
 	if strings.Contains(plain, "no skill of the project") || !strings.Contains(plain, "검수를 건너뜀") {
 		t.Fatalf("plain skipped message:\n%s", plain)
 	}
-	odd := skippedMessage(req, "1 affected path", []string{"100%s"})
+	odd := skippedMessage(req, "1 affected path", skillNameCheck{unknown: []string{"100%s"}})
 	if !strings.Contains(odd, "`100%s`") || strings.Contains(odd, "%!") {
 		t.Fatalf("skipped message with a format verb:\n%s", odd)
 	}
@@ -190,5 +195,93 @@ func TestSkippedMessageText(t *testing.T) {
 	}
 	if text := skillNamesText(many); !strings.HasSuffix(text, " and 3 more") || strings.Count(text, "`") != 2*unknownSkillsListed {
 		t.Fatalf("names text = %q", text)
+	}
+}
+
+// workspaceSkills is a workspace project's skills: verify in both child
+// repositories, a skill of back alone and one in the root folder git does
+// not track, with unread as the repositories LADO could not read.
+func workspaceSkills(unread ...string) *fakeSkillRefs {
+	return &fakeSkillRefs{known: true, list: &domain.LadoSkillList{
+		Workspace: true,
+		Repos:     []string{"back", "front"},
+		Unread:    unread,
+		Refs: []domain.LadoSkillRef{
+			{Name: "root-only", Path: ".claude/skills/root-only/SKILL.md", Repo: domain.LadoSkillRepoRoot, Untracked: true},
+			{Name: "api-flow", Path: "back/.claude/skills/api-flow/SKILL.md", Repo: "back"},
+			{Name: "verify", Path: "back/.claude/skills/verify/SKILL.md", Repo: "back"},
+			{Name: "verify", Path: "back/.agents/skills/verify/SKILL.md", Repo: "back"},
+			{Name: "verify", Path: "front/.claude/skills/verify/SKILL.md", Repo: "front"},
+		},
+	}}
+}
+
+// In a workspace project (#239) a skill of the root folder alone is known,
+// a name skills of two repositories have is ambiguous and not unknown, a
+// name with its repository is neither, and a name no skill has is unknown
+// once every repository was read; while one is unread, it is not.
+func TestPlanViewWorkspaceSkillNames(t *testing.T) {
+	pf := newPlanFixture(t)
+	ctx := context.Background()
+	rev := pf.pinLegacy(t, pf.withSkills(pf.workerPlan("issue", "", "backend/**"), "(스킬: verify, back/verify, root-only, api-flow, missing-skill)"))
+
+	pf.svc.deps.References = workspaceSkills()
+	view, err := pf.svc.Plan(ctx, rev.ID)
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if !slices.Equal(view.UnknownSkills, []string{"missing-skill"}) || !slices.Equal(view.AmbiguousSkills, []string{"verify"}) {
+		t.Fatalf("unknown %q, ambiguous %q; want [missing-skill] and [verify]", view.UnknownSkills, view.AmbiguousSkills)
+	}
+
+	pf.svc.deps.References = workspaceSkills("shared")
+	view, err = pf.svc.Plan(ctx, rev.ID)
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if view.UnknownSkills != nil || !slices.Equal(view.AmbiguousSkills, []string{"verify"}) {
+		t.Fatalf("with an unread repository: unknown %q, ambiguous %q; want none and [verify]", view.UnknownSkills, view.AmbiguousSkills)
+	}
+
+	if _, err := pf.svc.ApprovePlan(ctx, rev.ID, rev.SHA256, policyA, pf.proof(rev.ID)); err != nil {
+		t.Fatalf("ApprovePlan with an ambiguous skill: %v", err)
+	}
+}
+
+// The critic hears which names are ambiguous, with the names that pick one
+// repository's skill and the form to write them in; a single repository
+// project's draft never gets that paragraph.
+func TestCriticMessageNamesAmbiguousSkills(t *testing.T) {
+	pf := newPlanFixture(t)
+	ctx := context.Background()
+	req := domain.LadoPlanRequest{ID: "req-critic"}
+	pf.svc.deps.References = workspaceSkills()
+	draft := []byte(pf.withSkills(pf.workerPlan("issue", "", "backend/**"), "(스킬: verify, api-flow)"))
+	message := pf.svc.criticMessage(ctx, pf.latest(t), req, draft)
+	if !strings.Contains(message, "## Skill names") || !strings.Contains(message, "`verify` (`back/verify`, `front/verify`)") ||
+		!strings.Contains(message, ambiguousSkillsForm) || strings.Contains(message, "`api-flow`") ||
+		strings.Contains(message, "tracks no skill of that name") {
+		t.Fatalf("critic message:\n%s", message)
+	}
+
+	pf.svc.deps.References = projectSkills()
+	if message := pf.svc.criticMessage(ctx, pf.latest(t), req, draft); strings.Contains(message, "more than one of the project's repositories") {
+		t.Fatalf("a single repository's critic message names ambiguous skills:\n%s", message)
+	}
+}
+
+// The skipped message names the ambiguous skills with the form to write
+// them in, after the unknown ones.
+func TestSkippedMessageNamesAmbiguousSkills(t *testing.T) {
+	req := domain.LadoPlanRequest{ID: "req-1"}
+	text := skippedMessage(req, "1 affected path", skillNameCheck{
+		unknown:   []string{"missing-skill"},
+		ambiguous: []string{"verify"},
+		choices:   map[string][]string{"verify": {"back/verify", "./verify"}},
+	})
+	unknown := strings.Index(text, "no skill of the project named `missing-skill`")
+	ambiguous := strings.Index(text, "has a skill named `verify` (`back/verify`, `./verify`)")
+	if unknown < 0 || ambiguous < unknown || !strings.Contains(text, ambiguousSkillsForm) {
+		t.Fatalf("skipped message:\n%s", text)
 	}
 }

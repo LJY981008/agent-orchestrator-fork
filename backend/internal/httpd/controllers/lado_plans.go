@@ -85,7 +85,7 @@ func (c *LadoController) getPlan(w http.ResponseWriter, r *http.Request) {
 		Task:     ladoTaskResponse(view.Task),
 		Revision: ladoPlanRevisionWithMetrics(view.Revision, view.Metrics),
 		Content:  view.Content,
-		Plan:     ladoPlanContentResponse(view.Plan, view.PartFiles, view.UnknownSkills),
+		Plan:     ladoPlanContentResponse(view.Plan, view.PartFiles, view.UnknownSkills, view.AmbiguousSkills),
 		Latest:   view.Latest,
 		Approved: view.Approved,
 	}
@@ -345,8 +345,9 @@ func ladoPlanHistoryResponse(history ladotask.PlanHistory) LadoPlanHistoryRespon
 // ladoPlanContentResponse reads the plan for the plan view. files is the
 // number of files under each part's paths, by part id; nil leaves the file
 // warnings out. unknownSkills are the skill names the project has no skill
-// of (#236); nil leaves the field out.
-func ladoPlanContentResponse(plan domain.LadoPlan, files map[string]int, unknownSkills []string) LadoPlanContentResponse {
+// of (#236) and ambiguousSkills the ones skills of more than one of its
+// repositories have (#239); nil leaves each field out.
+func ladoPlanContentResponse(plan domain.LadoPlan, files map[string]int, unknownSkills, ambiguousSkills []string) LadoPlanContentResponse {
 	orEmpty := func(values []string) []string {
 		if values == nil {
 			return []string{}
@@ -369,6 +370,7 @@ func ladoPlanContentResponse(plan domain.LadoPlan, files map[string]int, unknown
 		IntegrationSteps:   orEmptyInts(plan.IntegrationSteps()),
 		Warnings:           orEmpty(plan.Warnings()),
 		UnknownSkills:      unknownSkills,
+		AmbiguousSkills:    ambiguousSkills,
 		Body:               plan.Body,
 	}
 }
