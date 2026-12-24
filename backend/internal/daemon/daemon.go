@@ -1542,7 +1542,8 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	// LADO fork: proposes skills while on and follows the approved ones'
 	// plan requests always (issue #237).
 	ladoSkillProposals.Start(ctx)
-	autoReview := autoreview.New(store, reviewSvc, autoreview.Config{Logger: log})
+	// LADO fork (issue #224): auto-review sweeps only live sessions.
+	autoReview := autoreview.New(ladoLiveSessions(store), reviewSvc, autoreview.Config{Logger: log})
 	lcStack.autoReviewDone = autoReview.Start(ctx)
 	lcStack.reviewDoneDone = lcStack.LCM.StartReviewDoneSweep(ctx, 0)
 	// Push-device registry: persisted phones that receive OS push notifications.
