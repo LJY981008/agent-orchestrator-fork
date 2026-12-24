@@ -27,13 +27,13 @@ func ladoLiveSessions(store *sqlite.Store) ladoLiveSessionStore {
 
 // ListAllSessions returns the live sessions of every project.
 func (s ladoLiveSessionStore) ListAllSessions(ctx context.Context) ([]domain.SessionRecord, error) {
-	return s.Store.ListLiveSessions(ctx)
+	return s.ListLiveSessions(ctx)
 }
 
 // ListSessions returns one project's live sessions. Live rows are few, so it
 // filters the live list instead of adding a per-project query.
 func (s ladoLiveSessionStore) ListSessions(ctx context.Context, project domain.ProjectID) ([]domain.SessionRecord, error) {
-	live, err := s.Store.ListLiveSessions(ctx)
+	live, err := s.ListLiveSessions(ctx)
 	if err != nil {
 		return nil, err
 	}
