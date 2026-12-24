@@ -325,6 +325,15 @@ type PromptSource struct {
 	PartReviews interface {
 		LadoPartReview(ctx context.Context, id domain.LadoPartReviewID) (domain.LadoPartReview, bool, error)
 	}
+	// Workspaces reads a run's task and its workspace's child repositories:
+	// a single, integration or resolve worker whose plan has no repos list
+	// and whose paths lie in no child gets the skills of the child that holds
+	// the task's issue (#242). nil lists every repository's skills and
+	// agents for such a worker.
+	Workspaces interface {
+		LadoTask(ctx context.Context, id domain.LadoTaskID) (domain.LadoTask, bool, error)
+		ListWorkspaceRepos(ctx context.Context, projectID string) ([]domain.WorkspaceRepoRecord, error)
+	}
 	// DBChanges reads the project's production database change settings
 	// (#97); nil adds no database changes section.
 	DBChanges interface {

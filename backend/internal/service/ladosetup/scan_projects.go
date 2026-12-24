@@ -5,9 +5,9 @@ package ladosetup
 // worktree, so LADO shows them read-only and never adopts them. The personal
 // files most repositories leave untracked never reach a worktree, so LADO
 // shows them with that reason and leaves them alone. Codex's repository
-// skills under .agents/skills are listed too (#29), and ProjectReferences
-// (references.go) reads the same tracked files to list a project's skills and
-// agents in a LADO session's instructions.
+// skills under .agents/skills are listed too (#29), and ReferenceList
+// (references_list.go) reads the same tracked files to list a project's
+// skills and agents in a LADO session's instructions.
 
 import (
 	"bytes"

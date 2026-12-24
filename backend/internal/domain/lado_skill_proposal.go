@@ -442,7 +442,7 @@ type LadoSkillProposalDecision struct {
 // LadoSkillProposalsView is what a project's skill proposal card shows.
 type LadoSkillProposalsView struct {
 	// Supported is false for a project whose skills LADO cannot list (a
-	// workspace with several repositories, a scratch or archived project).
+	// scratch or archived project).
 	Supported bool
 	Settings  LadoSkillProposalSettings
 	// Proposals are the pending ones first, then the latest decided, at most

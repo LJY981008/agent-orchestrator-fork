@@ -161,6 +161,9 @@ func wireLadoSetup(cfg config.Config, store *sqlite.Store, blobs *ladoblob.Store
 			// Issue #239: a part reviewer's skills are those of the
 			// repositories its review reads.
 			PartReviews: store,
+			// Issue #242: a run worker whose plan names no repository and
+			// whose paths lie in no child gets the issue's repository's.
+			Workspaces: store,
 			// Issue #189: the skill startLadoBrowser writes at start.
 			BrowserSkill: domain.LadoBrowserSkillPath(cfg.DataDir),
 		}.Standing)

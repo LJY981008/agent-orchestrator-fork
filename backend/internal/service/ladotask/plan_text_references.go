@@ -138,7 +138,7 @@ const (
 		"otherwise put these lines in your done report, or in your pull request description: " + SkillReportLines + "."
 	// skillReportWorkspaceForm is skillReportForm in a workspace project
 	// (#239), with the lines that name each finding's repository.
-	skillReportWorkspaceForm = "Report skills in the skills section of your evidence file when your instructions give one, with each update's and candidate's repository folder in repo; " +
+	skillReportWorkspaceForm = "Report skills in the skills section of your evidence file when your instructions give one, with each update's and candidate's repository folder in repo and each extra skill as <repo>/<skill>; " +
 		"otherwise put these lines in your done report, or in your pull request description: " + SkillReportWorkspaceLines + "."
 )
 
