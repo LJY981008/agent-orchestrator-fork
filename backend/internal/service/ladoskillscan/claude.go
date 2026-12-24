@@ -95,7 +95,7 @@ func claudeCallHits(b claudeBlock, targets []Target, at time.Time) []Hit {
 	case "Skill":
 		return skillToolHits(in.Skill, targets, at)
 	case "Read":
-		return fileHits(in.FilePath, HowFileRead, targets, at)
+		return fileHits(in.FilePath, targets, at)
 	case "Bash":
 		return shellHits(in.Command, targets, at)
 	}

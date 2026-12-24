@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -81,20 +82,20 @@ func (s *Service) scanEntry(ctx context.Context, task domain.LadoTask, finished 
 	}
 	// The skill list is read only once a session needs it.
 	var (
-		refs    []domain.LadoSkillRef
+		list    domain.LadoSkillList
 		known   bool
-		refsErr error
+		listErr error
 		loaded  bool
 	)
-	skillRefs := func() ([]domain.LadoSkillRef, bool, error) {
+	skillList := func() (domain.LadoSkillList, bool, error) {
 		if !loaded {
-			refs, known, refsErr = s.deps.References.PlanSkillRefs(ctx, task.ProjectID)
+			list, known, listErr = s.deps.References.SkillList(ctx, task.ProjectID)
 			loaded = true
 		}
-		return refs, known, refsErr
+		return list, known, listErr
 	}
 	for _, exec := range execs {
-		if err := s.scanSession(ctx, exec, finished || exec.SessionTerminated, skillRefs); err != nil {
+		if err := s.scanSession(ctx, exec, finished || exec.SessionTerminated, skillList); err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ctxErr
 			}
@@ -105,7 +106,7 @@ func (s *Service) scanEntry(ctx context.Context, task domain.LadoTask, finished 
 }
 
 func (s *Service) scanSession(ctx context.Context, exec domain.LadoExecution, final bool,
-	skillRefs func() ([]domain.LadoSkillRef, bool, error),
+	skillList func() (domain.LadoSkillList, bool, error),
 ) error {
 	plan, err := s.plan(ctx, exec.PlanRevisionID)
 	if err != nil {
@@ -127,12 +128,21 @@ func (s *Service) scanSession(ctx context.Context, exec domain.LadoExecution, fi
 	if final && len(reads) == 0 {
 		return nil // ended before LADO checked it, such as before an upgrade
 	}
-	refs, known, err := skillRefs()
+	list, known, err := skillList()
 	if err != nil {
 		return err
 	}
 	if !known {
 		return nil
+	}
+	// Each name is read for under its key (resolveName): two names that
+	// resolve to one skill of one repository are one target.
+	resolved := make([]resolvedName, 0, len(names))
+	for _, name := range names {
+		n := resolveName(name, list)
+		if !slices.ContainsFunc(resolved, func(r resolvedName) bool { return r.key == n.key }) {
+			resolved = append(resolved, n)
+		}
 	}
 
 	recorded := map[string]bool{}
@@ -146,8 +156,8 @@ func (s *Service) scanSession(ctx context.Context, exec domain.LadoExecution, fi
 	// A name the session has no record of yet, such as an extra skill it
 	// just reported, is read for from the start of every file.
 	restart := false
-	for _, name := range names {
-		if !recorded[name] {
+	for _, n := range resolved {
+		if !recorded[n.key] {
 			restart = len(scans) > 0
 		}
 	}
@@ -156,16 +166,11 @@ func (s *Service) scanSession(ctx context.Context, exec domain.LadoExecution, fi
 		prevBy[scan.SourcePath] = scan
 	}
 
-	targets := make([]ladoskillscan.Target, 0, len(names))
-	base := make([]domain.LadoSkillReadRecord, 0, len(names))
-	for _, name := range names {
-		found := domain.LadoFindSkills(name, refs)
-		paths := make([]string, 0, len(found))
-		for _, ref := range found {
-			paths = append(paths, ref.Path)
-		}
-		targets = append(targets, ladoskillscan.Target{Name: name, Paths: paths})
-		base = append(base, domain.LadoSkillReadRecord{SessionID: exec.SessionID, Skill: name, Listed: len(found) > 0})
+	targets := make([]ladoskillscan.Target, 0, len(resolved))
+	base := make([]domain.LadoSkillReadRecord, 0, len(resolved))
+	for _, n := range resolved {
+		targets = append(targets, ladoskillscan.Target{Name: n.key, Paths: n.paths(), Rivals: n.rivals(list)})
+		base = append(base, domain.LadoSkillReadRecord{SessionID: exec.SessionID, Skill: n.key, Listed: len(n.match.Refs) > 0})
 	}
 
 	sources, err := s.deps.Store.ListLadoSessionTranscriptSources(ctx, exec.SessionID)

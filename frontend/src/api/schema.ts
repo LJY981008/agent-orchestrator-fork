@@ -3411,7 +3411,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List whether the workers of a LADO execution's plan approval read the skills their plan named, and the extra skills they reported, one entry per session; empty for a workspace project or when no session has a skill */
+        /** List whether the workers of a LADO execution's plan approval read the skills their plan named, and the extra skills they reported, one entry per session, with each skill's repository in a workspace project; empty when the project has no skill list or no session has a skill */
         get: operations["getLadoSkillUse"];
         put?: never;
         post?: never;
@@ -4114,7 +4114,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List a project's open skill notes (skills to fix and skills to make, reported by workers whose PR was approved), how many still wait for their PR, and the open upkeep task */
+        /** List a project's open skill notes (skills to fix and skills to make, reported by workers whose PR was approved), how many still wait for their PR, and the open upkeep task; a workspace project also gets them by repository and the repositories whose skills LADO could not read */
         get: operations["listLadoSkillNotes"];
         put?: never;
         post?: never;
@@ -4150,7 +4150,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Make one LADO task, with no approved plan, that fixes the skills of all of a project's open skill notes; 409 LADO_SKILL_UPKEEP_OPEN while one is open, 409 LADO_SKILL_NOTES_EMPTY when there is no open note */
+        /** Make one LADO task, with no approved plan, that fixes the skills of all of a project's open skill notes, or in a workspace project of the open notes of the repository the body names, whose repository gets the issue; 400 LADO_SKILL_REPO_REQUIRED when a workspace's body names none, 409 LADO_SKILL_UPKEEP_OPEN while one is open, 409 LADO_SKILL_NOTES_EMPTY when there is no open note */
         post: operations["createLadoSkillUpkeep"];
         delete?: never;
         options?: never;
@@ -16084,6 +16084,8 @@ export interface components {
         LadoPlanContentResponse: {
             acceptanceCriteria: string[];
             affectedPaths: string[];
+            /** @description The skill names the steps mark with (스킬: <name>) that skills of more than one of a workspace project's repositories have, in step order, which the plan should write as <repository>/<skill>; a warning that does not block the approval. Omitted when there are none or LADO could not check. */
+            ambiguousSkills?: string[];
             baseRef?: string;
             /** @description The Markdown after the front matter. */
             body: string;
@@ -18023,13 +18025,24 @@ export interface components {
             issueRef?: string;
             /** @enum {string} */
             kind: "update" | "candidate";
+            repo?: string;
             right?: string;
             skill: string;
             taskId: string;
             wrong: string;
         };
+        LadoSkillNoteRepoBody: {
+            /** @enum {string} */
+            blocked?: "root" | "no_origin" | "unread" | "unknown_repo";
+            open: number;
+            repo: string;
+            upkeepTaskId?: string;
+            waiting: number;
+        };
         LadoSkillNotesResponse: {
             open: components["schemas"]["LadoSkillNoteBody"][];
+            repos?: components["schemas"]["LadoSkillNoteRepoBody"][];
+            unread?: string[];
             upkeepTaskId?: string;
             waiting: number;
         };
@@ -18047,12 +18060,14 @@ export interface components {
              * @enum {string}
              */
             filingState?: "filing" | "filed" | "unconfirmed" | "interrupted";
-            /** @description The group's folders, relative to the repository root; empty for an update or a name group. */
+            /** @description The group's folders, relative to the repository root (in a workspace, to the workspace root, so each starts with its child folder); empty for an update or a name group. */
             folders: string[];
             id: string;
             issueRef?: string;
             /** @enum {string} */
             kind: "create" | "update";
+            /** @description In a workspace, the other child folders the feature's tasks changed, sorted; omitted when there are none. */
+            otherRepos?: string[];
             /** @description What the skill should hold; for update, the items to fix. */
             outline: string[];
             /** @description How many plan requests LADO made for the task; it stops after 6. */
@@ -18063,6 +18078,8 @@ export interface components {
             projectId: string;
             reason: string;
             rejectReason?: string;
+            /** @description In a workspace, the child folder whose skill this is and where an approval files its issue; omitted for a project of one repository. */
+            repo?: string;
             runId: string;
             /** @description How many signals the group had; an approval assigns its skill notes to the task. */
             signalCount: number;
@@ -18070,7 +18087,7 @@ export interface components {
             skill: string;
             /** @enum {string} */
             state: "pending" | "approved" | "rejected" | "stale";
-            /** @description update:<skill>, create:<first folder> or create-name:<name>. */
+            /** @description update:<skill>, create:<first folder> or create-name:<name>; in a workspace prefixed with repo:<repository>:, the folder relative to that repository. */
             targetKey: string;
             /** @description The task an approval made; omitted without one. */
             taskId?: string;
@@ -18153,7 +18170,7 @@ export interface components {
             /** @description The latest runs, newest first; at most 10. */
             runs: components["schemas"]["LadoSkillProposalRun"][];
             settings: components["schemas"]["LadoSkillProposalSettings"];
-            /** @description False for a project whose skills LADO cannot list (a workspace with several repositories, a scratch or archived project); runs end with LADO_SKILL_PROPOSAL_UNSUPPORTED. */
+            /** @description False for a project whose skills LADO cannot list (a scratch or archived project); runs end with LADO_SKILL_PROPOSAL_UNSUPPORTED. */
             supported: boolean;
         };
         LadoSkillSignal: {
@@ -18163,12 +18180,16 @@ export interface components {
             ref: string;
             title?: string;
         };
+        LadoSkillUpkeepRequest: {
+            repo?: string;
+        };
         LadoSkillUpkeepResponse: {
             items: number;
             taskId: string;
         };
         LadoSkillUseExtraBody: {
             name: string;
+            repo?: string;
             /** @enum {string} */
             state: "read" | "not_read" | "unconfirmed";
         };
@@ -18196,6 +18217,7 @@ export interface components {
             path?: string;
             /** Format: date-time */
             readAt?: null | string;
+            repo?: string;
             /** @enum {string} */
             state: "read" | "not_read" | "unconfirmed";
         };
@@ -38873,7 +38895,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LadoSkillUpkeepRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -38882,6 +38908,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LadoSkillUpkeepResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
                 };
             };
             /** @description Not Found */

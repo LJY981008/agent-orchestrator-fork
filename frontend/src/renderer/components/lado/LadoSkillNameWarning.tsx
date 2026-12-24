@@ -1,19 +1,33 @@
-// LADO fork: the plan view's warning about skill names the project does not
-// list (issue #236). A step marks the skills its worker reads first with
-// (스킬: <name>); a name no skill of the project's repository has cannot be
-// read. The daemon leaves the names out when there are none or it could not
-// check, as for a workspace project. Like the plan's other warnings it does
-// not block the approval: the task itself can be the one that makes the skill.
+// LADO fork: the plan view's warnings about the skill names its steps mark
+// with (스킬: <name>) (issues #236, #239). A name no skill of the project has
+// cannot be read. In a project with several repositories a name skills of
+// two or more repositories have is ambiguous: the plan should write it with
+// its repository (back/verify), and a name it already wrote so shows with it.
+// The daemon leaves the names out when there are none or it could not check,
+// as for a repository it could not read. Like the plan's other warnings they
+// do not block the approval: the task itself can be the one that makes the
+// skill.
 import { useTranslation } from "react-i18next";
-import type { LadoPlan } from "../../lib/lado";
+import { type LadoPlanSkillNames, ladoPlanSkillWarnings } from "../../lib/lado-skill-names";
 
-export function LadoSkillNameWarning({ content }: { content: LadoPlan["plan"] }) {
+const warningClass = "text-caption leading-4 text-status-in-review";
+
+export function LadoSkillNameWarning({ content }: { content: LadoPlanSkillNames }) {
 	const { t } = useTranslation();
-	const names = content.unknownSkills ?? [];
-	if (names.length === 0) return null;
+	const { unknown, ambiguous } = ladoPlanSkillWarnings(content);
+	if (unknown.length === 0 && ambiguous.length === 0) return null;
 	return (
-		<p className="text-caption leading-4 text-[var(--color-status-in-review)]" role="note" data-testid="lado-plan-unknown-skills">
-			{t("lado.view.planWarning.unknown_skills", { names: names.join(", ") })}
-		</p>
+		<>
+			{unknown.length > 0 ? (
+				<p className={warningClass} role="note" data-testid="lado-plan-unknown-skills">
+					{t("lado.view.planWarning.unknown_skills", { names: unknown.join(", ") })}
+				</p>
+			) : null}
+			{ambiguous.length > 0 ? (
+				<p className={warningClass} role="note" data-testid="lado-plan-ambiguous-skills">
+					{t("lado.view.planWarning.ambiguous_skills", { names: ambiguous.join(", ") })}
+				</p>
+			) : null}
+		</>
 	);
 }

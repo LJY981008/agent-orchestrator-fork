@@ -24,10 +24,14 @@ const (
 const ladoSkillNameMax = 128
 
 // LadoSkillRef is one skill the project's repository tracks. Path is its
-// SKILL.md, relative to the repository's root.
+// SKILL.md, relative to the repository's root, or in a workspace project to
+// the workspace's root; Repo and Untracked are as in LadoProjectReference
+// (#239).
 type LadoSkillRef struct {
-	Name string
-	Path string
+	Name      string
+	Path      string
+	Repo      string
+	Untracked bool
 }
 
 // LadoStepSkills returns the skill names a step marks with "(스킬: a, b)", in

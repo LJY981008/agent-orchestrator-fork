@@ -282,6 +282,8 @@ func ladoSkillProposalResponse(p domain.LadoSkillProposal) LadoSkillProposalResp
 		State:           string(p.State),
 		TargetKey:       p.TargetKey,
 		Skill:           p.Skill,
+		Repo:            p.Repo,
+		OtherRepos:      p.OtherRepos,
 		Title:           p.Title,
 		Feature:         p.Feature,
 		Reason:          p.Reason,

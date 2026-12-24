@@ -203,6 +203,46 @@ func TestLadoSkillProposalsViewRoute(t *testing.T) {
 	}
 }
 
+// A workspace proposal names its repository and the others its feature
+// changed; a proposal of one repository carries neither.
+func TestLadoSkillProposalsViewRouteRepos(t *testing.T) {
+	svc := &fakeLadoSkillProposalService{view: domain.LadoSkillProposalsView{
+		Supported: true,
+		Settings:  domain.DefaultLadoSkillProposalSettings("p1"),
+		Proposals: []domain.LadoSkillProposal{
+			{
+				ID: "sp1", ProjectID: "p1", Kind: domain.LadoSkillProposalCreate, State: domain.LadoSkillProposalPending,
+				TargetKey: "repo:back:create:internal/api", Skill: "api-flow", Repo: "back", OtherRepos: []string{"front"},
+				Folders: []string{"back/internal/api", "front/src/api"},
+			},
+			{ID: "sp2", ProjectID: "p1", Kind: domain.LadoSkillProposalUpdate, State: domain.LadoSkillProposalPending, TargetKey: "update:verify", Skill: "verify"},
+		},
+	}}
+	srv := ladoSkillProposalsServer(t, svc)
+	status, body := ladoSkillProposalsCall(t, srv, http.MethodGet, ladoSkillProposalsBase, "")
+	if status != http.StatusOK {
+		t.Fatalf("status %d %s", status, body)
+	}
+	var got struct {
+		Proposals []map[string]any `json:"proposals"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	ws := got.Proposals[0]
+	if ws["repo"] != "back" || ws["targetKey"] != "repo:back:create:internal/api" {
+		t.Errorf("workspace proposal %v", ws)
+	}
+	if others, _ := ws["otherRepos"].([]any); len(others) != 1 || others[0] != "front" {
+		t.Errorf("otherRepos %v, want [front]", ws["otherRepos"])
+	}
+	for _, key := range []string{"repo", "otherRepos"} {
+		if _, ok := got.Proposals[1][key]; ok {
+			t.Errorf("single repository proposal carries %s: %v", key, got.Proposals[1])
+		}
+	}
+}
+
 func TestLadoSkillProposalSettingsRoute(t *testing.T) {
 	svc := &fakeLadoSkillProposalService{}
 	srv := ladoSkillProposalsServer(t, svc)

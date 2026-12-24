@@ -178,6 +178,16 @@ type fakeProjects []domain.ProjectRecord
 
 func (p fakeProjects) ListProjects(context.Context) ([]domain.ProjectRecord, error) { return p, nil }
 
+func (p fakeProjects) ListWorkspaceRepos(context.Context, string) ([]domain.WorkspaceRepoRecord, error) {
+	return nil, nil
+}
+
+// ListWorkspaceRepos completes adopt_record_test.go's countingProjects as
+// a Projects (#239): it lists no workspace children.
+func (countingProjects) ListWorkspaceRepos(context.Context, string) ([]domain.WorkspaceRepoRecord, error) {
+	return nil, nil
+}
+
 // fakeSessions lists fixed sessions.
 type fakeSessions []domain.SessionRecord
 

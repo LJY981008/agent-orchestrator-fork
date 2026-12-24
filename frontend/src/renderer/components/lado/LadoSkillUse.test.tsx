@@ -124,6 +124,29 @@ test("lists the skills a worker reported reading beyond the plan with what its t
 	expect(stateLine(screen.getAllByTestId("lado-skill-use-session")[1]!, "read")).toBeUndefined();
 });
 
+// LADO fork (#239): in a project with several repositories each skill is
+// named with its repository, the root folder's as ./name.
+test("names each skill with its repository in a workspace", async () => {
+	vi.mocked(skillUse.fetchLadoSkillUse).mockResolvedValue({
+		sessions: [
+			session({
+				skills: [
+					{ name: "verify", repo: "back", state: "read" },
+					{ name: "verify", repo: "front", state: "not_read" },
+					{ name: "release", repo: ".", state: "read" },
+				],
+				extra: [{ name: "dataviz", repo: "front", state: "unconfirmed" }],
+			}),
+		],
+	});
+	renderBlock();
+
+	const [one] = await screen.findAllByTestId("lado-skill-use-session");
+	expect(stateLine(one!, "read")).toHaveTextContent("back/verify, ./release");
+	expect(stateLine(one!, "not_read")).toHaveTextContent("Not readfront/verify");
+	expect(within(one!).getByTestId("lado-skill-use-extra")).toHaveTextContent("Read beyond the plan: front/dataviz (Not confirmed)");
+});
+
 test("shows nothing when no session has a named or reported skill", async () => {
 	vi.mocked(skillUse.fetchLadoSkillUse).mockResolvedValue({ sessions: [session()] });
 	const { container } = renderBlock();

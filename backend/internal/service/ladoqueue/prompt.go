@@ -50,7 +50,7 @@ func workerPrompt(task domain.LadoTask, in ladotask.RunInput, base string, works
 	b.WriteString(planFileNote(in))
 	b.WriteString("\n## Verification and evidence\n\n")
 	b.WriteString(verificationParagraph(in.Snapshot, checks, skills))
-	b.WriteString("\n\n" + evidenceForm(!workspace, false))
+	b.WriteString("\n\n" + evidenceForm(workspace, false))
 	b.WriteString(doneQuestionsParagraph)
 	b.WriteString("\n" + askFormParagraph())
 	b.WriteString(sharedFilesParagraph(in, roleSingle))
@@ -154,24 +154,60 @@ const evidenceSkillsForm = "skills:\n" +
 	"    - name: <kebab-case>\n" +
 	"      covers: <the behaviour it would hold, one line>\n"
 
+// evidenceSkillsWorkspaceForm is the skills section in a workspace
+// project's form (#239): each update and candidate names its skill's
+// repository folder in repo, which ParseEvidenceSkills reads, and extra
+// names a skill two repositories have as "<repo>/<skill>".
+const evidenceSkillsWorkspaceForm = "skills:\n" +
+	"  extra: [<a skill you read beyond the plan; as <repo>/<skill> when two repositories have it>]\n" +
+	"  updates:                  # 스킬 갱신 필요\n" +
+	"    - repo: <the repository folder the skill is in, as back, or . for the workspace folder>\n" +
+	"      skill: <name>\n" +
+	"      wrong: <the wrong statement, one line>\n" +
+	"      right: <what is true now, one line, with a path>\n" +
+	"  candidates:               # 스킬 후보\n" +
+	"    - repo: <the repository folder the skill belongs in>\n" +
+	"      name: <kebab-case>\n" +
+	"      covers: <the behaviour it would hold, one line>\n"
+
 // partSkillLines are the lines a part worker's done report gives its skill
 // findings in (#236), the same the integration worker moves into the
 // evidence file's skills section and the references section names.
 const partSkillLines = ladotask.SkillReportLines
 
-// evidenceForm is the evidence file's form. With skills (#236), which a
-// workspace project's prompts leave out since LADO lists no skills there, it
-// holds the skills section and a note on it; integration adds that the
-// integration worker moves the parts' skill lines into it.
-func evidenceForm(skills, integration bool) string {
-	if !skills {
-		return evidenceFormHead + evidenceFormTail
+// partSkillWorkspaceLines are partSkillLines in a workspace project's run
+// (#239): each finding's skill goes after its repository folder, which the
+// integration worker moves into repo.
+const partSkillWorkspaceLines = ladotask.SkillReportWorkspaceLines
+
+// skillLines are the done report's skill lines of a run, partSkillLines or,
+// in a workspace project (#239), partSkillWorkspaceLines.
+func skillLines(workspace bool) string {
+	if workspace {
+		return partSkillWorkspaceLines
 	}
+	return partSkillLines
+}
+
+// evidenceForm is the evidence file's form, with its skills section (#236)
+// and a note on it; integration adds that the integration worker moves the
+// parts' skill lines into it. A workspace project's form (#239) asks for
+// each finding's repository; a single repository project's is the form of
+// #236, byte for byte.
+func evidenceForm(workspace, integration bool) string {
+	section := evidenceSkillsForm
 	note := "In skills, leave a list empty when you have nothing for it; the verification does not read the section."
-	if integration {
-		note += " Move into it, with your own, every " + partSkillLines + " finding the parts' workers reported above."
+	if workspace {
+		section = evidenceSkillsWorkspaceForm
+		note += " Give each update and candidate the folder of its repository in repo."
 	}
-	return evidenceFormHead + evidenceSkillsForm + evidenceFormTail + note + "\n"
+	if integration {
+		note += " Move into it, with your own, every " + skillLines(workspace) + " finding the parts' workers reported above."
+		if workspace {
+			note += " Put the folder before the skill's name in repo."
+		}
+	}
+	return evidenceFormHead + section + evidenceFormTail + note + "\n"
 }
 
 // verificationParagraph tells the worker what LADO verifies on its pull

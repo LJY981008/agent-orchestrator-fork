@@ -44,7 +44,10 @@ Reply with exactly one JSON object as the task describes, optionally inside one 
 // promptContext is what both prompts of a run share.
 type promptContext struct {
 	Language domain.LadoResponseLanguage
-	// Skills are the repository's skills.
+	// Workspace marks a project of several repositories: the prompts then
+	// tell how its groups and names carry their repository.
+	Workspace bool
+	// Skills are the project's skills.
 	Skills []promptSkill
 	// Taken are the names of new skills other pending proposals hold.
 	Taken []string
@@ -57,11 +60,14 @@ type promptSkill struct {
 
 // promptGroup is how one group appears in a prompt.
 type promptGroup struct {
-	Group   string         `json:"group"`
-	Kind    string         `json:"kind"`
-	Skill   string         `json:"skill,omitempty"`
-	Folders []string       `json:"folders,omitempty"`
-	Signals []promptSignal `json:"signals"`
+	Group string `json:"group"`
+	Kind  string `json:"kind"`
+	Skill string `json:"skill,omitempty"`
+	// Repo and OtherRepos are a workspace group's repositories.
+	Repo       string         `json:"repo,omitempty"`
+	OtherRepos []string       `json:"otherRepos,omitempty"`
+	Folders    []string       `json:"folders,omitempty"`
+	Signals    []promptSignal `json:"signals"`
 }
 
 // promptSignal is how one signal appears in a prompt. Its key is what a
@@ -86,7 +92,10 @@ type sentGroup struct {
 }
 
 func newPromptGroup(g sentGroup) promptGroup {
-	pg := promptGroup{Group: g.ID, Kind: string(g.proposalKind()), Folders: g.Folders, Signals: []promptSignal{}}
+	pg := promptGroup{
+		Group: g.ID, Kind: string(g.proposalKind()), Repo: g.Repo, OtherRepos: g.OtherRepos,
+		Folders: g.Folders, Signals: []promptSignal{},
+	}
 	if g.Kind != groupFolder {
 		pg.Skill = g.Skill
 	}
@@ -194,6 +203,9 @@ For a "propose":
 Never copy a secret, a token or a password into any field.
 
 `)
+	if c.Workspace {
+		b.WriteString(workspaceDraftNote)
+	}
 	b.WriteString("Write in " + c.Language.Name() + ". Propose at most " + strconv.Itoa(maxProposals) + " groups.\n\n")
 	b.WriteString(`Reply: {"proposals":[{"group":"g1","verdict":"propose","skill":"...","title":"...",` +
 		`"feature":"...","reason":"...","outline":["..."],"cites":["task:...","note:12","knowledge:slug"]}]}` +
@@ -209,16 +221,40 @@ Never copy a secret, a token or a password into any field.
 	return b.String(), nil
 }
 
+// workspaceDraftNote tells the draft call of a workspace project how its
+// groups carry their repository.
+const workspaceDraftNote = `This project is a workspace of several repositories, each a folder of ` +
+	`the workspace. Folders and sources start with their repository's folder; a SKILL named ` +
+	`"back/verify" is the skill verify of the repository back and "./name" one of the workspace's ` +
+	`root folder. A group's "repo" is the repository its skill goes in: a new name must not be a ` +
+	`skill of that repository or of the root folder, and is written without the repository. LADO ` +
+	`keeps the group's repository whatever you answer. A group with "otherRepos" is one feature ` +
+	`those repositories share: its outline keeps the knowledge in the skill of "repo" and for the ` +
+	`skills of the other repositories only says where to find it, never the same knowledge twice.
+
+`
+
+// workspaceCritiqueNote tells the critique call of a workspace project how
+// a proposal carries its repository.
+const workspaceCritiqueNote = `This project is a workspace of several repositories. A proposal's ` +
+	`"repo" is the repository its skill goes in and "otherRepos" the others its feature touches; ` +
+	`drop a proposal whose outline writes the same knowledge into the skills of two repositories.
+
+`
+
 // critiqueItem is a screened proposal as the critique prompt shows it.
 type critiqueItem struct {
-	Group   string         `json:"group"`
-	Kind    string         `json:"kind"`
-	Skill   string         `json:"skill"`
-	Title   string         `json:"title"`
-	Feature string         `json:"feature"`
-	Reason  string         `json:"reason"`
-	Outline []string       `json:"outline"`
-	Cited   []promptSignal `json:"cited"`
+	Group string `json:"group"`
+	Kind  string `json:"kind"`
+	Repo  string `json:"repo,omitempty"`
+	// OtherRepos are the other repositories a workspace proposal touches.
+	OtherRepos []string       `json:"otherRepos,omitempty"`
+	Skill      string         `json:"skill"`
+	Title      string         `json:"title"`
+	Feature    string         `json:"feature"`
+	Reason     string         `json:"reason"`
+	Outline    []string       `json:"outline"`
+	Cited      []promptSignal `json:"cited"`
 }
 
 func critiquePrompt(c promptContext, items []critiqueItem) (string, error) {
@@ -231,6 +267,9 @@ Each proposal makes a new skill or fixes an existing one from the signals it cit
 		`a short reason. A developer reads every kept proposal, so drop what would waste their time.
 
 `)
+	if c.Workspace {
+		b.WriteString(workspaceCritiqueNote)
+	}
 	b.WriteString("Write each reason in " + c.Language.Name() + ", in one sentence.\n\n")
 	b.WriteString(`Reply: {"verdicts":[{"group":"g1","verdict":"keep","reason":"..."}]} with one entry for each proposal.
 
@@ -279,6 +318,8 @@ type draftOutput struct {
 	Proposals []draftProposal `json:"proposals"`
 }
 
+// draftProposal is one proposal of the draft call. It has no repository:
+// a proposal is filed in its group's, whatever the reply says.
 type draftProposal struct {
 	Group   string   `json:"group"`
 	Verdict string   `json:"verdict"`

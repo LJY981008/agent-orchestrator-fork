@@ -12,9 +12,14 @@ import type { components } from "../../api/schema";
 import type { MessageKey } from "../i18n/messages";
 import { apiClient } from "./api-client";
 import { ladoError } from "./lado";
+import { compareLadoSkillRepos } from "./lado-skill-repos";
 
-export type LadoSkillProposalsView = components["schemas"]["LadoSkillProposalsResponse"];
+// The repository fields (#239) are optional: the daemon leaves them out for a
+// single-repository project. repo is the workspace child the proposal's issue
+// goes to; otherRepos are the other children the feature spans, whose skills
+// only point at the proposal's skill.
 export type LadoSkillProposal = components["schemas"]["LadoSkillProposal"];
+export type LadoSkillProposalsView = components["schemas"]["LadoSkillProposalsResponse"];
 export type LadoSkillProposalKind = LadoSkillProposal["kind"];
 export type LadoSkillProposalState = LadoSkillProposal["state"];
 export type LadoSkillProposalFilingState = NonNullable<LadoSkillProposal["filingState"]>;
@@ -221,4 +226,19 @@ export function ladoSkillProposalInterrupted(proposal: LadoSkillProposal): boole
 /** The proposals that wait for the developer: pending ones and interrupted approvals. */
 export function ladoSkillProposalsWaiting(view: LadoSkillProposalsView): LadoSkillProposal[] {
 	return view.proposals.filter((proposal) => proposal.state === "pending" || ladoSkillProposalInterrupted(proposal));
+}
+
+/** Whether a proposal names its repository: a workspace project's (#239). */
+export function ladoSkillProposalsByRepo(proposals: readonly LadoSkillProposal[]): boolean {
+	return proposals.some((proposal) => Boolean(proposal.repo));
+}
+
+/** Proposals by their repository, in the cards' repository order; each keeps the order it came in. */
+export function ladoSkillProposalRepoGroups(proposals: readonly LadoSkillProposal[]): { repo: string; proposals: LadoSkillProposal[] }[] {
+	const groups = new Map<string, LadoSkillProposal[]>();
+	for (const proposal of proposals) {
+		const repo = proposal.repo ?? "";
+		groups.set(repo, [...(groups.get(repo) ?? []), proposal]);
+	}
+	return [...groups].map(([repo, list]) => ({ repo, proposals: list })).sort((a, b) => compareLadoSkillRepos(a.repo, b.repo));
 }

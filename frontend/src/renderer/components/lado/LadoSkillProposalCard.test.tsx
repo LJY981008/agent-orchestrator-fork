@@ -433,4 +433,43 @@ describe("LadoSkillProposalCard", () => {
 			"Could not load skill proposals: LADO could not run or save the skill proposal.",
 		);
 	});
+
+	// LADO fork (#239): a project with several repositories.
+	it("groups the waiting proposals by the repository their issue goes to and names the others a feature spans", async () => {
+		vi.mocked(proposals.fetchLadoSkillProposals).mockResolvedValue(
+			viewOf({
+				proposals: [
+					{ ...fix, repo: "front" },
+					{ ...create, repo: "back", otherRepos: ["front"] },
+					{ ...fix, id: "sp-3", skill: "release", repo: "back", state: "approved", filingState: "filed", taskId: "lado-task-5" },
+				],
+			}),
+		);
+		renderCard();
+
+		await waitFor(() => expect(screen.getAllByTestId("lado-skill-proposal-repo")).toHaveLength(2));
+		const groups = screen.getAllByTestId("lado-skill-proposal-repo");
+		expect(groups.map((row) => row.getAttribute("data-repo"))).toEqual(["back", "front"]);
+		expect(groups[0]).toHaveTextContent("back");
+		// Each group's proposals follow it, before the next group.
+		expect(groups[0].compareDocumentPosition(proposalOf("sp-1"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(proposalOf("sp-1").compareDocumentPosition(groups[1])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		expect(groups[1].compareDocumentPosition(proposalOf("sp-2"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+		const created = proposalOf("sp-1");
+		expect(within(created).getByTestId("lado-skill-proposal-repo-name")).toHaveTextContent("back");
+		expect(within(created).getByTestId("lado-skill-proposal-other-repos")).toHaveTextContent("Also spans front");
+		expect(within(proposalOf("sp-2")).queryByTestId("lado-skill-proposal-other-repos")).not.toBeInTheDocument();
+
+		// A decided proposal names its skill with the repository.
+		expect(within(screen.getByTestId("lado-skill-proposal-decided")).getByTestId("lado-skill-proposal-decided-skill")).toHaveTextContent("back/release");
+	});
+
+	it("shows no repository groups for a single-repository project", async () => {
+		renderCard();
+
+		await waitFor(() => expect(screen.getAllByTestId("lado-skill-proposal")).toHaveLength(2));
+		expect(screen.queryByTestId("lado-skill-proposal-repo")).not.toBeInTheDocument();
+		expect(screen.queryByTestId("lado-skill-proposal-repo-name")).not.toBeInTheDocument();
+	});
 });

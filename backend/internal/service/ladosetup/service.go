@@ -182,9 +182,11 @@ type Blobs interface {
 	Get(sum string, limit int64) ([]byte, error)
 }
 
-// Projects lists AO's registered projects. *sqlite.Store implements it.
+// Projects lists AO's registered projects and a workspace project's child
+// repositories. *sqlite.Store implements it.
 type Projects interface {
 	ListProjects(ctx context.Context) ([]domain.ProjectRecord, error)
+	ListWorkspaceRepos(ctx context.Context, projectID string) ([]domain.WorkspaceRepoRecord, error)
 }
 
 // Sessions lists AO's sessions and reads one. *sqlite.Store implements it.
@@ -230,6 +232,10 @@ type Deps struct {
 	KeepHomePaths func(ctx context.Context) []string
 	// Processes lists the computer's processes; nil uses procmem.Snapshot.
 	Processes func(ctx context.Context) ([]procmem.Process, error)
+	// ReferenceLimits bound reading a project's repositories for
+	// ReferenceList and SkillList (#239); zero values use 5 seconds for the
+	// whole list and 4 repositories at a time.
+	ReferenceLimits ReferenceLimits
 	// DevIgnoreProcesses leaves the processes out of RunningTools, for labs
 	// that run the daemon inside a Claude Code or Codex session. The daemon
 	// sets it from AO_LADO_DEV_SETUP_IGNORE_PROCESSES=1.
@@ -265,8 +271,11 @@ type Service struct {
 	// split are the ports of repository harness splits; unset until
 	// SetRepoSplitPorts.
 	split repoSplitPorts
-	// skillRefs keeps each project's skill list for PlanSkillRefs.
-	skillRefs planSkillRefCache
+	// repoRefs keeps each repository's references for ReferenceList.
+	repoRefs repoRefCache
+	// listTracked lists the setup files git tracks in a folder:
+	// trackedSetupFiles, which tests stand in for to make git hang.
+	listTracked func(ctx context.Context, dir string, timeout time.Duration) ([]string, error)
 
 	// homesMu guards homesPrepared, when each session's config home was last
 	// prepared, which keeps CleanupHomes off a home a launch is using.
@@ -296,6 +305,8 @@ func New(deps Deps) *Service {
 		scanning: make(chan struct{}, 1),
 		writing:  make(chan struct{}, 1),
 		ops:      fileOps{removeAll: os.RemoveAll, rename: os.Rename},
+
+		listTracked: trackedSetupFiles,
 	}
 }
 

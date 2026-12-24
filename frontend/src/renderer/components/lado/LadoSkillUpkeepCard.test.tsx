@@ -165,4 +165,128 @@ describe("LadoSkillUpkeepCard", () => {
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("Could not load skill upkeep items: LADO could not read or save skill use.");
 	});
+
+	// LADO fork (#239): a project with several repositories.
+	describe("in a workspace", () => {
+		const back: notes.LadoSkillNote = { ...update, id: 11, repo: "back" };
+		const front: notes.LadoSkillNote = { ...candidate, id: 12, repo: "front" };
+		const atRoot: notes.LadoSkillNote = { ...update, id: 13, skill: "release", repo: "." };
+		const untold: notes.LadoSkillNote = { ...candidate, id: 14, skill: "deploy" };
+		const workspace: notes.LadoSkillNotes = {
+			open: [front, back, atRoot, untold],
+			waiting: 1,
+			repos: [
+				{ repo: "front", open: 1, waiting: 0, blocked: "no_origin" },
+				{ repo: "back", open: 1, waiting: 1 },
+				{ repo: ".", open: 1, waiting: 0, blocked: "root" },
+				{ repo: "", open: 1, waiting: 0, blocked: "unknown_repo" },
+			],
+			unread: ["infra"],
+		};
+
+		function group(repo: string): HTMLElement {
+			const row = screen.getAllByTestId("lado-skill-upkeep-repo").find((element) => element.dataset.repo === repo);
+			if (!row) throw new Error(`no group for ${repo}`);
+			return row;
+		}
+
+		it("groups the items by repository, with a button only where an upkeep task can be made", async () => {
+			vi.mocked(notes.fetchLadoSkillNotes).mockResolvedValue(workspace);
+			renderCard();
+
+			await waitFor(() => expect(screen.getAllByTestId("lado-skill-upkeep-repo")).toHaveLength(4));
+			// Child folders by name, then the root folder, then the items no repository was told for.
+			expect(screen.getAllByTestId("lado-skill-upkeep-repo").map((row) => row.dataset.repo)).toEqual(["back", "front", ".", ""]);
+			expect(screen.getByTestId("lado-skill-upkeep-summary")).toHaveTextContent("4 items to fix");
+			expect(within(screen.getByTestId("lado-skill-upkeep-summary")).queryByRole("button")).not.toBeInTheDocument();
+
+			const backRow = group("back");
+			expect(within(backRow).getByTestId("lado-skill-upkeep-repo-name")).toHaveTextContent("back");
+			expect(within(backRow).getByTestId("lado-skill-upkeep-repo-name")).toHaveClass("font-mono");
+			expect(backRow).toHaveTextContent("1 item to fix");
+			expect(within(backRow).getByTestId("lado-skill-upkeep-waiting")).toHaveTextContent("1 more waits for its work to merge");
+			expect(within(backRow).getByRole("button", { name: "Create upkeep task: back" })).toBeEnabled();
+			// The group's items follow it.
+			expect(backRow.compareDocumentPosition(itemOf("verify"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+			const frontRow = group("front");
+			expect(within(frontRow).queryByRole("button")).not.toBeInTheDocument();
+			expect(within(frontRow).getByTestId("lado-skill-upkeep-blocked")).toHaveAttribute("data-reason", "no_origin");
+			expect(within(frontRow).getByTestId("lado-skill-upkeep-blocked")).toHaveTextContent("This repository has no GitHub or GitLab origin");
+
+			const rootRow = group(".");
+			expect(within(rootRow).getByTestId("lado-skill-upkeep-repo-name")).toHaveTextContent("Root folder");
+			expect(within(rootRow).getByTestId("lado-skill-upkeep-repo-name")).not.toHaveClass("font-mono");
+			expect(within(rootRow).queryByRole("button")).not.toBeInTheDocument();
+			expect(within(rootRow).getByTestId("lado-skill-upkeep-blocked")).toHaveTextContent("The root folder has no tracker of its own");
+
+			const untoldRow = group("");
+			expect(within(untoldRow).getByTestId("lado-skill-upkeep-repo-name")).toHaveTextContent("Repository not known");
+			expect(within(untoldRow).queryByRole("button")).not.toBeInTheDocument();
+			expect(within(untoldRow).getByTestId("lado-skill-upkeep-blocked")).toHaveTextContent("Dismiss the ones that no longer apply");
+			// An untold item can still be dismissed.
+			expect(within(itemOf("deploy")).getByRole("button", { name: "Dismiss: deploy" })).toBeEnabled();
+
+			const unread = screen.getByTestId("lado-skill-upkeep-unread");
+			expect(unread).toHaveTextContent("Repositories LADO could not read the skills of");
+			expect(within(unread).getByRole("status")).toHaveTextContent("infra");
+			expect(screen.getByTestId("lado-skill-upkeep-note")).toHaveTextContent("opens one issue in that repository's tracker, for its items only");
+		});
+
+		it("makes one repository's upkeep task on its button and shows it in progress there", async () => {
+			const user = userEvent.setup();
+			vi.mocked(notes.fetchLadoSkillNotes).mockResolvedValue(workspace);
+			vi.mocked(notes.createLadoSkillUpkeep).mockResolvedValue({ taskId: "lado-task-9", items: 1 });
+			renderCard();
+			const button = await screen.findByRole("button", { name: "Create upkeep task: back" });
+			vi.mocked(notes.fetchLadoSkillNotes).mockResolvedValue({
+				...workspace,
+				open: [front, atRoot, untold],
+				repos: workspace.repos?.map((repo) => (repo.repo === "back" ? { ...repo, open: 0, upkeepTaskId: "lado-task-9" } : repo)),
+			});
+
+			await user.click(button);
+
+			expect(notes.createLadoSkillUpkeep).toHaveBeenCalledWith("demo", "back");
+			await waitFor(() => expect(within(group("back")).getByTestId("lado-skill-upkeep-created")).toHaveTextContent("Upkeep task created (items: 1)"));
+			expect(within(group("back")).getByTestId("lado-skill-upkeep-in-progress")).toHaveAttribute("data-task-id", "lado-task-9");
+			expect(within(group("front")).queryByTestId("lado-skill-upkeep-created")).not.toBeInTheDocument();
+			expect(screen.queryByRole("button", { name: /^Create upkeep task/ })).not.toBeInTheDocument();
+		});
+
+		it("puts items of a repository it was not counted for with the untold ones", async () => {
+			vi.mocked(notes.fetchLadoSkillNotes).mockResolvedValue({
+				open: [back, { ...candidate, id: 15, skill: "gone", repo: "old" }],
+				waiting: 0,
+				repos: [{ repo: "back", open: 1, waiting: 0 }],
+			});
+			renderCard();
+
+			await waitFor(() => expect(screen.getAllByTestId("lado-skill-upkeep-repo")).toHaveLength(2));
+			const untoldRow = group("");
+			expect(untoldRow).toHaveAttribute("data-blocked", "unknown_repo");
+			expect(untoldRow.compareDocumentPosition(itemOf("gone"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+			expect(screen.queryByTestId("lado-skill-upkeep-unread")).not.toBeInTheDocument();
+		});
+
+		it("words the daemon's refusal of an upkeep task without a repository", async () => {
+			const user = userEvent.setup();
+			vi.mocked(notes.fetchLadoSkillNotes).mockResolvedValue(workspace);
+			vi.mocked(notes.createLadoSkillUpkeep).mockRejectedValue(new LadoApiError("repo required", "LADO_SKILL_REPO_REQUIRED"));
+			renderCard();
+
+			await user.click(await screen.findByRole("button", { name: "Create upkeep task: back" }));
+
+			expect(await screen.findByRole("alert")).toHaveTextContent("Choose the repository the upkeep task is for.");
+		});
+	});
+
+	it("keeps the single-repository card when the response has no repositories", async () => {
+		vi.mocked(notes.fetchLadoSkillNotes).mockResolvedValue({ open: [update], waiting: 0, repos: [], unread: [] });
+		renderCard();
+
+		expect(await screen.findByRole("button", { name: "Create upkeep task" })).toBeEnabled();
+		expect(screen.queryByTestId("lado-skill-upkeep-repo")).not.toBeInTheDocument();
+		expect(screen.queryByTestId("lado-skill-upkeep-unread")).not.toBeInTheDocument();
+	});
 });

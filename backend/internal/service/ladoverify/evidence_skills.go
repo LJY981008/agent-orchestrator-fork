@@ -7,6 +7,11 @@ package ladoverify
 // wrong shape changes none of them, and hands it to Deps.SkillReports once
 // per pinned version. It never enters the evidence item, the record or its
 // hash.
+//
+// In a workspace project (#239) an update and a candidate may name, in repo,
+// the repository folder their skill is in ("." for the workspace folder),
+// and extra may name a skill as "<repo>/<skill>". A report without repo, the
+// form before #239 and a single repository project's, reads as it did.
 
 import (
 	"context"
@@ -62,11 +67,13 @@ func ParseEvidenceSkills(data []byte) (report domain.LadoSkillReport, ok bool) {
 	var raw struct {
 		Extra   []string `yaml:"extra"`
 		Updates []struct {
+			Repo  string `yaml:"repo"`
 			Skill string `yaml:"skill"`
 			Wrong string `yaml:"wrong"`
 			Right string `yaml:"right"`
 		} `yaml:"updates"`
 		Candidates []struct {
+			Repo   string `yaml:"repo"`
 			Name   string `yaml:"name"`
 			Covers string `yaml:"covers"`
 		} `yaml:"candidates"`
@@ -76,10 +83,10 @@ func ParseEvidenceSkills(data []byte) (report domain.LadoSkillReport, ok bool) {
 	}
 	parsed := domain.LadoSkillReport{Extra: raw.Extra}
 	for _, u := range raw.Updates {
-		parsed.Updates = append(parsed.Updates, domain.LadoSkillUpdate{Skill: u.Skill, Wrong: u.Wrong, Right: u.Right})
+		parsed.Updates = append(parsed.Updates, domain.LadoSkillUpdate{Repo: u.Repo, Skill: u.Skill, Wrong: u.Wrong, Right: u.Right})
 	}
 	for _, c := range raw.Candidates {
-		parsed.Candidates = append(parsed.Candidates, domain.LadoSkillCandidate{Name: c.Name, Covers: c.Covers})
+		parsed.Candidates = append(parsed.Candidates, domain.LadoSkillCandidate{Repo: c.Repo, Name: c.Name, Covers: c.Covers})
 	}
 	return domain.CleanLadoSkillReport(parsed), true
 }

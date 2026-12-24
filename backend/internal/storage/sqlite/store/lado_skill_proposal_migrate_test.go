@@ -34,12 +34,13 @@ func TestLadoMigrateSkillProposals(t *testing.T) {
 	if !strings.Contains(before, "the port is 3000") {
 		t.Fatalf("the snapshot misses the rows written at 0043:\n%s", before)
 	}
-	if _, err := provider.Up(ctx); err != nil {
+	// Up to 0044 only: 0045 adds a column to lado_skill_notes.
+	if _, err := provider.UpTo(ctx, 44); err != nil {
 		t.Fatalf("up from 0043: %v", err)
 	}
 	var version int64
-	if err := raw.QueryRow(`SELECT max(version_id) FROM lado_goose_db_version WHERE is_applied`).Scan(&version); err != nil || version < 44 {
-		t.Fatalf("LADO version after up = %d (%v), want at least 44", version, err)
+	if err := raw.QueryRow(`SELECT max(version_id) FROM lado_goose_db_version WHERE is_applied`).Scan(&version); err != nil || version != 44 {
+		t.Fatalf("LADO version after up = %d (%v), want 44", version, err)
 	}
 	if after := ladoTableSnapshot(t, raw, ladoSkillProposalTables); after != before {
 		t.Fatalf("0044 changed existing rows:\nbefore:\n%s\nafter:\n%s", before, after)

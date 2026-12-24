@@ -38,11 +38,14 @@ type SkillUpkeepItem struct {
 }
 
 // SkillUpkeepInput is a project's open items, in the developer's response
-// language.
+// language. Folder is "" for a single-repository project; for a workspace it
+// is the child folder (domain.WorkspaceRepoRecord.RelativePath) whose skills
+// the items are about, and the issue goes to that child's repository (#239).
 type SkillUpkeepInput struct {
 	ProjectID domain.ProjectID
 	Language  domain.LadoResponseLanguage
 	Items     []SkillUpkeepItem
+	Folder    string
 }
 
 // CreateFromSkillUpkeep creates the skill upkeep issue and its task, with an
@@ -52,17 +55,117 @@ type SkillUpkeepInput struct {
 // task stays pending (LADO_ISSUE_CREATE_UNCONFIRMED, LADO_TASK_LINK_FAILED)
 // it also returns the pending task, so the caller can tie the items to its id
 // and does not create a second issue.
+//
+// With a Folder, the issue goes to that workspace child's repository and its
+// body names the repository; a folder the workspace does not register is
+// LADO_REPOSITORY_NOT_IN_PROJECT and a child without a GitHub or GitLab
+// origin LADO_REPOSITORY_NOT_CONNECTED, both before any issue.
 func (s *Service) CreateFromSkillUpkeep(ctx context.Context, in SkillUpkeepInput) (domain.LadoTask, error) {
-	updates, candidates := skillUpkeepGroups(in.Items)
+	updates, candidates := skillUpkeepGroups(skillFolderItems(in.Items, in.Folder))
 	if len(updates)+len(candidates) == 0 {
 		return domain.LadoTask{}, apierr.Conflict("LADO_SKILL_NOTES_EMPTY", "There are no skill upkeep items to fix", nil)
 	}
+	repo, err := s.skillFolderRepo(ctx, in.ProjectID, in.Folder)
+	if err != nil {
+		return domain.LadoTask{}, err
+	}
 	title := logCut(strings.Join(strings.Fields(skillUpkeepTitle(in.Language, len(updates), len(candidates))), " "), maxTitleRunes)
 	return s.create(ctx, newTask{
-		ProjectID: in.ProjectID,
-		Title:     title,
-		Body:      logCut(strings.TrimSpace(skillUpkeepBody(in.Language, updates, candidates)), maxBodyRunes),
+		ProjectID:  in.ProjectID,
+		Repository: repo.ref,
+		Title:      title,
+		Body:       logCut(strings.TrimSpace(skillUpkeepRepoBody(in.Language, repo, updates, candidates)), maxBodyRunes),
 	})
+}
+
+// skillRepo is the workspace child a skill issue is about (#239): its folder
+// and its repository's canonical id. Both are "" for a single-repository
+// project, whose issue goes to the project's repository.
+type skillRepo struct{ folder, ref string }
+
+// skillFolderRepo finds the workspace child whose folder is exactly folder
+// and returns its repository. An empty folder is the zero skillRepo. A
+// project that is not a workspace, and a folder no child has, is
+// LADO_REPOSITORY_NOT_IN_PROJECT; a child without an origin on a host LADO
+// supports is LADO_REPOSITORY_NOT_CONNECTED.
+func (s *Service) skillFolderRepo(ctx context.Context, projectID domain.ProjectID, folder string) (skillRepo, error) {
+	if folder == "" {
+		return skillRepo{}, nil
+	}
+	project, err := s.project(ctx, projectID)
+	if err != nil {
+		return skillRepo{}, err
+	}
+	notInProject := apierr.Invalid("LADO_REPOSITORY_NOT_IN_PROJECT",
+		fmt.Sprintf("%s is not one of this workspace's repositories.", folder), map[string]any{"repository": folder})
+	if project.Kind != domain.ProjectKindWorkspace {
+		return skillRepo{}, notInProject
+	}
+	children, err := s.deps.Projects.ListWorkspaceRepos(ctx, project.ID)
+	if err != nil {
+		return skillRepo{}, apierr.Internal("PROJECT_LOAD_FAILED", "Failed to load the workspace's repositories")
+	}
+	for _, child := range children {
+		if child.RelativePath != folder {
+			continue
+		}
+		notConnected := apierr.Conflict("LADO_REPOSITORY_NOT_CONNECTED",
+			fmt.Sprintf("The workspace repository %s has no GitHub or GitLab origin remote. Connect one first.", folder),
+			map[string]any{"repository": folder})
+		if child.RepoOriginURL == "" {
+			return skillRepo{}, notConnected
+		}
+		repo, err := domain.LadoTrackerRepoFromOrigin(child.RepoOriginURL)
+		if err != nil {
+			return skillRepo{}, notConnected
+		}
+		return skillRepo{folder: folder, ref: domain.LadoRepoRef(repo)}, nil
+	}
+	return skillRepo{}, notInProject
+}
+
+// skillFolderItems drops the folder prefix of the items' skill names, so a
+// workspace issue names its skills as the repository has them: a worker may
+// write "back/verify" for the skill verify of back. With no folder it
+// returns the items as they are.
+func skillFolderItems(items []SkillUpkeepItem, folder string) []SkillUpkeepItem {
+	if folder == "" {
+		return items
+	}
+	out := make([]SkillUpkeepItem, len(items))
+	for i, item := range items {
+		item.Skill = skillFolderName(item.Skill, folder)
+		out[i] = item
+	}
+	return out
+}
+
+// skillFolderName is a skill name without the folder's prefix.
+func skillFolderName(name, folder string) string {
+	trimmed := strings.Trim(strings.TrimSpace(name), "`/ ")
+	if rest, ok := strings.CutPrefix(trimmed, folder+"/"); ok && rest != "" {
+		return rest
+	}
+	return name
+}
+
+// skillRepoLines are the lines that name a workspace issue's repository, in
+// the body's language; none for a single-repository project.
+func skillRepoLines(ko bool, repo skillRepo) []string {
+	if repo.folder == "" {
+		return nil
+	}
+	code := func(s string) string { return "`" + strings.ReplaceAll(s, "`", "'") + "`" }
+	if ko {
+		return []string{
+			"저장소: " + code(repo.folder) + " (" + code(repo.ref) + ")",
+			"스킬 이름과 경로는 이 저장소 폴더 기준입니다.",
+		}
+	}
+	return []string{
+		"Repository: " + code(repo.folder) + " (" + code(repo.ref) + ")",
+		"Skill names and paths are relative to this repository's folder.",
+	}
 }
 
 // skillUpkeepEntry is an item as the issue lists it: one entry for each kind,
@@ -159,9 +262,15 @@ const (
 	skillUpkeepRuleEn = "Fix only the wrong statements, or delete a skill as a whole. Do not rewrite a whole skill or shorten it."
 )
 
-// skillUpkeepBody is the issue's body: the rules, then the updates and the
-// candidates.
+// skillUpkeepBody is a single-repository project's issue body: the rules,
+// then the updates and the candidates.
 func skillUpkeepBody(lang domain.LadoResponseLanguage, updates, candidates []skillUpkeepEntry) string {
+	return skillUpkeepRepoBody(lang, skillRepo{}, updates, candidates)
+}
+
+// skillUpkeepRepoBody is skillUpkeepBody with a workspace issue's repository
+// before the rules; the zero repo writes nothing more.
+func skillUpkeepRepoBody(lang domain.LadoResponseLanguage, repo skillRepo, updates, candidates []skillUpkeepEntry) string {
 	ko := skillUpkeepKorean(lang)
 	t := func(k, e string) string {
 		if ko {
@@ -184,6 +293,14 @@ func skillUpkeepBody(lang domain.LadoResponseLanguage, updates, candidates []ski
 	var b strings.Builder
 	b.WriteString(t("LADO 가 병합된 작업의 워커 보고에서 모은 스킬 정리 항목입니다. 개발자가 프로젝트 설정의 스킬 정리 카드에서 이 작업을 만들었습니다.\n\n",
 		"LADO collected these skill upkeep items from the reports of workers whose work merged. The developer created this task from the skill upkeep card in the project settings.\n\n"))
+
+	if lines := skillRepoLines(ko, repo); len(lines) > 0 {
+		b.WriteString(t("### 저장소\n\n", "### Repository\n\n"))
+		for _, line := range lines {
+			b.WriteString("- " + line + "\n")
+		}
+		b.WriteString("\n")
+	}
 
 	b.WriteString(t("### 규칙\n\n", "### Rules\n\n"))
 	b.WriteString("- " + t(skillUpkeepRuleKo, skillUpkeepRuleEn) + "\n")

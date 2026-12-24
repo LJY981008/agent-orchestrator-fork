@@ -14,9 +14,11 @@ package controllers
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,6 +27,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apispec"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/envelope"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoskill"
 )
 
 // LadoSkillService serves the skill-use and skill-note routes.
@@ -34,15 +37,17 @@ import (
 // how many still wait for their PR, and the open upkeep task. DismissSkillNote
 // dismisses an open note of the project: domain.ErrLadoSkillNoteNotFound when
 // the project has no such open note. CreateSkillUpkeep makes one upkeep task
-// of the project's open notes and assigns them to it:
+// of the open notes of the project's repository repo ("" for a
+// single-repository project) and assigns them to it:
 // domain.ErrLadoSkillUpkeepOpen while one is open, domain.ErrLadoSkillNotesEmpty
-// when there is no open note. Any other error is a failure of the store; an
+// when there is no open note, ladoskill.ErrRepoRequired when a workspace's
+// request names no repository. Any other error is a failure of the store; an
 // *apierr.Error is written as it is.
 type LadoSkillService interface {
 	SkillUse(ctx context.Context, session domain.SessionID) (domain.LadoSkillUseView, error)
 	SkillNotes(ctx context.Context, project domain.ProjectID) (domain.LadoSkillNotesView, error)
 	DismissSkillNote(ctx context.Context, project domain.ProjectID, id domain.LadoSkillNoteID) error
-	CreateSkillUpkeep(ctx context.Context, project domain.ProjectID) (domain.LadoSkillUpkeepResult, error)
+	CreateSkillUpkeep(ctx context.Context, project domain.ProjectID, repo string) (domain.LadoSkillUpkeepResult, error)
 }
 
 // LadoSkillsController serves the skill-use and skill-note routes.
@@ -61,7 +66,13 @@ const (
 	CodeLadoSkillNotesEmpty = "LADO_SKILL_NOTES_EMPTY"
 	// CodeLadoSkillNoteNotFound is 404: the project has no such open note.
 	CodeLadoSkillNoteNotFound = "LADO_SKILL_NOTE_NOT_FOUND"
+	// CodeLadoSkillRepoRequired is 400: a workspace's upkeep request names no
+	// repository (#239).
+	CodeLadoSkillRepoRequired = "LADO_SKILL_REPO_REQUIRED"
 )
+
+// ladoSkillUpkeepMaxBody bounds the upkeep request's body, a folder name.
+const ladoSkillUpkeepMaxBody = 4 << 10
 
 const (
 	ladoSkillUsePath     = "/api/v1/lado/executions/{sessionId}/skill-use"
@@ -130,7 +141,11 @@ func (c *LadoSkillsController) createUpkeep(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	project := ladoProjectID(r)
-	result, err := c.Service.CreateSkillUpkeep(r.Context(), project)
+	var body LadoSkillUpkeepRequest
+	if !decodeOptionalLadoBody(w, r, ladoSkillUpkeepMaxBody, &body) {
+		return
+	}
+	result, err := c.Service.CreateSkillUpkeep(r.Context(), project, strings.TrimSpace(body.Repo))
 	if err != nil {
 		c.writeError(w, r, "make a skill upkeep task", "project", string(project), err)
 		return
@@ -138,7 +153,7 @@ func (c *LadoSkillsController) createUpkeep(w http.ResponseWriter, r *http.Reque
 	envelope.WriteJSON(w, http.StatusOK, LadoSkillUpkeepResponse{TaskID: string(result.TaskID), Items: result.Items})
 }
 
-// writeError writes the service's error: the three named ones as their
+// writeError writes the service's error: the four named ones as their
 // codes, anything else as LADO_SKILL_USE_FAILED (an *apierr.Error as it is).
 func (c *LadoSkillsController) writeError(w http.ResponseWriter, r *http.Request, what, key, value string, err error) {
 	switch {
@@ -147,6 +162,9 @@ func (c *LadoSkillsController) writeError(w http.ResponseWriter, r *http.Request
 	case errors.Is(err, domain.ErrLadoSkillUpkeepOpen):
 		envelope.WriteAPIError(w, r, http.StatusConflict, "conflict", CodeLadoSkillUpkeepOpen,
 			"A skill upkeep task is already open; finish or cancel it first", nil)
+	case errors.Is(err, ladoskill.ErrRepoRequired):
+		envelope.WriteAPIError(w, r, http.StatusBadRequest, "bad_request", CodeLadoSkillRepoRequired,
+			"Choose the workspace repository whose skill notes to fix", nil)
 	case errors.Is(err, domain.ErrLadoSkillNotesEmpty):
 		envelope.WriteAPIError(w, r, http.StatusConflict, "conflict", CodeLadoSkillNotesEmpty,
 			"There is no open skill note to fix", nil)
@@ -156,6 +174,17 @@ func (c *LadoSkillsController) writeError(w http.ResponseWriter, r *http.Request
 		}
 		envelope.WriteErrorWithCode(w, r, err, "LADO_SKILL_USE_FAILED", "Skill use failed")
 	}
+}
+
+// decodeOptionalLadoBody reads a JSON body of at most limit bytes into out;
+// an empty body leaves out as it is.
+func decodeOptionalLadoBody(w http.ResponseWriter, r *http.Request, limit int64, out any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if err := decodeJSONStrict(r, out); err != nil && !errors.Is(err, io.EOF) {
+		envelope.WriteAPIError(w, r, http.StatusBadRequest, "bad_request", "INVALID_JSON", "Invalid JSON body", nil)
+		return false
+	}
+	return true
 }
 
 func writeLadoSkillNoteNotFound(w http.ResponseWriter, r *http.Request) {
@@ -169,6 +198,7 @@ func ladoSkillUseResponse(view domain.LadoSkillUseView) LadoSkillUseResponse {
 		for _, skill := range session.Skills {
 			skills = append(skills, LadoSkillUseSkillBody{
 				Name:   skill.Name,
+				Repo:   skill.Repo,
 				Path:   skill.Path,
 				State:  string(skill.State),
 				How:    skill.How,
@@ -177,7 +207,7 @@ func ladoSkillUseResponse(view domain.LadoSkillUseView) LadoSkillUseResponse {
 		}
 		extra := make([]LadoSkillUseExtraBody, 0, len(session.Extra))
 		for _, skill := range session.Extra {
-			extra = append(extra, LadoSkillUseExtraBody{Name: skill.Name, State: string(skill.State)})
+			extra = append(extra, LadoSkillUseExtraBody{Name: skill.Name, Repo: skill.Repo, State: string(skill.State)})
 		}
 		sessions = append(sessions, LadoSkillUseSessionBody{
 			SessionID: string(session.SessionID),
@@ -198,6 +228,7 @@ func ladoSkillNotesResponse(view domain.LadoSkillNotesView) LadoSkillNotesRespon
 		open = append(open, LadoSkillNoteBody{
 			ID:        int64(note.ID),
 			Kind:      string(note.Kind),
+			Repo:      note.Repo,
 			Skill:     note.Skill,
 			Wrong:     note.Wrong,
 			Right:     note.Right,
@@ -206,7 +237,20 @@ func ladoSkillNotesResponse(view domain.LadoSkillNotesView) LadoSkillNotesRespon
 			CreatedAt: note.CreatedAt.UTC(),
 		})
 	}
-	return LadoSkillNotesResponse{Open: open, Waiting: view.Waiting, UpkeepTaskID: string(view.UpkeepTaskID)}
+	repos := make([]LadoSkillNoteRepoBody, 0, len(view.Repos))
+	for _, repo := range view.Repos {
+		repos = append(repos, LadoSkillNoteRepoBody{
+			Repo:         repo.Repo,
+			Open:         repo.Open,
+			Waiting:      repo.Waiting,
+			UpkeepTaskID: string(repo.UpkeepTaskID),
+			Blocked:      repo.Blocked,
+		})
+	}
+	return LadoSkillNotesResponse{
+		Open: open, Waiting: view.Waiting, UpkeepTaskID: string(view.UpkeepTaskID),
+		Repos: repos, Unread: view.Unread,
+	}
 }
 
 // ladoSkillTime is t in UTC, or nil when it is zero.
