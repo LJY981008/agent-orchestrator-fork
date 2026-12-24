@@ -481,13 +481,22 @@ func (s *Service) DismissSkillNote(ctx context.Context, project domain.ProjectID
 // of its own (#239).
 var ErrRepoRequired = errors.New("a LADO workspace's skill upkeep needs a repository")
 
+// notInProject is CreateSkillUpkeep's error for a repository the project
+// does not register, the code ladotask answers one with.
+func notInProject(repo string) error {
+	return apierr.Invalid("LADO_REPOSITORY_NOT_IN_PROJECT",
+		fmt.Sprintf("%s is not one of this workspace's repositories.", repo), map[string]any{"repository": repo})
+}
+
 // CreateSkillUpkeep creates one upkeep task for the open notes of the
 // project's repository repo and assigns them to it, under the project's
 // lock. repo is "" for a single-repository project; a workspace needs one of
-// its child folders (ErrRepoRequired without one; a repository given to a
-// project that is not a workspace is LADO_REPOSITORY_NOT_IN_PROJECT, as
-// ladotask answers one it does not register), and the issue goes to
-// that child's repository (ladotask.SkillUpkeepInput.Folder). It is
+// its registered child folders, matched exactly (ErrRepoRequired without
+// one). A folder the workspace does not register, the root "." among them,
+// and a repository given to a project that is not a workspace are
+// LADO_REPOSITORY_NOT_IN_PROJECT, as ladotask answers one it does not
+// register, before any note is read (#242). The issue goes to that child's
+// repository (ladotask.SkillUpkeepInput.Folder). It is
 // ErrLadoSkillUpkeepOpen while an upkeep task holds notes of that
 // repository and ErrLadoSkillNotesEmpty when none of them is open. The issue
 // lists each kind, skill and statement once and at most maxUpkeepItems of
@@ -507,8 +516,16 @@ func (s *Service) CreateSkillUpkeep(ctx context.Context, project domain.ProjectI
 	case workspace && repo == "":
 		return domain.LadoSkillUpkeepResult{}, ErrRepoRequired
 	case !workspace && repo != "":
-		return domain.LadoSkillUpkeepResult{}, apierr.Invalid("LADO_REPOSITORY_NOT_IN_PROJECT",
-			fmt.Sprintf("%s is not one of this workspace's repositories.", repo), map[string]any{"repository": repo})
+		return domain.LadoSkillUpkeepResult{}, notInProject(repo)
+	}
+	if workspace {
+		children, err := s.deps.Store.ListWorkspaceRepos(ctx, rec.ID)
+		if err != nil {
+			return domain.LadoSkillUpkeepResult{}, errors.Errorf("list the repositories of workspace %s: %w", project, err)
+		}
+		if !slices.ContainsFunc(children, func(c domain.WorkspaceRepoRecord) bool { return c.RelativePath == repo }) {
+			return domain.LadoSkillUpkeepResult{}, notInProject(repo)
+		}
 	}
 	lock := s.projectLock(project)
 	lock.Lock()

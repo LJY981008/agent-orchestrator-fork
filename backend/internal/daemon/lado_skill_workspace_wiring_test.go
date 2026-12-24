@@ -5,8 +5,11 @@ package daemon
 // wireLadoWork builds; only the tracker is an HTTP fake of GitHub's API. A
 // worker's report is stored by repository, the watch's settle opens the
 // notes of the repository whose PR merged, the upkeep request makes one task
-// in that child's own repository, and a part reviewer's standing
-// instructions list only the repositories its stored review range reads. A
+// in that child's own repository (one the workspace does not register is
+// refused), a part reviewer's standing instructions list only the
+// repositories its stored review range reads, and a single worker of a plan
+// without repos whose paths lie in no child lists only its issue's
+// repository (#242). A
 // single-repository project in the same store keeps its upkeep without a
 // repository.
 
@@ -54,6 +57,30 @@ affected_paths:
 repos:
   - back
   - front
+test_commands: []
+risk: low
+permission_ceiling: auto
+review:
+  required: false
+plan_source: issue
+---
+
+Plan.
+`
+
+// ladoSkillDocsPlan is an approved plan of workspace ws whose paths lie in no
+// child repository and that has no repos list, so it runs in the repository
+// that holds its issue, back (#242).
+const ladoSkillDocsPlan = `---
+task: lado-task-ws-docs
+issue: github:acme/back#8
+base_ref: main
+steps:
+  - "Write the docs"
+acceptance_criteria:
+  - The docs say how the API works
+affected_paths:
+  - docs/**
 test_commands: []
 risk: low
 permission_ceiling: auto
@@ -203,6 +230,61 @@ func seedLadoSkillWorkspace(t *testing.T, dir string, store *sqlite.Store, cfg c
 	return claimed[0], worker.ID
 }
 
+// seedLadoSkillDocsRun gives workspace ws a second task, of back's issue 8,
+// whose pinned ladoSkillDocsPlan has a single worker, and returns the
+// worker. Only the rows its standing instructions read are seeded: the
+// execution names the revision, so no approval or queue entry is needed.
+func seedLadoSkillDocsRun(t *testing.T, dir string, store *sqlite.Store, cfg config.Config, at time.Time) domain.SessionID {
+	t.Helper()
+	ctx := context.Background()
+	tracker, err := domain.LadoTrackerRepoFromOrigin("https://github.com/acme/back.git")
+	if err != nil {
+		t.Fatalf("origin: %v", err)
+	}
+	blobs := ladoblob.New(cfg.StateDir)
+	t.Cleanup(func() { _ = blobs.Close() })
+	plan, err := blobs.Put([]byte(ladoSkillDocsPlan))
+	if err != nil {
+		t.Fatalf("pin the plan: %v", err)
+	}
+	issue := strings.Repeat("8", 64)
+	if _, err := store.CreateLadoTask(ctx, domain.LadoTask{
+		ID: "lado-task-ws-docs", ProjectID: "ws", Repo: tracker, IssueRef: domain.LadoIssueRef(domain.TrackerID{Provider: tracker.Provider, Native: tracker.Native + "#8"}),
+		CreatedAt: at, UpdatedAt: at,
+		Issue: domain.LadoObservedIssue{Title: "Document the API", State: domain.IssueOpen, SnapshotSHA256: issue, ObservedAt: at},
+	}); err != nil {
+		t.Fatalf("CreateLadoTask: %v", err)
+	}
+	if _, err := store.CreateLadoPlanRequest(ctx, domain.LadoPlanRequest{ID: "req-ws-docs", TaskID: "lado-task-ws-docs", SessionID: "ws-orchestrator-1", IssueSnapshotSHA256: issue, RequestedAt: at}); err != nil {
+		t.Fatalf("CreateLadoPlanRequest: %v", err)
+	}
+	rev, _, err := store.PinLadoPlanRevision(ctx, domain.LadoPlanRevision{
+		ID: "lado-plan-ws-docs", TaskID: "lado-task-ws-docs", RequestID: "req-ws-docs", SessionID: "ws-orchestrator-1", Path: domain.LadoPlanPath("lado-task-ws-docs"),
+		ArtifactVersion: 1, Source: "agent", SHA256: plan, BaseRef: "main", IssueSnapshotSHA256: issue, CreatedAt: at,
+	})
+	if err != nil {
+		t.Fatalf("PinLadoPlanRevision: %v", err)
+	}
+	worker, err := store.CreateSession(ctx, domain.SessionRecord{
+		ProjectID: "ws", Kind: domain.KindWorker, Harness: domain.HarnessClaudeCode,
+		ClientRequestID: "lado:lado-queue-ws-docs/1", ClientRequestHash: strings.Repeat("e", 64), CreatedAt: at, UpdatedAt: at,
+	})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	raw, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "ao.db")+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	if _, err := raw.Exec(`INSERT INTO lado_executions (session_id, task_id, queue_entry_id, plan_revision_id, plan_approval_id, policy_snapshot_id, attempt,
+			started_at, base_branch, base_remote, role, part_id)
+		VALUES (?, 'lado-task-ws-docs', 'lado-queue-ws-docs', ?, 'approval-ws-docs', 'lado-snapshot-ws', 1, ?, 'main', 'origin', '', '')`, string(worker.ID), string(rev.ID), at); err != nil {
+		t.Fatalf("seed the execution: %v", err)
+	}
+	return worker.ID
+}
+
 // skillNoteRepos is "repo:open/waiting[blocked]" for each repository of the card.
 func skillNoteRepos(view domain.LadoSkillNotesView) []string {
 	var out []string
@@ -302,6 +384,9 @@ func TestLadoSkillWorkspaceWiring(t *testing.T) {
 	}
 	if status, body := skillProposalPost(t, api, upkeep, `{"repo":"front"}`); status != http.StatusConflict || !strings.Contains(body, "LADO_SKILL_NOTES_EMPTY") {
 		t.Fatalf("upkeep of front = %d %s, want 409 LADO_SKILL_NOTES_EMPTY", status, body)
+	}
+	if status, body := skillProposalPost(t, api, upkeep, `{"repo":"nope"}`); status != http.StatusBadRequest || !strings.Contains(body, "LADO_REPOSITORY_NOT_IN_PROJECT") {
+		t.Fatalf("upkeep of a folder the workspace does not register = %d %s, want 400 LADO_REPOSITORY_NOT_IN_PROJECT", status, body)
 	}
 	if n := len(tracker.creations()); n != 0 {
 		t.Fatalf("the tracker created %d issues before back's upkeep", n)
@@ -403,6 +488,26 @@ func TestLadoSkillWorkspaceWiring(t *testing.T) {
 	for _, unwanted := range []string{"Repository `front`", "front/.claude/skills/"} {
 		if strings.Contains(section.Text, unwanted) {
 			t.Errorf("part reviewer's instructions hold %q of the repository its review does not read:\n%s", unwanted, section.Text)
+		}
+	}
+
+	// A single worker of a plan without repos whose paths lie in no child
+	// runs in the issue's repository, back (#242): its standing instructions
+	// list back's skills and the root folder, not front's. Without the
+	// store's task and children wired in, they would list both.
+	docs := seedLadoSkillDocsRun(t, dir, store, cfg, at)
+	section, err = sink.prompt(ctx, domain.KindWorker, "ws", docs, domain.HarnessClaudeCode)
+	if err != nil {
+		t.Fatalf("standing instructions for the docs worker: %v", err)
+	}
+	for _, want := range []string{"Repository `back`", "back/.claude/skills/verify/SKILL.md", "back/.claude/skills/api-rules/SKILL.md"} {
+		if !strings.Contains(section.Text, want) {
+			t.Errorf("docs worker's instructions lack %q:\n%s", want, section.Text)
+		}
+	}
+	for _, unwanted := range []string{"Repository `front`", "front/.claude/skills/"} {
+		if strings.Contains(section.Text, unwanted) {
+			t.Errorf("docs worker's instructions hold %q of a repository its plan does not run in:\n%s", unwanted, section.Text)
 		}
 	}
 }
