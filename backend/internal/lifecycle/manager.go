@@ -252,6 +252,9 @@ func WithUrgentNudgeGate(pred func(domain.AgentHarness) bool) Option {
 // It also owns agent nudges caused by PR observations, including merge-conflict, CI-failure, and review-feedback prompts.
 type Manager struct {
 	store sessionStore
+	// ladoSessionEnded hears every terminal path (LADO fork, issue #249);
+	// see lado_session_ended.go.
+	ladoSessionEnded ladoSessionEndedHook
 	// reconcileMu serializes ReconcileSessionOutputType calls so an older scan
 	// can never persist over a newer one. It is separate from mu, so a slow
 	// artifact walk never blocks lifecycle mutations.
@@ -2273,6 +2276,7 @@ func (m *Manager) MarkTerminated(ctx context.Context, id domain.SessionID) error
 // guessing - the package's stated bias is to spare on ambiguity, not to reap on
 // it.
 func (m *Manager) reapSessionContainers(ctx context.Context, id domain.SessionID) {
+	m.notifyLadoSessionEnded(id) // LADO fork #249: before the no-reaper return
 	if m.containers == nil {
 		return
 	}
