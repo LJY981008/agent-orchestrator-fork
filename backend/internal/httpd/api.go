@@ -25,6 +25,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/mobilebridge"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/presence"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/connectors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoproject"
 	prsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/pr"
 	projectsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/project"
@@ -325,6 +326,8 @@ type API struct {
 	ladoSkills    *controllers.LadoSkillsController      // LADO fork (issue #236)
 	// LADO fork (issue #237)
 	ladoSkillProp *controllers.LadoSkillProposalsController
+	// LADO fork (issue #253)
+	ladoConnects  *controllers.LadoConnectorsController
 	projectMemos  *controllers.ProjectMemoController
 	conversations *controllers.ConversationsController
 	settings      *controllers.SettingsController
@@ -425,6 +428,8 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		ladoSkills:    &controllers.LadoSkillsController{Service: deps.LadoSkills, Log: log},                              // LADO fork (issue #236)
 		// LADO fork (issue #237)
 		ladoSkillProp: &controllers.LadoSkillProposalsController{Service: deps.LadoSkillProposals, Log: log},
+		// LADO fork (issue #253)
+		ladoConnects:  &controllers.LadoConnectorsController{Svc: ladoConnectorService(deps.Connectors), Presence: deps.LadoPresence},
 		projectMemos:  &controllers.ProjectMemoController{Svc: projectMemoServiceFor(cfg, deps)},
 		conversations: &controllers.ConversationsController{Svc: deps.Conversations, Renders: attachmentstore.New(cfg.DataDir), Search: deps.ConversationSearch, UserMessages: userMessageRecorder(deps.Sessions), Models: deps.Agents, Tasks: deps.TaskStatus},
 		settings:      &controllers.SettingsController{Svc: deps.Settings, ClaudeInChrome: deps.ClaudeInChrome, DataDir: cfg.DataDir, Orchestrators: orchestratorModeMarker(deps.Sessions)},
@@ -459,6 +464,17 @@ func ladoSessionRecords(sessions controllers.SessionService) controllers.LadoSes
 		return nil
 	}
 	return sessions
+}
+
+// The daemon's connector service must serve the LADO connector routes:
+// ladoConnectorService finds them by type assertion (issue #253).
+var _ controllers.LadoConnectorService = (*connectors.Service)(nil)
+
+// ladoConnectorService is the connector service's LADO part; nil, answering
+// 501, when the service has none.
+func ladoConnectorService(svc controllers.ConnectorService) controllers.LadoConnectorService {
+	lado, _ := svc.(controllers.LadoConnectorService)
+	return lado
 }
 
 // The daemon's LADO project service must stay a guard: ladoInstructionsGuard
@@ -714,6 +730,8 @@ func (a *API) Register(root chi.Router) {
 			a.ladoSkills.Register(r)  // LADO fork (issue #236)
 			// LADO fork (issue #237)
 			a.ladoSkillProp.Register(r)
+			// LADO fork (issue #253)
+			a.ladoConnects.Register(r)
 			a.projectMemos.Register(r)
 			a.conversations.Register(r)
 			a.settings.Register(r)

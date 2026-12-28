@@ -1243,6 +1243,8 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	sessMgr.SetComputerUseSessionTarget(computerUse.SessionBinding)
 	connectorSvc := connectors.New(cfg.DataDir, fmt.Sprintf("http://%s:%d", config.LoopbackHost, cfg.Port))
 	wireConnectors(connectorSvc, store, sessMgr)
+	// LADO fork (#253): proofs and audit of access changes and Slack sends.
+	connectorSvc.SetLadoRecorder(store.RecordLadoConnectorChange)
 	ladoRepoSplitsDone := startLadoRepoSplits(ctx, cfg, ladoSetup, ladoTasks, store, projectSvc, connectorSvc, log) // LADO fork: repository harness splits (#119)
 	sessMgr.SetVersionRefreshPolicy(func() sessionmanager.VersionRefreshPolicy {
 		return versionRefreshPolicy(ctx, cfg, settingsSvc)

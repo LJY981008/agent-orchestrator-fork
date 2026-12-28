@@ -3323,6 +3323,8 @@ type ConnectorRequest struct {
 
 	ProjectIDs         []string `json:"projectIds,omitempty" description:"Only these projects get the connector."`
 	ExcludedProjectIDs []string `json:"excludedProjectIds,omitempty" description:"All projects except these get the connector, including future projects."`
+
+	App *LadoConnectorAppRequest `json:"app,omitempty" description:"LADO fork: a preregistered app to sign in with instead of registering a client. Server URLs with automatic sign-in only."`
 }
 
 // ConnectorStatusDetail names the failed step of the last test.
@@ -3356,6 +3358,8 @@ type ConnectorResponse struct {
 
 	ProjectIDs         []string `json:"projectIds,omitempty" description:"Only these projects get the connector."`
 	ExcludedProjectIDs []string `json:"excludedProjectIds,omitempty" description:"All projects except these get the connector, including future projects."`
+
+	Lado *LadoConnectorInfo `json:"lado,omitempty" description:"LADO fork: the receiving sessions, the Slack relay, the app without its secret and the signed-in identity."`
 }
 
 // ListConnectorsResponse is the body of GET /api/v1/connectors.

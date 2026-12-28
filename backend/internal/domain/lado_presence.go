@@ -88,6 +88,18 @@ const (
 	LadoPresenceSlackSend            = "slack.send"
 )
 
+// LadoConnectorAccessSubject is the subject of a LadoPresenceConnectorAccess
+// proof: the connector and the sha256 of its new access setting (#253).
+func LadoConnectorAccessSubject(connectorID, sha256 string) string {
+	return "connector=" + connectorID + ";sha256=" + sha256
+}
+
+// LadoSlackSendSubject is the subject of a LadoPresenceSlackSend proof: the
+// draft and the sha256 of the message it sends (#253).
+func LadoSlackSendSubject(draftID, sha256 string) string {
+	return draftID + ":" + sha256
+}
+
 // ErrLadoPresenceReplayed means the proof's nonce was already used.
 var ErrLadoPresenceReplayed = errors.New("the presence proof was already used")
 

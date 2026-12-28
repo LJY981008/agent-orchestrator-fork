@@ -35,6 +35,8 @@ const slackDomain = "slack.com"
 // one line.
 type ladoState struct {
 	ladoOrchestrator func(ctx context.Context, sessionID string) (bool, error)
+	// ladoRecorder records the human-approved changes (lado_access.go).
+	ladoRecorder LadoRecorder
 	// slackDomain is the host (and parent of hosts) the Slack policy applies
 	// to; slackAPI is the base of Slack's Web API (auth.test).
 	slackDomain string

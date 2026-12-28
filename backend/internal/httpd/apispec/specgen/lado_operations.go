@@ -25,6 +25,23 @@ func init() {
 }
 
 var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, not credentials.
+	// Connector access and Slack drafts (issue #253).
+	"ControllersLadoConnectorIDParam":              "LadoConnectorIDParam",
+	"ControllersLadoSlackDraftIDParam":             "LadoSlackDraftIDParam",
+	"ControllersListLadoSlackDraftsQuery":          "ListLadoSlackDraftsQuery",
+	"ControllersLadoConnectorAppRequest":           "LadoConnectorAppRequest",
+	"ControllersLadoConnectorAppResponse":          "LadoConnectorApp",
+	"ControllersLadoConnectorInfo":                 "LadoConnectorInfo",
+	"ControllersLadoSlackIdentity":                 "LadoSlackIdentity",
+	"ControllersLadoSlackChannel":                  "LadoSlackChannel",
+	"ControllersLadoBlockedTool":                   "LadoBlockedTool",
+	"ControllersLadoConnectorAccessResponse":       "LadoConnectorAccess",
+	"ControllersUpdateLadoConnectorAccessRequest":  "UpdateLadoConnectorAccessRequest",
+	"ControllersLadoSlackDraftResponse":            "LadoSlackDraft",
+	"ControllersListLadoSlackDraftsResponse":       "ListLadoSlackDraftsResponse",
+	"ControllersLadoSlackDraftEnvelope":            "LadoSlackDraftEnvelope",
+	"ControllersApproveLadoSlackDraftRequest":      "ApproveLadoSlackDraftRequest",
+	"ControllersLadoConnectorRedirectsResponse":    "LadoConnectorRedirects",
 	"ControllersLadoProjectIDParam":                "LadoProjectIDParam",
 	"ControllersLadoProjectSettingsResponse":       "LadoProjectSettingsResponse",
 	"ControllersUpdateLadoProjectSettingsRequest":  "UpdateLadoProjectSettingsRequest",
@@ -774,7 +791,7 @@ func ladoOperations() []operation {
 			reqBody:    controllers.WriteLadoKnowledgeNoteRequest{},
 			resps:      ladoResps(http.StatusOK, controllers.LadoKnowledgeNoteResponse{}, http.StatusBadRequest, http.StatusNotFound, http.StatusConflict),
 		},
-	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoUpstreamSyncOperations(), ladoWorkspaceAssetOperations(), ladoAutomationOperations(), ladoAskOperations(), ladoRuleProposalOperations(), ladoBundleOperations(), ladoReviewMetricsOperations(), ladoCompletionOperations(), ladoSelfWatchOperations(), ladoRoutineOperations(), ladoSkillOperations(), ladoSkillProposalOperations())...)
+	}, slices.Concat(ladoSetupOperations(), ladoLogWatchOperations(), ladoAccountLimitOperations(), ladoDBChangeOperations(), ladoStageAgentOperations(), ladoChatRetentionOperations(), ladoKnowledgeGardenOperations(), ladoUpstreamSyncOperations(), ladoWorkspaceAssetOperations(), ladoAutomationOperations(), ladoAskOperations(), ladoRuleProposalOperations(), ladoBundleOperations(), ladoReviewMetricsOperations(), ladoCompletionOperations(), ladoSelfWatchOperations(), ladoRoutineOperations(), ladoSkillOperations(), ladoSkillProposalOperations(), ladoConnectorOperations())...)
 }
 
 // ladoSetupOperations are the local setup routes (step 7 plan §13). Routes
@@ -1275,4 +1292,59 @@ func ladoResps(okStatus int, ok any, errorStatuses ...int) []respUnit {
 		resps = append(resps, respUnit{status, envelope.APIError{}})
 	}
 	return resps
+}
+
+// ladoConnectorOperations are the connector access and Slack draft routes
+// (issue #253). Changing the access and approving a draft take
+// X-LADO-Presence; nothing else does.
+func ladoConnectorOperations() []operation {
+	connector := []any{controllers.LadoConnectorIDParam{}}
+	connectorPresence := []any{controllers.LadoConnectorIDParam{}, controllers.LadoPresenceHeaderParam{}}
+	draft := []any{controllers.LadoSlackDraftIDParam{}}
+	draftPresence := []any{controllers.LadoSlackDraftIDParam{}, controllers.LadoPresenceHeaderParam{}}
+	return []operation{
+		{
+			method: http.MethodGet, path: "/api/v1/lado/connectors/redirects", id: "getLadoConnectorRedirects", tag: "lado",
+			summary: "Get the callback addresses a preregistered Slack app registers, by http and by https on localhost, on the daemon's port now",
+			resps:   ladoResps(http.StatusOK, controllers.LadoConnectorRedirectsResponse{}),
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/lado/connectors/{connectorId}/access", id: "getLadoConnectorAccess", tag: "lado",
+			summary:    "Get who may use a connector: the receiving sessions, for a Slack connector the allowed channels of each project and the signed-in identity, the tools the server announced that the relay blocks with their argument names and reason, and the access's sha256",
+			pathParams: connector,
+			resps:      ladoResps(http.StatusOK, controllers.LadoConnectorAccessResponse{}, http.StatusNotFound),
+		},
+		{
+			method: http.MethodPut, path: "/api/v1/lado/connectors/{connectorId}/access", id: "updateLadoConnectorAccess", tag: "lado",
+			summary:    "Replace who may use a connector against the sha256 it was read at (409 LADO_CONNECTOR_ACCESS_CHANGED when it changed). Any change, narrowing included, needs a human-presence proof for connector.access on connector=<id>;sha256=<new access>; 403 LADO_PRESENCE_REQUIRED or LADO_PRESENCE_REPLAYED without a fresh one. Channels are Slack channel IDs starting with C or G (400 INVALID_CONNECTOR_CHANNELS)",
+			pathParams: connectorPresence,
+			reqBody:    controllers.UpdateLadoConnectorAccessRequest{},
+			resps:      ladoResps(http.StatusOK, controllers.LadoConnectorAccessResponse{}, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict),
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/lado/connectors/slack/drafts", id: "listLadoSlackDrafts", tag: "lado",
+			summary:    "List the Slack messages a session drafted, oldest first, with their whole text and state. Drafts live in memory for 30 minutes and are gone after a daemon restart",
+			pathParams: []any{controllers.ListLadoSlackDraftsQuery{}},
+			resps:      ladoResps(http.StatusOK, controllers.ListLadoSlackDraftsResponse{}, http.StatusBadRequest),
+		},
+		{
+			method: http.MethodGet, path: "/api/v1/lado/connectors/slack/drafts/{draftId}", id: "getLadoSlackDraft", tag: "lado",
+			summary:    "Get one Slack draft; 404 SLACK_DRAFT_NOT_FOUND",
+			pathParams: draft,
+			resps:      ladoResps(http.StatusOK, controllers.LadoSlackDraftEnvelope{}, http.StatusNotFound),
+		},
+		{
+			method: http.MethodPost, path: "/api/v1/lado/connectors/slack/drafts/{draftId}/approve", id: "approveLadoSlackDraft", tag: "lado",
+			summary:    "Send a pending Slack draft once, as it was drafted. Needs a human-presence proof for slack.send on <draftId>:<sha256>; 403 LADO_PRESENCE_REQUIRED or LADO_PRESENCE_REPLAYED without a fresh one, 409 SLACK_DRAFT_CHANGED when sha256 differs, SLACK_DRAFT_NOT_PENDING after a decision and SLACK_DRAFT_REFUSED when the connector, channel, identity or receiving sessions no longer allow it. The answer is the draft sending; the result follows in its state",
+			pathParams: draftPresence,
+			reqBody:    controllers.ApproveLadoSlackDraftRequest{},
+			resps:      ladoResps(http.StatusOK, controllers.LadoSlackDraftEnvelope{}, http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict),
+		},
+		{
+			method: http.MethodPost, path: "/api/v1/lado/connectors/slack/drafts/{draftId}/decline", id: "declineLadoSlackDraft", tag: "lado",
+			summary:    "Decline a pending Slack draft; nothing is sent. 409 SLACK_DRAFT_NOT_PENDING after a decision",
+			pathParams: draft,
+			resps:      ladoResps(http.StatusOK, controllers.LadoSlackDraftEnvelope{}, http.StatusNotFound, http.StatusConflict),
+		},
+	}
 }

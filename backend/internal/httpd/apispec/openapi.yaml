@@ -9245,6 +9245,349 @@ paths:
       summary: Check a repository token, repository access and SSH; writes nothing
       tags:
       - lado
+  /api/v1/lado/connectors/{connectorId}/access:
+    get:
+      operationId: getLadoConnectorAccess
+      parameters:
+      - description: Connector ID or key.
+        in: path
+        name: connectorId
+        required: true
+        schema:
+          description: Connector ID or key.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoConnectorAccess'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Get who may use a connector: the receiving sessions, for a Slack connector
+        the allowed channels of each project and the signed-in identity, the tools
+        the server announced that the relay blocks with their argument names and reason,
+        and the access''s sha256'
+      tags:
+      - lado
+    put:
+      operationId: updateLadoConnectorAccess
+      parameters:
+      - description: Connector ID or key.
+        in: path
+        name: connectorId
+        required: true
+        schema:
+          description: Connector ID or key.
+          type: string
+      - description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the
+          AO desktop app over the method, path and body.
+        in: header
+        name: X-LADO-Presence
+        schema:
+          description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by
+            the AO desktop app over the method, path and body.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLadoConnectorAccessRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoConnectorAccess'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Replace who may use a connector against the sha256 it was read at (409
+        LADO_CONNECTOR_ACCESS_CHANGED when it changed). Any change, narrowing included,
+        needs a human-presence proof for connector.access on connector=<id>;sha256=<new
+        access>; 403 LADO_PRESENCE_REQUIRED or LADO_PRESENCE_REPLAYED without a fresh
+        one. Channels are Slack channel IDs starting with C or G (400 INVALID_CONNECTOR_CHANNELS)
+      tags:
+      - lado
+  /api/v1/lado/connectors/redirects:
+    get:
+      operationId: getLadoConnectorRedirects
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoConnectorRedirects'
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Get the callback addresses a preregistered Slack app registers, by
+        http and by https on localhost, on the daemon's port now
+      tags:
+      - lado
+  /api/v1/lado/connectors/slack/drafts:
+    get:
+      operationId: listLadoSlackDrafts
+      parameters:
+      - description: Session that made the drafts.
+        in: query
+        name: sessionId
+        schema:
+          description: Session that made the drafts.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListLadoSlackDraftsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: List the Slack messages a session drafted, oldest first, with their
+        whole text and state. Drafts live in memory for 30 minutes and are gone after
+        a daemon restart
+      tags:
+      - lado
+  /api/v1/lado/connectors/slack/drafts/{draftId}:
+    get:
+      operationId: getLadoSlackDraft
+      parameters:
+      - description: Slack draft ID.
+        in: path
+        name: draftId
+        required: true
+        schema:
+          description: Slack draft ID.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSlackDraftEnvelope'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Get one Slack draft; 404 SLACK_DRAFT_NOT_FOUND
+      tags:
+      - lado
+  /api/v1/lado/connectors/slack/drafts/{draftId}/approve:
+    post:
+      operationId: approveLadoSlackDraft
+      parameters:
+      - description: Slack draft ID.
+        in: path
+        name: draftId
+        required: true
+        schema:
+          description: Slack draft ID.
+          type: string
+      - description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the
+          AO desktop app over the method, path and body.
+        in: header
+        name: X-LADO-Presence
+        schema:
+          description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by
+            the AO desktop app over the method, path and body.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveLadoSlackDraftRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSlackDraftEnvelope'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Send a pending Slack draft once, as it was drafted. Needs a human-presence
+        proof for slack.send on <draftId>:<sha256>; 403 LADO_PRESENCE_REQUIRED or
+        LADO_PRESENCE_REPLAYED without a fresh one, 409 SLACK_DRAFT_CHANGED when sha256
+        differs, SLACK_DRAFT_NOT_PENDING after a decision and SLACK_DRAFT_REFUSED
+        when the connector, channel, identity or receiving sessions no longer allow
+        it. The answer is the draft sending; the result follows in its state
+      tags:
+      - lado
+  /api/v1/lado/connectors/slack/drafts/{draftId}/decline:
+    post:
+      operationId: declineLadoSlackDraft
+      parameters:
+      - description: Slack draft ID.
+        in: path
+        name: draftId
+        required: true
+        schema:
+          description: Slack draft ID.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSlackDraftEnvelope'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Decline a pending Slack draft; nothing is sent. 409 SLACK_DRAFT_NOT_PENDING
+        after a decision
+      tags:
+      - lado
   /api/v1/lado/credentials:
     get:
       operationId: listLadoCredentials
@@ -34513,6 +34856,15 @@ components:
           - global
           type: string
       type: object
+    ApproveLadoSlackDraftRequest:
+      properties:
+        sha256:
+          description: sha256 of the draft as shown; 409 SLACK_DRAFT_CHANGED when
+            it differs.
+          type: string
+      required:
+      - sha256
+      type: object
     ArchiveLadoKnowledgeNoteRequest:
       properties:
         baseRevision:
@@ -37986,6 +38338,10 @@ components:
       type: object
     ConnectorRequest:
       properties:
+        app:
+          $ref: '#/components/schemas/LadoConnectorAppRequest'
+          description: 'LADO fork: a preregistered app to sign in with instead of
+            registering a client. Server URLs with automatic sign-in only.'
         args:
           description: Arguments of the local command.
           items:
@@ -38103,6 +38459,10 @@ components:
         key:
           description: Tool names start with this.
           type: string
+        lado:
+          $ref: '#/components/schemas/LadoConnectorInfo'
+          description: 'LADO fork: the receiving sessions, the Slack relay, the app
+            without its secret and the signed-in identity.'
         name:
           type: string
         presetId:
@@ -43509,6 +43869,26 @@ components:
       required:
       - items
       type: object
+    LadoBlockedTool:
+      properties:
+        args:
+          items:
+            type: string
+          type: array
+        name:
+          type: string
+        reason:
+          description: 'not_in_table: the tool table has no such tool; missing_args:
+            the server''s input lacks an argument the table expects.'
+          enum:
+          - not_in_table
+          - missing_args
+          type: string
+      required:
+      - name
+      - args
+      - reason
+      type: object
     LadoBranchProtectionResponse:
       properties:
         branch:
@@ -44348,6 +44728,131 @@ components:
       required:
       - projectId
       - outcome
+      type: object
+    LadoConnectorAccess:
+      properties:
+        blocked:
+          description: Tools the server announced at the last check that the relay
+            blocks.
+          items:
+            $ref: '#/components/schemas/LadoBlockedTool'
+          type: array
+        channels:
+          additionalProperties:
+            items:
+              $ref: '#/components/schemas/LadoSlackChannel'
+            type: array
+          description: Allowed channels by project ID. A project without any reads
+            and sends nothing.
+          type:
+          - object
+          - "null"
+        connectorId:
+          type: string
+        identity:
+          $ref: '#/components/schemas/LadoSlackIdentity'
+        name:
+          type: string
+        receivers:
+          enum:
+          - orchestrator
+          - all
+          type: string
+        sha256:
+          description: Hash of receivers and channels; send it back as baseSha256.
+          type: string
+        slack:
+          type: boolean
+      required:
+      - connectorId
+      - name
+      - receivers
+      - slack
+      - channels
+      - blocked
+      - sha256
+      type: object
+    LadoConnectorApp:
+      properties:
+        clientId:
+          type: string
+        redirect:
+          enum:
+          - http
+          - https
+          type: string
+        redirectUrl:
+          description: Callback address on the daemon's port now.
+          type: string
+        registeredRedirectUrl:
+          description: Callback address when the app info was saved; it differs from
+            redirectUrl when the daemon's port changed.
+          type: string
+        secretSaved:
+          description: Whether a client secret is saved. The value never appears.
+          type: boolean
+      required:
+      - clientId
+      - secretSaved
+      - redirect
+      - redirectUrl
+      type: object
+    LadoConnectorAppRequest:
+      properties:
+        clearSecret:
+          description: Remove the saved client secret.
+          type: boolean
+        clientId:
+          description: Client ID of the app. Empty removes the app.
+          maxLength: 256
+          type: string
+        clientSecret:
+          description: Client secret of the app, write-only. Empty keeps the saved
+            one for the same client ID.
+          maxLength: 512
+          type: string
+        redirect:
+          description: 'Callback scheme on localhost: http (the default) finishes
+            in the browser, https needs the address pasted.'
+          enum:
+          - http
+          - https
+          type: string
+      required:
+      - clientId
+      type: object
+    LadoConnectorInfo:
+      properties:
+        app:
+          $ref: '#/components/schemas/LadoConnectorApp'
+        identity:
+          $ref: '#/components/schemas/LadoSlackIdentity'
+          description: Signed-in Slack workspace and user. Absent when not read yet;
+            sends need it.
+        receivers:
+          description: 'Sessions that get the connector: orchestrator sessions only,
+            or every session of its projects.'
+          enum:
+          - orchestrator
+          - all
+          type: string
+        slack:
+          description: 'Whether the Slack relay policy applies: allowed channels only,
+            and sends wait for approval.'
+          type: boolean
+      required:
+      - receivers
+      - slack
+      type: object
+    LadoConnectorRedirects:
+      properties:
+        http:
+          type: string
+        https:
+          type: string
+      required:
+      - http
+      - https
       type: object
     LadoCredentialListResponse:
       properties:
@@ -52202,6 +52707,107 @@ components:
       - name
       - state
       type: object
+    LadoSlackChannel:
+      properties:
+        id:
+          description: Slack channel ID, starting with C or G.
+          type: string
+        name:
+          description: Name shown to people; the relay checks the ID only.
+          maxLength: 80
+          type: string
+      required:
+      - id
+      type: object
+    LadoSlackDraft:
+      properties:
+        channel:
+          $ref: '#/components/schemas/LadoSlackChannel'
+        connectorId:
+          type: string
+        connectorName:
+          type: string
+        createdAt:
+          format: date-time
+          type: string
+        detail:
+          type: string
+        expiresAt:
+          format: date-time
+          type: string
+        finishedAt:
+          format: date-time
+          type:
+          - "null"
+          - string
+        id:
+          type: string
+        identity:
+          $ref: '#/components/schemas/LadoSlackIdentity'
+        projectId:
+          type: string
+        sessionId:
+          type: string
+        sha256:
+          description: Hash an approval binds to.
+          type: string
+        state:
+          description: 'unknown: the send may or may not have reached Slack and is
+            not tried again.'
+          enum:
+          - pending
+          - sending
+          - sent
+          - failed
+          - unknown
+          - declined
+          - expired
+          type: string
+        text:
+          type: string
+        thread:
+          description: Thread timestamp the reply goes to; absent for a new message.
+          type: string
+      required:
+      - id
+      - sessionId
+      - projectId
+      - connectorId
+      - connectorName
+      - identity
+      - channel
+      - text
+      - sha256
+      - state
+      - createdAt
+      - expiresAt
+      type: object
+    LadoSlackDraftEnvelope:
+      properties:
+        draft:
+          $ref: '#/components/schemas/LadoSlackDraft'
+      required:
+      - draft
+      type: object
+    LadoSlackIdentity:
+      properties:
+        checkedAt:
+          format: date-time
+          type:
+          - "null"
+          - string
+        teamId:
+          type: string
+        teamName:
+          type: string
+        userId:
+          type: string
+        userName:
+          type: string
+      required:
+      - teamId
+      - userId
+      type: object
     LadoSnapshotSetupItemResponse:
       properties:
         installedSha256:
@@ -54429,6 +55035,15 @@ components:
           type: array
       required:
       - followUps
+      type: object
+    ListLadoSlackDraftsResponse:
+      properties:
+        drafts:
+          items:
+            $ref: '#/components/schemas/LadoSlackDraft'
+          type: array
+      required:
+      - drafts
       type: object
     ListNotificationsResponse:
       properties:
@@ -62151,6 +62766,28 @@ components:
       - mode
       - parts
       - maxChecks
+      type: object
+    UpdateLadoConnectorAccessRequest:
+      properties:
+        baseSha256:
+          description: sha256 of the access as read; 409 LADO_CONNECTOR_ACCESS_CHANGED
+            when it changed.
+          type: string
+        channels:
+          additionalProperties:
+            items:
+              $ref: '#/components/schemas/LadoSlackChannel'
+            type: array
+          description: Allowed channels by project ID, Slack connectors only.
+          type: object
+        receivers:
+          enum:
+          - orchestrator
+          - all
+          type: string
+      required:
+      - receivers
+      - baseSha256
       type: object
     UpdateLadoDBChangeSettingsRequest:
       properties:

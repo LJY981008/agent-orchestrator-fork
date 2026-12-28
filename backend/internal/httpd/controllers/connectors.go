@@ -417,7 +417,7 @@ func (c *ConnectorsController) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	envelope.WriteJSON(w, http.StatusOK, ConnectorSignInResponse{
-		AuthorizationURL: page, CallbackURL: c.Svc.CallbackURL(), Connector: connectorResponse(&current),
+		AuthorizationURL: page, CallbackURL: ladoCallbackURL(&current, c.Svc.CallbackURL()), Connector: connectorResponse(&current),
 	})
 }
 
@@ -554,6 +554,7 @@ func connectorInput(req *ConnectorRequest) connectors.Input {
 		Transport: connectors.Transport(req.Transport), URL: req.URL, Command: req.Command, Args: req.Args,
 		Env: req.Env, Headers: req.Headers, Auth: connectors.Auth(req.Auth), Enabled: req.Enabled,
 		ProjectIDs: req.ProjectIDs, ExcludedProjectIDs: req.ExcludedProjectIDs,
+		App: ladoAppInput(req.App), // LADO fork (#253)
 	}
 	if req.ProjectID != nil {
 		in.ProjectID = *req.ProjectID
@@ -569,6 +570,7 @@ func connectorResponse(c *connectors.Connector) ConnectorResponse {
 		ProjectIDs: c.ProjectIDs, ExcludedProjectIDs: c.ExcludedProjectIDs,
 		Enabled: c.Enabled, Status: string(c.Status), Tools: nonNil(c.Tools),
 		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		Lado: ladoConnectorInfo(&c.Lado), // LADO fork (#253)
 	}
 	if c.ProjectID != "" {
 		out.ProjectID = &c.ProjectID

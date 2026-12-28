@@ -60,6 +60,37 @@ The three tool rows are the reason the tool table is data in one file (`backend/
 - **A send becomes a draft.** The send tool never reaches Slack from a session. The relay keeps a draft in memory (30 minutes, 5 pending per session, at most 4,000 characters, no control or direction-changing characters except newline and tab) and answers its id at once. Approval is bound to the sha256 of the connector id, tool, rebuilt arguments and identity; the approval rechecks the connector is on, the identity, the channel, the receiving sessions and the expiry, records the proof and an audit event without the body, and only then sends once from the daemon with a 60-second limit. A drop after sending is `unknown` and is never retried. `lado_draft_status` answers only the calling session's drafts.
 - **The developer approves in the desktop app.** Main reads the draft again from the daemon, compares the sha256 the card showed and shows workspace, user, channel, thread and body in the confirm dialog; a body over 20 lines shows the head, the total characters and that the whole text is in the chat card. The signature always covers the full text.
 
+### Contract (계약)
+
+The desktop main process, the settings screen and the chat card are built against this; change it here first.
+
+Routes (`/api/v1/lado`, refused on the LAN listener; no CLI or `ao` tool route approves anything):
+
+| Route | Proof | Request → response schema |
+|---|---|---|
+| `GET /lado/connectors/redirects` | no | → `LadoConnectorRedirects` `{http, https}`: the callback URLs of the daemon now |
+| `GET /lado/connectors/{connectorId}/access` | no | → `LadoConnectorAccess` |
+| `PUT /lado/connectors/{connectorId}/access` | `connector.access` | `UpdateLadoConnectorAccessRequest` `{receivers, channels?, baseSha256}` → `LadoConnectorAccess` |
+| `GET /lado/connectors/slack/drafts?sessionId=` | no | → `ListLadoSlackDraftsResponse` `{drafts}`, oldest first |
+| `GET /lado/connectors/slack/drafts/{draftId}` | no | → `LadoSlackDraftEnvelope` `{draft}` |
+| `POST /lado/connectors/slack/drafts/{draftId}/approve` | `slack.send` | `ApproveLadoSlackDraftRequest` `{sha256}` → `LadoSlackDraftEnvelope` (state `sending`; the result comes later) |
+| `POST /lado/connectors/slack/drafts/{draftId}/decline` | no | → `LadoSlackDraftEnvelope` (state `declined`) |
+
+- `LadoConnectorAccess`: `connectorId`, `name`, `receivers` (`orchestrator`|`all`), `slack`, `identity?` (`LadoSlackIdentity` `{teamId, teamName, userId, userName, checkedAt?}`), `channels` (project id → `LadoSlackChannel[]` `{id, name}`), `blocked` (`LadoBlockedTool[]` `{name, args, reason: not_in_table|missing_args}`), `sha256`. The sha256 covers receivers and channels; a `PUT` names the one it was made from in `baseSha256` and a stale one answers 409 `LADO_CONNECTOR_ACCESS_CHANGED`. A `PUT` that changes nothing needs no proof.
+- `LadoSlackDraft`: `id`, `sessionId`, `projectId`, `connectorId`, `connectorName`, `identity`, `channel`, `thread?`, `text` (full), `sha256`, `state`, `detail`, `createdAt`, `expiresAt`, `finishedAt?`. States: `pending` → `sending` → `sent` | `failed` | `unknown`, or `declined` | `expired`. `unknown` is never resent; the card tells the developer to check Slack.
+- The existing connector DTOs gain `app?` on `ConnectorRequest` (`LadoConnectorAppRequest` `{clientId, clientSecret?, clearSecret?, redirect: http|https}`; the secret is write-only, an app with an empty `clientId` removes the app, no `app` keeps it) and `lado?` on `ConnectorResponse` (`LadoConnectorInfo` `{receivers, slack, app?: {clientId, secretSaved, redirect, redirectUrl, registeredRedirectUrl?}, identity?}`). `redirectUrl` is the callback of the daemon now for the chosen mode, `registeredRedirectUrl` the one saved with the app info; when the two differ the screen warns and shows both.
+
+Presence (`X-LADO-Presence`, the existing `ladopresence` scheme): main signs the method, the escaped path, the exact body bytes, a nonce and the expiry. The daemon computes the subject from what it stores, so a proof only approves the state the request names:
+
+| Action | Subject | Checked against |
+|---|---|---|
+| `connector.access` | `connector=<connectorId>;sha256=<sha256 of the new setting>` | the body's receivers and channels |
+| `slack.send` | `<draftId>:<draft sha256>` | the stored draft; the body's `sha256` must equal it (409 `SLACK_DRAFT_CHANGED`) |
+
+Main re-reads the draft (`GET …/drafts/{draftId}`) before showing the confirm dialog and refuses with no dialog when its sha256 differs from the card's or the call came from an untrusted window. A body over 20 lines shows the first lines, the total characters and "전체는 채팅 카드"; the signed body still names the full text's sha256.
+
+Errors the screens show: 403 `LADO_PRESENCE_REQUIRED` | `LADO_PRESENCE_INVALID` | `LADO_PRESENCE_EXPIRED` | `LADO_PRESENCE_REPLAYED` | `LADO_PRESENCE_UNAVAILABLE`; 404 `CONNECTOR_NOT_FOUND`, `SLACK_DRAFT_NOT_FOUND`; 409 `SLACK_DRAFT_NOT_PENDING`, `SLACK_DRAFT_CHANGED`, `SLACK_DRAFT_REFUSED` (connector removed, off or moved to another server, identity changed, channel no longer allowed, session no longer receives it, expired); 400 `INVALID_CONNECTOR_RECEIVERS`, `INVALID_CONNECTOR_CHANNELS`; 500 `LADO_CONNECTOR_SAVE_FAILED`. Audit events: `lado.connector.access_changed`, `lado.slack.draft_approved` (ids, channel, sha256 and character count; never the text).
+
 ### Limits
 
 - An agent running as the same OS user can read `mcp-connectors.json` itself. This is the same limit every existing connector secret has; this change does not close it.
