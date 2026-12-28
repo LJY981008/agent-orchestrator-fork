@@ -14,17 +14,30 @@ var (
 	setPriorityClass = windows.SetPriorityClass
 )
 
-// apply puts this process in the below-normal priority class. Child
-// processes inherit it, and it needs no administrator rights. A process
+// apply puts this process in the below-normal priority class when opts.low
+// asks for it, and caps its CPU when opts.cpuLimit does (capCPU).
+func apply(_ context.Context, opts options) []string {
+	var notes []string
+	if opts.low {
+		notes = append(notes, lowerPriorityClass())
+	}
+	if opts.cpuLimit > 0 {
+		notes = append(notes, capCPU(opts.cpuLimit))
+	}
+	return notes
+}
+
+// lowerPriorityClass puts this process in the below-normal priority class.
+// Child processes inherit it, and it needs no administrator rights. A process
 // already below normal is left alone.
-func apply(context.Context) []string {
+func lowerPriorityClass() string {
 	process := windows.CurrentProcess()
 	if class, err := getPriorityClass(process); err == nil &&
 		(class == windows.BELOW_NORMAL_PRIORITY_CLASS || class == windows.IDLE_PRIORITY_CLASS) {
-		return []string{"priority class already below normal"}
+		return "priority class already below normal"
 	}
 	if err := setPriorityClass(process, windows.BELOW_NORMAL_PRIORITY_CLASS); err != nil {
-		return []string{failure("priority class", err)}
+		return failure("priority class", err)
 	}
-	return []string{"priority class below normal"}
+	return "priority class below normal"
 }

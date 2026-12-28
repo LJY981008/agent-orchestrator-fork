@@ -567,6 +567,9 @@ type Manager struct {
 	// LADO fork #248: whether LADO's workers start at a lower CPU priority,
 	// see lado_low_priority.go. Nil starts every session at the normal one.
 	ladoLowPriority LadoLowPrioritySource
+	// LADO fork #257: how many cores a LADO execution worker may use, see
+	// lado_cpu_limit.go. Nil starts every session uncapped.
+	ladoCPULimit LadoCPULimitSource
 	// LADO fork: this installation's key for the owner mark of an execution
 	// worker (issue #249), see lado_worker_env.go. Empty leaves
 	// AO_LADO_OWNER off every launch.
