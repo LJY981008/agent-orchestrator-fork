@@ -854,3 +854,64 @@ func TestLadoPartRunReposReadAnOldRunAsOne(t *testing.T) {
 		t.Fatalf("repositories of no run = %+v (%v)", repos, err)
 	}
 }
+
+// The repository the queue guessed from a plan's paths (#245) is kept apart
+// from PRRepos and waits for nothing: an execution whose only PR merged in
+// another repository than the guess settles before its worker reports done,
+// and its task stops holding its paths.
+func TestLadoGuessedPRRepoSettlesWithAPRInAnotherRepository(t *testing.T) {
+	s, raw := openLadoMultiRepoStore(t)
+	ctx := context.Background()
+	at := ladoVerifyAt
+	entry := mustQueuedLadoTask(t, s, "1", "mer", ladoQueueAt)
+	claimed := mustClaimLadoQueue(t, s, at, 1, ladoTokens("guess"), entry)[0]
+	session := mustLadoSession(t, s, "mer", false)
+	if err := s.LinkLadoExecution(ctx, entry, claimed.LeaseToken, domain.LadoExecution{
+		SessionID: session.ID, StartedAt: at, GuessedPRRepo: "/front/",
+	}); err != nil {
+		t.Fatalf("LinkLadoExecution: %v", err)
+	}
+	read := mustReadLadoExecution(t, s, session.ID)
+	if read.GuessedPRRepo != "front" || len(read.PRRepos) != 0 || read.PRReposFirm || len(read.MissingPRRepos()) != 0 {
+		t.Fatalf("execution = guess %q repos %v firm %v missing %v, want guess front alone",
+			read.GuessedPRRepo, read.PRRepos, read.PRReposFirm, read.MissingPRRepos())
+	}
+	live, err := s.LiveLadoExecutions(ctx)
+	if err != nil {
+		t.Fatalf("LiveLadoExecutions: %v", err)
+	}
+	if i := slices.IndexFunc(live, func(e domain.LadoExecution) bool { return e.SessionID == session.ID }); i < 0 || live[i].GuessedPRRepo != "front" {
+		t.Fatalf("live executions = %+v, want the execution with its guess", live)
+	}
+	holds := func() bool {
+		t.Helper()
+		tasks, err := s.LadoOverlapHolders(ctx, at)
+		if err != nil {
+			t.Fatalf("LadoOverlapHolders: %v", err)
+		}
+		return slices.ContainsFunc(tasks, func(task domain.LadoLiveRunTask) bool { return task.TaskID == read.TaskID })
+	}
+	if !holds() {
+		t.Fatal("the running execution does not hold its paths")
+	}
+
+	back := mustWriteLadoRepoPR(t, s, session.ID, "back", 1, domain.PRStateOpen, ladoHead('a'), domain.MergeMergeable, at)
+	mustTrackLadoPR(t, s, session.ID, back, "back", 0, true)
+	mustWriteLadoRepoPR(t, s, session.ID, "back", 1, domain.PRStateMerged, ladoHead('a'), domain.MergeMergeable, at.Add(time.Minute))
+	if err := s.SettleLadoExecutionPR(ctx, session.ID, back, domain.PRStateMerged, at.Add(time.Minute), nil); err != nil {
+		t.Fatalf("settle back: %v", err)
+	}
+	var url, state string
+	if err := raw.QueryRow(`SELECT settled_pr_url, settled_pr_state FROM lado_executions WHERE session_id = ?`, string(session.ID)).Scan(&url, &state); err != nil {
+		t.Fatalf("read settled: %v", err)
+	}
+	if url != back || state != string(domain.PRStateMerged) {
+		t.Fatalf("execution settled with %q %q before done, want back merged", url, state)
+	}
+	if holds() {
+		t.Fatal("the settled execution still holds its paths")
+	}
+	if n, err := s.SettleLadoExecutionsAwaitingRepos(ctx); err != nil || n != 0 {
+		t.Fatalf("SettleLadoExecutionsAwaitingRepos = (%d, %v), want nothing left", n, err)
+	}
+}
