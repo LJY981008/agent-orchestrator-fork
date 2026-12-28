@@ -157,9 +157,11 @@ const evidenceSkillsForm = "skills:\n" +
 // evidenceSkillsWorkspaceForm is the skills section in a workspace
 // project's form (#239): each update and candidate names its skill's
 // repository folder in repo, which ParseEvidenceSkills reads, and extra
-// names a skill two repositories have as "<repo>/<skill>".
+// names every skill as "<repo>/<skill>", as the done report's lines do
+// (#242); ParseEvidenceSkills still reads a bare name. The placeholder has
+// no comma or ": ", so the flow list reads as one entry.
 const evidenceSkillsWorkspaceForm = "skills:\n" +
-	"  extra: [<a skill you read beyond the plan; as <repo>/<skill> when two repositories have it>]\n" +
+	"  extra: [<repo>/<a skill you read beyond the plan>]\n" +
 	"  updates:                  # 스킬 갱신 필요\n" +
 	"    - repo: <the repository folder the skill is in, as back, or . for the workspace folder>\n" +
 	"      skill: <name>\n" +
@@ -192,19 +194,20 @@ func skillLines(workspace bool) string {
 // evidenceForm is the evidence file's form, with its skills section (#236)
 // and a note on it; integration adds that the integration worker moves the
 // parts' skill lines into it. A workspace project's form (#239) asks for
-// each finding's repository; a single repository project's is the form of
-// #236, byte for byte.
+// each finding's repository, and each extra skill as "<repo>/<skill>"
+// (#242); a single repository project's is the form of #236, byte for byte.
 func evidenceForm(workspace, integration bool) string {
 	section := evidenceSkillsForm
 	note := "In skills, leave a list empty when you have nothing for it; the verification does not read the section."
 	if workspace {
 		section = evidenceSkillsWorkspaceForm
-		note += " Give each update and candidate the folder of its repository in repo."
+		note += " Give each update and candidate the folder of its repository in repo." +
+			" Write each extra skill as <repo>/<skill>, ./<skill> for the workspace folder's."
 	}
 	if integration {
 		note += " Move into it, with your own, every " + skillLines(workspace) + " finding the parts' workers reported above."
 		if workspace {
-			note += " Put the folder before the skill's name in repo."
+			note += " Put the folder in repo for updates and candidates, and keep it in extra's names."
 		}
 	}
 	return evidenceFormHead + section + evidenceFormTail + note + "\n"

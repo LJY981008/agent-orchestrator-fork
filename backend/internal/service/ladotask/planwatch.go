@@ -278,24 +278,30 @@ func (s *Service) repoLayout(ctx context.Context, task domain.LadoTask) (repoLay
 		return repoLayout{}, err
 	}
 	layout := repoLayout{workspace: true}
-	found := false
 	for _, child := range children {
-		relative := filepath.ToSlash(child.RelativePath)
-		layout.children = append(layout.children, relative)
-		if found {
-			continue
-		}
-		repo, err := domain.LadoTrackerRepoFromOrigin(child.RepoOriginURL)
-		if err == nil && domain.LadoSameRepo(repo, task.Repo) {
-			layout.dir = filepath.Join(project.Path, filepath.FromSlash(relative))
-			layout.relative = relative
-			found = true
-		}
+		layout.children = append(layout.children, filepath.ToSlash(child.RelativePath))
 	}
+	relative, found := issueRepoFolder(children, task.Repo)
 	if !found {
 		return repoLayout{}, errors.Errorf("no workspace repository has the origin %s", domain.LadoRepoRef(task.Repo))
 	}
+	layout.dir = filepath.Join(project.Path, filepath.FromSlash(relative))
+	layout.relative = relative
 	return layout, nil
+}
+
+// issueRepoFolder is the slash-separated folder of the first workspace child
+// whose origin is repo, the repository that holds a task's issue, and false
+// when no child's origin is. repoLayout and a workspace worker's skill
+// section (PromptSource.planRepos, #242) use it.
+func issueRepoFolder(children []domain.WorkspaceRepoRecord, repo domain.TrackerRepo) (string, bool) {
+	for _, child := range children {
+		origin, err := domain.LadoTrackerRepoFromOrigin(child.RepoOriginURL)
+		if err == nil && domain.LadoSameRepo(origin, repo) {
+			return filepath.ToSlash(child.RelativePath), true
+		}
+	}
+	return "", false
 }
 
 // repoProblems checks a plan's repos list and paths against the project's

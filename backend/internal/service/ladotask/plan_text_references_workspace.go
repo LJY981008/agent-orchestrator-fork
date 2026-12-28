@@ -6,7 +6,8 @@ package ladotask
 // with paths from the session's working folder, the workspace's root
 // (back/.claude/skills/verify/SKILL.md). A session that works in some of the
 // repositories alone, a part or merge worker, a part reviewer and a run
-// worker whose plan names its repositories, gets the root folder and those
+// worker whose plan's repositories LADO finds by the rule the plan check
+// uses (domain.LadoPlanRepos, #242), gets the root folder and those
 // repositories, and from the others only the skills its steps name; when
 // LADO cannot tell which repositories that is, it gets every repository.
 // The root folder's files git does not track are left out, as a worker's
@@ -20,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 )
 
 // referencesWorkspaceIntro opens a workspace project's section for every
@@ -62,7 +64,11 @@ type workspaceScope struct {
 //   - A part reviewer reads the ranges of its review that hold a commit, or
 //     all of them when none does; named are the part's step skills, read
 //     from the part worker's plan when LADO can.
-//   - A single, integration or resolve worker works in the plan's repos list.
+//   - A single, integration or resolve worker works in the plan's
+//     repositories (planRepos): its repos list, else the one child its
+//     affected paths lie in, else, when they lie in none, the child that
+//     holds the task's issue. Paths in more than one child list every
+//     repository.
 func (p PromptSource) referenceScope(ctx context.Context, rec domain.SessionRecord, repos []string) (scope, named []string, all bool) {
 	whole := func(err error) ([]string, []string, bool) {
 		if err != nil {
@@ -108,8 +114,9 @@ func (p PromptSource) referenceScope(ctx context.Context, rec domain.SessionReco
 			touched = domain.LadoPartRepos(run.Plan.Parts[i], repos)
 			named = domain.LadoPlanSkills(run.Plan, domain.LadoRolePart, run.Run.Part)
 		} else {
-			for _, repo := range run.Plan.Repos {
-				touched = append(touched, strings.Trim(repo, "/"))
+			touched, err = p.planRepos(ctx, rec, run, repos)
+			if err != nil {
+				return whole(err)
 			}
 			named = domain.LadoPlanSkills(run.Plan, run.Run.Role, "")
 		}
@@ -123,6 +130,55 @@ func (p PromptSource) referenceScope(ctx context.Context, rec domain.SessionReco
 		return whole(nil)
 	}
 	return scope, named, false
+}
+
+// planRepos are the child repositories of repos a single, integration or
+// resolve worker works in, by the rule the plan check and the part dispatch
+// use (domain.LadoPlanRepos): the plan's repos list, else the one child its
+// affected paths lie in, else, when they lie in none, the child whose origin
+// holds the task's issue (#242). It is none when the paths lie in more than
+// one child, and when LADO cannot find the issue's child: no Workspaces, no
+// task or no child of that origin; err is why the task or the children
+// could not be read.
+func (p PromptSource) planRepos(ctx context.Context, rec domain.SessionRecord, run RunPlan, repos []string) ([]string, error) {
+	touched, problems := domain.LadoPlanRepos(run.Plan, repos, "")
+	if len(problems) > 0 {
+		return nil, nil
+	}
+	if len(touched) != 1 || touched[0] != "" {
+		return trimmedRepos(touched), nil
+	}
+	// The paths lie in no child, so the plan runs in the issue's repository.
+	if p.Workspaces == nil {
+		return nil, nil
+	}
+	task, found, err := p.Workspaces.LadoTask(ctx, run.Revision.TaskID)
+	if err != nil {
+		return nil, errors.Errorf("read LADO task %s: %w", run.Revision.TaskID, err)
+	}
+	if !found {
+		return nil, nil
+	}
+	children, err := p.Workspaces.ListWorkspaceRepos(ctx, string(rec.ProjectID))
+	if err != nil {
+		return nil, errors.Errorf("list the repositories of workspace %s: %w", rec.ProjectID, err)
+	}
+	issue, found := issueRepoFolder(children, task.Repo)
+	if !found {
+		return nil, nil
+	}
+	touched, _ = domain.LadoPlanRepos(run.Plan, repos, issue)
+	return trimmedRepos(touched), nil
+}
+
+// trimmedRepos are repos without a leading or trailing "/", as the
+// workspace's child folders are listed.
+func trimmedRepos(repos []string) []string {
+	out := make([]string, 0, len(repos))
+	for _, repo := range repos {
+		out = append(out, strings.Trim(repo, "/"))
+	}
+	return out
 }
 
 // reviewedPartSkills are the skill names the steps of review's part mark,

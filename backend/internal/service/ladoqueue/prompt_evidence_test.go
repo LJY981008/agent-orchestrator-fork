@@ -47,10 +47,23 @@ func TestEvidenceFormParses(t *testing.T) {
 			if len(report.Extra) != 1 || len(report.Updates) != 1 || len(report.Candidates) != 1 {
 				t.Errorf("workspace %v integration %v: the form reads as %+v, want one entry of each kind", workspace, integration, report)
 			}
+			// The workspace form's extra is always "<repo>/<skill>" (#242).
+			if workspace && (len(report.Extra) != 1 || !strings.HasPrefix(report.Extra[0], "<repo>/")) {
+				t.Errorf("workspace integration %v: extra = %q, want one <repo>/<skill>", integration, report.Extra)
+			}
+			if workspace && !strings.Contains(evidenceForm(workspace, integration), "Write each extra skill as <repo>/<skill>, ./<skill>") {
+				t.Errorf("workspace form (integration %v) does not ask for <repo>/<skill> in extra", integration)
+			}
 			if _, err := ladoverify.ParseEvidence(file); err != nil {
 				t.Errorf("workspace %v integration %v: the form with skills does not parse: %v", workspace, integration, err)
 			}
 		}
+	}
+	// A filled workspace section reads both the "<repo>/<skill>" form and a
+	// bare name in extra.
+	filled := []byte("---\nhead: abc\ncriteria: []\nskills:\n  extra: [back/verify, ./guide, design]\n  updates: []\n  candidates: []\n---\n")
+	if report, ok := ladoverify.ParseEvidenceSkills(filled); !ok || strings.Join(report.Extra, ",") != "back/verify,./guide,design" {
+		t.Errorf("filled workspace extra reads as %+v, %v", report, ok)
 	}
 }
 
@@ -111,7 +124,7 @@ func TestPromptsAskForTheSkillsSection(t *testing.T) {
 
 	wantAll(t, "workspace single", workerPrompt(task, in, "main", true, nil, verifySkills{}), with(section, repo), []string{move})
 	wantAll(t, "workspace integration", integrationPrompt(task, in, nil, run, parts, workspaceRepos, nil, verifySkills{}, nil),
-		with([]string{move, "Put the folder before the skill's name in repo."}, section, repo, workspaceLines), lines)
+		with([]string{move, "Put the folder in repo for updates and candidates, and keep it in extra's names."}, section, repo, workspaceLines), lines)
 	wantAll(t, "workspace part", partPrompt(task, in, part, parts, "b/a", []string{"back/", "front/"}, true), with([]string{ends}, workspaceLines), with([]string{"skills:\n"}, lines))
 	// A workspace project's run whose plan lies in one child repository has
 	// one repository, in a folder, and no folders for the part worker: it is

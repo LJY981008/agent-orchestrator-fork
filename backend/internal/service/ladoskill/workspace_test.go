@@ -310,6 +310,38 @@ func TestWorkspaceUpkeepByRepository(t *testing.T) {
 	}
 }
 
+// A folder the workspace does not register, one of another case and the
+// root folder are not its repositories, whether or not notes of that name
+// are open: the upkeep request says so before it looks at the notes, and
+// creates no task (#242). A registered repository with no open note is
+// still ErrLadoSkillNotesEmpty.
+func TestWorkspaceUpkeepRefusesAnUnknownRepository(t *testing.T) {
+	for _, repo := range []string{"nope", "Back", domain.LadoSkillRepoRoot} {
+		for _, withNotes := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/notes=%v", repo, withNotes), func(t *testing.T) {
+				f := newWorkspace(t)
+				src := f.addTask("src")
+				if withNotes {
+					f.openRepoNotes(f.addExec(src, "a", domain.LadoRoleSingle, "").SessionID, src.ID, repo, "n1")
+				}
+				f.upkeep.task = domain.LadoTask{ID: domain.LadoTaskID(f.id("upkeep")), ProjectID: f.project}
+				_, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, repo)
+				var api *apierr.Error
+				if !errors.As(err, &api) || api.Code != "LADO_REPOSITORY_NOT_IN_PROJECT" || api.Details["repository"] != repo {
+					t.Fatalf("upkeep of %q: %v, want LADO_REPOSITORY_NOT_IN_PROJECT", repo, err)
+				}
+				if len(f.upkeep.inputs) != 0 {
+					t.Fatalf("the upkeep task was created: %+v", f.upkeep.inputs)
+				}
+			})
+		}
+	}
+	f := newWorkspace(t)
+	if _, err := f.svc.CreateSkillUpkeep(f.ctx, f.project, "front"); !errors.Is(err, domain.ErrLadoSkillNotesEmpty) {
+		t.Fatalf("upkeep of a registered repository without notes: %v, want ErrLadoSkillNotesEmpty", err)
+	}
+}
+
 // A repository LADO could not read is marked unread on the card.
 func TestWorkspaceCardMarksUnreadRepositories(t *testing.T) {
 	f := newWorkspace(t)
