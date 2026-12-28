@@ -35,6 +35,7 @@ func (s *Service) Test(ctx context.Context, ref string) (Connector, error) {
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	tools, step, err := s.probe(ctx, &rec)
+	s.ladoProbed(ctx, &rec, err == nil)
 	switch {
 	case err == nil:
 		return s.setStatusOf(rec.ID, &rec, StatusConnected, "", "", tools)

@@ -7,7 +7,6 @@ package connectors
 
 import (
 	"context"
-	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -278,7 +277,7 @@ func ladoUpdate(rec *record, old record, in Input, v ladoView) error {
 	if lado.App != nil && (rec.Transport != TransportHTTP || rec.Auth != AuthOAuth) {
 		lado.App = nil
 	}
-	if !(rec.Transport == TransportHTTP && v.slack(rec.URL)) {
+	if rec.Transport != TransportHTTP || !v.slack(rec.URL) {
 		lado.Identity, lado.Channels, lado.Blocked = nil, nil, nil
 	}
 	rec.Lado = nil
@@ -338,15 +337,4 @@ func (r *record) ladoChannelsFor(projectID string) []SlackChannel {
 		return nil
 	}
 	return r.Lado.Channels[projectID]
-}
-
-func cloneChannels(in map[string][]SlackChannel) map[string][]SlackChannel {
-	if in == nil {
-		return nil
-	}
-	out := maps.Clone(in)
-	for project, channels := range out {
-		out[project] = slices.Clone(channels)
-	}
-	return out
 }
