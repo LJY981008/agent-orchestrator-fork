@@ -18292,6 +18292,8 @@ export interface components {
              * @description When LADO stops the run; omitted without a limit.
              */
             deadlineAt?: null | string;
+            /** @description The one repository, as a slash-separated folder under the workspace's, the queue guessed from the plan's paths for a single worker of a workspace plan without a repos list. It is for display only and apart from prRepos: no approval, state, settlement, completion check or merge order reads it, and the worker may open its PR in another repository. Omitted when empty. */
+            guessedPrRepo?: string;
             /** @description The plan revision the worker runs. */
             planRevisionId: string;
             /** @description That revision's number; omitted once a newer revision is pinned. GET /api/v1/lado/executions/{sessionId} always has it. */
