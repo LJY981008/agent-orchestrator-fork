@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/connectors"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
@@ -26,6 +27,7 @@ func wireConnectors(svc *connectors.Service, store connectorStore, sessions conn
 		}
 		return string(rec.ProjectID), ok && !rec.IsTerminated
 	})
+	wireLadoConnectorSessionKind(svc, store)
 	svc.SetImportProjects(func(ctx context.Context) []connectors.ImportProject {
 		projects, err := store.ListProjects(ctx)
 		if err != nil {
@@ -44,5 +46,25 @@ func wireConnectors(svc *connectors.Service, store connectorStore, sessions conn
 			SessionID: in.SessionID, ProjectID: string(in.ProjectID),
 			Native: func() map[string]bool { return connectors.NativeNames(ctx, in.Harness, in.Workspace, in.Env) },
 		})
+	})
+}
+
+// errNoConnectorSession is the answer for a session that has no row.
+var errNoConnectorSession = errors.New("the session does not exist")
+
+// wireLadoConnectorSessionKind tells the connector relay whether a session is
+// an orchestrator (LADO fork, #253). Unlike the project lookup above it
+// closes on an error: a session whose kind cannot be read does not get a
+// connector of the orchestrator only.
+func wireLadoConnectorSessionKind(svc *connectors.Service, store connectorStore) {
+	svc.SetLadoSessionKind(func(ctx context.Context, sessionID string) (bool, error) {
+		rec, ok, err := store.GetSession(ctx, domain.SessionID(sessionID))
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			return false, errNoConnectorSession
+		}
+		return rec.Kind == domain.KindOrchestrator, nil
 	})
 }

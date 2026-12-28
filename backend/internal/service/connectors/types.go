@@ -53,6 +53,8 @@ type Connector struct {
 
 	ProjectIDs         []string
 	ExcludedProjectIDs []string
+
+	Lado LadoConnector
 }
 
 // Input is the editable definition of a connector.
@@ -72,4 +74,9 @@ type Input struct {
 
 	ProjectIDs         []string
 	ExcludedProjectIDs []string
+
+	// Receivers is saved on create only; App sets a preregistered client
+	// (nil keeps the saved one). LADO fork, #253.
+	Receivers Receivers
+	App       *AppInput
 }

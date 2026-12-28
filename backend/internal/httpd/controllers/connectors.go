@@ -304,7 +304,9 @@ func (c *ConnectorsController) create(w http.ResponseWriter, r *http.Request) {
 	if !decodeConnectorBody(w, r, &req) || rejectLANCommandConnector(w, r, req.Transport) || rejectLANLoopbackConnector(w, r, req.URL) {
 		return
 	}
-	created, err := c.Svc.Create(r.Context(), connectorInput(&req))
+	in := connectorInput(&req)
+	in.Receivers = connectors.ReceiversOrchestrator // LADO fork (#253): new connectors reach the orchestrator only
+	created, err := c.Svc.Create(r.Context(), in)
 	if err != nil {
 		envelope.WriteError(w, r, err)
 		return

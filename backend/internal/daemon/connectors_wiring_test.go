@@ -93,3 +93,40 @@ func TestASessionReadThatFailsDoesNotCloseTheSessionForItsConnectors(t *testing.
 		t.Fatal("a session that does not exist was accepted")
 	}
 }
+
+func TestWireConnectorsGivesOrchestratorConnectorsOnlyToOrchestrators(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", t.TempDir())
+	ctx := context.Background()
+	svc := connectors.New(t.TempDir(), "http://127.0.0.1:3011")
+	if _, err := svc.Create(ctx, connectors.Input{Key: "lead", Transport: connectors.TransportStdio, Command: "run", Receivers: connectors.ReceiversOrchestrator}); err != nil {
+		t.Fatal(err)
+	}
+	names := func(store fakeConnectorStore, id string) []string {
+		sessions := &fakeConnectorSessions{}
+		wireConnectors(svc, store, sessions)
+		var out []string
+		for _, entry := range sessions.servers(ctx, sessionmanager.SessionConnectorsInput{SessionID: id, ProjectID: "p1", Harness: domain.HarnessCodex}) {
+			out = append(out, entry.Name)
+		}
+		return out
+	}
+	kinds := fakeConnectorStore{sessions: map[domain.SessionID]domain.SessionRecord{
+		"orch": {ProjectID: "p1", Kind: domain.KindOrchestrator}, "work": {ProjectID: "p1", Kind: domain.KindWorker},
+		"bot": {ProjectID: "p1", Kind: domain.KindBot}, "sub": {ProjectID: "p1", Kind: domain.KindSubagent},
+		"blank": {ProjectID: "p1"},
+	}}
+	if got := names(kinds, "orch"); len(got) != 1 || got[0] != "lead" {
+		t.Fatalf("orchestrator got %v", got)
+	}
+	for _, id := range []string{"work", "bot", "sub", "blank", "missing"} {
+		if got := names(kinds, id); len(got) != 0 {
+			t.Fatalf("%s got %v", id, got)
+		}
+	}
+	broken := kinds
+	broken.fail = errors.New("database is locked")
+	if got := names(broken, "orch"); len(got) != 0 {
+		t.Fatalf("a session whose kind could not be read got %v", got)
+	}
+}

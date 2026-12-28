@@ -234,7 +234,7 @@ func (s *Service) SignOut(_ context.Context, ref string) (Connector, error) {
 		return Connector{}, err
 	}
 	delete(s.sources, next[i].ID)
-	return next[i].public(), nil
+	return next[i].public(s.view()), nil
 }
 
 func (s *Service) handlerConfig(rec *record, pending *signIn, pageReady chan<- string) *auth.AuthorizationCodeHandlerConfig {

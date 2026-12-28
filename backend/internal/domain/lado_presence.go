@@ -59,6 +59,10 @@ type LadoPresenceProof struct {
 // needs none.
 // LadoPresenceBrowserRoles changes which execution workers of a project may
 // open the isolated browser, on or off, its subject the project id (#193).
+// LadoPresenceConnectorAccess changes which sessions receive a connector and
+// which Slack channels each project may read, its subject
+// LadoConnectorAccessSubject of the new setting, and LadoPresenceSlackSend
+// approves one Slack message draft, its subject "<draftId>:<sha256>" (#253).
 const (
 	LadoPresencePlanApprove          = "plan.approve"
 	LadoPresenceModeOff              = "project.lado_mode_off"
@@ -80,6 +84,8 @@ const (
 	LadoPresenceCompletionSettings   = "completion.settings"
 	LadoPresenceRoutineSettings      = "project.routine_settings"
 	LadoPresenceBrowserRoles         = "project.browser_roles"
+	LadoPresenceConnectorAccess      = "connector.access"
+	LadoPresenceSlackSend            = "slack.send"
 )
 
 // ErrLadoPresenceReplayed means the proof's nonce was already used.
