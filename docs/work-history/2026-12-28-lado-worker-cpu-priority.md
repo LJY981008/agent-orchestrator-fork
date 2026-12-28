@@ -3,6 +3,7 @@
 - 이슈: [#248](https://github.com/LJY981008/agent-orchestrator-fork/issues/248)
 - 계획: 리비전 1(`lado-plan-137b2297`). 1단계는 코드를 바꾸지 않고 재며, '결정 규칙'으로 Linux 방식을 고른다.
 - 결과: **결정 규칙의 두 조건이 모두 맞지 않았다.** 계획대로 구현하지 않고 숫자와 함께 멈춰 개발자 결정을 받는다. 참고값으로 계획에 없는 두 경우(5·6번)를 더 쟀다.
+- 끝 확인: 부하 기준은 1회째에 모든 배치에서 맞았다. 유휴 기준은 1회째(PC 포화)에 못 미쳐 계획대로 다시 쟀고, 2회째에 여섯 쌍 모두 맞았다. 테스트 시간 제한은 시간 초과 없음(낮춘 쪽 528.7초, 그대로 46.1초).
 - 개발자 결정: 5번(최상위 새 슬라이스 `CPUWeight=1` + nice 10)으로 구현한다. 아래 [개발자 결정](#개발자-결정)과 [끝 확인](#끝-확인-7단계).
 
 ## 실제 자리
@@ -239,5 +240,19 @@ python3 doc/analyze_end.py end-idle2.jsonl
 
 ### 테스트 시간 제한
 
-{{TIMECHECK}}
+화면 쪽 부하(`spin_ui` 8개, 코어 0-3, `app.slice` scope)를 건 채, 빌드한 `ao agent-process supervise` 아래에서 `go test -count=1 ./internal/service/ladoqueue/` 를 코어 0-3 에 묶어 돌렸다. 낮추지 않은 쪽은 `env -u AO_LADO_LOW_PRIORITY`, 낮춘 쪽은 `AO_LADO_LOW_PRIORITY=1` 이다. 각 회차 전에 코어 0-3 이 조용해질 때까지 기다렸고(`quiet.py 60`), 빌드 캐시는 미리 데웠다. 이 측정은 최신 main(#256)을 합친 `963677a5f4` 의 소스로 돌았다.
+
+```sh
+cd /tmp/prio248 && ./timecheck.sh     # 결과: timecheck.jsonl, 로그: timecheck-base.log, timecheck-mark.log
+# 핵심 명령(표시 있음):
+# setsid -w env AO_LADO_LOW_PRIORITY=1 AO_DATA_DIR=... ./bin/ao agent-process supervise --session ao-<tag> --launch l-<tag> -- \
+#   taskset -c 0-3 go test -count=1 ./internal/service/ladoqueue/
+```
+
+| 경우 | 시작(조용함 확인) | 걸린 시간 | 테스트 보고 시간 | 종료 코드 | 시간 초과 |
+|---|---|---|---|---|---|
+| 그대로(표시 없음) | 12:45:24, 코어 0-3 0.36코어 | 46.1초 | 44.7초 | 0 | 없음 |
+| 낮춤(표시 있음) | 12:47:22, 코어 0-3 0.32코어 | 528.7초 | 508.0초 | 0 | 없음 |
+
+**시간 초과는 없었지만 낮춘 쪽은 약 11.5배 걸렸고, Go 테스트 기본 제한(10분)의 85% 에 닿았다.** 화면이 같은 코어를 꽉 채우는 동안 낮춘 워커는 코어를 거의 받지 못한다(부하 측정의 화면 몫 96~99%). 실제 화면은 이렇게 오래 코어를 채우지 않지만, 화면 쪽이 계속 바쁜 PC 에서는 긴 테스트가 시간 제한에 걸릴 수 있다. 그때는 설정 → 실행의 스위치로 끈다(계획의 '위험과 대응'). PR 본문의 알려진 한계에 적었다.
 
