@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -128,20 +129,18 @@ func TestLadoBurnHelper(t *testing.T) {
 	runtime.GOMAXPROCS(8)
 	before := cpuTime()
 	started := time.Now()
-	done := make(chan struct{})
+	var stop atomic.Bool
 	for range 6 {
 		go func() {
-			for {
-				select {
-				case <-done:
-					return
-				default:
-				}
+			spins := 0
+			for !stop.Load() {
+				spins++
 			}
+			_ = spins
 		}()
 	}
 	time.Sleep(2 * time.Second)
-	close(done)
+	stop.Store(true)
 	ratio := (cpuTime() - before).Seconds() / time.Since(started).Seconds()
 	os.Stdout.WriteString("note=" + note + "\ncpu.max=" + cpuMax + "\nratio=" + strconv.FormatFloat(ratio, 'f', 2, 64) + "\n")
 	os.Exit(0)
