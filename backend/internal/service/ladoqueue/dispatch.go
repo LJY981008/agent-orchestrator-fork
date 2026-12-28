@@ -434,23 +434,22 @@ func (s *Service) taskRepos(ctx context.Context, task domain.LadoTask) (repoPlac
 	if err != nil {
 		return repoPlace{}, nil, err
 	}
-	children := make([]repoPlace, 0, len(records))
-	found := false
-	for _, child := range records {
-		relative := filepath.ToSlash(child.RelativePath)
-		place := repoPlace{relative: relative, dir: filepath.Join(project.Path, filepath.FromSlash(relative)), configured: child.DefaultBranch}
-		children = append(children, place)
-		if found {
-			continue
-		}
-		if repo, err := domain.LadoTrackerRepoFromOrigin(child.RepoOriginURL); err == nil && domain.LadoSameRepo(repo, task.Repo) {
-			issue, found = place, true
-		}
-	}
+	record, found := domain.LadoIssueWorkspaceRepo(records, task.Repo)
 	if !found {
 		return repoPlace{}, nil, errors.Errorf("no workspace repository has the origin %s", domain.LadoRepoRef(task.Repo))
 	}
-	return issue, children, nil
+	children := make([]repoPlace, 0, len(records))
+	for _, child := range records {
+		children = append(children, workspacePlace(project.Path, child))
+	}
+	return workspacePlace(project.Path, record), children, nil
+}
+
+// workspacePlace is where the workspace project at root keeps its child
+// repository child.
+func workspacePlace(root string, child domain.WorkspaceRepoRecord) repoPlace {
+	relative := filepath.ToSlash(child.RelativePath)
+	return repoPlace{relative: relative, dir: filepath.Join(root, filepath.FromSlash(relative)), configured: child.DefaultBranch}
 }
 
 // resolveBase resolves the branch AO starts a worktree of the repository at

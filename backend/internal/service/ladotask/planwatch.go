@@ -264,7 +264,8 @@ type repoLayout struct {
 
 // repoLayout returns the layout of the task's project: the project's folder,
 // or the workspace child whose origin holds the issue, beside the workspace's
-// children. ladoqueue's workerBase uses the same rule.
+// children (domain.LadoIssueWorkspaceRepo). ladoqueue's workerBase uses the same
+// rule.
 func (s *Service) repoLayout(ctx context.Context, task domain.LadoTask) (repoLayout, error) {
 	project, err := s.project(ctx, task.ProjectID)
 	if err != nil {
@@ -281,27 +282,14 @@ func (s *Service) repoLayout(ctx context.Context, task domain.LadoTask) (repoLay
 	for _, child := range children {
 		layout.children = append(layout.children, filepath.ToSlash(child.RelativePath))
 	}
-	relative, found := issueRepoFolder(children, task.Repo)
+	issue, found := domain.LadoIssueWorkspaceRepo(children, task.Repo)
 	if !found {
 		return repoLayout{}, errors.Errorf("no workspace repository has the origin %s", domain.LadoRepoRef(task.Repo))
 	}
+	relative := filepath.ToSlash(issue.RelativePath)
 	layout.dir = filepath.Join(project.Path, filepath.FromSlash(relative))
 	layout.relative = relative
 	return layout, nil
-}
-
-// issueRepoFolder is the slash-separated folder of the first workspace child
-// whose origin is repo, the repository that holds a task's issue, and false
-// when no child's origin is. repoLayout and a workspace worker's skill
-// section (PromptSource.planRepos, #242) use it.
-func issueRepoFolder(children []domain.WorkspaceRepoRecord, repo domain.TrackerRepo) (string, bool) {
-	for _, child := range children {
-		origin, err := domain.LadoTrackerRepoFromOrigin(child.RepoOriginURL)
-		if err == nil && domain.LadoSameRepo(origin, repo) {
-			return filepath.ToSlash(child.RelativePath), true
-		}
-	}
-	return "", false
 }
 
 // repoProblems checks a plan's repos list and paths against the project's
