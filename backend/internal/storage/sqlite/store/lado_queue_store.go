@@ -723,6 +723,7 @@ func (s *Store) LinkLadoExecution(ctx context.Context, entryID domain.LadoQueueE
 			DispatchLocalBaseSha: exec.DispatchLocalBaseSHA,
 			PRReposJson:          ladoPRReposJSON(exec.PRRepos),
 			PRReposFirm:          boolInt(exec.PRReposFirm),
+			PRRepoGuess:          strings.Trim(exec.GuessedPRRepo, "/"),
 		}); err != nil {
 			return err
 		}
@@ -1151,6 +1152,7 @@ func ladoExecutionFromGen(row gen.LadoExecution) domain.LadoExecution {
 		StartSHA:             row.StartSha,
 		PRRepos:              ladoPRReposFromJSON(row.PRReposJson),
 		PRReposFirm:          row.PRReposFirm == 1,
+		GuessedPRRepo:        row.PRRepoGuess,
 	}
 }
 

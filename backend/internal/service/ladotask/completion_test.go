@@ -61,8 +61,9 @@ type completionFixture struct {
 func sha(c byte) string { return strings.Repeat(string(c), 40) }
 
 // newCompletionFixture sets the completion mode at modeAt, then approves the
-// fixture's task and runs its worker from the fixture's now.
-func newCompletionFixture(t *testing.T, mode domain.LadoCompletionMode, modeAt time.Time) *completionFixture {
+// fixture's task and runs its worker from the fixture's now. Each of link
+// changes the execution before it is linked.
+func newCompletionFixture(t *testing.T, mode domain.LadoCompletionMode, modeAt time.Time, link ...func(*domain.LadoExecution)) *completionFixture {
 	t.Helper()
 	pf := newPlanFixture(t)
 	ctx := context.Background()
@@ -86,9 +87,13 @@ func newCompletionFixture(t *testing.T, mode domain.LadoCompletionMode, modeAt t
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
-	if err := pf.store.LinkLadoExecution(ctx, entry.ID, entry.LeaseToken, domain.LadoExecution{
+	exec := domain.LadoExecution{
 		SessionID: session.ID, StartedAt: pf.now, DispatchBaseSHA: sha('b'), BaseBranch: "main", BaseRemote: "origin",
-	}); err != nil {
+	}
+	for _, change := range link {
+		change(&exec)
+	}
+	if err := pf.store.LinkLadoExecution(ctx, entry.ID, entry.LeaseToken, exec); err != nil {
 		t.Fatalf("LinkLadoExecution: %v", err)
 	}
 	cf.worker = session.ID
@@ -665,5 +670,41 @@ func TestCompletionReadsWorkspaceRepositories(t *testing.T) {
 	}
 	if _, err := cf.svc.readWorkerFolder(ctx, "demo", "", nil); err == nil {
 		t.Fatal("an unknown folder read")
+	}
+}
+
+// A single worker that guessed back from its paths (GuessedPRRepo, #245)
+// and has no PRRepos is judged on every repository of its workspace folder:
+// the check records front's head and its uncommitted change too. The guess
+// does not narrow what completion reads.
+func TestCompletionReadsEveryRepositoryWithAGuess(t *testing.T) {
+	cf := newCompletionFixture(t, domain.LadoCompletionObserve, taskEpoch.Add(-time.Hour), func(e *domain.LadoExecution) {
+		e.GuessedPRRepo = "back"
+	})
+	ctx := context.Background()
+	for _, child := range []domain.WorkspaceRepoRecord{
+		{Name: "back", RelativePath: "back", RepoOriginURL: "git@github.com:acme/back.git", RegisteredAt: taskEpoch},
+		{Name: "front", RelativePath: "front", RepoOriginURL: "git@github.com:acme/front.git", RegisteredAt: taskEpoch},
+	} {
+		if err := cf.store.AddWorkspaceRepo(ctx, "demo", child); err != nil {
+			t.Fatalf("AddWorkspaceRepo %s: %v", child.Name, err)
+		}
+	}
+	exec, found, err := cf.store.LadoExecution(ctx, cf.worker)
+	if err != nil || !found || exec.GuessedPRRepo != "back" || len(exec.PRRepos) != 0 {
+		t.Fatalf("execution = %+v (%v, %v), want the guess back alone", exec, found, err)
+	}
+	// The worker's folder is no repository; its children are.
+	cf.git.mu.Lock()
+	delete(cf.git.heads, cf.workspace)
+	cf.git.mu.Unlock()
+	cf.git.set(filepath.Join(cf.workspace, "back"), sha('3'))
+	cf.git.set(filepath.Join(cf.workspace, "front"), sha('4'), "src/y.go")
+
+	cf.done(t, "S1: done.")
+	cf.drive(t)
+	check := cf.last(t)
+	if check.Heads["back"] != sha('3') || check.Heads["front"] != sha('4') || !slices.Equal(check.Dirty, []string{"front/src/y.go"}) {
+		t.Fatalf("check heads %v, dirty %v; want back and front read with front's change", check.Heads, check.Dirty)
 	}
 }

@@ -45,3 +45,35 @@ func TestLadoPRRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestLadoIssueWorkspaceRepo(t *testing.T) {
+	issue := TrackerRepo{Provider: TrackerProviderGitHub, Native: "acme/back"}
+	children := []WorkspaceRepoRecord{
+		{RelativePath: "broken", RepoOriginURL: "not an origin"},
+		{RelativePath: "front", RepoOriginURL: "git@github.com:acme/front.git", DefaultBranch: "main"},
+		{RelativePath: "back", RepoOriginURL: "https://github.com/Acme/Back.git", DefaultBranch: "develop"},
+		{RelativePath: "back-copy", RepoOriginURL: "git@github.com:acme/back.git", DefaultBranch: "main"},
+	}
+	got, ok := LadoIssueWorkspaceRepo(children, issue)
+	if !ok || got.RelativePath != "back" || got.DefaultBranch != "develop" {
+		t.Fatalf("LadoIssueWorkspaceRepo = %+v, %v; want the first child of origin acme/back", got, ok)
+	}
+
+	// A GitLab child under a relative URL root does not match by suffix, as
+	// LadoMatchWorkspaceRepo would.
+	gitlab := []WorkspaceRepoRecord{{RelativePath: "front", RepoOriginURL: "git@gitlab.example.com:team/front.git"}}
+	if got, ok := LadoIssueWorkspaceRepo(gitlab, TrackerRepo{Provider: TrackerProviderGitLab, Native: "gitlab/team/front", Host: "gitlab.example.com"}); ok {
+		t.Errorf("LadoIssueWorkspaceRepo matched %+v by suffix", got)
+	}
+	for _, tc := range []struct {
+		name     string
+		children []WorkspaceRepoRecord
+	}{
+		{"no children", nil},
+		{"no child of the issue's origin", children[:2]},
+	} {
+		if got, ok := LadoIssueWorkspaceRepo(tc.children, issue); ok {
+			t.Errorf("%s: LadoIssueWorkspaceRepo = %+v, want no match", tc.name, got)
+		}
+	}
+}

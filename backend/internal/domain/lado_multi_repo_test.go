@@ -371,3 +371,62 @@ func TestLadoPartRunRepoHelpers(t *testing.T) {
 		t.Fatal("Empty is wrong")
 	}
 }
+
+// TestLadoGuessedPRRepoDecidesNothing pins that the repository the queue
+// guessed from a plan's paths (#245) decides no approval, state or merge
+// order: an execution with a guess reads as the same one without it.
+func TestLadoGuessedPRRepoDecidesNothing(t *testing.T) {
+	single := func(repo string, edit func(e *domain.LadoExecution)) domain.LadoExecution {
+		e := multiExec()
+		e.PRs, e.PRRepos = nil, nil
+		e.PR = domain.LadoExecutionPR{URL: "https://gitlab.example.com/team/" + repo + "/-/merge_requests/1", Number: 1, HeadSHA: "h1", TargetBranch: "main"}
+		e.Verification = domain.LadoExecutionVerification{HeadSHA: "h1", Outcome: domain.LadoVerifyPass}
+		edit(&e)
+		return e
+	}
+	tracked := func(repos ...string) func(e *domain.LadoExecution) {
+		return func(e *domain.LadoExecution) {
+			for i, repo := range repos {
+				e.PRs = append(e.PRs, domain.LadoExecutionTrackedPR{
+					PR:           domain.LadoExecutionPR{URL: "https://gitlab.example.com/team/" + repo + "/-/merge_requests/1", Number: 1, HeadSHA: "h1", TargetBranch: "main"},
+					Repo:         repo,
+					Position:     i,
+					Verification: domain.LadoExecutionVerification{HeadSHA: "h1", Outcome: domain.LadoVerifyPass},
+				})
+			}
+		}
+	}
+	cases := []struct {
+		name string
+		exec domain.LadoExecution
+	}{
+		{"the PR in the guessed repository", single("front", tracked("front"))},
+		{"the PR in another repository", single("back", tracked("back"))},
+		{"PRs in two other repositories", single("back", tracked("back", "docs"))},
+		{"no PR yet", single("front", func(e *domain.LadoExecution) {
+			e.PR, e.Verification = domain.LadoExecutionPR{}, domain.LadoExecutionVerification{}
+		})},
+		{"no PR and the session ended", single("front", func(e *domain.LadoExecution) {
+			e.PR, e.Verification, e.SessionTerminated = domain.LadoExecutionPR{}, domain.LadoExecutionVerification{}, true
+		})},
+		{"approved", single("back", func(e *domain.LadoExecution) { e.Integration.HeadApproved = true })},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			guessed := tc.exec
+			guessed.GuessedPRRepo = "front"
+			if missing := guessed.MissingPRRepos(); len(missing) != 0 {
+				t.Errorf("missing = %q, want none", missing)
+			}
+			for _, pr := range guessed.TrackedPRs() {
+				if blockers := domain.LadoMergeBlockers(guessed, pr.PR.URL); len(blockers) != 0 {
+					t.Errorf("blockers of %s = %+v, want none", pr.PR.URL, blockers)
+				}
+			}
+			wantState, wantReason := tc.exec.State()
+			if state, reason := guessed.State(); state != wantState || reason != wantReason {
+				t.Errorf("state with a guess = %s (%q), without = %s (%q)", state, reason, wantState, wantReason)
+			}
+		})
+	}
+}

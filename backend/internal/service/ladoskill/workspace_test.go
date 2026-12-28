@@ -171,6 +171,48 @@ func TestWorkspaceReportRepos(t *testing.T) {
 	}
 }
 
+// A single worker without a tracked PR or PRRepos places a report's name
+// several repositories have under the repository its paths lie in
+// (GuessedPRRepo, #245); a tracked PR and then PRRepos come before the
+// guess, and a guess the workspace does not register places nothing.
+func TestWorkspaceReportUsesTheGuessedRepository(t *testing.T) {
+	cases := []struct {
+		name string
+		exec func(*domain.LadoExecution)
+		want string
+	}{
+		{name: "no guess", exec: func(*domain.LadoExecution) {}, want: ""},
+		{name: "a guess", exec: func(e *domain.LadoExecution) { e.GuessedPRRepo = "front" }, want: "front"},
+		{name: "an unregistered guess", exec: func(e *domain.LadoExecution) { e.GuessedPRRepo = "docs" }, want: ""},
+		{name: "PRRepos before the guess", exec: func(e *domain.LadoExecution) {
+			e.GuessedPRRepo = "front"
+			e.PRRepos = []string{"back"}
+		}, want: "back"},
+		{name: "a tracked PR before the guess", exec: func(e *domain.LadoExecution) {
+			e.GuessedPRRepo = "front"
+			e.PRs = []domain.LadoExecutionTrackedPR{{Repo: "back", PR: domain.LadoExecutionPR{URL: "back-pr"}}}
+		}, want: "back"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newWorkspace(t)
+			// A single worker's plan has neither parts nor a repos list.
+			f.plans[domain.LadoPlanRevisionID(f.prefix+"-rev")] = domain.LadoPlan{AffectedPaths: []string{"front/src/**"}}
+			task := f.addTask("t")
+			worker := f.addExec(task, "worker", domain.LadoRoleSingle, "")
+			f.setExec(worker.SessionID, c.exec)
+			f.report(worker.SessionID, domain.LadoSkillReport{Updates: []domain.LadoSkillUpdate{{Skill: "verify", Wrong: "w", Right: "r"}}})
+			notes, err := f.store.LadoSkillNotesOfSession(f.ctx, worker.SessionID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(notes) != 1 || notes[0].Repo != c.want || notes[0].Skill != "verify" {
+				t.Fatalf("notes = %+v, want verify under %q", notes, c.want)
+			}
+		})
+	}
+}
+
 // A session's notes of back open once its back PR merged while its front PR
 // is still open; the front notes keep waiting and drop when that PR
 // closes unmerged.

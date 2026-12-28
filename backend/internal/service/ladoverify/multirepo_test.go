@@ -799,6 +799,31 @@ func TestApproveTaskWithARepositoryWithoutAPR(t *testing.T) {
 	}
 }
 
+// A single worker whose plan has no repos list guessed front from its
+// paths (GuessedPRRepo, #245) but opened its PR in back. The guess decides
+// nothing: before the worker reported done, the back PR is approved alone
+// and no PR is waited for in front.
+func TestApproveTaskIgnoresTheGuessedRepository(t *testing.T) {
+	f := newApproveFixture(t)
+	exec, back, _ := f.addMultiRepoApproval("7", verifyHead1, verifyHead2)
+	f.reads.updatePlan(exec.PlanRevisionID, func(plan *domain.LadoPlan) {
+		plan.AffectedPaths, plan.Repos = []string{"front/src/**"}, nil
+	})
+	f.store.setSessionPRs(exec.SessionID, back)
+	f.store.update(exec.SessionID, func(e *domain.LadoExecution) {
+		e.PRRepos, e.PRReposFirm, e.WorkerDone, e.GuessedPRRepo = nil, false, false, "front"
+	})
+	f.tick()
+	if got := f.execution(exec.SessionID); got.GuessedPRRepo != "front" || len(got.PRRepos) != 0 || got.WorkerDone {
+		t.Fatalf("execution = PRRepos %v, guess %q, done %v; want only the guess", got.PRRepos, got.GuessedPRRepo, got.WorkerDone)
+	}
+	backPR := f.previewPR(exec, back, verifyHead1)
+	result, err := f.approveTask(exec, "nonce-guess", nil, backPR)
+	if err != nil || result.Approval == nil || result.Approval.PRURL != back.URL {
+		t.Fatalf("approve the back PR = %+v, %v; want it approved though front was guessed", result.Approval, err)
+	}
+}
+
 // approvedTask runs the loop and approves the task's back and front heads.
 func (f *approveFixture) approvedTask(exec domain.LadoExecution, back, front domain.LadoExecutionPR) {
 	f.t.Helper()
