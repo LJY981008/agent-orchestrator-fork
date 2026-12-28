@@ -118,6 +118,9 @@ describe("LadoSlackDraftCard", () => {
 			const card = screen.getByRole("group", { name: "Slack message" });
 			expect(card).toHaveAttribute("data-state", state);
 			expect(screen.getByTestId("lado-slack-draft-state")).toHaveTextContent(words);
+			// Only a pending message is titled as waiting for approval.
+			expect(within(card).queryByText("Slack message for your approval")).toBeNull();
+			expect(within(card).getByText("Slack message")).toBeInTheDocument();
 			expect(within(card).queryByRole("button", { name: "Approve and send" })).toBeNull();
 			expect(within(card).queryByRole("button", { name: "Decline" })).toBeNull();
 			// The message stays readable after it is settled.

@@ -71,7 +71,8 @@ export function LadoSlackDraftCard({ draft, onClose }: { draft: LadoSlackDraft; 
 	return (
 		<div role="group" aria-label={t("chat.ladoSlack.dock")} data-lado-slack-draft={draft.id} data-state={draft.state} className={dockClass}>
 			<div className="flex flex-col gap-0.5">
-				<p className="font-medium text-foreground">{t("chat.ladoSlack.title")}</p>
+				{/* Only a waiting message is titled as one; the state line says the rest. */}
+				<p className="font-medium text-foreground">{t(pending ? "chat.ladoSlack.title" : "chat.ladoSlack.dock")}</p>
 				<p className={`flex items-start gap-1.5 text-xs leading-snug ${stateTone[draft.state]}`} data-testid="lado-slack-draft-state">
 					{draft.state === "unknown" ? <TriangleAlert className="mt-px size-icon-xs shrink-0" aria-hidden /> : null}
 					<span>{t(stateKeys[draft.state])}</span>
