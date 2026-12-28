@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/ladopriority"
 )
 
 const supervisedExitReportTimeout = 5 * time.Second
@@ -81,6 +83,12 @@ func newAgentProcessSuperviseCommand(ctx *commandContext) *cobra.Command {
 }
 
 func (c *commandContext) runSupervisedProcess(ctx context.Context, sessionID, reviewID, launchID string, argv []string) {
+	// A LADO worker's supervisor lowers its own priority first, so the agent
+	// and everything it runs inherit it (#248). Only a failure is shown: the
+	// terminal is the worker's.
+	if note := ladopriority.ApplyFromEnv(ctx); ladopriority.Failed(note) {
+		_, _ = fmt.Fprintf(c.deps.Err, "ao: %s\n", note)
+	}
 	child := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec,forbidigo // interactive CLI child must inherit the caller's console.
 	child.Stdin = c.deps.In
 	child.Stdout = c.deps.Out
