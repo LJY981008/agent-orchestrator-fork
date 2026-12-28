@@ -531,7 +531,12 @@ type LadoDispatchSettings struct {
 	// space is under MinFreeDiskGB gigabytes.
 	HoldOnDiskLow bool
 	MinFreeDiskGB int
-	UpdatedAt     time.Time
+	// LowerWorkerPriority starts LADO's worker sessions, and the builds and
+	// tests they run, at a lower CPU priority (issue #248), so the screen
+	// gets the CPU first when the computer is busy. A running worker keeps
+	// the priority it started with.
+	LowerWorkerPriority bool
+	UpdatedAt           time.Time
 }
 
 // LadoMaxConcurrent is the highest cap on running tasks, overall and per
@@ -565,11 +570,13 @@ var ErrLadoDispatchSettingsInvalid = errors.New("invalid dispatch settings")
 
 // DefaultLadoDispatchSettings are the settings without a stored row: two
 // executions at once, up to eight hours each, held while memory is tight; two
-// plan requests at once, and no review of a small plan.
+// plan requests at once, and no review of a small plan; workers start at a
+// lower CPU priority.
 func DefaultLadoDispatchSettings() LadoDispatchSettings {
 	return LadoDispatchSettings{MaxConcurrent: 2, MaxRunMinutes: 480, HoldOnMemoryTight: true,
 		MaxPlanWorkers: LadoDefaultMaxPlanWorkers, PlanReview: DefaultLadoPlanReviewSettings(),
-		MaxWorkers: LadoDefaultMaxWorkers, HoldOnDiskLow: true, MinFreeDiskGB: LadoDefaultMinFreeDiskGB}
+		MaxWorkers: LadoDefaultMaxWorkers, HoldOnDiskLow: true, MinFreeDiskGB: LadoDefaultMinFreeDiskGB,
+		LowerWorkerPriority: true}
 }
 
 // LadoDefaultMaxPlanWorkers is how many plan requests run at once until the
