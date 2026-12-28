@@ -50,7 +50,7 @@ func ladoMessageFromLine(line string) (string, bool) {
 			return "", false
 		}
 		if out := ladoMessagePlain(head); utf8.RuneCountInString(out) >= ladoMessageLineDecided {
-			return domain.CapSingleLine(out, latestMessageMaxRunes-1), true
+			return ladoMessageCap(out), true
 		}
 	}
 	line = strings.TrimSpace(domain.SanitizeControlChars(line))
@@ -60,15 +60,32 @@ func ladoMessageFromLine(line string) (string, bool) {
 	if line = ladoMessagePlain(line); line == "" {
 		return "", false
 	}
-	return domain.CapSingleLine(line, latestMessageMaxRunes-1), true
+	return ladoMessageCap(line), true
 }
 
 // ladoMessagePlain drops a trimmed line's leading markdown markers and inline
 // emphasis and folds its whitespace.
 func ladoMessagePlain(line string) string {
 	line = strings.TrimLeft(line, "#>*-+ \t")
-	line = ladoMessageMarkup.Replace(line)
+	if strings.ContainsAny(line, "*_`") {
+		line = ladoMessageMarkup.Replace(line)
+	}
 	return strings.Join(strings.Fields(line), " ")
+}
+
+// ladoMessageCap is domain.CapSingleLine(line, latestMessageMaxRunes-1) for a
+// line ladoMessagePlain gave. Such a line is valid UTF-8, since
+// SanitizeControlChars replaces invalid bytes, and has no line break or outer
+// space, so only the rune cap is left to do.
+func ladoMessageCap(line string) string {
+	runes := 0
+	for i := range line {
+		if runes == latestMessageMaxRunes-1 {
+			return line[:i] + "…"
+		}
+		runes++
+	}
+	return line
 }
 
 // ladoMessageRuneCut moves n back to the start of the UTF-8 sequence it falls
