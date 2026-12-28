@@ -10,6 +10,8 @@ import { useUiStore } from "../../stores/ui-store";
 import { workspaceQueryKey } from "../../hooks/useWorkspaceQuery";
 import { ladoProjectSettingsQueryKey } from "../../lib/lado";
 import { ladoBundlesQueryKey } from "../../lib/lado-bundles";
+import { connectorsQueryKey, type Connector } from "../../hooks/useConnectors";
+import { ladoSlackDraftsQueryKey } from "../../hooks/useLadoConnectors";
 import { agentReadinessQueryKey } from "../../hooks/useAgentReadinessQuery";
 import type { AgentSwitchProps } from "./AgentSwitchPicker";
 import { ConnectorProposalDock, type ConnectorRestart } from "./ConnectorProposalDock";
@@ -1771,6 +1773,52 @@ describe("SessionChatSurface link routing", () => {
 		render(<Wrapper client={queryClient}>{dock}</Wrapper>);
 		expect(await screen.findByText("The orchestrator proposes this approval order")).toBeTruthy();
 		expect(document.querySelector('[data-lado-bundle="lado-bundle-1"]')).not.toBeNull();
+	});
+
+	it("puts the Slack message card under the connector dock only for a local session that gets a Slack connector", async () => {
+		const orchestrator = { ...session, id: "proj-1-orchestrator", kind: "orchestrator" as const, provider: "claude-code" } satisfies WorkspaceSession;
+		const stamp = "2026-12-15T00:00:00Z";
+		const slack = (receivers: "orchestrator" | "all", enabled = true): Connector => ({
+			id: "c9", key: "slack", name: "Slack", transport: "http", url: "https://mcp.slack.com/mcp", args: [], envKeys: [], headerKeys: [],
+			auth: "oauth", signedIn: true, enabled, status: "connected", tools: [], createdAt: stamp, updatedAt: stamp, projectIds: [],
+			lado: { receivers, slack: true },
+		});
+		const draft = (sessionId: string) => ({
+			id: "d1", connectorId: "c9", connectorName: "Slack", projectId: session.workspaceId, sessionId, sha256: "a".repeat(64), state: "pending" as const,
+			text: "We ship on Friday.", channel: { id: "C0PARTNER", name: "partner" }, identity: { teamId: "T1", teamName: "Partners", userId: "U1", userName: "jun" },
+			createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString(),
+		});
+		const dockFor = (chat: WorkspaceSession, connectors: Connector[], hostId?: string) => {
+			const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			queryClient.setQueryData(ladoProjectSettingsQueryKey(session.workspaceId), { ladoMode: false });
+			queryClient.setQueryData(connectorsQueryKey, connectors);
+			queryClient.setQueryData(ladoSlackDraftsQueryKey(chat.id), [draft(chat.id)]);
+			conversationState.snapshot = snapshotFor(chat.id);
+			sideMocks.connectorDock = "unset";
+			const view = render(<Wrapper client={queryClient}><SessionChatSurface session={chat} hostId={hostId} /></Wrapper>);
+			const dock = sideMocks.connectorDock;
+			view.unmount();
+			return { dock, queryClient };
+		};
+		// No Slack connector, one the worker does not get, one that is off, and
+		// a session on another host leave the connector dock as is.
+		const plain = [
+			dockFor(session, []).dock,
+			dockFor(session, [slack("orchestrator")]).dock,
+			dockFor(orchestrator, [slack("all", false)]).dock,
+			dockFor(orchestrator, [slack("all")], "h_air").dock,
+		];
+		for (const dock of plain) {
+			expect(isValidElement(dock) && dock.type).toBe(ConnectorProposalDock);
+		}
+		for (const [chat, receivers] of [[orchestrator, "orchestrator"], [session, "all"]] as const) {
+			const { dock, queryClient } = dockFor(chat, [slack(receivers)]);
+			expect(isValidElement(dock) && dock.type).not.toBe(ConnectorProposalDock);
+			const view = render(<Wrapper client={queryClient}>{dock}</Wrapper>);
+			expect(await screen.findByText("Slack message for your approval")).toBeTruthy();
+			expect(document.querySelector('[data-lado-slack-draft="d1"]')).not.toBeNull();
+			view.unmount();
+		}
 	});
 
 	it("asks an orchestrator for the project's first task until the project shows a worker", () => {

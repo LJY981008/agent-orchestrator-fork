@@ -17,7 +17,7 @@ import { LadoApiError, ladoError } from "../lib/lado";
 import { ladoErrorText } from "../lib/lado-errors";
 import type { MessageKey } from "../i18n/messages";
 import { usesPreviewWorkspaceData } from "../lib/preview-mode";
-import { connectorsQueryKey, type Connector } from "./useConnectors";
+import { connectorsApi, connectorsQueryKey, type Connector } from "./useConnectors";
 
 export type LadoConnectorAccess = components["schemas"]["LadoConnectorAccess"];
 export type LadoConnectorInfo = components["schemas"]["LadoConnectorInfo"];
@@ -56,6 +56,23 @@ export function isSlackServerUrl(raw: string | undefined): boolean {
 /** The receivers of a connector: an old connector without the field goes to every session. */
 export function connectorReceivers(connector: Pick<Connector, "lado">): LadoConnectorReceivers {
 	return connector.lado?.receivers ?? "all";
+}
+
+/**
+ * Whether a connector reaches a session of this kind: one only orchestrators
+ * get skips every other session (worker, bot, a chat a person opened).
+ */
+export function ladoConnectorReaches(connector: Pick<Connector, "lado">, sessionKind: string | undefined): boolean {
+	return connectorReceivers(connector) === "all" || sessionKind === "orchestrator";
+}
+
+/**
+ * Whether a local session gets a Slack connector, so its chat asks the daemon
+ * for the Slack messages waiting for approval. A remote host's session never asks.
+ */
+export function useLadoSessionGetsSlack(sessionKind: string | undefined, local: boolean): boolean {
+	const query = useQuery({ queryKey: connectorsQueryKey, queryFn: connectorsApi.list, enabled: local, staleTime: 30_000, refetchInterval: local ? 30_000 : false, retry: false });
+	return local && (query.data ?? []).some((connector) => connector.enabled && connector.lado?.slack === true && ladoConnectorReaches(connector, sessionKind));
 }
 
 /** Whether the saved app's redirect URL is not the daemon's one now (the port moved). */

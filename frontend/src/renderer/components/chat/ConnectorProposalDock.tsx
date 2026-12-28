@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { connectorsApi, connectorsQueryKey, sessionProposalsQueryKey, type Connector, type ConnectorProposal } from "../../hooks/useConnectors";
+import { ladoConnectorReaches } from "../../hooks/useLadoConnectors";
 import { ConnectorSignInDialog } from "../settings/ConnectorSignInDialog";
 import { connectorTarget, needsSignIn } from "../settings/ConnectorsSection";
 import { mcpToolName } from "../../lib/mcp-tool";
@@ -33,11 +34,18 @@ export function connectorAskIn(items: readonly ConversationItem[]): { asked: boo
 
 export type ConnectorRestart = { ready?: string; busy: boolean; offer: (connector?: ReadyConnector) => void; restart: () => Promise<unknown> };
 
-export function ConnectorProposalDock({ sessionId, hostId, asked, waiting, restart }: { sessionId: string; hostId?: string; asked: boolean; waiting: boolean; restart?: ConnectorRestart }) {
+export function ConnectorProposalDock({ sessionId, hostId, asked, waiting, restart, sessionKind }: { sessionId: string; hostId?: string; asked: boolean; waiting: boolean; restart?: ConnectorRestart; sessionKind?: string }) {
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
 	const [draft, setDraft] = useState<{ id?: string; values: Record<string, string>; scope?: string; reviewed?: boolean }>({ values: {} });
 	const [signIn, setSignIn] = useState<Connector | null>(null);
+	// LADO fork (#253): a new connector goes to orchestrators only, so a
+	// restart would not give it to this session; say why instead.
+	const [notReceived, setNotReceived] = useState<string | null>(null);
+	const ready = (connector: Connector) => {
+		if (ladoConnectorReaches(connector, sessionKind)) restart?.offer({ key: connector.key, name: connector.name });
+		else setNotReceived(connector.name);
+	};
 	const query = useQuery({
 		queryKey: sessionProposalsQueryKey(sessionId, hostId),
 		queryFn: () => connectorsApi.sessionProposals(sessionId, hostId),
@@ -63,7 +71,7 @@ export function ConnectorProposalDock({ sessionId, hostId, asked, waiting, resta
 			settle();
 			void queryClient.invalidateQueries({ queryKey: connectorsQueryKey });
 			if (needsSignIn(connector)) setSignIn(connector);
-			else restart?.offer({ key: connector.key, name: connector.name });
+			else ready(connector);
 		},
 	});
 	const restarting = useMutation({ mutationFn: async () => restart?.restart(), onSuccess: () => restart?.offer() });
@@ -74,7 +82,7 @@ export function ConnectorProposalDock({ sessionId, hostId, asked, waiting, resta
 			hostId={hostId}
 			onClose={(signedIn) => {
 				setSignIn(null);
-				if (signedIn) restart?.offer({ key: signIn.key, name: signIn.name });
+				if (signedIn) ready(signIn);
 			}}
 		/>
 	) : null;
@@ -101,6 +109,22 @@ export function ConnectorProposalDock({ sessionId, hostId, asked, waiting, resta
 								{t(restarting.isPending ? "chat.connectorRestart.restarting" : "chat.connectorRestart.restart")}
 							</Button>
 						</div>
+					</div>
+				) : null}
+				{notReceived ? (
+					<div
+						role="group"
+						aria-label={t("chat.connectorRestart.dock")}
+						data-connector-not-received
+						className="animate-in fade-in-0 slide-in-from-bottom-1 duration-moderate mb-2 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-chat-composer)] border border-border-strong bg-surface p-3 text-sm shadow-sm"
+					>
+						<div className="flex min-w-0 flex-col gap-0.5">
+							<p className="font-medium text-foreground">{t("chat.connectorRestart.notReceivedTitle", { name: notReceived })}</p>
+							<p className="text-xs leading-snug text-muted-foreground">{t("chat.connectorRestart.notReceived", { name: notReceived })}</p>
+						</div>
+						<Button type="button" variant="secondary" size="sm" onClick={() => setNotReceived(null)}>
+							{t("chat.connectorRestart.notReceivedClose")}
+						</Button>
 					</div>
 				) : null}
 				{signInDialog}
