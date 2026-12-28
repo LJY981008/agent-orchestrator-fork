@@ -222,15 +222,20 @@ type LadoExecutionResolveResponse struct {
 // LadoDispatchSettingsResponse is the dispatcher's settings for every
 // project.
 type LadoDispatchSettingsResponse struct {
-	MaxConcurrent     int                       `json:"maxConcurrent" minimum:"1" maximum:"8" description:"How many tasks run at once across projects; a task split into parts counts once. Each project has its own cap too."`
-	MaxRunMinutes     int                       `json:"maxRunMinutes" enum:"[0,60,120,240,480,720,1440]" description:"How long an execution may run before LADO stops it; 0 means no limit."`
-	HoldOnMemoryTight bool                      `json:"holdOnMemoryTight" description:"Keep queued work and plan requests waiting while memory pressure is tight."`
-	MaxPlanWorkers    int                       `json:"maxPlanWorkers" minimum:"1" maximum:"8" description:"How many plan requests run their plan workers at once across projects, apart from the executions' caps; a designer and its critic count as one."`
-	PlanReview        LadoPlanReviewSettingsDTO `json:"planReview" description:"When LADO skips the review of a plan worker's draft."`
-	MaxWorkers        int                       `json:"maxWorkers" minimum:"1" maximum:"12" description:"How many LADO workers run at once across projects: single, part, merge and integration workers, apart from plan workers. maxConcurrent and the projects' caps count tasks."`
-	HoldOnDiskLow     bool                      `json:"holdOnDiskLow" description:"Keep new runs and parts waiting while the free disk space is under minFreeDiskGb."`
-	MinFreeDiskGB     int                       `json:"minFreeDiskGb" minimum:"1" maximum:"1000" description:"The free disk space, in gigabytes, under which new runs and parts wait."`
-	UpdatedAt         *time.Time                `json:"updatedAt,omitempty" description:"When the settings last changed; omitted while the defaults apply."`
+	MaxConcurrent       int                       `json:"maxConcurrent" minimum:"1" maximum:"8" description:"How many tasks run at once across projects; a task split into parts counts once. Each project has its own cap too."`
+	MaxRunMinutes       int                       `json:"maxRunMinutes" enum:"[0,60,120,240,480,720,1440]" description:"How long an execution may run before LADO stops it; 0 means no limit."`
+	HoldOnMemoryTight   bool                      `json:"holdOnMemoryTight" description:"Keep queued work and plan requests waiting while memory pressure is tight."`
+	MaxPlanWorkers      int                       `json:"maxPlanWorkers" minimum:"1" maximum:"8" description:"How many plan requests run their plan workers at once across projects, apart from the executions' caps; a designer and its critic count as one."`
+	PlanReview          LadoPlanReviewSettingsDTO `json:"planReview" description:"When LADO skips the review of a plan worker's draft."`
+	MaxWorkers          int                       `json:"maxWorkers" minimum:"1" maximum:"12" description:"How many LADO workers run at once across projects: single, part, merge and integration workers, apart from plan workers. maxConcurrent and the projects' caps count tasks."`
+	HoldOnDiskLow       bool                      `json:"holdOnDiskLow" description:"Keep new runs and parts waiting while the free disk space is under minFreeDiskGb."`
+	MinFreeDiskGB       int                       `json:"minFreeDiskGb" minimum:"1" maximum:"1000" description:"The free disk space, in gigabytes, under which new runs and parts wait."`
+	LowerWorkerPriority bool                      `json:"lowerWorkerPriority" description:"Start LADO's worker sessions, and the builds and tests they run, at a lower CPU priority so the desktop stays responsive. Applies to sessions started after the change."`
+	WorkerCPULimit      int                       `json:"workerCpuLimit" minimum:"-1" maximum:"64" description:"How many CPU cores one LADO worker, with the builds and tests it runs, may use: -1 lets LADO pick from the core count (autoWorkerCpuLimit), 0 turns the cap off. Applies to workers started after the change."`
+	MaxHeavyRuns        int                       `json:"maxHeavyRuns" minimum:"-1" maximum:"8" description:"How many heavy builds and tests LADO workers run at once on this computer, the rest waiting their turn: -1 lets LADO pick from the core count (autoMaxHeavyRuns), 0 turns the waiting off."`
+	AutoWorkerCPULimit  int                       `json:"autoWorkerCpuLimit" minimum:"1" readOnly:"true" description:"The worker CPU cap -1 means on this computer: the core count divided by 5, kept within 2 to 8 and never above the core count."`
+	AutoMaxHeavyRuns    int                       `json:"autoMaxHeavyRuns" minimum:"1" readOnly:"true" description:"The heavy runs at once -1 means on this computer: the core count divided by 10, kept within 1 to 4."`
+	UpdatedAt           *time.Time                `json:"updatedAt,omitempty" description:"When the settings last changed; omitted while the defaults apply."`
 }
 
 // LadoPlanReviewSettingsDTO says when LADO skips the review of a draft: with
@@ -244,15 +249,19 @@ type LadoPlanReviewSettingsDTO struct {
 }
 
 // UpdateLadoDispatchSettingsRequest replaces the dispatch settings. The
-// executions' fields are required; the plan worker fields keep their values
-// when omitted. The change needs no presence proof.
+// executions' fields are required; the plan worker, worker cap, disk, worker
+// priority, worker CPU cap and heavy run fields keep their values when
+// omitted. The change needs no presence proof.
 type UpdateLadoDispatchSettingsRequest struct {
-	MaxConcurrent     *int                       `json:"maxConcurrent" nullable:"false" minimum:"1" maximum:"8"`
-	MaxRunMinutes     *int                       `json:"maxRunMinutes" nullable:"false" enum:"[0,60,120,240,480,720,1440]"`
-	HoldOnMemoryTight *bool                      `json:"holdOnMemoryTight" nullable:"false"`
-	MaxPlanWorkers    *int                       `json:"maxPlanWorkers,omitempty" minimum:"1" maximum:"8"`
-	PlanReview        *LadoPlanReviewSettingsDTO `json:"planReview,omitempty"`
-	MaxWorkers        *int                       `json:"maxWorkers,omitempty" minimum:"1" maximum:"12"`
-	HoldOnDiskLow     *bool                      `json:"holdOnDiskLow,omitempty"`
-	MinFreeDiskGB     *int                       `json:"minFreeDiskGb,omitempty" minimum:"1" maximum:"1000"`
+	MaxConcurrent       *int                       `json:"maxConcurrent" nullable:"false" minimum:"1" maximum:"8"`
+	MaxRunMinutes       *int                       `json:"maxRunMinutes" nullable:"false" enum:"[0,60,120,240,480,720,1440]"`
+	HoldOnMemoryTight   *bool                      `json:"holdOnMemoryTight" nullable:"false"`
+	MaxPlanWorkers      *int                       `json:"maxPlanWorkers,omitempty" minimum:"1" maximum:"8"`
+	PlanReview          *LadoPlanReviewSettingsDTO `json:"planReview,omitempty"`
+	MaxWorkers          *int                       `json:"maxWorkers,omitempty" minimum:"1" maximum:"12"`
+	HoldOnDiskLow       *bool                      `json:"holdOnDiskLow,omitempty"`
+	MinFreeDiskGB       *int                       `json:"minFreeDiskGb,omitempty" minimum:"1" maximum:"1000"`
+	LowerWorkerPriority *bool                      `json:"lowerWorkerPriority,omitempty"`
+	WorkerCPULimit      *int                       `json:"workerCpuLimit,omitempty" minimum:"-1" maximum:"64"`
+	MaxHeavyRuns        *int                       `json:"maxHeavyRuns,omitempty" minimum:"-1" maximum:"8"`
 }

@@ -553,7 +553,58 @@ type LadoDispatchSettings struct {
 	// space is under MinFreeDiskGB gigabytes.
 	HoldOnDiskLow bool
 	MinFreeDiskGB int
-	UpdatedAt     time.Time
+	// LowerWorkerPriority starts LADO's worker sessions, and the builds and
+	// tests they run, at a lower CPU priority (issue #248), so the screen
+	// gets the CPU first when the computer is busy. A running worker keeps
+	// the priority it started with.
+	LowerWorkerPriority bool
+	// WorkerCPULimit caps the CPU cores one LADO worker's process tree may
+	// use (issue #257): LadoHeavyAuto picks it from the core count, 0 turns
+	// the cap off, and 1 to LadoMaxWorkerCPULimit sets it. CPULimitFor
+	// resolves it. A running worker keeps the cap it started with.
+	WorkerCPULimit int
+	// MaxHeavyRuns caps the heavy builds and tests that run at once on the
+	// whole computer (issue #257): LadoHeavyAuto picks it from the core
+	// count, 0 turns the waiting off, and 1 to LadoMaxHeavyRuns sets it.
+	// HeavyRunsFor resolves it.
+	MaxHeavyRuns int
+	UpdatedAt    time.Time
+}
+
+// LadoHeavyAuto is the WorkerCPULimit and MaxHeavyRuns that LADO picks from
+// the computer's core count (issue #257). 0 turns either off.
+const LadoHeavyAuto = -1
+
+// The highest WorkerCPULimit and MaxHeavyRuns a developer may set; the
+// lowest is 1.
+const (
+	LadoMaxWorkerCPULimit = 64
+	LadoMaxHeavyRuns      = 8
+)
+
+// CPULimitFor is the cores one worker may use on a computer with cpus
+// cores: 0 while the cap is off, cpus/5 kept within 2 to 8 when automatic,
+// and the set value otherwise, never more than cpus.
+func (s LadoDispatchSettings) CPULimitFor(cpus int) int {
+	if s.WorkerCPULimit == 0 {
+		return 0
+	}
+	cpus = max(cpus, 1)
+	limit := s.WorkerCPULimit
+	if limit == LadoHeavyAuto {
+		limit = min(max(cpus/5, 2), 8)
+	}
+	return min(limit, cpus)
+}
+
+// HeavyRunsFor is how many heavy runs go at once on a computer with cpus
+// cores: 0 while the turns are off, cpus/10 kept within 1 to 4 when
+// automatic, and the set value otherwise.
+func (s LadoDispatchSettings) HeavyRunsFor(cpus int) int {
+	if s.MaxHeavyRuns == LadoHeavyAuto {
+		return min(max(cpus/10, 1), 4)
+	}
+	return s.MaxHeavyRuns
 }
 
 // LadoMaxConcurrent is the highest cap on running tasks, overall and per
@@ -587,11 +638,14 @@ var ErrLadoDispatchSettingsInvalid = errors.New("invalid dispatch settings")
 
 // DefaultLadoDispatchSettings are the settings without a stored row: two
 // executions at once, up to eight hours each, held while memory is tight; two
-// plan requests at once, and no review of a small plan.
+// plan requests at once, and no review of a small plan; workers start at a
+// lower CPU priority, with a CPU cap and heavy runs in turn picked from the
+// core count.
 func DefaultLadoDispatchSettings() LadoDispatchSettings {
 	return LadoDispatchSettings{MaxConcurrent: 2, MaxRunMinutes: 480, HoldOnMemoryTight: true,
 		MaxPlanWorkers: LadoDefaultMaxPlanWorkers, PlanReview: DefaultLadoPlanReviewSettings(),
-		MaxWorkers: LadoDefaultMaxWorkers, HoldOnDiskLow: true, MinFreeDiskGB: LadoDefaultMinFreeDiskGB}
+		MaxWorkers: LadoDefaultMaxWorkers, HoldOnDiskLow: true, MinFreeDiskGB: LadoDefaultMinFreeDiskGB,
+		LowerWorkerPriority: true, WorkerCPULimit: LadoHeavyAuto, MaxHeavyRuns: LadoHeavyAuto}
 }
 
 // LadoDefaultMaxPlanWorkers is how many plan requests run at once until the
@@ -600,7 +654,8 @@ const LadoDefaultMaxPlanWorkers = 2
 
 // Validate refuses a cap outside 1 to LadoMaxConcurrent and a run time that
 // is not one of LadoRunMinuteChoices, for executions and plan requests alike,
-// and review skip settings out of range.
+// review skip settings out of range, and a worker CPU cap or heavy run count
+// that is neither LadoHeavyAuto, 0 nor in its range.
 func (s LadoDispatchSettings) Validate() error {
 	if s.MaxConcurrent < 1 || s.MaxConcurrent > LadoMaxConcurrent {
 		return errors.Errorf("%w: maxConcurrent must be 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMaxConcurrent, s.MaxConcurrent)
@@ -616,6 +671,12 @@ func (s LadoDispatchSettings) Validate() error {
 	}
 	if s.MinFreeDiskGB < 1 || s.MinFreeDiskGB > LadoMinFreeDiskGBMax {
 		return errors.Errorf("%w: minFreeDiskGb must be 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMinFreeDiskGBMax, s.MinFreeDiskGB)
+	}
+	if s.WorkerCPULimit < LadoHeavyAuto || s.WorkerCPULimit > LadoMaxWorkerCPULimit {
+		return errors.Errorf("%w: workerCpuLimit must be -1 (automatic), 0 (off) or 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMaxWorkerCPULimit, s.WorkerCPULimit)
+	}
+	if s.MaxHeavyRuns < LadoHeavyAuto || s.MaxHeavyRuns > LadoMaxHeavyRuns {
+		return errors.Errorf("%w: maxHeavyRuns must be -1 (automatic), 0 (off) or 1 to %d, got %d", ErrLadoDispatchSettingsInvalid, LadoMaxHeavyRuns, s.MaxHeavyRuns)
 	}
 	if err := s.PlanReview.Validate(); err != nil {
 		return errors.Errorf("%w: %w", ErrLadoDispatchSettingsInvalid, err)

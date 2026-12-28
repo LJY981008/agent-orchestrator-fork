@@ -48,7 +48,7 @@ const reviewMaxPathChoices = Array.from({ length: 20 }, (_, index) => index + 1)
 /** The values a change sends, all of them every time. */
 type RunsValues = Pick<
 	LadoDispatchSettings,
-	"maxConcurrent" | "maxRunMinutes" | "holdOnMemoryTight" | "maxPlanWorkers" | "planReview" | "maxWorkers" | "holdOnDiskLow" | "minFreeDiskGb"
+	"maxConcurrent" | "maxRunMinutes" | "holdOnMemoryTight" | "maxPlanWorkers" | "planReview" | "maxWorkers" | "holdOnDiskLow" | "minFreeDiskGb" | "lowerWorkerPriority"
 >;
 
 /** The row a change comes from, to put a refusal under it. */
@@ -59,6 +59,7 @@ type RunsSetting =
 	| "holdOnMemoryTight"
 	| "holdOnDiskLow"
 	| "minFreeDiskGb"
+	| "lowerWorkerPriority"
 	| "maxPlanWorkers"
 	| "reviewSkip"
 	| "reviewMaxPaths";
@@ -88,6 +89,7 @@ export function RunsSection({ titleHidden }: { titleHidden?: boolean }) {
 			maxWorkers: saved.maxWorkers,
 			holdOnDiskLow: saved.holdOnDiskLow,
 			minFreeDiskGb: saved.minFreeDiskGb,
+			lowerWorkerPriority: saved.lowerWorkerPriority,
 		};
 		const next = { ...current, ...change };
 		if (JSON.stringify(next) === JSON.stringify(current)) return;
@@ -219,6 +221,22 @@ export function RunsSection({ titleHidden }: { titleHidden?: boolean }) {
 								options={diskOptions}
 								disabled={update.isPending || !shown.holdOnDiskLow}
 								onChange={(value) => save("minFreeDiskGb", { minFreeDiskGb: Number(value) })}
+							/>
+						</SettingsRow>
+						<SettingsRow
+							label={t("lado.runs.lowerWorkerPriority")}
+							description={
+								<>
+									{t("lado.runs.lowerWorkerPriorityHint")}
+									{failure("lowerWorkerPriority")}
+								</>
+							}
+						>
+							<Switch
+								aria-label={t("lado.runs.lowerWorkerPriority")}
+								checked={shown.lowerWorkerPriority}
+								disabled={update.isPending}
+								onCheckedChange={(on) => save("lowerWorkerPriority", { lowerWorkerPriority: on })}
 							/>
 						</SettingsRow>
 					</>

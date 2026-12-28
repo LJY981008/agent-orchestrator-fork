@@ -564,6 +564,9 @@ type Manager struct {
 	ladoRoutineEnv LadoRoutineSettingsSource
 	// LADO fork: which roles the browser is on for, see lado_launch_env.go.
 	ladoBrowserSettings LadoBrowserSettings
+	// LADO fork #248: whether LADO's workers start at a lower CPU priority,
+	// see lado_low_priority.go. Nil starts every session at the normal one.
+	ladoLowPriority LadoLowPrioritySource
 	// LADO fork: this installation's key for the owner mark of an execution
 	// worker (issue #249), see lado_worker_env.go. Empty leaves
 	// AO_LADO_OWNER off every launch.

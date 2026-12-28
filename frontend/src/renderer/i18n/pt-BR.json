@@ -9248,6 +9248,8 @@
 	"lado.runs.holdOnDiskLowHint": "Execuções e partes novas aguardam para iniciar enquanto o espaço livre estiver abaixo do limite.",
 	"lado.runs.minFreeDisk": "Espaço livre em disco",
 	"lado.runs.diskGb": "{{gb}} GB",
+	"lado.runs.lowerWorkerPriority": "Reduzir a prioridade dos workers",
+	"lado.runs.lowerWorkerPriorityHint": "Os workers do LADO e os builds e testes que executam cedem CPU quando a área de trabalho precisa. Vale para workers iniciados após a mudança.",
 	"lado.completion.title": "Verificação de conclusão",
 	"lado.completion.note": "Antes que o relato de concluído de um worker conte, outro modelo o julga pelas condições do plano. Toda mudança aqui passa pela confirmação do app desktop.",
 	"lado.completion.mode": "Modo",

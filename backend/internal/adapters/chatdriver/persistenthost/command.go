@@ -26,6 +26,7 @@ func RunCommand(ctx context.Context, args []string) error {
 			panic(recovered)
 		}
 	}()
+	applyLadoLowPriority(ctx, cfg)
 	cfg.Env = os.Environ()
 	err = Run(ctx, cfg)
 	// Another host already serving the session is a lost race, not a fault.

@@ -41,6 +41,7 @@ func applyLadoReviewerEnv(ctx context.Context, spec LaunchSpec, env map[string]s
 	if env == nil {
 		return
 	}
+	applyLadoReviewerLowPriority(ctx, spec, env) // issue #248, lado_low_priority.go
 	harness := domain.AgentHarness(spec.Harness)
 	setLadoReviewerValues(env, domain.LadoClaudeFixedLaunchEnv(harness))
 	source := ladoReviewerEnv.Load()

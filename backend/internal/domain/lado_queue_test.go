@@ -110,6 +110,9 @@ func TestLadoDispatchSettingsValidate(t *testing.T) {
 	if defaults.MaxConcurrent != 2 || defaults.MaxRunMinutes != 480 || !defaults.HoldOnMemoryTight || !defaults.UpdatedAt.IsZero() {
 		t.Fatalf("defaults = %+v, want 2 runs, 480 minutes and a hold while memory is tight", defaults)
 	}
+	if !defaults.LowerWorkerPriority {
+		t.Fatal("defaults start workers at the normal CPU priority, want a lower one (issue #248)")
+	}
 	if err := defaults.Validate(); err != nil {
 		t.Fatalf("defaults: Validate = %v", err)
 	}
@@ -151,6 +154,74 @@ func TestLadoDispatchSettingsValidate(t *testing.T) {
 				t.Fatalf("Validate(%+v) = %v, want ErrLadoDispatchSettingsInvalid naming %s", settings, err, tc.field)
 			}
 		})
+	}
+}
+
+// Issue #257: the worker CPU cap and the heavy runs at once start
+// automatic, take -1, 0 and their ranges, and resolve from the core count.
+func TestLadoDispatchSettingsCPULimitAndHeavyRuns(t *testing.T) {
+	defaults := domain.DefaultLadoDispatchSettings()
+	if defaults.WorkerCPULimit != domain.LadoHeavyAuto || defaults.MaxHeavyRuns != domain.LadoHeavyAuto {
+		t.Fatalf("defaults = %+v, want the CPU cap and the heavy runs automatic (-1)", defaults)
+	}
+	for _, tc := range []struct {
+		name  string
+		edit  func(*domain.LadoDispatchSettings)
+		field string
+	}{
+		{"cap off", func(s *domain.LadoDispatchSettings) { s.WorkerCPULimit = 0 }, ""},
+		{"cap 1", func(s *domain.LadoDispatchSettings) { s.WorkerCPULimit = 1 }, ""},
+		{"cap 64", func(s *domain.LadoDispatchSettings) { s.WorkerCPULimit = 64 }, ""},
+		{"cap 65", func(s *domain.LadoDispatchSettings) { s.WorkerCPULimit = 65 }, "workerCpuLimit"},
+		{"cap -2", func(s *domain.LadoDispatchSettings) { s.WorkerCPULimit = -2 }, "workerCpuLimit"},
+		{"runs off", func(s *domain.LadoDispatchSettings) { s.MaxHeavyRuns = 0 }, ""},
+		{"runs 1", func(s *domain.LadoDispatchSettings) { s.MaxHeavyRuns = 1 }, ""},
+		{"runs 8", func(s *domain.LadoDispatchSettings) { s.MaxHeavyRuns = 8 }, ""},
+		{"runs 9", func(s *domain.LadoDispatchSettings) { s.MaxHeavyRuns = 9 }, "maxHeavyRuns"},
+		{"runs -2", func(s *domain.LadoDispatchSettings) { s.MaxHeavyRuns = -2 }, "maxHeavyRuns"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := domain.DefaultLadoDispatchSettings()
+			tc.edit(&settings)
+			err := settings.Validate()
+			if tc.field == "" {
+				if err != nil {
+					t.Fatalf("Validate(%+v) = %v, want nil", settings, err)
+				}
+				return
+			}
+			if !errors.Is(err, domain.ErrLadoDispatchSettingsInvalid) || !strings.Contains(err.Error(), tc.field) {
+				t.Fatalf("Validate(%+v) = %v, want ErrLadoDispatchSettingsInvalid naming %s", settings, err, tc.field)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		cap, runs, cpus   int
+		wantCap, wantRuns int
+	}{
+		// Automatic: cpus/5 within 2..8, never above cpus; cpus/10 within 1..4.
+		{-1, -1, 20, 4, 2},
+		{-1, -1, 8, 2, 1},
+		{-1, -1, 4, 2, 1},
+		{-1, -1, 1, 1, 1},
+		{-1, -1, 0, 1, 1},
+		{-1, -1, 64, 8, 4},
+		{-1, -1, 128, 8, 4},
+		{-1, -1, 39, 7, 3},
+		// Off.
+		{0, 0, 20, 0, 0},
+		// Set values, the cap never above the cores.
+		{3, 5, 20, 3, 5},
+		{64, 8, 16, 16, 8},
+	} {
+		s := domain.LadoDispatchSettings{WorkerCPULimit: tc.cap, MaxHeavyRuns: tc.runs}
+		if got := s.CPULimitFor(tc.cpus); got != tc.wantCap {
+			t.Errorf("CPULimitFor(%d) with %d = %d, want %d", tc.cpus, tc.cap, got, tc.wantCap)
+		}
+		if got := s.HeavyRunsFor(tc.cpus); got != tc.wantRuns {
+			t.Errorf("HeavyRunsFor(%d) with %d = %d, want %d", tc.cpus, tc.runs, got, tc.wantRuns)
+		}
 	}
 }
 
