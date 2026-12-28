@@ -8,6 +8,8 @@
 // it back (#119), or accepting a session's work without a passed
 // completion check and changing the completion settings (#122), or letting a
 // project's run workers run more routine commands without asking (#196),
+// or changing which sessions get a connector and which Slack channels they
+// may use, or sending one Slack message draft (#253),
 // through the human at the desktop app
 // (docs/LJY-PRD/adr/0002-human-presence-approval-channel.md).
 // Any local process can call the daemon's loopback API, so these must come
@@ -36,11 +38,13 @@ import {
 	LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
+	LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_BROWSER_ROLES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
 	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
+	LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
 	LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL,
@@ -80,6 +84,8 @@ import {
 	type LadoPresenceChecksResult,
 	type LadoPresenceClaudeChromeResult,
 	type LadoPresenceClaudeChromeSettings,
+	type LadoPresenceConnectorAccess,
+	type LadoPresenceConnectorAccessResult,
 	type LadoPresenceDbChangePhase,
 	type LadoPresenceDbChangeRun,
 	type LadoPresenceDbChangeSettings,
@@ -103,6 +109,8 @@ import {
 	type LadoPresenceSetupChangeResult,
 	type LadoPresenceSetupEntry,
 	type LadoPresenceSetupRestore,
+	type LadoPresenceSlackDraft,
+	type LadoPresenceSlackDraftResult,
 	type LadoPresenceSplitRepoSetupResult,
 	type LadoRepoSplitInstructionTarget,
 	type LadoRuleOperation,
@@ -228,6 +236,24 @@ const MAX_AUTOMATION_NAME = 120;
 // each is a server sessions start, so the dialog names each up to a .mcp.json
 // far larger than any real one.
 const MAX_SPLIT_CONNECTORS_SHOWN = 30;
+// LADO fork (#253): a connector's uuid, or its key, which its routes also take.
+const CONNECTOR_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+// The daemon's bounds of a connector's allowed Slack channels
+// (backend/internal/service/connectors/lado_access.go): a channel ID starts
+// with C or G (a DM's D never passes), and a name is one short line.
+const SLACK_CHANNEL_ID = /^[CG][A-Z0-9]{2,31}$/;
+const MAX_ACCESS_PROJECTS = 100;
+const MAX_CHANNELS_PER_PROJECT = 50;
+const MAX_SLACK_CHANNEL_NAME = 80;
+// How many channel changes a connector access confirmation names one by one.
+const MAX_ACCESS_CHANGES_SHOWN = 30;
+// A Slack draft id as the daemon makes them.
+const SLACK_DRAFT_ID = /^draft_[0-9a-f]{24}$/;
+// A Linux message box does not scroll: a draft longer than this many lines or
+// characters shows its first part, its length and where the whole is.
+const MAX_DRAFT_LINES_SHOWN = 20;
+const MAX_DRAFT_CHARS_SHOWN = 1200;
+const SLACK_DRAFT_STATES: readonly unknown[] = ["pending", "sending", "sent", "failed", "unknown", "declined", "expired"];
 // How many changed entries a revert's confirmation names one by one.
 const MAX_REVERT_CHANGED_SHOWN = 10;
 const SETUP_TOOLS = ["claude-code", "codex"] as const;
@@ -550,6 +576,8 @@ export function registerLadoPresenceIpc(deps: LadoPresenceDeps): void {
 	handle(LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL, acceptCompletion, "Accepting the work failed.");
 	handle(LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL, changeCompletionSettings, "The completion settings change failed.");
 	handle(LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL, changeRoutineSettings, "The automatic approval settings change failed.");
+	handle(LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL, changeConnectorAccess, "The connector's access change failed.");
+	handle(LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL, approveSlackDraft, "Approving the Slack message failed.");
 }
 
 async function approvePlan(
@@ -1975,6 +2003,173 @@ async function changeRoutineSettings(
 	const changed = routineSettings(sent.body, projectId);
 	if (!changed) return failure(ANSWER_UNREADABLE, "The settings were changed, but the AO daemon's answer could not be read.");
 	return { status: "changed", settings: changed };
+}
+
+// LADO fork (#253): which sessions get a connector, and which Slack channels
+// each project's sessions may read and send to, decide what an agent can do
+// with the developer's sign-in, and any local process can call the daemon, so
+// only the human may change them. Every change, narrowing too, comes here:
+// one path cannot mistake a widening for a narrowing. Main reads the
+// connector's access from the daemon, names each change, then signs the
+// change against the access hash it read.
+async function changeConnectorAccess(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceConnectorAccessResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can change a connector's access.");
+	}
+	// The connector, the receivers and the channels are all the renderer
+	// gives; anything else it sends is ignored.
+	const request = record(input);
+	const connectorId = request?.connectorId;
+	if (typeof connectorId !== "string" || !CONNECTOR_ID.test(connectorId)) {
+		return failure("CONNECTOR_ID_INVALID", "Invalid connector id.");
+	}
+	const receivers = request?.receivers;
+	if (receivers !== "orchestrator" && receivers !== "all") {
+		return failure("INVALID_CONNECTOR_RECEIVERS", "The receiving sessions must be orchestrator or all.");
+	}
+	const channels = accessChannels(request?.channels);
+	if (!channels.ok) {
+		return failure(
+			"INVALID_CONNECTOR_CHANNELS",
+			`Give at most ${MAX_CHANNELS_PER_PROJECT} channels for each of at most ${MAX_ACCESS_PROJECTS} projects; a channel ID starts with C or G, and a name is one line of at most ${MAX_SLACK_CHANNEL_NAME} characters.`,
+			{ problems: [channels.problem] },
+		);
+	}
+	const accessPath = `/api/v1/lado/connectors/${encodeURIComponent(connectorId)}/access`;
+	const read = await callDaemon(deps, accessPath, { method: "GET", headers: { accept: "application/json" } });
+	if (!read.ok) return read.failure;
+	const current = connectorAccess(read.body);
+	if (!current) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this connector's access could not be read.");
+	const before = current.channels ?? {};
+	if (!current.slack && Object.keys(channels.channels).length > 0) {
+		return failure("INVALID_CONNECTOR_CHANNELS", "Only a Slack connector has channels.");
+	}
+	const changes = channelChanges(before, channels.channels);
+	// Nothing changes, so there is nothing to confirm.
+	if (current.receivers === receivers && changes.length === 0) return { status: "changed", access: current };
+
+	const t = await translator(deps);
+	const lines: string[] = [];
+	if (current.receivers !== receivers) {
+		lines.push(t(receivers === "all" ? "lado.presence.connectorAccess.receiversAll" : "lado.presence.connectorAccess.receiversOrchestrator"));
+	}
+	for (const change of changes.slice(0, MAX_ACCESS_CHANGES_SHOWN)) {
+		const vars = { project: oneLine(change.project), channel: channelLabel(change.channel) };
+		lines.push(
+			t(
+				change.kind === "added"
+					? "lado.presence.connectorAccess.channelAdded"
+					: change.kind === "removed"
+						? "lado.presence.connectorAccess.channelRemoved"
+						: "lado.presence.connectorAccess.channelRenamed",
+				vars,
+			),
+		);
+	}
+	if (changes.length > MAX_ACCESS_CHANGES_SHOWN) {
+		lines.push(t("lado.presence.connectorAccess.moreChanges", { count: changes.length - MAX_ACCESS_CHANGES_SHOWN }));
+	}
+	const about = [t("lado.presence.connectorAccess.connector", { name: excerpt(current.name, 120) })];
+	if (current.slack) {
+		about.push(
+			current.identity
+				? t("lado.presence.connectorAccess.identity", {
+						workspace: slackName(current.identity.teamName, current.identity.teamId),
+						user: slackName(current.identity.userName, current.identity.userId),
+					})
+				: t("lado.presence.connectorAccess.noIdentity"),
+		);
+	}
+	const blocks = [
+		lines.join("\n"),
+		about.join("\n"),
+		t(current.slack ? "lado.presence.connectorAccess.warningSlack" : "lado.presence.connectorAccess.warning"),
+	];
+	if (!(await confirm(deps, t, t("lado.presence.connectorAccess.title"), blocks.join("\n\n"), t("lado.presence.change")))) {
+		return { status: "cancelled" };
+	}
+
+	// The daemon checks the proof against exactly these bytes, and refuses the
+	// change when the access is no longer the one this dialog compared with.
+	const body = JSON.stringify({
+		receivers,
+		channels: channels.channels,
+		baseSha256: current.sha256,
+	} satisfies components["schemas"]["UpdateLadoConnectorAccessRequest"]);
+	const sent = await callDaemon(deps, accessPath, signed(deps, "PUT", accessPath, body));
+	if (!sent.ok) return sent.failure;
+	const changed = connectorAccess(sent.body);
+	if (!changed || changed.connectorId !== current.connectorId) {
+		return failure(ANSWER_UNREADABLE, "The access was changed, but the AO daemon's answer could not be read.");
+	}
+	return { status: "changed", access: changed };
+}
+
+// LADO fork (#253): a Slack message goes out under the developer's name to
+// people outside, and an agent's send only made a draft, so only the human
+// may send it. The chat card shows the whole draft; main reads the draft
+// again from the daemon, refuses without a dialog when it is not the one the
+// card showed, names the workspace, the user, the channel, the thread and the
+// text, then signs the approval of the draft's hash. The daemon sends it once.
+async function approveSlackDraft(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceSlackDraftResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can approve a Slack message.");
+	}
+	const request = record(input);
+	const draftId = request?.draftId;
+	const shown = request?.sha256;
+	if (typeof draftId !== "string" || !SLACK_DRAFT_ID.test(draftId)) {
+		return failure("SLACK_DRAFT_ID_INVALID", "Invalid Slack draft id.");
+	}
+	if (typeof shown !== "string" || !SHA256_HEX.test(shown)) {
+		return failure("SLACK_DRAFT_SHA256_INVALID", "Name the draft's sha256 as the card showed it.");
+	}
+	const draftPath = `/api/v1/lado/connectors/slack/drafts/${draftId}`;
+	const read = await callDaemon(deps, draftPath, { method: "GET", headers: { accept: "application/json" } });
+	if (!read.ok) return read.failure;
+	const draft = slackDraft(record(read.body)?.draft, draftId);
+	if (!draft) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this Slack draft could not be read.");
+	// The card showed another text, or another channel or sign-in: never
+	// confirm what the developer did not see.
+	if (draft.sha256 !== shown) {
+		return failure("SLACK_DRAFT_CHANGED", "The draft is not the one the chat card shows. Look at it again.");
+	}
+	if (draft.state !== "pending") {
+		return failure("SLACK_DRAFT_NOT_PENDING", "The draft is no longer waiting for approval.", { state: draft.state });
+	}
+
+	const t = await translator(deps);
+	const about = [
+		t("lado.presence.slackDraft.workspace", { workspace: slackName(draft.identity.teamName, draft.identity.teamId) }),
+		t("lado.presence.slackDraft.user", { user: slackName(draft.identity.userName, draft.identity.userId) }),
+		t("lado.presence.slackDraft.channel", { channel: channelLabel(draft.channel) }),
+		draft.thread
+			? t("lado.presence.slackDraft.thread", { thread: excerpt(draft.thread, 40) })
+			: t("lado.presence.slackDraft.newMessage"),
+		t("lado.presence.slackDraft.connector", { name: excerpt(draft.connectorName, 120) }),
+	];
+	const blocks = [about.join("\n"), draftExcerpt(t, draft.text), t("lado.presence.slackDraft.warning")];
+	if (!(await confirm(deps, t, t("lado.presence.slackDraft.title"), blocks.join("\n\n"), t("lado.presence.slackDraft.confirm")))) {
+		return { status: "cancelled" };
+	}
+
+	// The proof names exactly this path and body, and the daemon binds it to
+	// the stored draft's hash: the full text's, whatever the dialog cut.
+	const approvePath = `${draftPath}/approve`;
+	const body = JSON.stringify({ sha256: draft.sha256 } satisfies components["schemas"]["ApproveLadoSlackDraftRequest"]);
+	const sent = await callDaemon(deps, approvePath, signed(deps, "POST", approvePath, body));
+	if (!sent.ok) return sent.failure;
+	const approved = slackDraft(record(sent.body)?.draft, draftId);
+	if (!approved) return failure(ANSWER_UNREADABLE, "The message was approved, but the AO daemon's answer could not be read.");
+	return { status: "approved", draft: approved };
 }
 
 // A LADO mode automation with worker access runs its Claude Code sessions up
@@ -3924,6 +4119,157 @@ function routineSettings(body: unknown, projectId: string): LadoPresenceRoutineS
 		return null;
 	}
 	return { projectId, disabled: view.disabled, extraCommands: [...(view.extraCommands as string[])], sha256: view.sha256 };
+}
+
+// LADO fork (#253): the allowed channels the renderer asks for, checked as the
+// daemon checks them: projects by AO's id alphabet, channel IDs that start
+// with C or G, names trimmed of a leading # as one short line, no ID twice in
+// a project. A project without channels is left out.
+type ChannelMap = Record<string, components["schemas"]["LadoSlackChannel"][]>;
+function accessChannels(
+	value: unknown,
+): { ok: true; channels: ChannelMap } | { ok: false; problem: { project: string; index: number; reason: string } } {
+	const map = value === undefined || value === null ? {} : record(value);
+	if (!map) return { ok: false, problem: { project: "", index: 0, reason: "invalid" } };
+	const projects = Object.keys(map).sort();
+	if (projects.length > MAX_ACCESS_PROJECTS) return { ok: false, problem: { project: "", index: 0, reason: "too_many_projects" } };
+	const channels: ChannelMap = {};
+	for (const project of projects) {
+		const problem = (index: number, reason: string) => ({ ok: false as const, problem: { project, index, reason } });
+		if (!PROJECT_ID.test(project) || project.includes("..") || project.length > 128) return problem(0, "project");
+		const list = map[project];
+		if (!Array.isArray(list)) return problem(0, "invalid");
+		if (list.length > MAX_CHANNELS_PER_PROJECT) return problem(MAX_CHANNELS_PER_PROJECT, "too_many");
+		const cleaned: components["schemas"]["LadoSlackChannel"][] = [];
+		for (const [index, item] of list.entries()) {
+			const channel = record(item);
+			const id = typeof channel?.id === "string" ? channel.id.trim() : "";
+			if (!SLACK_CHANNEL_ID.test(id)) return problem(index, "id");
+			if (cleaned.some((earlier) => earlier.id === id)) return problem(index, "duplicate");
+			const rawName = channel?.name ?? "";
+			if (typeof rawName !== "string") return problem(index, "name");
+			const name = rawName.trim().replace(/^#/, "");
+			if (Array.from(name).length > MAX_SLACK_CHANNEL_NAME || UNSAFE_CHAR.test(name)) return problem(index, "name");
+			cleaned.push(name ? { id, name } : { id });
+		}
+		if (cleaned.length === 0) continue;
+		cleaned.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+		channels[project] = cleaned;
+	}
+	return { ok: true, channels };
+}
+
+type ChannelChange = { kind: "added" | "removed" | "renamed"; project: string; channel: components["schemas"]["LadoSlackChannel"] };
+
+// What a channel setting adds, removes and renames, project by project.
+function channelChanges(before: ChannelMap, after: ChannelMap): ChannelChange[] {
+	const changes: ChannelChange[] = [];
+	const projects = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
+	for (const project of projects) {
+		const old = new Map((before[project] ?? []).map((channel) => [channel.id, channel.name ?? ""]));
+		const next = new Map((after[project] ?? []).map((channel) => [channel.id, channel.name ?? ""]));
+		for (const channel of after[project] ?? []) {
+			if (!old.has(channel.id)) changes.push({ kind: "added", project, channel });
+			else if (old.get(channel.id) !== (channel.name ?? "")) changes.push({ kind: "renamed", project, channel });
+		}
+		for (const channel of before[project] ?? []) {
+			if (!next.has(channel.id)) changes.push({ kind: "removed", project, channel });
+		}
+	}
+	return changes;
+}
+
+// "#name (ID)", or the ID alone, as one line.
+function channelLabel(channel: { id: string; name?: string }): string {
+	const name = channel.name ? oneLine(channel.name).slice(0, MAX_SLACK_CHANNEL_NAME) : "";
+	return name ? `#${name} (${oneLine(channel.id)})` : oneLine(channel.id);
+}
+
+// A Slack workspace or user as "name (ID)", or the ID alone, as one line.
+function slackName(name: string | undefined, id: string): string {
+	const shown = name ? excerpt(name, 80) : "";
+	return shown ? `${shown} (${oneLine(id)})` : oneLine(id);
+}
+
+function isSlackChannel(value: unknown): value is components["schemas"]["LadoSlackChannel"] {
+	const channel = record(value);
+	return typeof channel?.id === "string" && (channel.name === undefined || typeof channel.name === "string");
+}
+
+function isSlackIdentity(value: unknown): value is components["schemas"]["LadoSlackIdentity"] {
+	const identity = record(value);
+	return (
+		typeof identity?.teamId === "string" &&
+		identity.teamId !== "" &&
+		typeof identity.userId === "string" &&
+		identity.userId !== "" &&
+		(identity.teamName === undefined || typeof identity.teamName === "string") &&
+		(identity.userName === undefined || typeof identity.userName === "string")
+	);
+}
+
+// A connector's access, from the daemon's access view.
+function connectorAccess(body: unknown): LadoPresenceConnectorAccess | null {
+	const view = record(body);
+	const channels = view?.channels;
+	if (
+		typeof view?.connectorId !== "string" ||
+		typeof view.name !== "string" ||
+		(view.receivers !== "orchestrator" && view.receivers !== "all") ||
+		typeof view.slack !== "boolean" ||
+		typeof view.sha256 !== "string" ||
+		!SHA256_HEX.test(view.sha256) ||
+		!Array.isArray(view.blocked) ||
+		(view.identity !== undefined && !isSlackIdentity(view.identity)) ||
+		(channels !== null &&
+			channels !== undefined &&
+			!(record(channels) && Object.values(channels as object).every((list) => Array.isArray(list) && list.every(isSlackChannel))))
+	) {
+		return null;
+	}
+	return { ...(view as LadoPresenceConnectorAccess), channels: (channels as ChannelMap | null | undefined) ?? {} };
+}
+
+// A Slack draft, from the daemon's draft envelope.
+function slackDraft(value: unknown, draftId: string): LadoPresenceSlackDraft | null {
+	const draft = record(value);
+	if (
+		draft?.id !== draftId ||
+		!SLACK_DRAFT_STATES.includes(draft.state) ||
+		typeof draft.sha256 !== "string" ||
+		!SHA256_HEX.test(draft.sha256) ||
+		typeof draft.text !== "string" ||
+		typeof draft.connectorId !== "string" ||
+		typeof draft.connectorName !== "string" ||
+		typeof draft.sessionId !== "string" ||
+		typeof draft.projectId !== "string" ||
+		!isSlackChannel(draft.channel) ||
+		!isSlackIdentity(draft.identity) ||
+		(draft.thread !== undefined && typeof draft.thread !== "string")
+	) {
+		return null;
+	}
+	return draft as LadoPresenceSlackDraft;
+}
+
+// The draft's text as the dialog shows it: each line with what could fake
+// other lines taken out, and the first part only when the whole would not fit
+// a message box that does not scroll. The count is of the whole text.
+function draftExcerpt(t: Translate, text: string): string {
+	const lines = text.split("\n").map((line) => line.replace(/\t/g, "    ").replace(UNSAFE_TEXT, ""));
+	const total = Array.from(text).length;
+	let chars = 0;
+	const shown: string[] = [];
+	for (const line of lines) {
+		if (shown.length >= MAX_DRAFT_LINES_SHOWN || chars >= MAX_DRAFT_CHARS_SHOWN) break;
+		const room = MAX_DRAFT_CHARS_SHOWN - chars;
+		const characters = Array.from(line);
+		shown.push(characters.length > room ? `${characters.slice(0, room).join("")}…` : line);
+		chars += Math.min(characters.length, room);
+	}
+	const cut = shown.length < lines.length || chars < Array.from(lines.join("")).length;
+	if (!cut) return shown.join("\n");
+	return `${shown.join("\n")}\n${t("lado.presence.slackDraft.truncated", { lines: lines.length, chars: total })}`;
 }
 
 // An automation's LADO access, from the daemon's access view.

@@ -3198,6 +3198,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/connectors/{connectorId}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get who may use a connector: the receiving sessions, for a Slack connector the allowed channels of each project and the signed-in identity, the tools the server announced that the relay blocks with their argument names and reason, and the access's sha256 */
+        get: operations["getLadoConnectorAccess"];
+        /** Replace who may use a connector against the sha256 it was read at (409 LADO_CONNECTOR_ACCESS_CHANGED when it changed). Any change, narrowing included, needs a human-presence proof for connector.access on connector=<id>;sha256=<new access>; 403 LADO_PRESENCE_REQUIRED or LADO_PRESENCE_REPLAYED without a fresh one. Channels are Slack channel IDs starting with C or G (400 INVALID_CONNECTOR_CHANNELS) */
+        put: operations["updateLadoConnectorAccess"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/connectors/redirects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the callback addresses a preregistered Slack app registers, by http and by https on localhost, on the daemon's port now */
+        get: operations["getLadoConnectorRedirects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/connectors/slack/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the Slack messages a session drafted, oldest first, with their whole text and state. Drafts live in memory for 30 minutes and are gone after a daemon restart */
+        get: operations["listLadoSlackDrafts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/connectors/slack/drafts/{draftId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one Slack draft; 404 SLACK_DRAFT_NOT_FOUND */
+        get: operations["getLadoSlackDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/connectors/slack/drafts/{draftId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a pending Slack draft once, as it was drafted. Needs a human-presence proof for slack.send on <draftId>:<sha256>; 403 LADO_PRESENCE_REQUIRED or LADO_PRESENCE_REPLAYED without a fresh one, 409 SLACK_DRAFT_CHANGED when sha256 differs, SLACK_DRAFT_NOT_PENDING after a decision and SLACK_DRAFT_REFUSED when the connector, channel, identity or receiving sessions no longer allow it. The answer is the draft sending; the result follows in its state */
+        post: operations["approveLadoSlackDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/connectors/slack/drafts/{draftId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline a pending Slack draft; nothing is sent. 409 SLACK_DRAFT_NOT_PENDING after a decision */
+        post: operations["declineLadoSlackDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/credentials": {
         parameters: {
             query?: never;
@@ -11025,6 +11128,10 @@ export interface components {
              */
             scope?: "project" | "global";
         };
+        ApproveLadoSlackDraftRequest: {
+            /** @description sha256 of the draft as shown; 409 SLACK_DRAFT_CHANGED when it differs. */
+            sha256: string;
+        };
         ArchiveLadoKnowledgeNoteRequest: {
             baseRevision: number;
             reason: string;
@@ -12428,6 +12535,8 @@ export interface components {
             url?: string;
         };
         ConnectorRequest: {
+            /** @description LADO fork: a preregistered app to sign in with instead of registering a client. Server URLs with automatic sign-in only. */
+            app?: components["schemas"]["LadoConnectorAppRequest"];
             /** @description Arguments of the local command. */
             args?: string[];
             /**
@@ -12486,6 +12595,8 @@ export interface components {
             id: string;
             /** @description Tool names start with this. */
             key: string;
+            /** @description LADO fork: the receiving sessions, the Slack relay, the app without its secret and the signed-in identity. */
+            lado?: components["schemas"]["LadoConnectorInfo"];
             name: string;
             presetId?: string;
             /** @description Single project that gets the connector. */
@@ -14644,6 +14755,15 @@ export interface components {
         LadoAutomationRunReportsResponse: {
             items: components["schemas"]["LadoAutomationRunReportBody"][];
         };
+        LadoBlockedTool: {
+            args: string[];
+            name: string;
+            /**
+             * @description not_in_table: the tool table has no such tool; missing_args: the server's input lacks an argument the table expects.
+             * @enum {string}
+             */
+            reason: "not_in_table" | "missing_args";
+        };
         LadoBranchProtectionResponse: {
             /** @description The base branch workers start from; empty when LADO could not tell it. */
             branch: string;
@@ -15034,6 +15154,62 @@ export interface components {
             /** @enum {string} */
             outcome: "linked" | "cloned";
             projectId: string;
+        };
+        LadoConnectorAccess: {
+            /** @description Tools the server announced at the last check that the relay blocks. */
+            blocked: components["schemas"]["LadoBlockedTool"][];
+            /** @description Allowed channels by project ID. A project without any reads and sends nothing. */
+            channels: {
+                [key: string]: components["schemas"]["LadoSlackChannel"][];
+            } | null;
+            connectorId: string;
+            identity?: components["schemas"]["LadoSlackIdentity"];
+            name: string;
+            /** @enum {string} */
+            receivers: "orchestrator" | "all";
+            /** @description Hash of receivers and channels; send it back as baseSha256. */
+            sha256: string;
+            slack: boolean;
+        };
+        LadoConnectorApp: {
+            clientId: string;
+            /** @enum {string} */
+            redirect: "http" | "https";
+            /** @description Callback address on the daemon's port now. */
+            redirectUrl: string;
+            /** @description Callback address when the app info was saved; it differs from redirectUrl when the daemon's port changed. */
+            registeredRedirectUrl?: string;
+            /** @description Whether a client secret is saved. The value never appears. */
+            secretSaved: boolean;
+        };
+        LadoConnectorAppRequest: {
+            /** @description Remove the saved client secret. */
+            clearSecret?: boolean;
+            /** @description Client ID of the app. Empty removes the app. */
+            clientId: string;
+            /** @description Client secret of the app, write-only. Empty keeps the saved one for the same client ID. */
+            clientSecret?: string;
+            /**
+             * @description Callback scheme on localhost: http (the default) finishes in the browser, https needs the address pasted.
+             * @enum {string}
+             */
+            redirect?: "http" | "https";
+        };
+        LadoConnectorInfo: {
+            app?: components["schemas"]["LadoConnectorApp"];
+            /** @description Signed-in Slack workspace and user. Absent when not read yet; sends need it. */
+            identity?: components["schemas"]["LadoSlackIdentity"];
+            /**
+             * @description Sessions that get the connector: orchestrator sessions only, or every session of its projects.
+             * @enum {string}
+             */
+            receivers: "orchestrator" | "all";
+            /** @description Whether the Slack relay policy applies: allowed channels only, and sends wait for approval. */
+            slack: boolean;
+        };
+        LadoConnectorRedirects: {
+            http: string;
+            https: string;
         };
         LadoCredentialListResponse: {
             credentials: components["schemas"]["LadoCredentialResponse"][];
@@ -18223,6 +18399,49 @@ export interface components {
             /** @enum {string} */
             state: "read" | "not_read" | "unconfirmed";
         };
+        LadoSlackChannel: {
+            /** @description Slack channel ID, starting with C or G. */
+            id: string;
+            /** @description Name shown to people; the relay checks the ID only. */
+            name?: string;
+        };
+        LadoSlackDraft: {
+            channel: components["schemas"]["LadoSlackChannel"];
+            connectorId: string;
+            connectorName: string;
+            /** Format: date-time */
+            createdAt: string;
+            detail?: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            finishedAt?: null | string;
+            id: string;
+            identity: components["schemas"]["LadoSlackIdentity"];
+            projectId: string;
+            sessionId: string;
+            /** @description Hash an approval binds to. */
+            sha256: string;
+            /**
+             * @description unknown: the send may or may not have reached Slack and is not tried again.
+             * @enum {string}
+             */
+            state: "pending" | "sending" | "sent" | "failed" | "unknown" | "declined" | "expired";
+            text: string;
+            /** @description Thread timestamp the reply goes to; absent for a new message. */
+            thread?: string;
+        };
+        LadoSlackDraftEnvelope: {
+            draft: components["schemas"]["LadoSlackDraft"];
+        };
+        LadoSlackIdentity: {
+            /** Format: date-time */
+            checkedAt?: null | string;
+            teamId: string;
+            teamName?: string;
+            userId: string;
+            userName?: string;
+        };
         LadoSnapshotSetupItemResponse: {
             installedSha256: string;
             itemId: string;
@@ -19092,6 +19311,9 @@ export interface components {
         };
         ListFollowUpsResponse: {
             followUps: components["schemas"]["FollowUpResponse"][];
+        };
+        ListLadoSlackDraftsResponse: {
+            drafts: components["schemas"]["LadoSlackDraft"][];
         };
         ListNotificationsResponse: {
             nextCursor?: string;
@@ -22101,6 +22323,16 @@ export interface components {
             /** @enum {null|string} */
             mode: "off" | "observe" | "enforce" | null;
             parts: null | boolean;
+        };
+        UpdateLadoConnectorAccessRequest: {
+            /** @description sha256 of the access as read; 409 LADO_CONNECTOR_ACCESS_CHANGED when it changed. */
+            baseSha256: string;
+            /** @description Allowed channels by project ID, Slack connectors only. */
+            channels?: {
+                [key: string]: components["schemas"]["LadoSlackChannel"][];
+            };
+            /** @enum {string} */
+            receivers: "orchestrator" | "all";
         };
         UpdateLadoDBChangeSettingsRequest: {
             /** @description The repository's sha256 from the settings the change started from; empty for a repository that never saved any. Other settings refuse the change with LADO_DB_CHANGE_SETTINGS_CHANGED. */
@@ -34921,6 +35153,421 @@ export interface operations {
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoConnectorAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Connector ID or key. */
+                connectorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoConnectorAccess"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    updateLadoConnectorAccess: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the AO desktop app over the method, path and body. */
+                "X-LADO-Presence"?: string;
+            };
+            path: {
+                /** @description Connector ID or key. */
+                connectorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLadoConnectorAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoConnectorAccess"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoConnectorRedirects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoConnectorRedirects"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    listLadoSlackDrafts: {
+        parameters: {
+            query?: {
+                /** @description Session that made the drafts. */
+                sessionId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListLadoSlackDraftsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoSlackDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Slack draft ID. */
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSlackDraftEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    approveLadoSlackDraft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the AO desktop app over the method, path and body. */
+                "X-LADO-Presence"?: string;
+            };
+            path: {
+                /** @description Slack draft ID. */
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveLadoSlackDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSlackDraftEnvelope"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    declineLadoSlackDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Slack draft ID. */
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSlackDraftEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

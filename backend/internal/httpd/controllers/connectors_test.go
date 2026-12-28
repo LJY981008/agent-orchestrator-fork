@@ -364,3 +364,33 @@ func TestARemoteClientCannotAimAConnectorAtTheMachineItself(t *testing.T) {
 		t.Errorf("an address that cannot be read, from another machine = %d %s", status, body)
 	}
 }
+
+func TestHTTPCreateSavesAConnectorForTheOrchestratorOnly(t *testing.T) {
+	svc := connectorsOn(t)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router := httpd.NewRouterWithControl(config.Config{}, log, nil, httpd.APIDeps{Connectors: svc}, httpd.ControlDeps{})
+	srv := httptest.NewServer(router)
+	t.Cleanup(srv.Close)
+	if status, body := connectorCall(t, srv, http.MethodPost, "/api/v1/connectors", `{"name":"Docs","transport":"http","url":"https://docs.example.com/mcp"}`); status != http.StatusCreated {
+		t.Fatalf("create = %d %s", status, body)
+	}
+	got, err := svc.Get(t.Context(), "docs")
+	if err != nil || got.Lado.Receivers != connectors.ReceiversOrchestrator {
+		t.Fatalf("created = %+v, %v", got.Lado, err)
+	}
+	for _, call := range []struct{ method, path, body string }{
+		{http.MethodPost, "/api/v1/connectors", `{"name":"Wide","transport":"http","url":"https://wide.example.com/mcp","receivers":"all"}`},
+		{http.MethodPatch, "/api/v1/connectors/docs", `{"receivers":"all"}`},
+		{http.MethodPatch, "/api/v1/connectors/docs", `{"channels":{"p1":["C1"]}}`},
+	} {
+		if status, body := connectorCall(t, srv, call.method, call.path, call.body); status != http.StatusBadRequest {
+			t.Fatalf("%s %s %s = %d %s", call.method, call.path, call.body, status, body)
+		}
+	}
+	if got, _ := svc.Get(t.Context(), "docs"); got.Lado.Receivers != connectors.ReceiversOrchestrator {
+		t.Fatalf("receivers changed to %q", got.Lado.Receivers)
+	}
+	if _, err := svc.Get(t.Context(), "wide"); err == nil {
+		t.Fatal("a create with receivers was saved")
+	}
+}

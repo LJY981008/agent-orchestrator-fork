@@ -83,6 +83,7 @@ func (s *Service) ForSession(ctx context.Context, in SessionInput) []ports.ChatM
 	if in.Native != nil && s.offers(in.ProjectID) {
 		native = in.Native()
 	}
+	orchestrator := s.ladoIsOrchestrator(ctx, in.SessionID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if in.SessionID == "" {
@@ -106,7 +107,7 @@ func (s *Service) ForSession(ctx context.Context, in SessionInput) []ports.ChatM
 	use.keys, use.issued, use.projectID = use.keys[:0], s.now(), in.ProjectID
 	for i := range s.records {
 		rec := &s.records[i]
-		if !rec.Enabled || !rec.appliesTo(in.ProjectID) {
+		if !rec.Enabled || !rec.appliesTo(in.ProjectID) || !rec.ladoReceives(orchestrator) {
 			continue
 		}
 		if native[rec.Key] {
@@ -202,6 +203,10 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, sessionID, 
 		fail(problem)
 		return
 	}
+	body, ladoAnswers, done := s.ladoSlackRelay(w, r, sessionID, rec, body)
+	if done {
+		return
+	}
 	target, err := url.Parse(rec.URL)
 	if err != nil {
 		fail(rec.Name + " has a bad address. Ask the user to open Settings, Connectors.")
@@ -229,6 +234,7 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, sessionID, 
 	if base == nil {
 		base = http.DefaultTransport
 	}
+	base = ladoAnswers(base)
 	(&httputil.ReverseProxy{
 		Transport: roundTrip(func(out *http.Request) (*http.Response, error) {
 			return s.send(base, rec, out, func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil })
@@ -310,7 +316,7 @@ func (s *Service) admit(r *http.Request, sessionID, key string, transport Transp
 		s.mu.Unlock()
 	}
 	switch {
-	case rec == nil || rec.Transport != transport || !rec.appliesTo(projectID):
+	case rec == nil || rec.Transport != transport || !rec.appliesTo(projectID) || !s.ladoAdmits(r.Context(), rec, sessionID):
 		return &record{}, "This session has no connector named " + key + "."
 	case !rec.Enabled:
 		return rec, rec.Name + " is turned off. Ask the user to open Settings, Connectors, and turn it on."

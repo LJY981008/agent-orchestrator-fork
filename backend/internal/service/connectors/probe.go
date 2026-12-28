@@ -35,6 +35,7 @@ func (s *Service) Test(ctx context.Context, ref string) (Connector, error) {
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	tools, step, err := s.probe(ctx, &rec)
+	s.ladoProbed(ctx, &rec, err == nil)
 	switch {
 	case err == nil:
 		return s.setStatusOf(rec.ID, &rec, StatusConnected, "", "", tools)
@@ -79,6 +80,7 @@ func (s *Service) probe(ctx context.Context, rec *record) (tools []string, step 
 	if err != nil {
 		return nil, failedStep("list tools", err, refused.Load()), err
 	}
+	s.ladoProbeListed(rec, listed)
 	tools = make([]string, 0, len(listed.Tools))
 	for _, tool := range listed.Tools {
 		tools = append(tools, tool.Name)

@@ -37,6 +37,7 @@ type record struct {
 	CreatedAt   time.Time         `json:"createdAt"`
 	UpdatedAt   time.Time         `json:"updatedAt"`
 	OAuth       *oauthToken       `json:"oauth,omitempty"`
+	Lado        *ladoRecord       `json:"lado,omitempty"`
 
 	ProjectIDs         []string `json:"projectIds,omitempty"`
 	ExcludedProjectIDs []string `json:"excludedProjectIds,omitempty"`

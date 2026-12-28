@@ -282,6 +282,30 @@ const KEYS = [
 	"lado.presence.routineSettings.kept",
 	"lado.presence.routineSettings.detail",
 	"lado.presence.routineSettings.warning",
+	// LADO fork: changing which sessions get a connector and a Slack
+	// connector's allowed channels, and approving a Slack draft (#253).
+	"lado.presence.connectorAccess.title",
+	"lado.presence.connectorAccess.receiversAll",
+	"lado.presence.connectorAccess.receiversOrchestrator",
+	"lado.presence.connectorAccess.channelAdded",
+	"lado.presence.connectorAccess.channelRemoved",
+	"lado.presence.connectorAccess.channelRenamed",
+	"lado.presence.connectorAccess.moreChanges",
+	"lado.presence.connectorAccess.connector",
+	"lado.presence.connectorAccess.identity",
+	"lado.presence.connectorAccess.noIdentity",
+	"lado.presence.connectorAccess.warning",
+	"lado.presence.connectorAccess.warningSlack",
+	"lado.presence.slackDraft.title",
+	"lado.presence.slackDraft.workspace",
+	"lado.presence.slackDraft.user",
+	"lado.presence.slackDraft.channel",
+	"lado.presence.slackDraft.thread",
+	"lado.presence.slackDraft.newMessage",
+	"lado.presence.slackDraft.connector",
+	"lado.presence.slackDraft.truncated",
+	"lado.presence.slackDraft.warning",
+	"lado.presence.slackDraft.confirm",
 	// LADO fork: changing a rule's operation mode, observe or enforce, and a
 	// rule that blocked a pull request past its limit in an integration's
 	// confirmation (#124).

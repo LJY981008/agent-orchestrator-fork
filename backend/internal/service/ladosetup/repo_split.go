@@ -413,6 +413,9 @@ func (s *Service) activateConnectors(ctx context.Context, conns ProjectConnector
 		reason := connectorReason(err)
 		if reason == "" {
 			in.Key = e.ConnectorKey
+			// The workers used these servers from the repository's .mcp.json;
+			// they keep them (LADO fork, #253).
+			in.Receivers = connectors.ReceiversAll
 			_, err = conns.LadoValidate(ctx, in)
 			reason = connectorReason(err)
 		}

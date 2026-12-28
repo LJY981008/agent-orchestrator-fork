@@ -76,6 +76,8 @@ import { SessionBackgroundTasks } from "../BackgroundTasks";
 import { useConnectorRestartStore, type ReadyConnector } from "../../stores/connector-restart-store";
 import { ChatConnectorsMenu } from "./ChatConnectorsMenu";
 import { ConnectorProposalDock, connectorAskIn } from "./ConnectorProposalDock";
+import { LadoSlackDraftDock } from "./LadoSlackDraftCard";
+import { useLadoSessionGetsSlack } from "../../hooks/useLadoConnectors";
 import { LadoApprovalBundleDock } from "./LadoApprovalBundleDock";
 import { SessionRestoreComposerRow, useSessionRestoreInFlight } from "../SessionRestoreComposerRow";
 import type { BackgroundTask } from "../../hooks/useBackgroundTasks";
@@ -520,11 +522,16 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 		() => connectorsOn ? (fullscreenSurface: HTMLElement | null) => <ChatConnectorsMenu fullscreenSurface={fullscreenSurface} blocked={connectorsBlocked} quickDetailsContainer={fullscreenSurface ? null : connectorsContainer} sessionId={session.id} hostId={hostId} agentName={connectorAgent} servers={connectorServers} ownSignIn={ownSignIn} ownToggle={ownToggle} onSignedIn={offerConnectorRestart} /> : undefined,
 		[connectorAgent, connectorServers, connectorsBlocked, connectorsContainer, connectorsOn, hostId, offerConnectorRestart, ownSignIn, ownToggle, session.id],
 	);
-	const connectorDock = <ConnectorProposalDock sessionId={session.id} hostId={hostId} asked={connectorAsk.asked} waiting={connectorAsk.waiting} restart={connectorRestart} />;
+	const connectorDock = <ConnectorProposalDock sessionId={session.id} hostId={hostId} asked={connectorAsk.asked} waiting={connectorAsk.waiting} restart={connectorRestart} sessionKind={session.kind} />;
 	// LADO fork: a LADO project's orchestrator shows its approval bundle card
-	// above the composer (#141); every other session passes the dock as is.
+	// above the composer (#141), and a local session that gets a Slack
+	// connector its Slack messages waiting for approval (#253); every other
+	// session passes the dock as is.
 	const ladoBundleCard = useLadoMode(session.kind === "orchestrator" && !hostId ? session.workspaceId : undefined);
-	const composerDock = ladoBundleCard ? <>{connectorDock}<LadoApprovalBundleDock sessionId={session.id} /></> : connectorDock;
+	const ladoSlackDrafts = useLadoSessionGetsSlack(session.kind, !hostId && !session.cloud);
+	const composerDock = ladoBundleCard || ladoSlackDrafts
+		? <>{connectorDock}{ladoSlackDrafts ? <LadoSlackDraftDock sessionId={session.id} /> : null}{ladoBundleCard ? <LadoApprovalBundleDock sessionId={session.id} /> : null}</>
+		: connectorDock;
 	// A failed turn (a usage limit, an outage) holds the queue: messages wait with nothing running.
 	// That is not the agent working, so a switch then runs at once and the daemon keeps the queue.
 	const queueHeldByFailure = queuedTurnCount > 0 && !hasRunningTurn && !controllerBusy &&
