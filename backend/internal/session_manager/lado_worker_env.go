@@ -26,13 +26,24 @@ func (m *Manager) SetLadoRoutineSettings(src LadoRoutineSettingsSource) {
 	m.ladoRoutineEnv = src
 }
 
+// SetLadoOwnerKey installs this installation's key (issue #249), which an
+// execution worker's AO_LADO_OWNER mark carries with its session id
+// (domain.LadoOwnerMark). The daemon calls it before anything can spawn; an
+// empty key leaves every launch unmarked, so nothing a worker starts is ever
+// ended for it.
+func (m *Manager) SetLadoOwnerKey(key string) {
+	m.ladoOwnerKey = key
+}
+
 // applyLadoWorkerEnv marks env when rec is a LADO execution worker (single,
 // part, merge or integration) and lists its project's base branches.
 // Another session's environment loses both marks, so a project's own
 // environment cannot set them. A failed project lookup still marks the
 // worker: the hook then guards main, master and the remote's default branch.
 // The worker's routine settings go on too (applyLadoRoutineEnv), and every
-// other session loses them.
+// other session loses them. So does its owner mark (issue #249,
+// domain.LadoOwnerEnv), which only an execution worker's launch carries, and
+// only while the daemon has an installation key.
 func (m *Manager) applyLadoWorkerEnv(ctx context.Context, rec domain.SessionRecord, env map[string]string) {
 	if env == nil {
 		return
@@ -41,9 +52,14 @@ func (m *Manager) applyLadoWorkerEnv(ctx context.Context, rec domain.SessionReco
 		deleteProtectedEnv(env, domain.LadoWorkerEnv, envKeysCaseInsensitive)
 		deleteProtectedEnv(env, domain.LadoBaseBranchesEnv, envKeysCaseInsensitive)
 		deleteProtectedEnv(env, domain.LadoRoutineEnv, envKeysCaseInsensitive)
+		deleteProtectedEnv(env, domain.LadoOwnerEnv, envKeysCaseInsensitive)
 		return
 	}
 	setProtectedEnv(env, domain.LadoWorkerEnv, "1", envKeysCaseInsensitive)
+	deleteProtectedEnv(env, domain.LadoOwnerEnv, envKeysCaseInsensitive)
+	if mark := domain.LadoOwnerMark(m.ladoOwnerKey, rec.ID); mark != "" {
+		setProtectedEnv(env, domain.LadoOwnerEnv, mark, envKeysCaseInsensitive)
+	}
 	deleteProtectedEnv(env, domain.LadoBaseBranchesEnv, envKeysCaseInsensitive)
 	if branches := domain.JoinLadoBaseBranches(m.ladoBaseBranches(ctx, rec)); branches != "" {
 		setProtectedEnv(env, domain.LadoBaseBranchesEnv, branches, envKeysCaseInsensitive)

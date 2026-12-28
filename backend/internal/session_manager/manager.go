@@ -564,6 +564,10 @@ type Manager struct {
 	ladoRoutineEnv LadoRoutineSettingsSource
 	// LADO fork: which roles the browser is on for, see lado_launch_env.go.
 	ladoBrowserSettings LadoBrowserSettings
+	// LADO fork: this installation's key for the owner mark of an execution
+	// worker (issue #249), see lado_worker_env.go. Empty leaves
+	// AO_LADO_OWNER off every launch.
+	ladoOwnerKey string
 	// lookPath is exec.LookPath in production; tests substitute a stub so
 	// they don't need real binaries on PATH. Returns ports.ErrAgentBinaryNotFound
 	// when the binary is missing so the sentinel propagates through toAPIError.
