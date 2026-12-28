@@ -33,7 +33,8 @@ const watchSettings: lado.LadoWatchSettings = {
 };
 
 // What the daemon answers before anyone saved: 2 at once, 8 hours, hold on;
-// 2 plan requests at once, and a review skipped for up to 3 paths.
+// 2 plan requests at once, and a review skipped for up to 3 paths; the worker
+// CPU cap and the heavy runs at once automatic, 4 and 2 on this computer.
 const defaults: lado.LadoDispatchSettings = {
 	maxConcurrent: 2,
 	maxRunMinutes: 480,
@@ -48,11 +49,16 @@ const defaults: lado.LadoDispatchSettings = {
 	holdOnDiskLow: true,
 	minFreeDiskGb: 10,
 	lowerWorkerPriority: true,
+	workerCpuLimit: -1,
+	maxHeavyRuns: -1,
+	autoWorkerCpuLimit: 4,
+	autoMaxHeavyRuns: 2,
 };
 
-/** What a save sends: every value, the plan worker ones too. */
+/** What a save sends: every value, the plan worker ones too, but not what the daemon works out. */
 function sent(change: Partial<lado.LadoDispatchSettings>): lado.LadoDispatchSettingsInput {
-	return { ...defaults, ...change };
+	const { autoWorkerCpuLimit: _cpu, autoMaxHeavyRuns: _heavy, ...values } = defaults;
+	return { ...values, ...change };
 }
 
 function renderSection() {
@@ -89,6 +95,10 @@ describe("RunsSection", () => {
 			holdOnDiskLow: input.holdOnDiskLow ?? defaults.holdOnDiskLow,
 			minFreeDiskGb: input.minFreeDiskGb ?? defaults.minFreeDiskGb,
 			lowerWorkerPriority: input.lowerWorkerPriority ?? defaults.lowerWorkerPriority,
+			workerCpuLimit: input.workerCpuLimit ?? defaults.workerCpuLimit,
+			maxHeavyRuns: input.maxHeavyRuns ?? defaults.maxHeavyRuns,
+			autoWorkerCpuLimit: defaults.autoWorkerCpuLimit,
+			autoMaxHeavyRuns: defaults.autoMaxHeavyRuns,
 			updatedAt: "2026-10-23T10:00:00Z",
 		}));
 	});
@@ -202,11 +212,57 @@ describe("RunsSection", () => {
 		const priority = () => screen.getByRole("switch", { name: "Lower worker priority" });
 		await waitFor(() => expect(priority()).toBeEnabled());
 		expect(priority()).not.toBeChecked();
-		expect(screen.getByText(/Applies to workers that start after the change/)).toBeInTheDocument();
+		expect(screen.getByText(/use less CPU when the desktop needs it\. Applies to workers that start after the change/)).toBeInTheDocument();
 
 		await user.click(priority());
 		await waitFor(() => expect(lado.updateLadoDispatchSettings).toHaveBeenLastCalledWith(sent({ lowerWorkerPriority: true })));
 		await waitFor(() => expect(priority()).toBeChecked());
+	});
+
+	it("shows the worker CPU cap and heavy runs as automatic with what that means here", async () => {
+		renderSection();
+
+		expect(await screen.findByRole("button", { name: "Worker CPU cores" })).toHaveTextContent("Automatic (4)");
+		expect(screen.getByRole("button", { name: "Heavy runs at once" })).toHaveTextContent("Automatic (2)");
+		expect(screen.getByText(/the rest wait their turn/)).toBeInTheDocument();
+	});
+
+	it("saves off, a number and automatic for the worker CPU cap with the other settings", async () => {
+		renderSection();
+		const cores = () => screen.getByRole("button", { name: "Worker CPU cores" });
+		await waitFor(() => expect(cores()).toBeEnabled());
+
+		await choose(cores(), "Off");
+		await waitFor(() => expect(lado.updateLadoDispatchSettings).toHaveBeenLastCalledWith(sent({ workerCpuLimit: 0 })));
+		await waitFor(() => expect(cores()).toHaveTextContent("Off"));
+
+		vi.mocked(lado.fetchLadoDispatchSettings).mockResolvedValue({ ...defaults, workerCpuLimit: 6 });
+		cleanup();
+		renderSection();
+		await waitFor(() => expect(cores()).toHaveTextContent("6"));
+		await choose(cores(), "Automatic (4)");
+		await waitFor(() => expect(lado.updateLadoDispatchSettings).toHaveBeenLastCalledWith(sent({ workerCpuLimit: -1 })));
+	});
+
+	it("offers automatic, off and 1 to 8 heavy runs at once and saves a number", async () => {
+		const user = userEvent.setup();
+		renderSection();
+		const heavy = () => screen.getByRole("button", { name: "Heavy runs at once" });
+		await waitFor(() => expect(heavy()).toBeEnabled());
+
+		await user.click(heavy());
+		const items = (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+		expect(items).toEqual(["Automatic (2)", "Off", "1", "2", "3", "4", "5", "6", "7", "8"]);
+		await user.click(screen.getByRole("menuitem", { name: "3" }));
+		await waitFor(() => expect(lado.updateLadoDispatchSettings).toHaveBeenLastCalledWith(sent({ maxHeavyRuns: 3 })));
+		await waitFor(() => expect(heavy()).toHaveTextContent("3"));
+	});
+
+	it("shows a worker CPU cap set outside the menu's choices as itself", async () => {
+		vi.mocked(lado.fetchLadoDispatchSettings).mockResolvedValue({ ...defaults, workerCpuLimit: 20 });
+		renderSection();
+
+		expect(await screen.findByRole("button", { name: "Worker CPU cores" })).toHaveTextContent("20");
 	});
 
 	it("does not save a value that is already set", async () => {
