@@ -14,8 +14,8 @@ import (
 
 // The PR repository guess migration (#245) adds lado_executions.pr_repo_guess
 // after pr_repos_firm. An execution recorded before it keeps its values and
-// reads ''; its down migration drops the column and keeps the rows, and going
-// up again gives them '' back.
+// reads an empty guess; its down migration drops the column and keeps the
+// rows, and going up again gives them an empty guess back.
 func TestLadoMigratePRRepoGuess(t *testing.T) {
 	ctx := context.Background()
 	version := ladoMigrationVersion(t, "lado_pr_repo_guess")
@@ -39,7 +39,7 @@ func TestLadoMigratePRRepoGuess(t *testing.T) {
 		settled_at = CURRENT_TIMESTAMP, settled_pr_url = 'https://github.com/o/back/pull/1', settled_pr_state = 'merged'`)
 	type row struct {
 		repos, guess, settledURL, settledState string
-		firm, attempt                         int
+		firm, attempt                          int
 	}
 	read := func(when string) row {
 		t.Helper()

@@ -403,7 +403,9 @@ func TestLadoGuessedPRRepoDecidesNothing(t *testing.T) {
 		{"the PR in the guessed repository", single("front", tracked("front"))},
 		{"the PR in another repository", single("back", tracked("back"))},
 		{"PRs in two other repositories", single("back", tracked("back", "docs"))},
-		{"no PR yet", single("front", func(e *domain.LadoExecution) { e.PR, e.Verification = domain.LadoExecutionPR{}, domain.LadoExecutionVerification{} })},
+		{"no PR yet", single("front", func(e *domain.LadoExecution) {
+			e.PR, e.Verification = domain.LadoExecutionPR{}, domain.LadoExecutionVerification{}
+		})},
 		{"no PR and the session ended", single("front", func(e *domain.LadoExecution) {
 			e.PR, e.Verification, e.SessionTerminated = domain.LadoExecutionPR{}, domain.LadoExecutionVerification{}, true
 		})},
