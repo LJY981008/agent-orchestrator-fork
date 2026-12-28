@@ -6,6 +6,7 @@ package ladotask
 
 import (
 	"context"
+	"runtime"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
@@ -59,7 +60,19 @@ type RunInput struct {
 	// again: part workers leave them uncommitted, and the integration or
 	// single worker regenerates them once on the latest base.
 	GeneratedFiles []domain.LadoGeneratedFiles
+	// HeavyMaxRuns is how many heavy builds and tests run at once on this
+	// computer (#257, domain.LadoDispatchSettings.HeavyRunsFor), 0 when the
+	// turns are off: the prompt then leaves out the `ao lado heavy` form.
+	// WorkerCPULimit is the cores one worker's builds and tests may use
+	// together (CPULimitFor), 0 without a cap. Both are the dispatch
+	// settings resolved on this computer's cores when the input is read.
+	HeavyMaxRuns   int
+	WorkerCPULimit int
 }
+
+// numCPU is this computer's cores, which the automatic heavy run settings
+// are resolved on; a variable so tests can pick them.
+var numCPU = runtime.NumCPU
 
 // RunInput reads the inputs of the task's newest approval from what LADO
 // pinned. It never reads the issue again: the worker starts from the issue
@@ -110,6 +123,7 @@ func (s *Service) RunInput(ctx context.Context, task domain.LadoTask) (RunInput,
 	if err != nil {
 		return RunInput{}, err
 	}
+	heavyRuns, cpuLimit := s.heavyLimits(ctx, task)
 	// The snapshot counts the trusted comments it left out, not the
 	// untrusted ones.
 	selection := domain.LadoCommentSelection{Omitted: issue.OmittedComments}
@@ -122,7 +136,25 @@ func (s *Service) RunInput(ctx context.Context, task domain.LadoTask) (RunInput,
 		Snapshot:       snapshot,
 		Migrations:     migrations,
 		GeneratedFiles: generated,
+		HeavyMaxRuns:   heavyRuns,
+		WorkerCPULimit: cpuLimit,
 	}, nil
+}
+
+// heavyLimits resolves the heavy run turns and the worker CPU cap of the
+// dispatch settings on this computer's cores (#257). Settings LADO cannot
+// read count as the defaults, which are automatic: the prompt only tells the
+// worker about them, and the hook and the cap read their own sources, so a
+// failed read never holds the run.
+func (s *Service) heavyLimits(ctx context.Context, task domain.LadoTask) (heavyRuns, cpuLimit int) {
+	settings, err := s.deps.Store.LadoDispatchSettings(ctx)
+	if err != nil {
+		s.deps.Log.Warn("LADO could not read the dispatch settings for a worker's prompt; it names the automatic heavy run limits",
+			"task", task.ID, "err", err)
+		settings = domain.DefaultLadoDispatchSettings()
+	}
+	cpus := numCPU()
+	return settings.HeavyRunsFor(cpus), settings.CPULimitFor(cpus)
 }
 
 // planGeneratedFiles returns the project's generated files that the pinned

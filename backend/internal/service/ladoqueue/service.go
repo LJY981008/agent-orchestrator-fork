@@ -227,6 +227,10 @@ type Deps struct {
 	// Language is the developer's response language for the notices of
 	// waits that cannot end (#141); nil writes them in Korean.
 	Language Language
+	// HeavyRuns tells how long a worker waited for its heavy run turns
+	// (#257, ladoheavy.Board); stopOverdue moves the worker's deadline by
+	// it. Nil moves no deadline.
+	HeavyRuns HeavyRuns
 	// FreeDisk returns the free bytes of the file system that holds a path;
 	// nil never holds work for disk. DataDir is AO's data folder, whose file
 	// system it reads with each project's.
@@ -243,6 +247,12 @@ type Deps struct {
 	// Lease is how long a claim holds an entry; zero uses two minutes. The
 	// worker gate grants the spawn only while it holds.
 	Lease time.Duration
+}
+
+// HeavyRuns reads how long a session waited for its turns to run heavy builds
+// and tests across the computer (#257), overlapping waits counted once.
+type HeavyRuns interface {
+	Waited(session domain.SessionID) time.Duration
 }
 
 // Service dispatches LADO's queue.
