@@ -5,7 +5,7 @@
 - 결과: **`CPUQuota` 는 모든 경우에 쓰는 CPU 를 상한 안으로 묶었다**(상한 2에서 1.94~1.99코어). 계획대로 간다.
   워커 시작 env 에 넣는 변수는 `GRADLE_OPTS` 의 `-Dorg.gradle.workers.max=<상한>` 과 `GOMAXPROCS=<상한>` 두 개다.
   `GOFLAGS=-p`·`VITEST_MAX_WORKERS` 는 빼고, Playwright 는 쓸 변수가 없고, cargo 는 못 쟀다. 이유는 [결정](#7단계에-넣는-변수)에 있다.
-- 완료 측정(15단계)은 통합 워커가 아래 [완료 측정](#완료-측정) 절에 적는다.
+- 완료 측정(16단계): 3회 평균으로 실행 대기 프로세스 29%·압박 28%(기준 60%·80% 이하)는 통과했고, 모두 끝나는 시간은 **1.40배로 기준(1.25배 이하)을 넘었다**. 원인과 회차별 값은 [완료 측정](#완료-측정)에 있다.
 
 ## 측정한 PC
 
@@ -130,4 +130,54 @@
 
 ## 완료 측정
 
-(통합 워커가 15단계에서 적는다.)
+계획의 '완료 측정'대로 2026-12-28 17:03~21:43(KST)에 끔과 켬을 번갈아 3회씩 쟀다. 도구와 원자료는 `/tmp/heavym/`(`measure.py`, `measure.log`, `samples-*.json`)에 두었다(저장소에 넣지 않음).
+
+- 작업: 저장소 사본 4개에서 동시에 시작한다. 1·2번은 `cd backend && go build -a ./...`, 3·4번은 `cd frontend && npx vitest run` 이다. 각 작업은 `taskset -c 0-3 ao agent-process supervise … -- ao lado heavy -- sh -c <작업>` 으로 띄웠다. 임시 데이터 폴더를 쓰고, 실제 워커와 같은 표식(`AO_LADO_CPU_LIMIT`, `AO_LADO_HEAVY`)을 넣었다.
+- 끔은 상한 0·`policy.json` `{"maxRuns":0}` 이고, 켬은 상한 2·`{"maxRuns":2}` 이다.
+- 1초마다 워커 슬라이스 안의 `R` 상태 프로세스·스레드 수를 세고, 슬라이스와 각 스코프의 `cpu.pressure` `some`, `cpu.stat`(`usage_usec`, `throttled_usec`)을 시작과 끝에 읽었다.
+- vitest 는 사본 환경 때문에 매번 일부 테스트가 실패해 종료 코드 1로 끝났다(4코어 단독 실행에서도 1351초, 실패 57건). 끝까지 돌았으므로 시간은 그대로 쓴다. go build 는 모두 종료 코드 0이다.
+
+| 회차 | 끝나는 시간 | 작업별 끝(초, 1·2·3·4) | R 프로세스 평균 | 슬라이스 pressure some | 스코프 pressure some 합 | throttled 합 | 쓴 CPU | PC load1 평균 |
+|---|---|---|---|---|---|---|---|---|
+| 끔 1 | 2751초 | 145·146·2736·2751 | 5.53 | 1661초 | 2614초 | 0초 | 10342초 | 21.0 |
+| 켬 1 | 4465초 | 4460·120·4354·4465 | 1.80 | 794초 | 1217초 | 173초 | 8340초 | 21.0 |
+| 끔 2 | 2327초 | 202·204·2327·2327 | 5.90 | 1476초 | 2442초 | 0초 | 8871초 | 17.6 |
+| 켬 2 | 2681초 | 87·175·2556·2681 | 1.57 | 199초 | 220초 | 154초 | 5632초 | 3.0 |
+| 끔 3 | 1885초 | 144·145·1885·1883 | 5.76 | 1187초 | 1916초 | 0초 | 7393초 | 10.6 |
+| 켬 3 | 2630초 | 87·2629·2630·2539 | 1.62 | 206초 | 229초 | 153초 | 5659초 | 3.8 |
+
+| 값 (3회 평균) | 끔 | 켬 | 켬/끔 | 기준 | 판정 |
+|---|---|---|---|---|---|
+| 실행 대기 프로세스 수 | 5.73 | 1.66 | 29% | 60% 이하 | 통과 |
+| 워커 슬라이스 `cpu.pressure` some 증가분 | 1441초 | 399초 | 28% | 80% 이하 | 통과 |
+| (참고) 스코프 pressure some 합 | 2324초 | 555초 | 24% | — | — |
+| 네 개가 모두 끝나는 시간 | 2321초 | 3259초 | **1.40배** | 1.25배 이하 | **넘음** |
+
+회차별 시간 비율은 1.62·1.15·1.40배다. 켬의 `throttled_usec` 합은 회차당 153~173초로, 슬라이스 pressure 증가분(199~794초)의 일부만 설명한다.
+
+시간이 기준을 넘은 원인:
+
+- **vitest 가 상한을 다 쓰지 않는다.** 켬에서 쓴 CPU 는 평균 6544초로 끔(8869초)의 74%다. 켬 2·3회차는 4코어 가운데 평균 2.1코어만 썼다. 6단계 vt3 대로 Node 22 의 `availableParallelism()` 이 `cpu.max` 를 읽어 2를 돌려주고, vitest 워커가 1개가 된다. 그래서 vitest 하나가 상한 2코어 가운데 약 1.2코어만 쓴다. `VITEST_MAX_WORKERS` 는 직렬 설정을 병렬로 바꾸므로 넣지 않기로 했다(vt6).
+- **차례 순서.** 동시 2 에서 vitest 두 개가 먼저 차례를 잡으면 go build 가 그 뒤에서 기다린다(켬 1의 1번, 켬 3의 2번은 각각 4460초·2629초에 끝났다). 켬 2에서는 go build 두 개가 먼저 잡아 87·175초에 끝났고, 시간 비율도 1.15배로 가장 낮았다.
+- **다른 세션의 부하.** 끔 1·켬 1 동안 PC load1 은 21이었다. 끔 1에는 통합 워커가 4~19번 코어에서 test_commands 를 함께 돌렸다. 켬 2·3은 3~4 였다. 측정은 0~3번 코어에 묶었지만, 메모리 대역과 디스크는 나눠 쓴다. 끔 1에는 다른 세션의 스코프 1개가 슬라이스에 섞였고(`foreign_scopes_max` 1), 나머지 회차는 0이다.
+
+계획에 따라 PR 을 열지 않고 숫자를 붙여 개발자에게 물었다.
+
+## 통합 검수
+
+통합 워커가 여섯 파트(settings, turns, limits, screen, cli, worker)를 합친 브랜치에서 파트 사이의 계약을 맞춰 보았다.
+
+| 확인한 것 | 결과 |
+| --- | --- |
+| 표식 이름 | `AO_LADO_HEAVY`·`AO_LADO_HEAVY_TURN`(domain/lado_heavy.go), `AO_LADO_CPU_LIMIT`(domain/lado_cpu_limit.go)를 모든 파트가 상수로만 쓴다. 테스트 밖에 문자열로 쓴 곳이 없다. |
+| 설정 JSON | 데몬의 `workerCpuLimit`·`maxHeavyRuns`·`autoWorkerCpuLimit`·`autoMaxHeavyRuns` 와 화면의 `lib/lado.ts` 가 같은 이름이다. 실제 앱에서 고른 값이 PUT 본문으로 저장되는 것을 확인했다(16단계). |
+| 정책 파일 | 데몬 배선(13단계)이 `ladoheavy.WritePolicy` 로 쓰고, 차례 명령과 훅 가드가 `ladoheavy.ReadPolicy` 로 읽는다. 폴더는 `ladoheavy.Dir` 하나다. |
+| 명령 형식 | 지시문(`prompt_heavy.go`)이 알려 주는 `cd app && ao lado heavy -- ./gradlew build`·`sh -c` 형식·`run_in_background: true`·`timeout: 7200000` 이 훅 가드(`lado_heavy_guard.go`)의 통과 조건과 거절 문구에 그대로 있다. |
+| 테스트의 표식 초기화 | cli 테스트는 `init()` 에서 세 표식을 비운다. session_manager 는 13단계의 `lado_worker_env_heavy_test.go` 에서 비운다. |
+| affected_paths 밖 변경 | 바뀐 코드에 딸린 테스트 둘(`service/ladoqueue/dispatch_test.go`, `service/ladotask/dispatch_heavy_test.go`)뿐이다. 그대로 두었다. |
+
+통합 워커가 고친 것:
+
+- `LadoPlanReviewPatternsDialog.tsx` 의 screen 파트 변경(PUT 본문에 두 필드를 싣는 두 줄)을 affected_paths 밖으로 잘못 보고 되돌렸다가(dcf0afee14), 계획의 affected_paths 와 12단계가 이 파일을 이름으로 대는 것을 확인하고 다시 살렸다.
+- 파트들이 남긴 생성 파일(sqlc 의 `gen/`, `openapi.yaml`, `schema.ts`)을 최신 main 위에서 다시 만들어 따로 커밋했다.
+- golangci-lint 가 limits 파트의 실제 스코프 테스트 도우미(`cpulimit_linux_test.go`)에서 SA5004(빈 default 로 도는 for+select)를 짚어 `atomic.Bool` 검사 루프로 바꿨다. CPU 를 태우는 동작은 같다(비율 2.05, 기준 2.2 이하).
