@@ -295,7 +295,7 @@ describe("runs and dispatch settings", () => {
 		expect((error as LadoApiError).code).toBe("LADO_EXECUTION_LOAD_FAILED");
 	});
 
-	it("reads the dispatch settings and saves all three together", async () => {
+	it("reads the dispatch settings and saves the values it is given", async () => {
 		const settings = { maxConcurrent: 2, maxRunMinutes: 480, holdOnMemoryTight: true };
 		get.mockResolvedValue({ data: settings, error: undefined });
 		await expect(fetchLadoDispatchSettings()).resolves.toEqual(settings);
@@ -307,6 +307,23 @@ describe("runs and dispatch settings", () => {
 		expect(put).toHaveBeenCalledWith("/api/v1/lado/dispatch-settings", {
 			body: { maxConcurrent: 2, maxRunMinutes: 0, holdOnMemoryTight: true },
 		});
+	});
+
+	it("sends every dispatch setting it is given, the worker priority included", async () => {
+		put.mockResolvedValue({ data: {}, error: undefined });
+		const input = {
+			maxConcurrent: 3,
+			maxRunMinutes: 240 as const,
+			holdOnMemoryTight: false,
+			maxPlanWorkers: 1,
+			planReview: { skip: false, maxPaths: 5, patterns: { auth: ["**/login/**"] } },
+			maxWorkers: 6,
+			holdOnDiskLow: false,
+			minFreeDiskGb: 20,
+			lowerWorkerPriority: false,
+		};
+		await updateLadoDispatchSettings(input);
+		expect(put).toHaveBeenCalledWith("/api/v1/lado/dispatch-settings", { body: input });
 	});
 
 	it("keeps the daemon's code when the settings are refused", async () => {

@@ -405,6 +405,38 @@ func TestLadoAPI_DispatchSettingsPlanWorkers(t *testing.T) {
 	}
 }
 
+// The worker priority starts on, and a change that leaves it out keeps the
+// stored value: an older screen that does not know the field must not turn it
+// off (#248).
+func TestLadoAPI_DispatchSettingsLowerWorkerPriority(t *testing.T) {
+	store := sqlitetest.MustOpen(t)
+	srv := newLadoQueueServer(t, store)
+	put := func(body string) controllers.LadoDispatchSettingsResponse {
+		t.Helper()
+		resp, status, _ := doRequest(t, srv, "PUT", "/api/v1/lado/dispatch-settings", body)
+		if status != http.StatusOK {
+			t.Fatalf("PUT %s: status = %d, body %s", body, status, resp)
+		}
+		return decodeLadoJSON[controllers.LadoDispatchSettingsResponse](t, resp)
+	}
+	body, _, _ := doRequest(t, srv, "GET", "/api/v1/lado/dispatch-settings", "")
+	if got := decodeLadoJSON[controllers.LadoDispatchSettingsResponse](t, body); !got.LowerWorkerPriority {
+		t.Fatalf("defaults = %+v, want the worker priority lowered", got)
+	}
+	if got := put(`{"maxConcurrent":2,"maxRunMinutes":480,"holdOnMemoryTight":true,"lowerWorkerPriority":false}`); got.LowerWorkerPriority {
+		t.Fatalf("PUT off = %+v, want it off", got)
+	}
+	if got := put(`{"maxConcurrent":3,"maxRunMinutes":480,"holdOnMemoryTight":true}`); got.LowerWorkerPriority || got.MaxConcurrent != 3 {
+		t.Fatalf("a change without the field = %+v, want it kept off", got)
+	}
+	if got := put(`{"maxConcurrent":3,"maxRunMinutes":480,"holdOnMemoryTight":true,"lowerWorkerPriority":true}`); !got.LowerWorkerPriority {
+		t.Fatalf("PUT on = %+v, want it on", got)
+	}
+	if got := put(`{"maxConcurrent":2,"maxRunMinutes":480,"holdOnMemoryTight":true,"holdOnDiskLow":false}`); !got.LowerWorkerPriority || got.HoldOnDiskLow {
+		t.Fatalf("a disk change without the field = %+v, want the priority kept on", got)
+	}
+}
+
 func TestLadoAPI_ProjectSettingsMaxConcurrent(t *testing.T) {
 	ctx := context.Background()
 	store := sqlitetest.MustOpen(t)

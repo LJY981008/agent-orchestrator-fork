@@ -110,6 +110,9 @@ func TestLadoDispatchSettingsValidate(t *testing.T) {
 	if defaults.MaxConcurrent != 2 || defaults.MaxRunMinutes != 480 || !defaults.HoldOnMemoryTight || !defaults.UpdatedAt.IsZero() {
 		t.Fatalf("defaults = %+v, want 2 runs, 480 minutes and a hold while memory is tight", defaults)
 	}
+	if !defaults.LowerWorkerPriority {
+		t.Fatal("defaults start workers at the normal CPU priority, want a lower one (issue #248)")
+	}
 	if err := defaults.Validate(); err != nil {
 		t.Fatalf("defaults: Validate = %v", err)
 	}

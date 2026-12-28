@@ -49,6 +49,11 @@ func TestLadoSessionsDoNotShareAClaudeHost(t *testing.T) {
 	if readOnly := open("plan", "CLAUDE_CONFIG_DIR="+homeA, domain.LadoPlanWorkerEnv+"=1"); readOnly == a {
 		t.Fatal("a read-only LADO session shared a host with a writing one")
 	}
+	// A host lowers its own priority for a marked session (#248), so a marked
+	// session must not share a host with an ordinary one.
+	if lowered := open("worker", "CLAUDE_CONFIG_DIR="+homeA, domain.LadoLowPriorityEnv+"="+domain.LadoLowPriorityOn); lowered == a {
+		t.Fatal("a lowered LADO session shared a host with an ordinary one")
+	}
 }
 
 func TestLadoSessionsDoNotShareACodexHost(t *testing.T) {

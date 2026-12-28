@@ -47,6 +47,7 @@ const defaults: lado.LadoDispatchSettings = {
 	maxWorkers: 6,
 	holdOnDiskLow: true,
 	minFreeDiskGb: 10,
+	lowerWorkerPriority: true,
 };
 
 /** What a save sends: every value, the plan worker ones too. */
@@ -87,6 +88,7 @@ describe("RunsSection", () => {
 			maxWorkers: input.maxWorkers ?? defaults.maxWorkers,
 			holdOnDiskLow: input.holdOnDiskLow ?? defaults.holdOnDiskLow,
 			minFreeDiskGb: input.minFreeDiskGb ?? defaults.minFreeDiskGb,
+			lowerWorkerPriority: input.lowerWorkerPriority ?? defaults.lowerWorkerPriority,
 			updatedAt: "2026-10-23T10:00:00Z",
 		}));
 	});
@@ -191,6 +193,20 @@ describe("RunsSection", () => {
 		await waitFor(() => expect(lado.updateLadoDispatchSettings).toHaveBeenLastCalledWith(sent({ maxWorkers: 9, minFreeDiskGb: 20, holdOnDiskLow: false })));
 		// Without the wait the threshold does not count.
 		await waitFor(() => expect(disk()).toBeDisabled());
+	});
+
+	it("shows the saved worker priority and saves a change to it with the other settings", async () => {
+		vi.mocked(lado.fetchLadoDispatchSettings).mockResolvedValue({ ...defaults, lowerWorkerPriority: false });
+		const user = userEvent.setup();
+		renderSection();
+		const priority = () => screen.getByRole("switch", { name: "Lower worker priority" });
+		await waitFor(() => expect(priority()).toBeEnabled());
+		expect(priority()).not.toBeChecked();
+		expect(screen.getByText(/Applies to workers that start after the change/)).toBeInTheDocument();
+
+		await user.click(priority());
+		await waitFor(() => expect(lado.updateLadoDispatchSettings).toHaveBeenLastCalledWith(sent({ lowerWorkerPriority: true })));
+		await waitFor(() => expect(priority()).toBeChecked());
 	});
 
 	it("does not save a value that is already set", async () => {

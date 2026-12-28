@@ -1014,6 +1014,7 @@ func (s *Store) SetLadoDispatchSettings(ctx context.Context, settings domain.Lad
 			MaxWorkers:             int64(settings.MaxWorkers),
 			HoldOnDiskLow:          boolInt(settings.HoldOnDiskLow),
 			MinFreeDiskGb:          int64(settings.MinFreeDiskGB),
+			LowerWorkerPriority:    boolInt(settings.LowerWorkerPriority),
 		}); err != nil {
 			return err
 		}
@@ -1199,7 +1200,9 @@ func ladoDispatchSettingsFromGen(row gen.LadoDispatchSetting) domain.LadoDispatc
 		MaxWorkers:    int(row.MaxWorkers),
 		HoldOnDiskLow: row.HoldOnDiskLow == 1,
 		MinFreeDiskGB: int(row.MinFreeDiskGb),
-		UpdatedAt:     row.UpdatedAt.UTC(),
+		// Issue #248.
+		LowerWorkerPriority: row.LowerWorkerPriority == 1,
+		UpdatedAt:           row.UpdatedAt.UTC(),
 	}
 }
 
