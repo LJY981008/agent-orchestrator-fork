@@ -78,7 +78,7 @@ func (i *Ingestor) ingestSQLite(
 				return result, ctx.Err()
 			}
 			if errors.Is(err, os.ErrNotExist) {
-				return i.retrySource(ctx, source.Source, domain.UsageErrorArtifactMissing, now, nil)
+				return i.ladoMissingSource(ctx, source, now)
 			}
 			return i.retrySource(ctx, source.Source, domain.UsageErrorSourceReadFailed, now, errors.Errorf("read usage snapshot: %w", err))
 		}
@@ -89,7 +89,7 @@ func (i *Ingestor) ingestSQLite(
 			if ctx.Err() != nil {
 				return result, ctx.Err()
 			}
-			return i.retrySource(ctx, source.Source, domain.UsageErrorArtifactMissing, now, nil)
+			return i.ladoMissingSource(ctx, source, now)
 		}
 		if identity != source.Source.FileIdentity {
 			return i.replaceSource(ctx, source, identity, now)

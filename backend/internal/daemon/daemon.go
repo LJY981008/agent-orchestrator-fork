@@ -1542,7 +1542,8 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	// LADO fork: proposes skills while on and follows the approved ones'
 	// plan requests always (issue #237).
 	ladoSkillProposals.Start(ctx)
-	autoReview := autoreview.New(store, reviewSvc, autoreview.Config{Logger: log})
+	// LADO fork (issue #224): auto-review sweeps only live sessions.
+	autoReview := autoreview.New(ladoLiveSessions(store), reviewSvc, autoreview.Config{Logger: log})
 	lcStack.autoReviewDone = autoReview.Start(ctx)
 	lcStack.reviewDoneDone = lcStack.LCM.StartReviewDoneSweep(ctx, 0)
 	// Push-device registry: persisted phones that receive OS push notifications.
@@ -2521,13 +2522,15 @@ func usagePipelineWatchRoots(roots usagesvc.SourceRoots) []string {
 // the log outlives the process that read it. Run opens the file only after it
 // holds the data-dir lock (see deferredLogFile).
 func newDaemonLogger() (*slog.Logger, func(dataDir string)) {
-	file := &deferredLogFile{}
+	// LADO fork (issue #224): the app's persistent daemon keeps slog off stderr
+	// once the file is attached; see lado_stderr_log.go.
+	writer, attachFile := ladoDaemonLogWriter(os.Stderr)
 	// The level is debug, as it always was, so support keeps the detail of every
 	// readiness check and observer poll; AO_LOG_LEVEL (trace, debug, info, warn,
 	// error) overrides it. Routine reads from the desktop app's polls log at
 	// trace, below debug: they were most of the lines at rest, and each one is
 	// written here twice and copied again by the desktop app.
-	log := slog.New(slog.NewTextHandler(teeLogWriter{stderr: os.Stderr, file: file}, &slog.HandlerOptions{
+	log := slog.New(slog.NewTextHandler(writer, &slog.HandlerOptions{
 		Level:       logLevelFromEnv(os.Getenv("AO_LOG_LEVEL")),
 		ReplaceAttr: nameTraceLevel,
 	}))
@@ -2537,7 +2540,7 @@ func newDaemonLogger() (*slog.Logger, func(dataDir string)) {
 			log.Warn("daemon log file unavailable; logging to stderr only", "error", err)
 			return
 		}
-		file.attach(rotating)
+		attachFile(rotating)
 	}
 }
 

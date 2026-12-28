@@ -192,7 +192,7 @@ func wireLadoWork(ctx context.Context, cfg config.Config, store *sqlite.Store, p
 	deps.Language = ladoResponseLanguage(cfg, log)
 	if work.sender != nil {
 		deps.Orchestrators = ladoOrchestrators{sender: work.sender, store: store, dataDir: cfg.DataDir}
-		notices := ladonotify.Deps{Store: store, Orchestrators: ladoNoticeOrchestrators{store: store, sender: work.sender}, Language: ladoResponseLanguage(cfg, log), Log: log}
+		notices := ladonotify.Deps{Store: store, Orchestrators: ladoNoticeOrchestrators{store: ladoLiveSessions(store), sender: work.sender}, Language: ladoResponseLanguage(cfg, log), Log: log}
 		if work.webhook != nil {
 			notices.Webhook = work.webhook
 		}

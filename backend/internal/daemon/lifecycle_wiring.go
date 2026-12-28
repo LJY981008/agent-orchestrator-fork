@@ -106,16 +106,18 @@ func startLifecycle(ctx context.Context, dataDir string, store *sqlite.Store, ru
 		lifecycle.WithAgentEvents(agentEvents),
 		lifecycle.WithTurnRecorder(workerTurnRecorder{store: store, logger: logger}),
 	)
+	// LADO fork (issue #224): the periodic loops read only live sessions.
+	liveSessions := ladoLiveSessions(store)
 	reaperStart := make(chan struct{})
-	rp := reaper.New(lcm, store, runtime, reaper.Config{Logger: logger, StartAfter: reaperStart})
+	rp := reaper.New(lcm, liveSessions, runtime, reaper.Config{Logger: logger, StartAfter: reaperStart})
 	activityStart := make(chan struct{})
-	activityPoller := activityobserver.New(store, lcm, runtime, agents, activityobserver.Config{Logger: logger, DataDir: dataDir, StartAfter: activityStart, Rechecks: lcm})
+	activityPoller := activityobserver.New(liveSessions, lcm, runtime, agents, activityobserver.Config{Logger: logger, DataDir: dataDir, StartAfter: activityStart, Rechecks: lcm})
 	turnFailurePoller := activityobserver.NewTurnFailureObserver(store, lcm, agents, activityobserver.TurnFailureConfig{
 		Logger:   logger,
 		Wake:     sessionChanges,
 		IdleTick: turnFailureIdleTick,
 	})
-	nativeSessionPoller := activityobserver.NewNativeSessionObserver(store, lcm, agents, activityobserver.NativeSessionConfig{DataDir: dataDir, Logger: logger})
+	nativeSessionPoller := activityobserver.NewNativeSessionObserver(liveSessions, lcm, agents, activityobserver.NativeSessionConfig{DataDir: dataDir, Logger: logger})
 	herdrServer, err := herdr.Start(ctx, dataDir, lcm, logger)
 	if err != nil {
 		// fx treats reporting as best effort; an occupied or unavailable socket
@@ -123,7 +125,7 @@ func startLifecycle(ctx context.Context, dataDir string, store *sqlite.Store, ru
 		logger.Warn("fx Herdr listener unavailable", "error", err)
 	}
 	artifactVersions := artifactversions.New(store, dataDir, logger)
-	artifactsPoller := artifactsobserver.New(store, lcm, artifactVersions, artifactsobserver.Config{Logger: logger})
+	artifactsPoller := artifactsobserver.New(liveSessions, lcm, artifactVersions, artifactsobserver.Config{Logger: logger})
 	return &lifecycleStack{
 		LCM:              lcm,
 		ArtifactVersions: artifactVersions,

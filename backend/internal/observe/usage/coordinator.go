@@ -415,7 +415,16 @@ func (c *Coordinator) run(ctx context.Context) {
 			}
 			state.running = false
 			if completed.err != nil && ctx.Err() == nil {
-				c.logger.Warn("usage source ingestion failed", "source", completed.sourceID, "err", completed.err)
+				// LADO fork (issue #224): a missing transcript warns on its
+				// first failure and when ingestion gives up, not on each retry.
+				if completed.result.MissingRetry {
+					c.logger.Debug("usage source still missing", "source", completed.sourceID, "err", completed.err)
+				} else {
+					c.logger.Warn("usage source ingestion failed", "source", completed.sourceID, "err", completed.err)
+				}
+			}
+			if completed.result.GaveUp && ctx.Err() == nil {
+				c.logger.Warn("usage source transcript stayed missing; stopped retrying", "source", completed.sourceID)
 			}
 			if completed.result.RetryAt != nil {
 				scheduleRetry(completed.sourceID, *completed.result.RetryAt)
