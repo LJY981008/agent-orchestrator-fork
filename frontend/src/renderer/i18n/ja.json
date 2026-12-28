@@ -8963,6 +8963,8 @@
 	"lado.runs.holdOnDiskLowHint": "空きディスク容量がしきい値を下回る間、新しい実行とパートは開始を待ちます。",
 	"lado.runs.minFreeDisk": "空きディスク容量",
 	"lado.runs.diskGb": "{{gb}} GB",
+	"lado.runs.lowerWorkerPriority": "ワーカーの優先度を下げる",
+	"lado.runs.lowerWorkerPriorityHint": "LADO のワーカーと、ワーカーが実行するビルドやテストは、デスクトップが CPU を必要とするときに譲ります。変更後に開始するワーカーから適用されます。",
 	"lado.completion.title": "完了判定",
 	"lado.completion.note": "ワーカーの done 報告を認める前に、別のモデルが計画の完了条件で判定します。ここでの変更はすべてデスクトップアプリの確認を経ます。",
 	"lado.completion.mode": "モード",

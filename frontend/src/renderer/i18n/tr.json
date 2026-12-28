@@ -8943,6 +8943,8 @@
 	"lado.runs.holdOnDiskLowHint": "Boş disk alanı eşiğin altındayken yeni çalıştırmalar ve parçalar başlamak için bekler.",
 	"lado.runs.minFreeDisk": "Boş disk alanı",
 	"lado.runs.diskGb": "{{gb}} GB",
+	"lado.runs.lowerWorkerPriority": "Çalışan önceliğini düşür",
+	"lado.runs.lowerWorkerPriorityHint": "LADO çalışanları ve çalıştırdıkları derlemeler ve testler, masaüstü CPU’ya ihtiyaç duyduğunda geri çekilir. Değişiklikten sonra başlayan çalışanlara uygulanır.",
 	"lado.completion.title": "Tamamlama denetimi",
 	"lado.completion.note": "Bir çalışanın bitti raporu sayılmadan önce ayrı bir model onu planın koşullarına göre değerlendirir. Buradaki her değişiklik masaüstü uygulamasının onayından geçer.",
 	"lado.completion.mode": "Mod",
