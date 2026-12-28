@@ -8141,6 +8141,8 @@
 	"lado.lane.retryAt": "Trying again at {{time}}",
 	"lado.lane.attempt": "Attempt {{attempt}} of {{max}}",
 	"lado.view.openSession": "Open session",
+	"lado.view.guessedRepo": "Expected repository",
+	"lado.view.guessedRepoHint": "Guessed from the plan's paths. It goes away once a pull request is linked.",
 	"lado.view.openPR": "Open PR #{{number}}",
 	"lado.view.prNumber": "PR #{{number}}",
 	"lado.card.plan": "plan r{{number}}",

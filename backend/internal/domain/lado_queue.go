@@ -310,7 +310,9 @@ type LadoExecution struct {
 	// set, for a single-repository project, a parts run, paths in more than
 	// one child, and when the queue could not tell. It is a guess from the
 	// plan's paths, not where the worker opened its PRs: it only places what
-	// the worker reports, such as a skill report (ladoskill). It must never
+	// the worker reports, such as a skill report (ladoskill), and the task
+	// view shows it as the expected repository until a PR is linked
+	// (guessedPrRepo of the task read, #255). It must never
 	// decide the integration approval, the task's state, settlement, the
 	// completion check or the merge order, and it is never merged into
 	// PRRepos: a worker whose PR lands in another repository than the guess

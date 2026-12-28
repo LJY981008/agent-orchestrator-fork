@@ -62,6 +62,7 @@ import {
 	ladoMergeable,
 	ladoMissingPRRepos,
 	ladoOpenPlanWorker,
+	ladoRunRepository,
 	ladoTaskReason,
 	ladoTaskStatus,
 	ladoTaskToneDotClass,
@@ -559,6 +560,8 @@ function RunStatus({ task, onClose }: { task: LadoTask; onClose: () => void }) {
 	const upstreamSync = pr ? ladoUpstreamSyncPR(tracked.find((one) => one.url === pr.url)?.verification) : false;
 	// The open PR whose approved head's status LADO could not post.
 	const notPostedPR = tracked.find((one) => !one.merged && !one.closed && one.integration.statusState === "failed");
+	// The repository LADO guessed from the plan's paths, then its PR's (#255): one at a time.
+	const repository = execution ? ladoRunRepository(execution) : undefined;
 	// Spaces for the text read aloud; the flex gap lays the row out.
 	const separator = (
 		<>
@@ -596,6 +599,15 @@ function RunStatus({ task, onClose }: { task: LadoTask; onClose: () => void }) {
 						</button>
 					</>
 				) : null}
+				{/* A guess from the plan's paths, worded and colored apart from a known repository. */}
+				{repository?.guessed ? (
+					<>
+						{separator}
+						<span className="min-w-0 text-settings-muted" title={t("lado.view.guessedRepoHint")} data-testid="lado-run-guessed-repo">
+							{t("lado.view.guessedRepo")} <span className="font-mono text-settings-muted">{repository.repo}</span>
+						</span>
+					</>
+				) : null}
 				{execution?.pr && !many ? (
 					<>
 						{separator}
@@ -607,6 +619,11 @@ function RunStatus({ task, onClose }: { task: LadoTask; onClose: () => void }) {
 							{t("lado.view.prNumber", { number: execution.pr.number })}
 						</ProductExternalLink>
 					</>
+				) : null}
+				{repository && !repository.guessed ? (
+					<span className="min-w-0 font-mono text-foreground" data-testid="lado-run-pr-repo">
+						{repository.repo}
+					</span>
 				) : null}
 				{/* The session's other open PRs, which LADO neither tracks nor verifies (#59); read by their text. */}
 				{(execution?.untrackedPrs ?? []).map((untracked) => (

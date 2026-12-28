@@ -268,6 +268,7 @@ func ladoTaskExecutionResponse(task domain.LadoTask, exec domain.LadoExecution) 
 		UntrackedPRs:   ladoUntrackedPRResponses(exec),
 		TrackedPRs:     ladoTrackedPRResponses(exec),
 		PRRepos:        exec.PRRepos,
+		GuessedPRRepo:  exec.GuessedPRRepo,
 	}
 	if task.Plan.Latest.ID == exec.PlanRevisionID {
 		resp.PlanRevisionNumber = task.Plan.Latest.Number

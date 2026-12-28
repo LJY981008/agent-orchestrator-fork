@@ -8667,6 +8667,8 @@
 	"lado.lane.retryAt": "Повтор в {{time}}",
 	"lado.lane.attempt": "Попытка {{attempt}} из {{max}}",
 	"lado.view.openSession": "Открыть сессию",
+	"lado.view.guessedRepo": "Ожидаемый репозиторий",
+	"lado.view.guessedRepoHint": "Определён по путям плана. Исчезнет, когда будет привязан пул-реквест.",
 	"lado.view.openPR": "Открыть PR #{{number}}",
 	"lado.view.prNumber": "PR #{{number}}",
 	"lado.card.plan": "план r{{number}}",

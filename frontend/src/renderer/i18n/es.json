@@ -8418,6 +8418,8 @@
 	"lado.lane.retryAt": "Nuevo intento: {{time}}",
 	"lado.lane.attempt": "Intento {{attempt}} de {{max}}",
 	"lado.view.openSession": "Abrir sesión",
+	"lado.view.guessedRepo": "Repositorio previsto",
+	"lado.view.guessedRepoHint": "Deducido de las rutas del plan. Desaparece cuando se vincula una pull request.",
 	"lado.view.openPR": "Abrir PR #{{number}}",
 	"lado.view.prNumber": "PR #{{number}}",
 	"lado.card.plan": "plan r{{number}}",

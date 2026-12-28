@@ -8143,6 +8143,8 @@
 	"lado.lane.retryAt": "{{time}}重试",
 	"lado.lane.attempt": "第 {{attempt}}/{{max}} 次尝试",
 	"lado.view.openSession": "打开会话",
+	"lado.view.guessedRepo": "预期仓库",
+	"lado.view.guessedRepoHint": "根据计划中的路径推测的仓库。关联拉取请求后，此提示会消失。",
 	"lado.view.openPR": "打开 PR #{{number}}",
 	"lado.view.prNumber": "PR #{{number}}",
 	"lado.card.plan": "计划 r{{number}}",

@@ -8161,6 +8161,8 @@
 	"lado.lane.retryAt": "再試行: {{time}}",
 	"lado.lane.attempt": "試行 {{attempt}}/{{max}}",
 	"lado.view.openSession": "セッションを開く",
+	"lado.view.guessedRepo": "予想リポジトリ",
+	"lado.view.guessedRepoHint": "計画のパスから推測したリポジトリです。プルリクエストが紐づくと、この表示は消えます。",
 	"lado.view.openPR": "PR #{{number}} を開く",
 	"lado.view.prNumber": "PR #{{number}}",
 	"lado.card.plan": "計画 r{{number}}",

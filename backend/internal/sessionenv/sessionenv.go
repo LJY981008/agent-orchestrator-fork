@@ -51,6 +51,10 @@ var SessionVars = []string{
 	"AO_SESSION",
 	"AO_PREVIEW_CAPABILITY",
 	"AO_SHELL_TERMINAL",
+	// LADO fork (issue #249): an execution worker's owner mark
+	// (domain.LadoOwnerEnv). A daemon that inherited it would mark nothing
+	// itself, but every launch's processes would carry a stale owner.
+	"AO_LADO_OWNER",
 	"CLAUDE_CODE_ENTRYPOINT",
 	"CLAUDE_PID",
 }

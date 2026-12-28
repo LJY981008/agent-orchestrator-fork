@@ -275,3 +275,47 @@ func TestLadoAPI_TaskPartsAcrossRepos(t *testing.T) {
 		t.Fatalf("part = %+v, want its conflict in front and how it went in each repository", got.Parts)
 	}
 }
+
+// The task read gives the repository the queue guessed from the plan's
+// paths (#245) as guessedPrRepo, apart from prRepos, so the task view can
+// show it without any decision reading it (#255); an execution without a
+// guess omits the key.
+func TestLadoAPI_TaskShowsTheGuessedRepositoryApart(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		guess string
+		want  string
+	}{
+		{name: "a guess", guess: "front", want: `"guessedPrRepo":"front"`},
+		{name: "no guess", guess: ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store := sqlitetest.MustOpen(t)
+			now := time.Now().UTC().Truncate(time.Second)
+			seed := seedLadoQueued(t, store, "mer", 1, now.Add(-time.Hour))
+			runLado(t, store, "mer", seed, now.Add(-30*time.Minute), domain.LadoExecution{GuessedPRRepo: c.guess})
+			srv := newLadoTestServer(t, httpd.APIDeps{
+				LadoQueue: ladoqueue.New(ladoqueue.Deps{Store: store}),
+				LadoTasks: ladotask.New(ladotask.Deps{Store: store, Projects: store}),
+			})
+			body, status, _ := doRequest(t, srv, "GET", "/api/v1/lado/tasks?projectId=mer", "")
+			if status != http.StatusOK {
+				t.Fatalf("tasks: status = %d, body %s", status, body)
+			}
+			tasks := decodeLadoJSON[controllers.LadoTaskListResponse](t, body).Tasks
+			if len(tasks) != 1 || tasks[0].Execution == nil {
+				t.Fatalf("tasks = %s, want one with its execution", body)
+			}
+			exec, raw := tasks[0].Execution, string(body)
+			if exec.GuessedPRRepo != c.guess || len(exec.PRRepos) != 0 || strings.Contains(raw, `"prRepos"`) {
+				t.Fatalf("execution = %s, want the guess %q apart and no prRepos", raw, c.guess)
+			}
+			if c.want != "" && !strings.Contains(raw, c.want) {
+				t.Fatalf("execution = %s, want %s", raw, c.want)
+			}
+			if c.guess == "" && strings.Contains(raw, `"guessedPrRepo"`) {
+				t.Fatalf("execution = %s, want no guessedPrRepo key without a guess", raw)
+			}
+		})
+	}
+}

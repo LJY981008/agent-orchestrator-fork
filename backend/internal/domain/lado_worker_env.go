@@ -27,7 +27,33 @@ const (
 	// (service/ladolaunch). Workers, plan workers, Codex sessions and the
 	// sessions of other projects never carry it.
 	LadoOrchestratorEnv = "AO_LADO_ORCHESTRATOR"
+	// LadoOwnerEnv marks the launch environment of a LADO execution worker
+	// with its owner (issue #249): LadoOwnerMark of this installation's key
+	// and the session's id. Every process the worker starts inherits it,
+	// whatever process group or session it moves to, so the daemon can find
+	// and end what a finished worker left running (service/ladoreap).
+	LadoOwnerEnv = "AO_LADO_OWNER"
 )
+
+// LadoOwnerMark writes a LadoOwnerEnv value, "<installation key>:<session
+// id>". An empty key or id gives an empty value: the launch then carries no
+// mark and nothing it starts is ever ended for it.
+func LadoOwnerMark(installKey string, id SessionID) string {
+	if installKey == "" || id == "" || strings.Contains(installKey, ":") {
+		return ""
+	}
+	return installKey + ":" + string(id)
+}
+
+// ParseLadoOwnerMark reads a LadoOwnerEnv value back. A value of another
+// shape, an empty key or an empty session id fails.
+func ParseLadoOwnerMark(value string) (installKey string, id SessionID, ok bool) {
+	key, rest, found := strings.Cut(value, ":")
+	if !found || key == "" || rest == "" {
+		return "", "", false
+	}
+	return key, SessionID(rest), true
+}
 
 // IsLadoRunClientRequestID reports whether s names a LADO execution worker
 // (ParseLadoRunClientRequestID). A plan worker's id is none.
