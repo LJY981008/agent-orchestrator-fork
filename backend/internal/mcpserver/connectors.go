@@ -17,8 +17,9 @@ const (
 var connectorTools = []catalogTool{
 	{
 		name: "connector_list", title: "List connectors", noToken: true,
-		desc: "Lists the connectors: the MCP servers that Orchestrator gives to every new session. Each has a key that starts its tool names, " +
-			"a status, and inThisSession, which says whether this session started with it. A session keeps the connectors it started with.",
+		desc: "Lists the connectors: the MCP servers that Orchestrator gives to new sessions. Each has a key that starts its tool names, " +
+			"a status, receivers (orchestrator: only orchestrator sessions get it; all: every session), " +
+			"and inThisSession, which says whether this session started with it. A session keeps the connectors it started with.",
 		call: callConnectorList,
 	},
 	{
@@ -28,7 +29,8 @@ var connectorTools = []catalogTool{
 			"Give a server URL, or a command with its arguments. Never put a token, a key or a password in any field: " +
 			"list the names of the values in envKeys or headerKeys, and the user types them. " +
 			"The call waits for the answer for up to 100 seconds. When the state is still pending, do not ask again: continue without the connector. " +
-			"An approved connector reaches sessions that start later. This session gets its tools after its agent restarts: the user restarts it from the chat, and a message then says that the connector is ready.",
+			"An approved connector reaches orchestrator sessions that start later; other sessions get it only after the user chooses Workers too in Settings. " +
+			"An orchestrator session gets its tools after its agent restarts: the user restarts it from the chat, and a message then says that the connector is ready.",
 		props: map[string]any{
 			"key":        stringProp("Short name that starts each tool name: 1 to 32 lowercase letters, digits, hyphens or underscores. Not the name of a tool server that you already have: a connector with that name does not reach you."),
 			"url":        stringProp("Server URL, https only. Give this or command."),
@@ -66,11 +68,23 @@ func callConnectorList(ctx context.Context, s *server, _ map[string]any) (any, e
 	out := make([]any, 0, len(all.Connectors))
 	for _, one := range all.Connectors {
 		row := keep(one, "key", "name", "transport", "status", "enabled", "projectId", "projectIds", "excludedProjectIds")
+		row["receivers"] = connectorReceivers(one)
 		key, _ := one["key"].(string)
 		row["inThisSession"] = here[key]
 		out = append(out, row)
 	}
 	return map[string]any{"connectors": out}, nil
+}
+
+// connectorReceivers is who gets a connector: LADO (#253) saves new ones for
+// orchestrator sessions only, and a connector without the field reaches all.
+func connectorReceivers(connector map[string]any) string {
+	if lado, ok := connector["lado"].(map[string]any); ok {
+		if receivers, ok := lado["receivers"].(string); ok && receivers != "" {
+			return receivers
+		}
+	}
+	return "all"
 }
 
 func callConnectorPropose(ctx context.Context, s *server, args map[string]any) (any, error) {
@@ -127,7 +141,9 @@ func proposalResult(proposal map[string]any) map[string]any {
 	out := keep(proposal, "state", "key", "connectorKey")
 	switch proposal["state"] {
 	case "approved":
-		out["next"] = "The user approved. Sessions that start from now get its tools. This session gets them after its agent restarts: the user restarts it from the chat, and a message then says that the connector is ready. Stop here and wait for that message."
+		out["next"] = "The user approved. Orchestrator sessions that start from now get its tools; other sessions only after the user chooses Workers too in Settings. " +
+			"If this is an orchestrator session, it gets them after its agent restarts: the user restarts it from the chat, and a message then says that the connector is ready. Stop here and wait for that message. " +
+			"Otherwise continue without the connector."
 	case "declined":
 		out["next"] = "The user declined. Do not ask again for this connector. Continue without it."
 	case "pending":

@@ -11,7 +11,8 @@ func TestConnectorListSaysWhichConnectorsThisSessionHas(t *testing.T) {
 	startFakeDaemon(t, map[string]func() (int, string){
 		"GET /api/v1/connectors": fixed(http.StatusOK, `{"connectors":[
 			{"id":"c1","key":"linear","name":"Linear","transport":"http","url":"https://mcp.linear.app/mcp","status":"connected","enabled":true,"headerKeys":["Authorization"]},
-			{"id":"c2","key":"paper","name":"paper","transport":"stdio","command":"npx","status":"unchecked","enabled":true,"projectId":"other"}]}`),
+			{"id":"c2","key":"paper","name":"paper","transport":"stdio","command":"npx","status":"unchecked","enabled":true,"projectId":"other",
+			 "lado":{"receivers":"orchestrator","slack":true,"app":{"clientId":"123.456","secretSaved":true,"redirect":"http"}}}]}`),
 		"GET /api/v1/sessions/ao-1/connectors": fixed(http.StatusOK, `{"connectors":[{"key":"linear","name":"Linear","status":"connected","enabled":true,"calls":3}]}`),
 	})
 	text, isError := callTool(t, "connector_list", nil)
@@ -19,7 +20,11 @@ func TestConnectorListSaysWhichConnectorsThisSessionHas(t *testing.T) {
 		!strings.Contains(text, `"key":"paper"`) || !strings.Contains(text, `"inThisSession":false`) {
 		t.Fatalf("connector_list = %s", text)
 	}
-	if strings.Contains(text, "Authorization") || strings.Contains(text, "mcp.linear.app") {
+	// LADO (#253): a connector without the field reaches every session.
+	if !strings.Contains(text, `"receivers":"all"`) || !strings.Contains(text, `"receivers":"orchestrator"`) {
+		t.Fatalf("connector_list does not say who gets each connector: %s", text)
+	}
+	if strings.Contains(text, "Authorization") || strings.Contains(text, "mcp.linear.app") || strings.Contains(text, "123.456") {
 		t.Fatalf("connector_list gave more than names and states: %s", text)
 	}
 }
@@ -39,7 +44,7 @@ func TestConnectorProposeWaitsForTheUsersAnswer(t *testing.T) {
 		"key": "sentry", "url": "https://mcp.sentry.dev/mcp", "reason": "To read the crash report.",
 	})
 	if isError || !strings.Contains(text, `"state":"approved"`) || !strings.Contains(text, `"connectorKey":"sentry"`) ||
-		!strings.Contains(text, "This session gets them after its agent restarts") {
+		!strings.Contains(text, "it gets them after its agent restarts") {
 		t.Fatalf("connector_propose = %s", text)
 	}
 	sent := daemon.last(t, http.MethodPost, "/api/v1/connectors/proposals").body
