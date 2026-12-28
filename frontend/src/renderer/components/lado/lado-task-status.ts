@@ -67,6 +67,27 @@ export function ladoMissingPRRepos(execution: LadoRunPRs, reason: string | undef
 	return (execution.prRepos ?? []).filter((repo) => !tracked.has(repo));
 }
 
+type LadoRunRepoFacts = Pick<LadoTaskExecution, "pr" | "trackedPrs" | "prRepos" | "guessedPrRepo">;
+
+/**
+ * The repository the task view names for a run whose repository LADO only
+ * guessed from the plan's paths (guessedPrRepo, #245, #255): the guess while
+ * the run has no pull request, then the repository of its one tracked pull
+ * request. Undefined without a guess, when the plan named the repositories
+ * (prRepos), while LADO does not know the pull request's repository yet, and
+ * for several tracked pull requests, whose list names theirs. The guess is
+ * for display only: nothing that decides reads it, and it never stands
+ * beside a pull request's repository.
+ */
+export function ladoRunRepository(execution: LadoRunRepoFacts): { repo: string; guessed: boolean } | undefined {
+	const guess = execution.guessedPrRepo ?? "";
+	if (!guess || (execution.prRepos ?? []).length > 0) return undefined;
+	const tracked = execution.trackedPrs ?? [];
+	if (!execution.pr && tracked.length === 0) return { repo: guess, guessed: true };
+	if (tracked.length === 1 && tracked[0].repo) return { repo: tracked[0].repo, guessed: false };
+	return undefined;
+}
+
 // A repository's folder as the daemon compares it, without a leading or
 // trailing "/".
 function ladoRepoFolder(repo: string): string {

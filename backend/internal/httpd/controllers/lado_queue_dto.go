@@ -111,6 +111,9 @@ type LadoTaskExecutionResponse struct {
 	// TrackedPRs and PRRepos are the run's PRs across repositories (#64).
 	TrackedPRs []LadoExecutionTrackedPRResponse `json:"trackedPrs,omitempty" description:"The PRs LADO tracks for the run, one per repository, in merge order; an execution LADO tracks no PR for yet lists its newest PR alone. Omitted while the run has no PR."`
 	PRRepos    []string                         `json:"prRepos,omitempty" description:"The repositories, as slash-separated folders under the workspace's, the run is expected to open a PR in, in the order the PRs merge; omitted when the plan named no order. A repository among them without a tracked PR keeps the task validating with pr_missing."`
+	// GuessedPRRepo is the repository the queue guessed from the plan's
+	// paths (#245), apart from PRRepos: the task view only shows it (#255).
+	GuessedPRRepo string `json:"guessedPrRepo,omitempty" description:"The one repository, as a slash-separated folder under the workspace's, the queue guessed from the plan's paths for a single worker of a workspace plan without a repos list. It is for display only and apart from prRepos: no approval, state, settlement, completion check or merge order reads it, and the worker may open its PR in another repository. Omitted when empty."`
 	// SessionModel and SessionEffort are what the worker session runs (#103).
 	SessionModel  string `json:"sessionModel,omitempty" description:"The model the worker session resolved to when it started, as AO records it; omitted when AO picked the agent's default or no longer has the session."`
 	SessionEffort string `json:"sessionEffort,omitempty" description:"The effort the worker session resolved to when it started, as AO records it; omitted when it runs the provider's default or AO no longer has the session."`

@@ -8053,6 +8053,8 @@
 	"lado.lane.retryAt": "{{time}} saatinde yeniden denenecek",
 	"lado.lane.attempt": "Deneme {{attempt}} / {{max}}",
 	"lado.view.openSession": "Oturumu aç",
+	"lado.view.guessedRepo": "Beklenen depo",
+	"lado.view.guessedRepoHint": "Planın yollarından tahmin edildi. Bir pull request bağlandığında kaybolur.",
 	"lado.view.openPR": "PR #{{number}} aç",
 	"lado.view.prNumber": "PR #{{number}}",
 	"lado.card.plan": "plan r{{number}}",

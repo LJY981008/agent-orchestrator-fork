@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createFullAppI18n } from "../../i18n/all-messages";
 import { APP_LOCALES } from "../../../shared/ui-locale";
-import type { LadoExecutionTrackedPR, LadoPlanWorkerPhase, LadoTask, LadoTaskState, LadoTaskStateReason } from "../../lib/lado";
-import { ladoMergeable, ladoPlanComing, ladoTaskReason, ladoTaskStatus } from "./lado-task-status";
+import type { LadoExecutionTrackedPR, LadoPlanWorkerPhase, LadoTask, LadoTaskExecution, LadoTaskState, LadoTaskStateReason } from "../../lib/lado";
+import { ladoMergeable, ladoMissingPRRepos, ladoPlanComing, ladoRunRepository, ladoTaskReason, ladoTaskStatus } from "./lado-task-status";
 
 function task(state: LadoTaskState, stateReason?: LadoTaskStateReason): LadoTask {
 	return {
@@ -271,5 +271,66 @@ describe("ladoMergeable", () => {
 	it("does not order a pull request outside the plan's repos", () => {
 		const side = pr("side", 2);
 		expect(ladoMergeable({ prRepos: ["back", "front"], trackedPrs: [pr("back", 0), side] }, side)).toBe(true);
+	});
+});
+
+// LADO fork (#255): the repository the task view names for a run whose
+// repository LADO only guessed from the plan's paths (#245). One value, so
+// the guess and a pull request's repository never show together.
+describe("ladoRunRepository", () => {
+	const tracked = (repo: string, position: number): LadoExecutionTrackedPR => ({
+		url: `https://github.com/acme/${repo || "app"}/pull/${position + 1}`,
+		number: position + 1,
+		repo,
+		position,
+		closed: false,
+		merged: false,
+		settled: false,
+		state: "validating",
+		targetBranch: "main",
+		integration: { headApproved: false },
+	});
+	const pr = (number: number) => ({ url: `https://github.com/acme/back/pull/${number}`, number, merged: false, closed: false });
+
+	it("shows the guess while the run has no pull request", () => {
+		expect(ladoRunRepository({ guessedPrRepo: "front" })).toEqual({ repo: "front", guessed: true });
+	});
+
+	it("shows the one tracked pull request's repository instead of the guess, also in another repository", () => {
+		expect(ladoRunRepository({ guessedPrRepo: "front", pr: pr(3), trackedPrs: [tracked("back", 0)] })).toEqual({ repo: "back", guessed: false });
+		const merged = { ...tracked("back", 0), merged: true };
+		expect(ladoRunRepository({ guessedPrRepo: "front", pr: { ...pr(3), merged: true }, trackedPrs: [merged] })).toEqual({ repo: "back", guessed: false });
+	});
+
+	it("shows nothing while LADO does not know the pull request's repository yet", () => {
+		expect(ladoRunRepository({ guessedPrRepo: "front", pr: pr(3), trackedPrs: [tracked("", 0)] })).toBeUndefined();
+		expect(ladoRunRepository({ guessedPrRepo: "front", pr: pr(3) })).toBeUndefined();
+	});
+
+	it("shows nothing for several tracked pull requests, whose list names their repositories", () => {
+		expect(ladoRunRepository({ guessedPrRepo: "front", pr: pr(3), trackedPrs: [tracked("back", 0), tracked("front", 1)] })).toBeUndefined();
+	});
+
+	it("shows nothing without a guess, with or without a pull request", () => {
+		expect(ladoRunRepository({})).toBeUndefined();
+		expect(ladoRunRepository({ guessedPrRepo: "" })).toBeUndefined();
+		expect(ladoRunRepository({ pr: pr(3), trackedPrs: [tracked("back", 0)] })).toBeUndefined();
+	});
+
+	it("shows nothing when the plan named the repositories", () => {
+		expect(ladoRunRepository({ guessedPrRepo: "front", prRepos: ["front"] })).toBeUndefined();
+	});
+
+	it("never makes the guess a missing pull request", () => {
+		// A run with only the guess, as the task read gives it, while the task waits with pr_missing.
+		const run: LadoTaskExecution = {
+			planRevisionId: "lado-plan-1",
+			sessionEnded: false,
+			sessionId: "demo-7",
+			startedAt: "2026-10-27T00:00:00Z",
+			timedOut: false,
+			guessedPrRepo: "front",
+		};
+		expect(ladoMissingPRRepos(run, "pr_missing")).toEqual([]);
 	});
 });

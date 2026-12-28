@@ -8073,6 +8073,8 @@
 	"lado.lane.retryAt": "Neuer Versuch: {{time}}",
 	"lado.lane.attempt": "Versuch {{attempt}} von {{max}}",
 	"lado.view.openSession": "Sitzung öffnen",
+	"lado.view.guessedRepo": "Erwartetes Repository",
+	"lado.view.guessedRepoHint": "Aus den Pfaden des Plans geschätzt. Verschwindet, sobald ein Pull Request verknüpft ist.",
 	"lado.view.openPR": "PR #{{number}} öffnen",
 	"lado.view.prNumber": "PR #{{number}}",
 	"lado.card.plan": "Plan r{{number}}",

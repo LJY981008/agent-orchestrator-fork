@@ -1006,6 +1006,54 @@ test("a task with a PR in each of two repositories lists both and approves them 
 	expect(within(waiting).getByTestId("lado-run-pr-missing")).toHaveTextContent("frontNo pull request yet");
 });
 
+// #255: the repository LADO guessed from the plan's paths (#245) shows apart
+// from a known one, and gives way to the PR's repository once one is linked.
+test("a run shows the repository LADO guessed until its PR names one, and never both", async () => {
+	mockApproved(approvedTask({ state: "running", execution: { ...execution, guessedPrRepo: "front" } }));
+	renderDialog();
+	const guessing = await within(await screen.findByTestId("lado-task-dialog")).findByTestId("lado-run-status");
+	const guess = within(guessing).getByTestId("lado-run-guessed-repo");
+	expect(guess).toHaveTextContent("Expected repository front");
+	expect(guess).toHaveAttribute("title", "Guessed from the plan's paths. It goes away once a pull request is linked.");
+	expect(within(guess).getByText("front")).toHaveClass("font-mono", "text-settings-muted");
+	expect(within(guessing).queryByTestId("lado-run-pr-repo")).not.toBeInTheDocument();
+	// Only the state is announced.
+	expect(within(guessing).getByRole("status")).not.toHaveTextContent("Expected");
+	cleanup();
+
+	// The worker opened its PR in back, not in the guessed front.
+	mockApproved(
+		approvedTask({
+			state: "validating",
+			stateReason: "checks_pending",
+			execution: {
+				...execution,
+				guessedPrRepo: "front",
+				pr: { url: backPR.url, number: 3, merged: false, closed: false },
+				trackedPrs: [{ ...backPR, state: "validating", stateReason: "checks_pending" }],
+			},
+		}),
+	);
+	renderDialog();
+	const opened = await within(await screen.findByTestId("lado-task-dialog")).findByTestId("lado-run-status");
+	expect(within(opened).getByTestId("lado-run-pr-repo")).toHaveTextContent("back");
+	expect(within(opened).getByTestId("lado-run-pr-repo")).toHaveClass("font-mono", "text-foreground");
+	expect(within(opened).queryByTestId("lado-run-guessed-repo")).not.toBeInTheDocument();
+	expect(opened).not.toHaveTextContent("front");
+	expect(opened).not.toHaveTextContent("Expected repository");
+	cleanup();
+
+	// Without a guess the run looks as before, with or without a PR.
+	for (const run of [{ ...execution }, { ...execution, pr: { url: backPR.url, number: 3, merged: false, closed: false }, trackedPrs: [backPR] }]) {
+		mockApproved(approvedTask({ state: "running", execution: run }));
+		renderDialog();
+		const plain = await within(await screen.findByTestId("lado-task-dialog")).findByTestId("lado-run-status");
+		expect(within(plain).queryByTestId("lado-run-guessed-repo")).not.toBeInTheDocument();
+		expect(within(plain).queryByTestId("lado-run-pr-repo")).not.toBeInTheDocument();
+		cleanup();
+	}
+});
+
 test("a head waiting for its integration approval is approved from the footer; a cancel leaves it as it was", async () => {
 	vi.mocked(lado.approveLadoIntegration).mockResolvedValue(null);
 	mockApproved(approvedTask({ state: "integration_pending", execution: { ...execution, sessionEnded: true, pr: openPR } }));
