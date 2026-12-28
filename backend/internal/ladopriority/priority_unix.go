@@ -15,9 +15,15 @@ var (
 	setpriority = unix.Setpriority
 )
 
-func apply(ctx context.Context) []string {
-	notes := []string{lowerNice()}
-	if note := moveToWorkerSlice(ctx); note != "" {
+// apply lowers the group's nice level when opts.low asks for it, and moves
+// this process into its own systemd scope, in WorkerSlice when opts.low asks
+// for it and with a CPU quota when opts.cpuLimit does (moveToScope).
+func apply(ctx context.Context, opts options) []string {
+	var notes []string
+	if opts.low {
+		notes = append(notes, lowerNice())
+	}
+	if note := moveToScope(ctx, opts); note != "" {
 		notes = append(notes, note)
 	}
 	return notes

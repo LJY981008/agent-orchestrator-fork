@@ -32,6 +32,11 @@ const (
 	systemdPath   = "/org/freedesktop/systemd1"
 	systemdIface  = "org.freedesktop.systemd1.Manager"
 	cgroupRoot    = "/sys/fs/cgroup"
+	// cpuQuotaPerCore is one core's CPUQuotaPerSecUSec: a second of CPU time
+	// every second. cpuMaxPeriod is the period, in microseconds, systemd
+	// writes to cpu.max for it.
+	cpuQuotaPerCore = 1_000_000
+	cpuMaxPeriod    = 100_000
 )
 
 // runBusctl, readSelfCgroup and readCgroupFile are replaced in tests.
@@ -52,69 +57,127 @@ var (
 	now = time.Now
 )
 
-// moveToWorkerSlice moves this process into a transient scope in WorkerSlice
-// through the user's systemd manager, creating the slice with its low weight
-// when it is not there yet. Both units live only while processes are in them
-// and nothing is written under the user's folders. Without a user bus, on
-// cgroup v1, or when the call fails, the process stays where it is and the
-// note says so; nice still applies.
-func moveToWorkerSlice(ctx context.Context) string {
+// moveToScope moves this process into a transient scope of its own through
+// the user's systemd manager. When opts.low asks for the lower priority the
+// scope goes in WorkerSlice, created with its low weight when it is not there
+// yet; otherwise systemd puts it where it puts any scope (app.slice), at the
+// normal weight. When opts.cpuLimit asks for a cap the scope gets
+// CPUQuotaPerSecUSec, so it and everything started in it share that many
+// cores' worth of CPU time (issue #257). Both units live only while processes
+// are in them and nothing is written under the user's folders. Without a user
+// bus, on cgroup v1, or when the call fails, the process stays where it is
+// and the note says so; nice still applies.
+func moveToScope(ctx context.Context, opts options) string {
+	if !opts.low && opts.cpuLimit == 0 {
+		return ""
+	}
 	ctx, cancel := context.WithTimeout(ctx, moveTimeout)
 	defer cancel()
 	env := busctlEnv()
-	sliceArgs := []string{
-		"--user", "call", systemdDest, systemdPath, systemdIface, "StartTransientUnit", "ssa(sv)a(sa(sv))",
-		WorkerSlice, "fail", "2",
-		"CPUWeight", "t", strconv.Itoa(workerSliceWeight),
-		"Description", "s", "Agent Orchestrator LADO workers",
-		"0",
-	}
-	// A slice an earlier worker created is reused; its weight is checked below.
-	if out, err := runBusctl(ctx, env, sliceArgs...); err != nil && !unitExists(out) {
-		return failure("cgroup "+WorkerSlice, busctlError(out, err))
+	var notes []string
+	inSlice := opts.low
+	if inSlice {
+		sliceArgs := []string{
+			"--user", "call", systemdDest, systemdPath, systemdIface, "StartTransientUnit", "ssa(sv)a(sa(sv))",
+			WorkerSlice, "fail", "2",
+			"CPUWeight", "t", strconv.Itoa(workerSliceWeight),
+			"Description", "s", "Agent Orchestrator LADO workers",
+			"0",
+		}
+		// A slice an earlier worker created is reused; its weight is checked below.
+		if out, err := runBusctl(ctx, env, sliceArgs...); err != nil && !unitExists(out) {
+			note := failure("cgroup "+WorkerSlice, busctlError(out, err))
+			// Without a slice the scope would land in one systemd makes with
+			// the default weight, which lowers nothing. A cap still needs
+			// its scope, so only then is one made, outside the slice.
+			if opts.cpuLimit == 0 {
+				return note
+			}
+			notes = append(notes, note)
+			inSlice = false
+		}
 	}
 	pid := os.Getpid()
 	scope := fmt.Sprintf("ao-lado-worker-%d-%d.scope", pid, now().UnixNano())
+	props := [][]string{
+		{"PIDs", "au", "1", strconv.Itoa(pid)},
+		{"CollectMode", "s", "inactive-or-failed"},
+	}
+	if inSlice {
+		props = append(props, []string{"Slice", "s", WorkerSlice})
+	}
+	if opts.cpuLimit > 0 {
+		props = append(props, []string{"CPUQuotaPerSecUSec", "t", strconv.FormatInt(int64(opts.cpuLimit)*cpuQuotaPerCore, 10)})
+	}
 	scopeArgs := []string{
 		"--user", "call", systemdDest, systemdPath, systemdIface, "StartTransientUnit", "ssa(sv)a(sa(sv))",
-		scope, "fail", "3",
-		"PIDs", "au", "1", strconv.Itoa(pid),
-		"Slice", "s", WorkerSlice,
-		"CollectMode", "s", "inactive-or-failed",
-		"0",
+		scope, "fail", strconv.Itoa(len(props)),
 	}
+	for _, prop := range props {
+		scopeArgs = append(scopeArgs, prop...)
+	}
+	scopeArgs = append(scopeArgs, "0")
 	if out, err := runBusctl(ctx, env, scopeArgs...); err != nil {
-		return failure("cgroup "+scope, busctlError(out, err))
+		return strings.Join(append(notes, failure("cgroup "+scope, busctlError(out, err))), "; ")
 	}
 	// The call returns a job; the move happens when systemd runs it.
-	cgroup, err := awaitSlice(ctx)
+	cgroup, err := awaitScope(ctx, scope)
 	if err != nil {
-		return failure("cgroup "+scope, err)
+		return strings.Join(append(notes, failure("cgroup "+scope, err)), "; ")
 	}
+	notes = append(notes, "cgroup "+cgroup)
+	if inSlice {
+		if note := checkSliceWeight(cgroup); note != "" {
+			notes = append(notes, note)
+		}
+	}
+	if opts.cpuLimit > 0 {
+		notes = append(notes, checkCPUMax(cgroup, opts.cpuLimit))
+	}
+	return strings.Join(notes, "; ")
+}
+
+// checkSliceWeight reads the weight of the slice the scope landed in and
+// says so when it is not workerSliceWeight; "" when it is.
+func checkSliceWeight(cgroup string) string {
 	weight, err := readCgroupFile(filepath.ToSlash(filepath.Dir(cgroup)), "cpu.weight")
 	if err != nil {
 		return failure("cgroup weight", err)
 	}
 	if weight = strings.TrimSpace(weight); weight != strconv.Itoa(workerSliceWeight) {
-		return fmt.Sprintf("cgroup %s (%s cpu.weight is %s, not %d)", cgroup, WorkerSlice, weight, workerSliceWeight)
+		return fmt.Sprintf("%s cpu.weight is %s, not %d", WorkerSlice, weight, workerSliceWeight)
 	}
-	return "cgroup " + cgroup
+	return ""
 }
 
-// awaitSlice waits until /proc/self/cgroup puts this process in WorkerSlice
-// and returns its cgroup v2 path.
-func awaitSlice(ctx context.Context) (string, error) {
+// checkCPUMax reads the scope's cpu.max back: systemd turns the quota into
+// "<limit*period> <period>" with the 100ms period it always uses.
+func checkCPUMax(cgroup string, limit int) string {
+	want := fmt.Sprintf("%d %d", int64(limit)*cpuMaxPeriod, cpuMaxPeriod)
+	got, err := readCgroupFile(cgroup, "cpu.max")
+	if err != nil {
+		return failure(fmt.Sprintf("cpu limit %d", limit), err)
+	}
+	if got = strings.TrimSpace(got); got != want {
+		return failure(fmt.Sprintf("cpu limit %d", limit), errors.New("cpu.max is "+got+", not "+want))
+	}
+	return fmt.Sprintf("cpu limit %d (cpu.max %s)", limit, got)
+}
+
+// awaitScope waits until /proc/self/cgroup puts this process in scope and
+// returns its cgroup v2 path.
+func awaitScope(ctx context.Context, scope string) (string, error) {
 	for {
 		data, err := readSelfCgroup()
 		if err != nil {
 			return "", errors.Errorf("read /proc/self/cgroup: %w", err)
 		}
-		if path, ok := unifiedCgroup(data); ok && strings.Contains(path, "/"+WorkerSlice+"/") {
+		if path, ok := unifiedCgroup(data); ok && strings.HasSuffix(path, "/"+scope) {
 			return path, nil
 		}
 		select {
 		case <-ctx.Done():
-			return "", errors.New("not moved into " + WorkerSlice + " in time")
+			return "", errors.New("not moved into " + scope + " in time")
 		case <-time.After(movePollEvery):
 		}
 	}

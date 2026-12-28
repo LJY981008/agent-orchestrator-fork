@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -13,20 +14,47 @@ import (
 const helperEnv = "AO_LADOPRIORITY_TEST_HELPER"
 
 func TestApplyFromEnvWithoutTheMarkDoesNothing(t *testing.T) {
-	t.Setenv(domain.LadoLowPriorityEnv, "")
-	_ = os.Unsetenv(domain.LadoLowPriorityEnv)
+	clearMarks(t)
 	if note := ApplyFromEnv(context.Background()); note != "" {
 		t.Fatalf("ApplyFromEnv() = %q, want nothing without the mark", note)
 	}
 }
 
+// clearMarks takes both marks out of this process's environment for the test.
+func clearMarks(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{domain.LadoLowPriorityEnv, domain.LadoCPULimitEnv} {
+		t.Setenv(key, "")
+		_ = os.Unsetenv(key)
+	}
+}
+
 func TestApplyFromEnvRemovesAnUnknownMarkWithoutApplying(t *testing.T) {
+	clearMarks(t)
 	t.Setenv(domain.LadoLowPriorityEnv, "yes")
 	if note := ApplyFromEnv(context.Background()); note != "" {
 		t.Fatalf("ApplyFromEnv() = %q, want nothing for a value other than %q", note, domain.LadoLowPriorityOn)
 	}
 	if _, ok := os.LookupEnv(domain.LadoLowPriorityEnv); ok {
 		t.Fatal("the mark is still in the environment")
+	}
+}
+
+// A cap that is not a whole number of cores from 1 to the maximum is
+// removed and asks for nothing.
+func TestLadoApplyFromEnvRemovesAnInvalidCPULimit(t *testing.T) {
+	for _, value := range []string{"", "0", "-1", "two", "1.5", "65"} {
+		clearMarks(t)
+		t.Setenv(domain.LadoCPULimitEnv, value)
+		if note := ApplyFromEnv(context.Background()); note != "" {
+			t.Fatalf("%q: ApplyFromEnv() = %q, want nothing", value, note)
+		}
+		if _, ok := os.LookupEnv(domain.LadoCPULimitEnv); ok {
+			t.Fatalf("%q: the mark is still in the environment", value)
+		}
+	}
+	if parseCPULimit("64") != 64 || parseCPULimit(" 2 ") != 2 {
+		t.Fatal("parseCPULimit refuses a valid core count")
 	}
 }
 
@@ -57,7 +85,9 @@ func TestHelperProcess(t *testing.T) {
 		os.Exit(0)
 	case "report":
 		_, marked := os.LookupEnv(domain.LadoLowPriorityEnv)
-		os.Stdout.WriteString("marked=" + map[bool]string{true: "yes", false: "no"}[marked] + "\nlevel=" + currentLevel() + "\n")
+		_, limitMarked := os.LookupEnv(domain.LadoCPULimitEnv)
+		yes := map[bool]string{true: "yes", false: "no"}
+		os.Stdout.WriteString("marked=" + yes[marked] + "\nlimitMarked=" + yes[limitMarked] + "\nlevel=" + currentLevel() + "\n")
 		os.Exit(0)
 	}
 }
@@ -68,31 +98,10 @@ func TestHelperProcess(t *testing.T) {
 func TestTheAgentInheritsTheLowerPriorityWithoutTheMark(t *testing.T) {
 	run := func(mark bool) map[string]string {
 		t.Helper()
-		cmd := exec.Command(os.Args[0], "-test.run=^TestHelperProcess$")
-		env := []string{helperEnv + "=apply"}
-		for _, kv := range os.Environ() {
-			if !strings.HasPrefix(kv, domain.LadoLowPriorityEnv+"=") && !strings.HasPrefix(kv, helperEnv+"=") {
-				env = append(env, kv)
-			}
+		if !mark {
+			return runHelper(t)
 		}
-		if mark {
-			env = append(env, domain.LadoLowPriorityEnv+"="+domain.LadoLowPriorityOn)
-		}
-		cmd.Env = env
-		// The helper lowers its whole process group; keep that away from the
-		// test runner and the go tool.
-		ownGroup(cmd)
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("helper: %v\n%s", err, out)
-		}
-		got := map[string]string{}
-		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			if key, value, ok := strings.Cut(line, "="); ok {
-				got[key] = value
-			}
-		}
-		return got
+		return runHelper(t, domain.LadoLowPriorityEnv+"="+domain.LadoLowPriorityOn)
 	}
 
 	plain := run(false)
@@ -108,5 +117,62 @@ func TestTheAgentInheritsTheLowerPriorityWithoutTheMark(t *testing.T) {
 	}
 	if !isLowered(lowered["level"]) {
 		t.Fatalf("the agent runs at %s, want the lower priority (note %q)", lowered["level"], lowered["note"])
+	}
+}
+
+// runHelper runs TestHelperProcess as a worker's parent with marks, in a
+// process group of its own, and returns what it and the agent it started
+// reported.
+func runHelper(t *testing.T, marks ...string) map[string]string {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperProcess$")
+	env := []string{helperEnv + "=apply"}
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, domain.LadoLowPriorityEnv+"=") && !strings.HasPrefix(kv, domain.LadoCPULimitEnv+"=") &&
+			!strings.HasPrefix(kv, helperEnv+"=") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = append(env, marks...)
+	// The helper lowers its whole process group; keep that away from the
+	// test runner and the go tool.
+	ownGroup(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("helper: %v\n%s", err, out)
+	}
+	got := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if key, value, ok := strings.Cut(line, "="); ok {
+			got[key] = value
+		}
+	}
+	return got
+}
+
+// The cap's mark, alone or with the priority's, never reaches the agent, and
+// the cap alone leaves the priority as it was.
+func TestLadoTheAgentGetsNeitherMark(t *testing.T) {
+	capped := runHelper(t, domain.LadoCPULimitEnv+"=2")
+	if capped["marked"] != "no" || capped["limitMarked"] != "no" {
+		t.Fatalf("the agent sees a mark: %v", capped)
+	}
+	if !strings.HasPrefix(capped["note"], "lado cpu limit: ") || !strings.Contains(capped["note"], "cpu limit 2") {
+		t.Fatalf("note = %q, want a cap note", capped["note"])
+	}
+	if capped["level"] != currentLevel() {
+		t.Fatalf("the agent runs at %s with the cap alone, want this process's %s", capped["level"], currentLevel())
+	}
+	both := runHelper(t, domain.LadoLowPriorityEnv+"="+domain.LadoLowPriorityOn, domain.LadoCPULimitEnv+"=2")
+	if both["marked"] != "no" || both["limitMarked"] != "no" {
+		t.Fatalf("the agent sees a mark: %v", both)
+	}
+	if !strings.HasPrefix(both["note"], "lado low priority: ") || !strings.Contains(both["note"], "cpu limit 2") || !isLowered(both["level"]) {
+		t.Fatalf("both marks = %v, want the lower priority and the cap", both)
+	}
+	// A real job object may refuse a cap on a CI runner already in a job; the
+	// unit tests in cpulimit_windows_test.go cover the calls.
+	if runtime.GOOS != "windows" && (Failed(capped["note"]) || Failed(both["note"])) {
+		t.Fatalf("notes %q and %q, want no failures", capped["note"], both["note"])
 	}
 }

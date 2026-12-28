@@ -48,7 +48,9 @@ func (m *Manager) SetLadoSetupHome(home ports.LadoSetupHome) {
 // #196), before any return: only an execution worker's start sets it again,
 // from its project's routine settings (applyLadoWorkerEnv). The same goes for
 // an inherited AO_LADO_OWNER (issue #249): only an execution worker's start
-// sets it again, with this installation's key.
+// sets it again, with this installation's key. Every start of any agent, a
+// Codex start included, also gets its CPU priority mark (issue #248) and an
+// execution worker its CPU cap and build tool limits (issue #257) here.
 func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id domain.SessionID, env map[string]string) error {
 	if env == nil {
 		return nil
@@ -56,6 +58,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	deleteProtectedEnv(env, domain.LadoRoutineEnv, envKeysCaseInsensitive)
 	deleteProtectedEnv(env, domain.LadoOwnerEnv, envKeysCaseInsensitive)
 	m.applyLadoLowPriorityEnv(ctx, id, env) // issue #248: before every return, for every agent
+	m.applyLadoCPULimitEnv(ctx, id, env)    // issue #257: likewise
 	if !m.isClaudeCodeAgent(agent) {
 		if m.isAgentFor(agent, domain.HarnessCodex) {
 			return m.applyLadoCodexSetup(ctx, id, env)
