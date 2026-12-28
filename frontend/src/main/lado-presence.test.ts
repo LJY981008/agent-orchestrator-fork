@@ -9,10 +9,12 @@ import {
 	LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
+	LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_BROWSER_ROLES_CHANNEL,
 	LADO_PRESENCE_CHANGE_CLAUDE_CHROME_CHANNEL,
+	LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
@@ -40,6 +42,8 @@ import {
 	type LadoPresenceCompletionCheck,
 	type LadoPresenceCompletionSettings,
 	type LadoPresenceCompletionSettingsResult,
+	type LadoPresenceConnectorAccess,
+	type LadoPresenceConnectorAccessResult,
 	type LadoPresenceDbChangeRun,
 	type LadoPresenceDbChangeSettings,
 	type LadoPresenceDbChangesResult,
@@ -57,6 +61,8 @@ import {
 	type LadoPresenceRoutineSettings,
 	type LadoPresenceRoutineSettingsResult,
 	type LadoPresenceSetupEntry,
+	type LadoPresenceSlackDraft,
+	type LadoPresenceSlackDraftResult,
 	type LadoPresenceSplitRepoSetupResult,
 } from "../shared/lado-presence";
 import { APP_LOCALES, type AppLocale } from "../shared/ui-locale";
@@ -632,6 +638,10 @@ type Routes = {
 	completionSettingsPut?: Route;
 	routineSettings?: Route;
 	routineSettingsPut?: Route;
+	connectorAccess?: Route;
+	connectorAccessPut?: Route;
+	slackDraft?: Route;
+	slackDraftApprove?: Route;
 	skillUse?: Route;
 };
 
@@ -660,6 +670,45 @@ function completionSettingsView(overrides: Partial<LadoPresenceCompletionSetting
 // A project's automatic approval settings as the daemon shows them (#196).
 function routineSettingsView(overrides: Partial<LadoPresenceRoutineSettings> = {}): LadoPresenceRoutineSettings {
 	return { projectId: "demo", disabled: false, extraCommands: ["./gradlew test"], sha256: "a".repeat(64), ...overrides };
+}
+
+// A connector's access as the daemon shows it (#253): a Slack connector
+// signed in to Acme that only orchestrators get.
+const SLACK_IDENTITY = { teamId: "T0001", teamName: "Acme", userId: "U0001", userName: "dev" };
+function connectorAccessView(overrides: Partial<LadoPresenceConnectorAccess> = {}): LadoPresenceConnectorAccess {
+	return {
+		connectorId: "conn-1",
+		name: "Slack",
+		receivers: "orchestrator",
+		slack: true,
+		identity: SLACK_IDENTITY,
+		channels: { demo: [{ id: "C0123ABC", name: "partner" }, { id: "C0999XYZ", name: "old" }] },
+		blocked: [],
+		sha256: "a".repeat(64),
+		...overrides,
+	};
+}
+
+// A Slack draft an orchestrator made, waiting for the human (#253).
+const DRAFT_ID = "draft_0123456789abcdef01234567";
+const DRAFT_SHA = "5".repeat(64);
+function slackDraftView(overrides: Partial<LadoPresenceSlackDraft> = {}): LadoPresenceSlackDraft {
+	return {
+		id: DRAFT_ID,
+		state: "pending",
+		sha256: DRAFT_SHA,
+		text: "Hi, the fix is in review.\nIt should ship tomorrow.",
+		connectorId: "conn-1",
+		connectorName: "Slack",
+		sessionId: "demo-orchestrator-1",
+		projectId: "demo",
+		channel: { id: "C0123ABC", name: "partner" },
+		thread: "1712345678.000100",
+		identity: SLACK_IDENTITY,
+		createdAt: "2026-12-28T00:00:00Z",
+		expiresAt: "2026-12-28T00:30:00Z",
+		...overrides,
+	};
 }
 
 // The daemon's access view of an automation (#135).
@@ -693,6 +742,16 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			if (routes.dbFile) return routes.dbFile(new URL(url));
 			const blobSha = new URL(url).searchParams.get("blobSha") ?? "";
 			return json(200, { path: "x.sql", blobSha, content: `-- ${blobSha.slice(0, 4)}\n\nALTER TABLE users\n  ADD COLUMN age int;\nSELECT 1;\n`, truncated: false });
+		}
+		if (pathname.startsWith("/api/v1/lado/connectors/slack/drafts/")) {
+			if (init.method === "GET") return routes.slackDraft ? routes.slackDraft() : json(200, { draft: slackDraftView() });
+			return routes.slackDraftApprove ? routes.slackDraftApprove() : json(200, { draft: slackDraftView({ state: "sending" }) });
+		}
+		if (pathname.startsWith("/api/v1/lado/connectors/") && pathname.endsWith("/access")) {
+			if (init.method === "GET") return routes.connectorAccess ? routes.connectorAccess() : json(200, connectorAccessView());
+			if (routes.connectorAccessPut) return routes.connectorAccessPut();
+			const sent = JSON.parse(String(init.body)) as Pick<LadoPresenceConnectorAccess, "receivers" | "channels">;
+			return json(200, connectorAccessView({ receivers: sent.receivers, channels: sent.channels, sha256: "b".repeat(64) }));
 		}
 		if (pathname.startsWith("/api/v1/lado/automations/")) {
 			if (init.method === "GET") return routes.automationAccess ? routes.automationAccess() : json(200, automationView());
@@ -808,6 +867,8 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 	const acceptCompletionHandler = handlers.get(LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL);
 	const completionSettingsHandler = handlers.get(LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL);
 	const routineSettingsHandler = handlers.get(LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL);
+	const connectorAccessHandler = handlers.get(LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL);
+	const slackDraftHandler = handlers.get(LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL);
 	if (
 		!approveHandler ||
 		!changeRuleHandler ||
@@ -825,7 +886,9 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 		!accessHandler ||
 		!acceptCompletionHandler ||
 		!completionSettingsHandler ||
-		!routineSettingsHandler
+		!routineSettingsHandler ||
+		!connectorAccessHandler ||
+		!slackDraftHandler
 	) {
 		throw new Error("a presence channel is not registered");
 	}
@@ -864,6 +927,10 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			completionSettingsHandler({ sender }, input) as Promise<LadoPresenceCompletionSettingsResult>,
 		changeRoutineSettings: (input: unknown, sender: unknown = shell) =>
 			routineSettingsHandler({ sender }, input) as Promise<LadoPresenceRoutineSettingsResult>,
+		changeConnectorAccess: (input: unknown, sender: unknown = shell) =>
+			connectorAccessHandler({ sender }, input) as Promise<LadoPresenceConnectorAccessResult>,
+		approveSlackDraft: (input: unknown, sender: unknown = shell) =>
+			slackDraftHandler({ sender }, input) as Promise<LadoPresenceSlackDraftResult>,
 		calls,
 		dialog,
 		fetch,
@@ -4820,6 +4887,383 @@ describe("changing the automatic approval settings", () => {
 			expect(detail, locale).toContain(catalog["lado.presence.routineSettings.kept"].replace("{{command}}", "./gradlew test"));
 			expect(detail, locale).toContain(catalog["lado.presence.routineSettings.warning"]);
 			if (locale !== "en") expect(catalog["lado.presence.routineSettings.title"], locale).not.toBe(trayCatalogs.en["lado.presence.routineSettings.title"]);
+		}
+	});
+});
+
+// A catalog line with its placeholders filled, as main's translator fills them.
+function filled(catalog: Record<string, string>, key: string, vars: Record<string, string | number> = {}): string {
+	let text = catalog[key] ?? "";
+	for (const [name, value] of Object.entries(vars)) text = text.split(`{{${name}}}`).join(String(value));
+	return text;
+}
+
+// LADO fork: which sessions get a connector and a Slack connector's allowed
+// channels per project (#253).
+describe("changing a connector's access", () => {
+	const accessPath = "/api/v1/lado/connectors/conn-1/access";
+	const en = trayCatalogs.en as Record<string, string>;
+
+	it("names the receivers and each channel change with the workspace, then signs exactly the access against the hash it read", async () => {
+		const { changeConnectorAccess, calls, dialog, window } = setup();
+		// The renderer cannot name the hash or add fields; IDs are trimmed and
+		// a name loses its leading #.
+		const result = await changeConnectorAccess({
+			connectorId: "conn-1",
+			receivers: "all",
+			channels: { demo: [{ id: "G0456DEF" }, { id: " C0123ABC ", name: "#partner-team", extra: 1 }] },
+			baseSha256: "f".repeat(64),
+			sneaky: true,
+		});
+
+		const sentChannels = { demo: [{ id: "C0123ABC", name: "partner-team" }, { id: "G0456DEF" }] };
+		expect(result).toEqual({
+			status: "changed",
+			access: connectorAccessView({ receivers: "all", channels: sentChannels, sha256: "b".repeat(64) }),
+		});
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({
+				type: "question",
+				message: "Change which sessions can use this connector?",
+				buttons: ["Cancel", "Change"],
+			}),
+		);
+		expect(dialogOptions(dialog).detail).toBe(
+			[
+				[
+					en["lado.presence.connectorAccess.receiversAll"],
+					"Rename in demo: #partner-team (C0123ABC)",
+					"Allow in demo: G0456DEF",
+					"No longer allow in demo: #old (C0999XYZ)",
+				].join("\n"),
+				["Connector: Slack", "Signed in to Acme (T0001) as dev (U0001)."].join("\n"),
+				en["lado.presence.connectorAccess.warningSlack"],
+			].join("\n\n"),
+		);
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["GET", `${BASE}${accessPath}`],
+			["PUT", `${BASE}${accessPath}`],
+		]);
+		expectSigned(calls[1]!, "PUT", JSON.stringify({ receivers: "all", channels: sentChannels, baseSha256: "a".repeat(64) }));
+	});
+
+	it("confirms narrowing the same way, and names a connector that is not Slack without channels or a workspace", async () => {
+		const notion = connectorAccessView({ name: "Notion", slack: false, receivers: "all", channels: {} });
+		delete (notion as Partial<LadoPresenceConnectorAccess>).identity;
+		const { changeConnectorAccess, calls, dialog } = setup({}, { connectorAccess: () => json(200, notion) });
+		await expect(changeConnectorAccess({ connectorId: "conn-1", receivers: "orchestrator", channels: {} })).resolves.toMatchObject({
+			status: "changed",
+			access: { receivers: "orchestrator" },
+		});
+		expect(dialogOptions(dialog).detail).toBe(
+			[en["lado.presence.connectorAccess.receiversOrchestrator"], "Connector: Notion", en["lado.presence.connectorAccess.warning"]].join("\n\n"),
+		);
+		expectSigned(calls[1]!, "PUT", JSON.stringify({ receivers: "orchestrator", channels: {}, baseSha256: "a".repeat(64) }));
+
+		// Channels belong to a Slack connector only.
+		const refused = setup({}, { connectorAccess: () => json(200, notion) });
+		await expect(
+			refused.changeConnectorAccess({ connectorId: "conn-1", receivers: "all", channels: { demo: [{ id: "C0123ABC" }] } }),
+		).resolves.toMatchObject({ status: "error", code: "INVALID_CONNECTOR_CHANNELS" });
+		expect(refused.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(refused.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+	});
+
+	it("says when the Slack workspace and user are not confirmed, and counts the changes it does not list", async () => {
+		const unconfirmed = connectorAccessView({ channels: {} });
+		delete (unconfirmed as Partial<LadoPresenceConnectorAccess>).identity;
+		const many = Array.from({ length: 35 }, (_, index) => ({ id: `C${String(index).padStart(4, "0")}` }));
+		const { changeConnectorAccess, dialog } = setup({}, { connectorAccess: () => json(200, unconfirmed) });
+		await changeConnectorAccess({ connectorId: "conn-1", receivers: "orchestrator", channels: { demo: many } });
+		const [changes, about] = (dialogOptions(dialog).detail ?? "").split("\n\n");
+		const lines = changes!.split("\n");
+		expect(lines).toHaveLength(31);
+		expect(lines[0]).toBe("Allow in demo: C0000");
+		expect(lines[30]).toBe("…and 5 more channel changes.");
+		expect(about).toBe(["Connector: Slack", en["lado.presence.connectorAccess.noIdentity"]].join("\n"));
+	});
+
+	it("sends nothing when nothing changes or the human cancels", async () => {
+		const same = setup();
+		await expect(
+			same.changeConnectorAccess({
+				connectorId: "conn-1",
+				receivers: "orchestrator",
+				channels: { demo: [{ id: "C0999XYZ", name: "old" }, { id: "C0123ABC", name: "partner" }] },
+			}),
+		).resolves.toEqual({ status: "changed", access: connectorAccessView() });
+		expect(same.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(same.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+
+		const cancelled = setup();
+		cancelled.dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(cancelled.changeConnectorAccess({ connectorId: "conn-1", receivers: "all", channels: {} })).resolves.toEqual({
+			status: "cancelled",
+		});
+		expect(cancelled.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+	});
+
+	it("refuses an untrusted sender, a bad connector and invalid receivers or channels before reading anything", async () => {
+		const tooMany = Array.from({ length: 51 }, (_, index) => ({ id: `C${String(index).padStart(4, "0")}` }));
+		const projects = Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`p${index}`, [{ id: "C0123ABC" }]]));
+		const ok = { connectorId: "conn-1", receivers: "all", channels: {} };
+		for (const [input, sender, code] of [
+			[ok, { id: 99 }, "LADO_PRESENCE_UNTRUSTED_SENDER"],
+			[{ ...ok, connectorId: "../conn-1" }, undefined, "CONNECTOR_ID_INVALID"],
+			[{ ...ok, connectorId: "" }, undefined, "CONNECTOR_ID_INVALID"],
+			[{ ...ok, connectorId: 7 }, undefined, "CONNECTOR_ID_INVALID"],
+			[{ ...ok, receivers: "workers" }, undefined, "INVALID_CONNECTOR_RECEIVERS"],
+			[{ connectorId: "conn-1", channels: {} }, undefined, "INVALID_CONNECTOR_RECEIVERS"],
+			[{ ...ok, channels: "C0123ABC" }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+			[{ ...ok, channels: { demo: "C0123ABC" } }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+			[{ ...ok, channels: { demo: [{ id: "D0123ABC" }] } }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+			[{ ...ok, channels: { demo: [{ id: "general" }] } }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+			[{ ...ok, channels: { demo: [{ id: "" }] } }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+			[{ ...ok, channels: { demo: [{ id: "C0123ABC" }, { id: " C0123ABC" }] } }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+			[{ ...ok, channels: { demo: [{ id: "C0123ABC", name: "a\nAllow in demo: C9" }] } }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+			[{ ...ok, channels: { demo: [{ id: "C0123ABC", name: "x".repeat(81) }] } }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+			[{ ...ok, channels: { demo: [{ id: "C0123ABC", name: 3 }] } }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+			[{ ...ok, channels: { demo: tooMany } }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+			[{ ...ok, channels: { "../demo": [{ id: "C0123ABC" }] } }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+			[{ ...ok, channels: projects }, undefined, "INVALID_CONNECTOR_CHANNELS"],
+		] as const) {
+			const { changeConnectorAccess, fetch, dialog } = setup();
+			await expect(changeConnectorAccess(input, sender ?? undefined), JSON.stringify(input).slice(0, 120)).resolves.toMatchObject({
+				status: "error",
+				code,
+			});
+			expect(fetch, code).not.toHaveBeenCalled();
+			expect(dialog.showMessageBox, code).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not ask when the daemon's access cannot be read, and returns its refusals", async () => {
+		for (const body of [
+			{ ...connectorAccessView(), sha256: "nope" },
+			{ ...connectorAccessView(), receivers: "workers" },
+			{ ...connectorAccessView(), slack: "yes" },
+			{ ...connectorAccessView(), blocked: null },
+			{ ...connectorAccessView(), channels: { demo: "C0123ABC" } },
+			{ ...connectorAccessView(), identity: { teamId: "", userId: "U0001" } },
+		]) {
+			const unreadable = setup({}, { connectorAccess: () => json(200, body) });
+			await expect(unreadable.changeConnectorAccess({ connectorId: "conn-1", receivers: "all", channels: {} })).resolves.toMatchObject({
+				code: UNREADABLE,
+			});
+			expect(unreadable.dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+
+		const changedMeanwhile = { error: "conflict", code: "LADO_CONNECTOR_ACCESS_CHANGED", message: "The access changed." };
+		const refused = setup({}, { connectorAccessPut: () => json(409, changedMeanwhile) });
+		await expect(refused.changeConnectorAccess({ connectorId: "conn-1", receivers: "all", channels: {} })).resolves.toEqual({
+			status: "error",
+			code: changedMeanwhile.code,
+			message: changedMeanwhile.message,
+		});
+
+		const other = setup({}, { connectorAccessPut: () => json(200, connectorAccessView({ connectorId: "conn-2" })) });
+		await expect(other.changeConnectorAccess({ connectorId: "conn-1", receivers: "all", channels: {} })).resolves.toMatchObject({
+			code: UNREADABLE,
+		});
+	});
+
+	it("words the confirmation from main's catalog in every language", async () => {
+		for (const locale of APP_LOCALES) {
+			const { changeConnectorAccess, dialog } = setup({ locale: () => locale });
+			await changeConnectorAccess({
+				connectorId: "conn-1",
+				receivers: "all",
+				channels: { demo: [{ id: "C0123ABC", name: "partner" }, { id: "G0456DEF" }] },
+			});
+			const catalog = trayCatalogs[locale] as Record<string, string>;
+			expect(dialogOptions(dialog), locale).toMatchObject({
+				message: catalog["lado.presence.connectorAccess.title"],
+				buttons: [catalog["lado.presence.cancel"], catalog["lado.presence.change"]],
+			});
+			const detail = dialogOptions(dialog).detail ?? "";
+			expect(detail, locale).toContain(catalog["lado.presence.connectorAccess.receiversAll"]);
+			expect(detail, locale).toContain(filled(catalog, "lado.presence.connectorAccess.channelAdded", { project: "demo", channel: "G0456DEF" }));
+			expect(detail, locale).toContain(filled(catalog, "lado.presence.connectorAccess.channelRemoved", { project: "demo", channel: "#old (C0999XYZ)" }));
+			expect(detail, locale).toContain(
+				filled(catalog, "lado.presence.connectorAccess.identity", { workspace: "Acme (T0001)", user: "dev (U0001)" }),
+			);
+			expect(detail, locale).toContain(catalog["lado.presence.connectorAccess.warningSlack"]);
+			if (locale !== "en") {
+				expect(catalog["lado.presence.connectorAccess.title"], locale).not.toBe(en["lado.presence.connectorAccess.title"]);
+			}
+		}
+	});
+});
+
+// LADO fork: sending a Slack draft the orchestrator made (#253).
+describe("approving a Slack draft", () => {
+	const draftPath = `/api/v1/lado/connectors/slack/drafts/${DRAFT_ID}`;
+	const en = trayCatalogs.en as Record<string, string>;
+
+	it("reads the draft again, names where and as whom it goes with the whole text, then signs the draft's hash", async () => {
+		const { approveSlackDraft, calls, dialog, window } = setup();
+		// The renderer names only the draft and the hash its card showed.
+		const result = await approveSlackDraft({ draftId: DRAFT_ID, sha256: DRAFT_SHA, text: "something else", channel: "C0999XYZ" });
+
+		expect(result).toEqual({ status: "approved", draft: slackDraftView({ state: "sending" }) });
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({
+				type: "question",
+				message: "Send this Slack message under your name?",
+				buttons: ["Cancel", "Send"],
+			}),
+		);
+		expect(dialogOptions(dialog).detail).toBe(
+			[
+				[
+					"Workspace: Acme (T0001)",
+					"Sends as: dev (U0001)",
+					"Channel: #partner (C0123ABC)",
+					"Reply in thread: 1712345678.000100",
+					"Connector: Slack",
+				].join("\n"),
+				"Hi, the fix is in review.\nIt should ship tomorrow.",
+				en["lado.presence.slackDraft.warning"],
+			].join("\n\n"),
+		);
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["GET", `${BASE}${draftPath}`],
+			["POST", `${BASE}${draftPath}/approve`],
+		]);
+		expectSigned(calls[1]!, "POST", JSON.stringify({ sha256: DRAFT_SHA }));
+	});
+
+	it("names a new message when the draft is not a thread reply", async () => {
+		const draft = slackDraftView({ channel: { id: "G0456DEF" } });
+		delete (draft as Partial<LadoPresenceSlackDraft>).thread;
+		const { approveSlackDraft, dialog } = setup({}, { slackDraft: () => json(200, { draft }) });
+		await approveSlackDraft({ draftId: DRAFT_ID, sha256: DRAFT_SHA });
+		const about = (dialogOptions(dialog).detail ?? "").split("\n\n")[0]!.split("\n");
+		expect(about.slice(2, 4)).toEqual(["Channel: G0456DEF", en["lado.presence.slackDraft.newMessage"]]);
+	});
+
+	it("shows the head of a long text with its whole size, and still signs the hash of the whole text", async () => {
+		const text = Array.from({ length: 25 }, (_, index) => `line ${index + 1}`).join("\n");
+		const { approveSlackDraft, calls, dialog } = setup({}, { slackDraft: () => json(200, { draft: slackDraftView({ text }) }) });
+		await expect(approveSlackDraft({ draftId: DRAFT_ID, sha256: DRAFT_SHA })).resolves.toMatchObject({ status: "approved" });
+		const shown = (dialogOptions(dialog).detail ?? "").split("\n\n")[1]!.split("\n");
+		expect(shown).toHaveLength(21);
+		expect(shown.slice(0, 20)).toEqual(text.split("\n").slice(0, 20));
+		expect(shown[20]).toBe(filled(en, "lado.presence.slackDraft.truncated", { lines: 25, chars: Array.from(text).length }));
+		expect(shown[20]).toContain("the full text is in the chat card");
+		expectSigned(calls[1]!, "POST", JSON.stringify({ sha256: DRAFT_SHA }));
+
+		// One long line is cut too, and a line cannot fake the dialog's other lines.
+		const long = `${"x".repeat(1500)}`;
+		const wide = setup({}, { slackDraft: () => json(200, { draft: slackDraftView({ text: long }) }) });
+		await wide.approveSlackDraft({ draftId: DRAFT_ID, sha256: DRAFT_SHA });
+		expect((dialogOptions(wide.dialog).detail ?? "").split("\n\n")[1]).toBe(
+			`${"x".repeat(1200)}…\n${filled(en, "lado.presence.slackDraft.truncated", { lines: 1, chars: 1500 })}`,
+		);
+		const short = setup({}, { slackDraft: () => json(200, { draft: slackDraftView({ text: "ok\u202e\r\tdone" }) }) });
+		await short.approveSlackDraft({ draftId: DRAFT_ID, sha256: DRAFT_SHA });
+		expect((dialogOptions(short.dialog).detail ?? "").split("\n\n")[1]).toBe("ok    done");
+	});
+
+	it("refuses without a dialog or a proof when the draft is not the one the card showed or no longer waits", async () => {
+		const changed = setup();
+		await expect(changed.approveSlackDraft({ draftId: DRAFT_ID, sha256: "6".repeat(64) })).resolves.toMatchObject({
+			status: "error",
+			code: "SLACK_DRAFT_CHANGED",
+		});
+		expect(changed.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(changed.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+
+		for (const state of ["sending", "sent", "failed", "unknown", "declined", "expired"] as const) {
+			const done = setup({}, { slackDraft: () => json(200, { draft: slackDraftView({ state }) }) });
+			await expect(done.approveSlackDraft({ draftId: DRAFT_ID, sha256: DRAFT_SHA }), state).resolves.toMatchObject({
+				status: "error",
+				code: "SLACK_DRAFT_NOT_PENDING",
+				details: { state },
+			});
+			expect(done.dialog.showMessageBox, state).not.toHaveBeenCalled();
+			expect(done.calls.map(({ init }) => init.method), state).toEqual(["GET"]);
+		}
+
+		const cancelled = setup();
+		cancelled.dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(cancelled.approveSlackDraft({ draftId: DRAFT_ID, sha256: DRAFT_SHA })).resolves.toEqual({ status: "cancelled" });
+		expect(cancelled.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+	});
+
+	it("refuses an untrusted window and a bad draft or hash before reading anything", async () => {
+		for (const [input, sender, code] of [
+			[{ draftId: DRAFT_ID, sha256: DRAFT_SHA }, { id: 99 }, "LADO_PRESENCE_UNTRUSTED_SENDER"],
+			[{ draftId: "draft_1", sha256: DRAFT_SHA }, undefined, "SLACK_DRAFT_ID_INVALID"],
+			[{ draftId: `../${DRAFT_ID}`, sha256: DRAFT_SHA }, undefined, "SLACK_DRAFT_ID_INVALID"],
+			[{ draftId: DRAFT_ID.toUpperCase(), sha256: DRAFT_SHA }, undefined, "SLACK_DRAFT_ID_INVALID"],
+			[{ sha256: DRAFT_SHA }, undefined, "SLACK_DRAFT_ID_INVALID"],
+			[{ draftId: DRAFT_ID }, undefined, "SLACK_DRAFT_SHA256_INVALID"],
+			[{ draftId: DRAFT_ID, sha256: "5".repeat(63) }, undefined, "SLACK_DRAFT_SHA256_INVALID"],
+			[{ draftId: DRAFT_ID, sha256: "A".repeat(64) }, undefined, "SLACK_DRAFT_SHA256_INVALID"],
+		] as const) {
+			const { approveSlackDraft, fetch, dialog } = setup();
+			await expect(approveSlackDraft(input, sender ?? undefined), code).resolves.toMatchObject({ status: "error", code });
+			expect(fetch, code).not.toHaveBeenCalled();
+			expect(dialog.showMessageBox, code).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not ask when the daemon's draft cannot be read, and returns its refusals", async () => {
+		for (const draft of [
+			{ ...slackDraftView(), id: "draft_ffffffffffffffffffffffff" },
+			{ ...slackDraftView(), state: "queued" },
+			{ ...slackDraftView(), text: 3 },
+			{ ...slackDraftView(), identity: { teamId: "T0001" } },
+			{ ...slackDraftView(), channel: { name: "partner" } },
+			{ ...slackDraftView(), sha256: "nope" },
+		]) {
+			const unreadable = setup({}, { slackDraft: () => json(200, { draft }) });
+			await expect(unreadable.approveSlackDraft({ draftId: DRAFT_ID, sha256: DRAFT_SHA })).resolves.toMatchObject({ code: UNREADABLE });
+			expect(unreadable.dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+
+		const gone = { error: "not_found", code: "LADO_SLACK_DRAFT_NOT_FOUND", message: "No such draft." };
+		const missing = setup({}, { slackDraft: () => json(404, gone) });
+		await expect(missing.approveSlackDraft({ draftId: DRAFT_ID, sha256: DRAFT_SHA })).resolves.toEqual({
+			status: "error",
+			code: gone.code,
+			message: gone.message,
+		});
+		expect(missing.dialog.showMessageBox).not.toHaveBeenCalled();
+
+		const taken = { error: "conflict", code: "LADO_SLACK_DRAFT_NOT_PENDING", message: "The draft is not pending." };
+		const refused = setup({}, { slackDraftApprove: () => json(409, taken) });
+		await expect(refused.approveSlackDraft({ draftId: DRAFT_ID, sha256: DRAFT_SHA })).resolves.toEqual({
+			status: "error",
+			code: taken.code,
+			message: taken.message,
+		});
+	});
+
+	it("words the confirmation from main's catalog in every language", async () => {
+		const text = Array.from({ length: 22 }, (_, index) => `line ${index + 1}`).join("\n");
+		for (const locale of APP_LOCALES) {
+			const { approveSlackDraft, dialog } = setup({ locale: () => locale }, { slackDraft: () => json(200, { draft: slackDraftView({ text }) }) });
+			await approveSlackDraft({ draftId: DRAFT_ID, sha256: DRAFT_SHA });
+			const catalog = trayCatalogs[locale] as Record<string, string>;
+			expect(dialogOptions(dialog), locale).toMatchObject({
+				message: catalog["lado.presence.slackDraft.title"],
+				buttons: [catalog["lado.presence.cancel"], catalog["lado.presence.slackDraft.confirm"]],
+			});
+			const detail = dialogOptions(dialog).detail ?? "";
+			expect(detail, locale).toContain(filled(catalog, "lado.presence.slackDraft.workspace", { workspace: "Acme (T0001)" }));
+			expect(detail, locale).toContain(filled(catalog, "lado.presence.slackDraft.user", { user: "dev (U0001)" }));
+			expect(detail, locale).toContain(filled(catalog, "lado.presence.slackDraft.channel", { channel: "#partner (C0123ABC)" }));
+			expect(detail, locale).toContain(filled(catalog, "lado.presence.slackDraft.thread", { thread: "1712345678.000100" }));
+			expect(detail, locale).toContain(filled(catalog, "lado.presence.slackDraft.truncated", { lines: 22, chars: Array.from(text).length }));
+			expect(detail, locale).toContain(catalog["lado.presence.slackDraft.warning"]);
+			if (locale !== "en") {
+				expect(catalog["lado.presence.slackDraft.title"], locale).not.toBe(en["lado.presence.slackDraft.title"]);
+				expect(catalog["lado.presence.slackDraft.confirm"], locale).not.toBe("");
+			}
 		}
 	});
 });

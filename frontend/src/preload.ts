@@ -18,6 +18,8 @@ import {
 	LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
+	LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL,
+	LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
 	LADO_PRESENCE_CHANGE_SETUP_CHANNEL,
@@ -48,8 +50,12 @@ import {
 	type LadoPresenceClaudeChromeResult,
 	type LadoPresenceCompletionSettingsRequest,
 	type LadoPresenceCompletionSettingsResult,
+	type LadoPresenceConnectorAccessRequest,
+	type LadoPresenceConnectorAccessResult,
 	type LadoPresenceRoutineSettingsRequest,
 	type LadoPresenceRoutineSettingsResult,
+	type LadoPresenceSlackDraftRequest,
+	type LadoPresenceSlackDraftResult,
 	type LadoPresenceDbChangesRequest,
 	type LadoPresenceDbChangesResult,
 	type LadoPresenceIntegrationResult,
@@ -1533,6 +1539,30 @@ const api = {
 					disabled: settings.disabled,
 					extraCommands: [...settings.extraCommands],
 				} satisfies LadoPresenceRoutineSettingsRequest) as Promise<LadoPresenceRoutineSettingsResult | null>,
+			// Which sessions get a connector and a Slack connector's allowed
+			// channels per project (#253): only the connector, the receivers and
+			// the channels cross, and main reads the connector's access from the
+			// daemon before it shows the change and signs.
+			changeConnectorAccess: (request: LadoPresenceConnectorAccessRequest) =>
+				ipcRenderer.invoke(LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL, {
+					connectorId: request.connectorId,
+					receivers: request.receivers,
+					channels: Object.fromEntries(
+						Object.entries(request.channels).map(([project, list]) => [
+							project,
+							list.map((channel) => (channel.name === undefined ? { id: channel.id } : { id: channel.id, name: channel.name })),
+						]),
+					),
+				} satisfies LadoPresenceConnectorAccessRequest) as Promise<LadoPresenceConnectorAccessResult | null>,
+			// Sending a Slack draft (#253): only the draft and the sha256 the
+			// chat card showed cross. Main reads the draft again, refuses it if
+			// the sha256 differs, and shows its workspace, user, channel and text
+			// before it signs.
+			approveSlackDraft: (request: LadoPresenceSlackDraftRequest) =>
+				ipcRenderer.invoke(LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL, {
+					draftId: request.draftId,
+					sha256: request.sha256,
+				} satisfies LadoPresenceSlackDraftRequest) as Promise<LadoPresenceSlackDraftResult | null>,
 		},
 	},
 };

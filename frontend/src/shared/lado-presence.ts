@@ -36,6 +36,8 @@ export const LADO_PRESENCE_REVERT_REPO_SPLIT_CHANNEL = "lado:presence:revertRepo
 export const LADO_PRESENCE_ACCEPT_COMPLETION_CHANNEL = "lado:presence:acceptCompletion";
 export const LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL = "lado:presence:changeCompletionSettings";
 export const LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL = "lado:presence:changeRoutineSettings";
+export const LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL = "lado:presence:changeConnectorAccess";
+export const LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL = "lado:presence:approveSlackDraft";
 
 /**
  * acceptIssueChanges asks main to approve while accepting the issue's changes
@@ -551,5 +553,42 @@ export type LadoPresenceRoutineSettings = { projectId: string; disabled: boolean
 
 export type LadoPresenceRoutineSettingsResult =
 	| { status: "changed"; settings: LadoPresenceRoutineSettings }
+	| { status: "cancelled" }
+	| LadoPresenceFailure;
+
+/**
+ * A connector's receiving sessions and, for a Slack connector, its allowed
+ * channels by project as they should be (#253,
+ * docs/LJY-PRD/adr/0030-slack-connector.md). Every change, narrowing too,
+ * needs the human (presence action connector.access): main reads the
+ * connector's access itself, names what changes, and signs the change
+ * against the access hash it read.
+ */
+export type LadoPresenceConnectorAccessRequest = {
+	connectorId: string;
+	receivers: "orchestrator" | "all";
+	channels: Record<string, components["schemas"]["LadoSlackChannel"][]>;
+};
+
+/** A connector's access as the daemon shows it (GET /api/v1/lado/connectors/{connectorId}/access). */
+export type LadoPresenceConnectorAccess = components["schemas"]["LadoConnectorAccess"];
+
+export type LadoPresenceConnectorAccessResult =
+	| { status: "changed"; access: LadoPresenceConnectorAccess }
+	| { status: "cancelled" }
+	| LadoPresenceFailure;
+
+/**
+ * Approving one Slack message draft the chat card shows (#253, presence
+ * action slack.send). sha256 is the draft's hash as the card showed it: main
+ * reads the draft again from the daemon and refuses without a dialog when it
+ * differs, so the dialog and the signature always name what the card showed.
+ */
+export type LadoPresenceSlackDraftRequest = { draftId: string; sha256: string };
+
+export type LadoPresenceSlackDraft = components["schemas"]["LadoSlackDraft"];
+
+export type LadoPresenceSlackDraftResult =
+	| { status: "approved"; draft: LadoPresenceSlackDraft }
 	| { status: "cancelled" }
 	| LadoPresenceFailure;

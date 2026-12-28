@@ -660,3 +660,27 @@ describe("preload LADO rule change bridge", () => {
 		]);
 	});
 });
+
+describe("preload LADO connector access and Slack draft bridge", () => {
+	// LADO fork (#253): only the connector, the receivers and the channels
+	// cross to main, and extra fields the renderer added stay behind; a Slack
+	// approval sends only the draft and the sha256 the chat card showed.
+	it("shapes a connector access change and a Slack approval into the main request", async () => {
+		electronMocks.invoke.mockResolvedValueOnce({ status: "cancelled" });
+		electronMocks.invoke.mockResolvedValueOnce({ status: "cancelled" });
+		const presence = exposedBridge().lado.presence;
+		const channels = { "proj-a": [{ id: "C0123", name: "partner", extra: "x" } as { id: string; name?: string }, { id: "G0456" }] };
+		const request = { connectorId: "c1", receivers: "all" as const, channels, sneaky: true };
+
+		await expect(presence.changeConnectorAccess(request)).resolves.toEqual({ status: "cancelled" });
+		await presence.approveSlackDraft({ draftId: "draft_0123456789abcdef01234567", sha256: "a".repeat(64), text: "x" } as never);
+
+		expect(electronMocks.invoke.mock.calls).toEqual([
+			[
+				"lado:presence:changeConnectorAccess",
+				{ connectorId: "c1", receivers: "all", channels: { "proj-a": [{ id: "C0123", name: "partner" }, { id: "G0456" }] } },
+			],
+			["lado:presence:approveSlackDraft", { draftId: "draft_0123456789abcdef01234567", sha256: "a".repeat(64) }],
+		]);
+	});
+});

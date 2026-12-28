@@ -33,4 +33,26 @@ describe("LADO presence wiring in main", () => {
 			expect(source, file).toContain("changeRoutineSettings: async () => null,");
 		}
 	});
+
+	// LADO fork (#253): the connector access change and the Slack draft
+	// approval reach main through preload with only their request fields, and
+	// the bridge fallbacks name both methods.
+	it("wires the connector access and Slack draft channels through preload and the bridge fallbacks", () => {
+		const preload = readFileSync(path.join(__dirname, "..", "preload.ts"), "utf8");
+		const access = preload.indexOf("changeConnectorAccess: (request: LadoPresenceConnectorAccessRequest) =>");
+		expect(access).toBeGreaterThan(-1);
+		const accessBlock = preload.slice(access, preload.indexOf("satisfies LadoPresenceConnectorAccessRequest", access));
+		expect(accessBlock).toContain("ipcRenderer.invoke(LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL, {");
+		expect(accessBlock.match(/^\t{5}(\w+):/gm)?.map((field) => field.trim())).toEqual(["connectorId:", "receivers:", "channels:"]);
+		const draft = preload.indexOf("approveSlackDraft: (request: LadoPresenceSlackDraftRequest) =>");
+		expect(draft).toBeGreaterThan(-1);
+		const draftBlock = preload.slice(draft, preload.indexOf("satisfies LadoPresenceSlackDraftRequest", draft));
+		expect(draftBlock).toContain("ipcRenderer.invoke(LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL, {");
+		expect(draftBlock.match(/^\s+(\w+):/gm)?.map((field) => field.trim())).toEqual(["draftId:", "sha256:"]);
+		for (const file of ["renderer/lib/bridge.ts", "renderer/test/setup.ts", "../e2e/support/fake-bridge.ts"]) {
+			const source = readFileSync(path.join(__dirname, "..", file), "utf8");
+			expect(source, file).toContain("changeConnectorAccess: async () => null,");
+			expect(source, file).toContain("approveSlackDraft: async () => null,");
+		}
+	});
 });
