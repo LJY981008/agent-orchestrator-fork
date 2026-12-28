@@ -39,6 +39,8 @@ type ladoState struct {
 	// to; slackAPI is the base of Slack's Web API (auth.test).
 	slackDomain string
 	slackAPI    string
+	// drafts are the Slack message drafts waiting for or past approval.
+	drafts slackDrafts
 }
 
 func (s *Service) ladoInit() {

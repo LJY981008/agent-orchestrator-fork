@@ -203,6 +203,10 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, sessionID, 
 		fail(problem)
 		return
 	}
+	body, ladoAnswers, done := s.ladoSlackRelay(w, r, sessionID, rec, body)
+	if done {
+		return
+	}
 	target, err := url.Parse(rec.URL)
 	if err != nil {
 		fail(rec.Name + " has a bad address. Ask the user to open Settings, Connectors.")
@@ -230,6 +234,7 @@ func (s *Service) ServeProxy(w http.ResponseWriter, r *http.Request, sessionID, 
 	if base == nil {
 		base = http.DefaultTransport
 	}
+	base = ladoAnswers(base)
 	(&httputil.ReverseProxy{
 		Transport: roundTrip(func(out *http.Request) (*http.Response, error) {
 			return s.send(base, rec, out, func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil })

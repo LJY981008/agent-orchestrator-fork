@@ -28,9 +28,12 @@ type fakeSlack struct {
 	refreshError atomic.Value
 	authTestFail atomic.Bool
 	refuseAll    atomic.Bool
-	registered   atomic.Int32
-	authorized   atomic.Int32
-	tokens       atomic.Int32
+	// handler, when set, answers /mcp after the sign-in check in place of
+	// the echo server.
+	handler    http.Handler
+	registered atomic.Int32
+	authorized atomic.Int32
+	tokens     atomic.Int32
 
 	mu    sync.Mutex
 	forms []url.Values
@@ -54,6 +57,10 @@ func newFakeSlack(t *testing.T, scopes []string) *fakeSlack {
 		if fake.refuseAll.Load() || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer lab-ut-") {
 			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+fake.URL+`/.well-known/oauth-protected-resource"`)
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if fake.handler != nil {
+			fake.handler.ServeHTTP(w, r)
 			return
 		}
 		streamable.ServeHTTP(w, r)
