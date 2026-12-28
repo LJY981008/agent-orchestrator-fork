@@ -214,6 +214,10 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	// the agents it launches, or none of them would name itself to the daemon.
 	// Shell tabs set it again explicitly.
 	_ = os.Unsetenv(caller.ShellTerminalEnv)
+	// LADO fork: a daemon started inside a LADO worker must not pass that
+	// worker's owner mark (issue #249) to everything it launches, or the
+	// reaper would end them with the worker.
+	_ = os.Unsetenv(domain.LadoOwnerEnv)
 	if cwd, err := os.Getwd(); err == nil {
 		cfg.StartupWorkingDirectory = cwd
 	}
@@ -815,6 +819,10 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	createdPRs.Bind(sessionSvc)
 	// LADO fork: workers launch with their project's routine settings (issue #196).
 	wireLadoRoutineSettings(wiredSessMgr, store, log)
+	// LADO fork: execution workers carry this installation's owner mark, and
+	// the reaper ends what ended workers left behind (issue #249). The key
+	// is set before the startup reconcile and the API can launch anything.
+	ladoReap := wireLadoReap(cfg.DataDir, wiredSessMgr, lcStack.LCM, store, log, ladoReapDeps{getenv: os.Getenv})
 	// LADO fork: LADO's workers and their reviewers start at a lower CPU
 	// priority (issue #248).
 	wireLadoLowPriority(wiredSessMgr, store, log)
@@ -1528,6 +1536,8 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	ladoWatchDone := startLadoWatch(ctx, lado.watch, ladoWatchInterval, log)
 	// LADO fork: the workers' isolated browser skill and sweep (issue #189).
 	ladoBrowserDone := startLadoBrowser(ctx, cfg, store, log)
+	// LADO fork: leftover processes of ended workers (issue #249).
+	ladoReapDone := ladoReap.Start(ctx)
 	// LADO fork: old auto-approval records go once a day (issue #196).
 	ladoRoutineDone := startLadoRoutinePrune(ctx, store, ladoRoutinePruneInterval, time.Now, log)
 	// LADO fork: the production log watch (issue #87) may request plans,
@@ -2180,6 +2190,8 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	<-ladoRoutineDone
 	// LADO fork: a browser sweep in progress finishes (issue #189).
 	<-ladoBrowserDone
+	// LADO fork: a SIGTERM or SIGKILL in progress finishes (issue #249).
+	<-ladoReapDone
 	// LADO fork: the repository harness split loop (#119).
 	<-ladoRepoSplitsDone
 	// LADO fork: the log watch has closed every log stream.

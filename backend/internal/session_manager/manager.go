@@ -567,6 +567,10 @@ type Manager struct {
 	// LADO fork #248: whether LADO's workers start at a lower CPU priority,
 	// see lado_low_priority.go. Nil starts every session at the normal one.
 	ladoLowPriority LadoLowPrioritySource
+	// LADO fork: this installation's key for the owner mark of an execution
+	// worker (issue #249), see lado_worker_env.go. Empty leaves
+	// AO_LADO_OWNER off every launch.
+	ladoOwnerKey string
 	// lookPath is exec.LookPath in production; tests substitute a stub so
 	// they don't need real binaries on PATH. Returns ports.ErrAgentBinaryNotFound
 	// when the binary is missing so the sentinel propagates through toAPIError.

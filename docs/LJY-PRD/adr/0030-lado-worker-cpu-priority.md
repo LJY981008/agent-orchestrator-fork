@@ -1,7 +1,7 @@
 # LADO 30. LADO's workers lower their own CPU priority: nice 10 everywhere, and on Linux a top-level `ao_lado_workers.slice` with CPUWeight=1
 
 Date: 2026-12-28
-Status: Accepted. Decided in issue #248, plan revision 1, with the developer's choice after the step-1 measurement (option A). Design in TDD §5.19, §1.2, §4.2 and §10; the measurements in [work-history/2026-12-28-lado-worker-cpu-priority.md](../../work-history/2026-12-28-lado-worker-cpu-priority.md); the upgrade check in upstream-sync.md.
+Status: Accepted. Decided in issue #248, plan revision 1, with the developer's choice after the step-1 measurement (option A). Design in TDD §5.20, §1.2, §4.2 and §10; the measurements in [work-history/2026-12-28-lado-worker-cpu-priority.md](../../work-history/2026-12-28-lado-worker-cpu-priority.md); the upgrade check in upstream-sync.md.
 
 ## Context
 
