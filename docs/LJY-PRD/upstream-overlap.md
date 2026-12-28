@@ -311,7 +311,7 @@ cd backend && AO_LADO_SETUP_PROBE=1 go test ./internal/service/ladosetup/ -run T
 **조사 결과 — 부족.**
 
 - 워커 세션도 프로젝트의 커넥터를 모두 받는다. 외부 계정으로 글을 쓰는 커넥터를 오케스트레이터에만 줄 수 없다.
-- 슬랙 MCP 서버는 DCR 을 지원하지 않고 미리 등록한 앱의 client id 를 요구한다(ADR 0030 표).
+- 슬랙 MCP 서버는 DCR 을 지원하지 않고 미리 등록한 앱의 client id 를 요구한다(ADR 0031 표).
 - 채널 제한과 보내기 전 승인이 없다. 세션의 권한 모드에 따라 확인 없이 메시지가 나갈 수 있다.
 
 **결정: upstream 구조를 그대로 두고 레코드에 `lado` 필드 하나와 공유 파일의 훅 줄만 더한다.** 필드가 없는 옛 커넥터는 지금처럼 모든 세션이 받고(`all`), HTTP 생성·제안 승인·가져오기로 만든 새 커넥터는 오케스트레이터만 받는다(`orchestrator`). 저장소 하네스 분리(#119)로 옮긴 커넥터는 워커가 쓰던 것이라 `all` 이다. 주소가 `slack.com` 이나 그 하위 도메인인 커넥터에는 채널 제한·도구 표·전송 초안을 늘 적용한다.
@@ -333,7 +333,7 @@ cd backend && AO_LADO_SETUP_PROBE=1 go test ./internal/service/ladosetup/ -run T
 
 **후속.**
 
-- 슬랙 도구 이름·인자·scope 는 실제 서버 목록으로 확인하기 전까지 ADR 0030 표에 미확인으로 남는다. 개발자가 막힌 도구 목록을 주면 `lado_slack_tools.go` 와 ADR 표를 고친다.
+- 슬랙 도구 이름·인자·scope 는 실제 서버 목록으로 확인하기 전까지 ADR 0031 표에 미확인으로 남는다. 개발자가 막힌 도구 목록을 주면 `lado_slack_tools.go` 와 ADR 표를 고친다.
 - upstream 이 세션별 커넥터 범위나 미리 등록한 OAuth 클라이언트를 더하면 `lado` 필드와 훅을 그쪽으로 옮길 수 있는지 다시 본다.
 - 옛 버전의 앱이 파일을 다시 쓰면 `lado` 필드가 사라져 받는 세션이 `all` 로 돌아간다(`slack-connector.md` §7).
 

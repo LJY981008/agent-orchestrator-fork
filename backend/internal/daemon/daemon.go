@@ -823,6 +823,9 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	// the reaper ends what ended workers left behind (issue #249). The key
 	// is set before the startup reconcile and the API can launch anything.
 	ladoReap := wireLadoReap(cfg.DataDir, wiredSessMgr, lcStack.LCM, store, log, ladoReapDeps{getenv: os.Getenv})
+	// LADO fork: LADO's workers and their reviewers start at a lower CPU
+	// priority (issue #248).
+	wireLadoLowPriority(wiredSessMgr, store, log)
 	lcStack.StartActivityObserver(wiredSessMgr.SessionRuntimeEnv)
 	// The runtime reaper also observes reviewers serving an in-progress review
 	// run; the review engine reduces each pass into run transitions. Its first

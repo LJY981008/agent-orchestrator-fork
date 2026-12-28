@@ -45246,6 +45246,11 @@ components:
           description: Keep queued work and plan requests waiting while memory pressure
             is tight.
           type: boolean
+        lowerWorkerPriority:
+          description: Start LADO's worker sessions, and the builds and tests they
+            run, at a lower CPU priority so the desktop stays responsive. Applies
+            to sessions started after the change.
+          type: boolean
         maxConcurrent:
           description: How many tasks run at once across projects; a task split into
             parts counts once. Each project has its own cap too.
@@ -45303,6 +45308,7 @@ components:
       - maxWorkers
       - holdOnDiskLow
       - minFreeDiskGb
+      - lowerWorkerPriority
       type: object
     LadoEffectiveAgentResponse:
       properties:
@@ -62848,6 +62854,10 @@ components:
           - boolean
         holdOnMemoryTight:
           type: boolean
+        lowerWorkerPriority:
+          type:
+          - "null"
+          - boolean
         maxConcurrent:
           maximum: 8
           minimum: 1

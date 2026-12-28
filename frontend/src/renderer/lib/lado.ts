@@ -1000,15 +1000,13 @@ export async function fetchLadoDispatchSettings(): Promise<LadoDispatchSettings>
 	return data;
 }
 
-/** Replaces all three dispatch settings; it needs no confirmation. */
+/**
+ * Replaces the dispatch settings; it needs no confirmation. Every value given
+ * goes in the body, so a new setting is never left out; the daemon keeps the
+ * stored value of an optional one that is missing.
+ */
 export async function updateLadoDispatchSettings(input: LadoDispatchSettingsInput): Promise<LadoDispatchSettings> {
-	const { data, error } = await apiClient.PUT("/api/v1/lado/dispatch-settings", {
-		body: {
-			maxConcurrent: input.maxConcurrent,
-			maxRunMinutes: input.maxRunMinutes,
-			holdOnMemoryTight: input.holdOnMemoryTight,
-		},
-	});
+	const { data, error } = await apiClient.PUT("/api/v1/lado/dispatch-settings", { body: input });
 	if (error) throw ladoError(error, "Could not save the run settings");
 	return data;
 }

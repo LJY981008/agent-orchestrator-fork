@@ -1,7 +1,7 @@
 // LADO fork (#253): the Slack names the relay knows, as data only. The
 // policy code never names a Slack tool, argument or scope; when the real
 // server's names differ, this file (and the table in
-// docs/LJY-PRD/adr/0030-slack-connector.md) is the one place to fix.
+// docs/LJY-PRD/adr/0031-slack-connector.md) is the one place to fix.
 
 package connectors
 

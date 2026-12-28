@@ -176,12 +176,22 @@ func (c *LadoController) putDispatchSettings(w http.ResponseWriter, r *http.Requ
 		}
 		change.MaxWorkers = *req.MaxWorkers
 	}
-	if req.HoldOnDiskLow != nil || req.MinFreeDiskGB != nil {
-		current, err := c.Queue.Settings(r.Context())
-		if err != nil {
+	// The disk fields and the worker priority keep their stored values when
+	// left out: a false the service cannot tell from "not sent" would turn the
+	// priority off for every screen that does not know the field (#248).
+	var current domain.LadoDispatchSettings
+	if req.HoldOnDiskLow != nil || req.MinFreeDiskGB != nil || req.LowerWorkerPriority == nil {
+		var err error
+		if current, err = c.Queue.Settings(r.Context()); err != nil {
 			envelope.WriteError(w, r, err)
 			return
 		}
+	}
+	change.LowerWorkerPriority = current.LowerWorkerPriority
+	if req.LowerWorkerPriority != nil {
+		change.LowerWorkerPriority = *req.LowerWorkerPriority
+	}
+	if req.HoldOnDiskLow != nil || req.MinFreeDiskGB != nil {
 		change.HoldOnDiskLow, change.MinFreeDiskGB = current.HoldOnDiskLow, current.MinFreeDiskGB
 		if req.HoldOnDiskLow != nil {
 			change.HoldOnDiskLow = *req.HoldOnDiskLow
@@ -418,9 +428,10 @@ func ladoDispatchSettingsResponse(settings domain.LadoDispatchSettings) LadoDisp
 		PlanReview: LadoPlanReviewSettingsDTO{
 			Skip: settings.PlanReview.Skip, MaxPaths: settings.PlanReview.MaxPaths, Patterns: patterns,
 		},
-		MaxWorkers:    settings.MaxWorkers,
-		HoldOnDiskLow: settings.HoldOnDiskLow,
-		MinFreeDiskGB: settings.MinFreeDiskGB,
-		UpdatedAt:     ladoOptionalTime(settings.UpdatedAt),
+		MaxWorkers:          settings.MaxWorkers,
+		HoldOnDiskLow:       settings.HoldOnDiskLow,
+		MinFreeDiskGB:       settings.MinFreeDiskGB,
+		LowerWorkerPriority: settings.LowerWorkerPriority,
+		UpdatedAt:           ladoOptionalTime(settings.UpdatedAt),
 	}
 }

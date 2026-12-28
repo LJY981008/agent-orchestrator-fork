@@ -55,6 +55,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	}
 	deleteProtectedEnv(env, domain.LadoRoutineEnv, envKeysCaseInsensitive)
 	deleteProtectedEnv(env, domain.LadoOwnerEnv, envKeysCaseInsensitive)
+	m.applyLadoLowPriorityEnv(ctx, id, env) // issue #248: before every return, for every agent
 	if !m.isClaudeCodeAgent(agent) {
 		if m.isAgentFor(agent, domain.HarnessCodex) {
 			return m.applyLadoCodexSetup(ctx, id, env)

@@ -106,7 +106,7 @@ export function LadoSlackAppFields({ value, onChange, connector }: {
 				<h3 id={`${ids}-title`} className="text-control font-medium text-settings-label">{t("settings.connectors.lado.app.title")}</h3>
 				<ol className="list-decimal space-y-0.5 pl-4 text-caption leading-4 text-settings-muted" data-testid="lado-slack-guide">
 					<li>{t("settings.connectors.lado.app.guide1")} <code className="font-mono">{LADO_SLACK_APPS_URL}</code></li>
-					{/* The switch name was read off Slack's app settings by the developer (2026-12-28); see ADR 0030. */}
+					{/* The switch name was read off Slack's app settings by the developer (2026-12-28); see ADR 0031. */}
 					<li>{t("settings.connectors.lado.app.guideMcp")} <code className="font-mono">{LADO_SLACK_MCP_MANIFEST}</code></li>
 					<li>
 						{t("settings.connectors.lado.app.guide2")}{" "}

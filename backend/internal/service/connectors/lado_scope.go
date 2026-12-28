@@ -1,7 +1,7 @@
 // LADO fork (#253): which sessions receive a connector, a Slack app's
 // sign-in information and the per-project Slack channels. Everything lives
 // in one `lado` object of the connector record in mcp-connectors.json, so
-// the upstream files only gain calls (docs/LJY-PRD/adr/0030-slack-connector.md).
+// the upstream files only gain calls (docs/LJY-PRD/adr/0031-slack-connector.md).
 
 package connectors
 

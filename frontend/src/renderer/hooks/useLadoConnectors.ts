@@ -1,6 +1,6 @@
 // LADO fork: which sessions get a connector, the Slack channels each project
 // may read and send in, and the Slack messages waiting for the developer's
-// approval (issue #253, docs/LJY-PRD/adr/0030-slack-connector.md).
+// approval (issue #253, docs/LJY-PRD/adr/0031-slack-connector.md).
 //
 // Reading is a plain daemon call. Changing the access and approving a
 // message go only through the desktop main process, which reads the state

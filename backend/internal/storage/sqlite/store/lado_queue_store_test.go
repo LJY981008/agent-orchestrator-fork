@@ -1485,8 +1485,8 @@ func TestLadoDispatchSettingsDefaultsAndUpdate(t *testing.T) {
 	// replaces the one before.
 	plans, review := domain.LadoDefaultMaxPlanWorkers, domain.DefaultLadoPlanReviewSettings()
 	for i, settings := range []domain.LadoDispatchSettings{
-		{MaxConcurrent: 3, MaxRunMinutes: 60, HoldOnMemoryTight: false, MaxPlanWorkers: plans, PlanReview: review, MaxWorkers: 6, HoldOnDiskLow: true, MinFreeDiskGB: 10},
-		{MaxConcurrent: 1, MaxRunMinutes: 0, HoldOnMemoryTight: true, MaxPlanWorkers: plans, PlanReview: review, MaxWorkers: 12, HoldOnDiskLow: false, MinFreeDiskGB: 50},
+		{MaxConcurrent: 3, MaxRunMinutes: 60, HoldOnMemoryTight: false, MaxPlanWorkers: plans, PlanReview: review, MaxWorkers: 6, HoldOnDiskLow: true, MinFreeDiskGB: 10, LowerWorkerPriority: true},
+		{MaxConcurrent: 1, MaxRunMinutes: 0, HoldOnMemoryTight: true, MaxPlanWorkers: plans, PlanReview: review, MaxWorkers: 12, HoldOnDiskLow: false, MinFreeDiskGB: 50, LowerWorkerPriority: false},
 	} {
 		changedAt := at.Add(time.Duration(i) * time.Hour)
 		stored, err := s.SetLadoDispatchSettings(ctx, settings, event("dispatch.settings_changed", changedAt))

@@ -559,7 +559,7 @@ export type LadoPresenceRoutineSettingsResult =
 /**
  * A connector's receiving sessions and, for a Slack connector, its allowed
  * channels by project as they should be (#253,
- * docs/LJY-PRD/adr/0030-slack-connector.md). Every change, narrowing too,
+ * docs/LJY-PRD/adr/0031-slack-connector.md). Every change, narrowing too,
  * needs the human (presence action connector.access): main reads the
  * connector's access itself, names what changes, and signs the change
  * against the access hash it read.

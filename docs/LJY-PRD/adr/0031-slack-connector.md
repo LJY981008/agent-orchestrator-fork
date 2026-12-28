@@ -1,4 +1,4 @@
-# LADO 30. Slack connector: new connectors reach the orchestrator only, a Slack connector reads only the channels a project allows, and a message leaves only after the developer approves its full text
+# LADO 31. Slack connector: new connectors reach the orchestrator only, a Slack connector reads only the channels a project allows, and a message leaves only after the developer approves its full text
 
 Date: 2026-12-28
 Status: Accepted. Decided in issue #253, plan revision 1. Builds on the connectors feature (upstream `service/connectors`, LADO tab #162) and the human-presence approval channel ([adr/0002](0002-human-presence-approval-channel.md)). Setup guide in [slack-connector.md](../slack-connector.md); design in TDD and the upgrade check in upstream-sync.md.

@@ -9036,6 +9036,8 @@
 	"lado.runs.holdOnDiskLowHint": "可用磁盘空间低于阈值时，新的运行和部分会等待启动。",
 	"lado.runs.minFreeDisk": "可用磁盘空间",
 	"lado.runs.diskGb": "{{gb}} GB",
+	"lado.runs.lowerWorkerPriority": "降低工作者优先级",
+	"lado.runs.lowerWorkerPriorityHint": "LADO 工作者及其运行的构建和测试会在桌面需要 CPU 时让出。对更改后启动的工作者生效。",
 	"lado.completion.title": "完成判定",
 	"lado.completion.note": "在认可工作者的 done 报告之前，由另一个模型按计划的完成条件判定。此处的每项更改都需在桌面应用中确认。",
 	"lado.completion.mode": "模式",

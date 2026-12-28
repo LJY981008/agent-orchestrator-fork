@@ -9054,6 +9054,8 @@
 	"lado.runs.holdOnDiskLowHint": "남은 디스크 공간이 기준보다 적으면 새 실행과 새 파트가 시작을 기다립니다.",
 	"lado.runs.minFreeDisk": "남은 디스크 공간",
 	"lado.runs.diskGb": "{{gb}} GB",
+	"lado.runs.lowerWorkerPriority": "워커 우선순위 낮추기",
+	"lado.runs.lowerWorkerPriorityHint": "LADO 워커와 워커가 돌리는 빌드·테스트가 화면이 CPU 를 쓸 때 양보합니다. 바꾼 뒤 시작하는 워커부터 적용됩니다.",
 	"lado.completion.title": "완료 판정",
 	"lado.completion.note": "워커의 done 보고를 인정하기 전에 별도 모델이 계획의 완료 조건으로 판정합니다. 여기서 바꾸는 모든 설정은 데스크톱 앱의 확인을 거칩니다.",
 	"lado.completion.mode": "모드",

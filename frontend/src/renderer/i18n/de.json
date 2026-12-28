@@ -9054,6 +9054,8 @@
 	"lado.runs.holdOnDiskLowHint": "Neue Läufe und Teile warten mit dem Start, solange der freie Speicher unter dem Schwellenwert liegt.",
 	"lado.runs.minFreeDisk": "Freier Speicherplatz",
 	"lado.runs.diskGb": "{{gb}} GB",
+	"lado.runs.lowerWorkerPriority": "Worker-Priorität senken",
+	"lado.runs.lowerWorkerPriorityHint": "LADO-Worker und ihre Builds und Tests geben CPU ab, wenn der Desktop sie braucht. Gilt für Worker, die nach der Änderung starten.",
 	"lado.completion.title": "Abschlussprüfung",
 	"lado.completion.note": "Bevor die Fertigmeldung eines Workers zählt, prüft ein eigenes Modell sie gegen die Bedingungen des Plans. Jede Änderung hier geht über die Bestätigung der Desktop-App.",
 	"lado.completion.mode": "Modus",
