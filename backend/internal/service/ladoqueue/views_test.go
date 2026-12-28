@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,7 +92,8 @@ func TestExecutionShowsWhatTheWorkerRuns(t *testing.T) {
 func TestSetSettingsAuditsTheChangeAsTheAPI(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	want := domain.LadoDispatchSettings{MaxConcurrent: 3, MaxRunMinutes: 120, HoldOnMemoryTight: false, LowerWorkerPriority: true}
+	want := domain.LadoDispatchSettings{MaxConcurrent: 3, MaxRunMinutes: 120, HoldOnMemoryTight: false, LowerWorkerPriority: true,
+		WorkerCPULimit: domain.LadoHeavyAuto, MaxHeavyRuns: domain.LadoHeavyAuto}
 
 	stored, err := f.svc.SetSettings(ctx, want)
 	// The plan request settings the change leaves out keep their values.
@@ -111,9 +113,9 @@ func TestSetSettingsAuditsTheChangeAsTheAPI(t *testing.T) {
 	}
 	wantPayload := map[string]map[string]any{
 		"from": {"maxConcurrent": 2.0, "maxRunMinutes": 480.0, "holdOnMemoryTight": true, "maxPlanWorkers": 2.0, "planReviewSkip": true, "planReviewSkipMaxPaths": 3.0,
-			"maxWorkers": 6.0, "holdOnDiskLow": true, "minFreeDiskGb": 10.0, "lowerWorkerPriority": true},
+			"maxWorkers": 6.0, "holdOnDiskLow": true, "minFreeDiskGb": 10.0, "lowerWorkerPriority": true, "workerCpuLimit": -1.0, "maxHeavyRuns": -1.0},
 		"to": {"maxConcurrent": 3.0, "maxRunMinutes": 120.0, "holdOnMemoryTight": false, "maxPlanWorkers": 2.0, "planReviewSkip": true, "planReviewSkipMaxPaths": 3.0,
-			"maxWorkers": 6.0, "holdOnDiskLow": true, "minFreeDiskGb": 10.0, "lowerWorkerPriority": true},
+			"maxWorkers": 6.0, "holdOnDiskLow": true, "minFreeDiskGb": 10.0, "lowerWorkerPriority": true, "workerCpuLimit": -1.0, "maxHeavyRuns": -1.0},
 	}
 	for side := range payload {
 		delete(payload[side], "planReviewPatterns")
@@ -169,5 +171,44 @@ func TestSetSettingsRecordsTheWorkerPriority(t *testing.T) {
 	}
 	if again, err := f.svc.SetSettings(ctx, off); err != nil || again.LowerWorkerPriority || len(f.store.settingsEvents) != 1 {
 		t.Fatalf("SetSettings again = %+v, %v after %d events; want no new event", again, err, len(f.store.settingsEvents))
+	}
+}
+
+// Issue #257: changing the worker CPU cap or the heavy runs alone is a
+// change, its audit event shows both values, and sending it again changes
+// nothing.
+func TestLadoSetSettingsRecordsTheCPULimitAndHeavyRuns(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	for i, values := range [][2]int{{0, domain.LadoHeavyAuto}, {0, 3}} {
+		change := domain.DefaultLadoDispatchSettings()
+		change.WorkerCPULimit, change.MaxHeavyRuns = values[0], values[1]
+		stored, err := f.svc.SetSettings(ctx, change)
+		if err != nil || stored.WorkerCPULimit != values[0] || stored.MaxHeavyRuns != values[1] {
+			t.Fatalf("SetSettings %v = %+v, %v", values, stored, err)
+		}
+		if len(f.store.settingsEvents) != i+1 {
+			t.Fatalf("after %v: audit events %+v, want %d", values, f.store.settingsEvents, i+1)
+		}
+		if again, err := f.svc.SetSettings(ctx, change); err != nil || again.MaxHeavyRuns != values[1] || len(f.store.settingsEvents) != i+1 {
+			t.Fatalf("SetSettings %v again = %+v, %v after %d events; want no new event", values, again, err, len(f.store.settingsEvents))
+		}
+	}
+	var payload map[string]map[string]any
+	if err := json.Unmarshal(f.store.settingsEvents[1].Payload, &payload); err != nil {
+		t.Fatalf("payload: %v", err)
+	}
+	if payload["from"]["workerCpuLimit"] != 0.0 || payload["from"]["maxHeavyRuns"] != -1.0 ||
+		payload["to"]["workerCpuLimit"] != 0.0 || payload["to"]["maxHeavyRuns"] != 3.0 {
+		t.Fatalf("audit payload %v, want maxHeavyRuns from -1 to 3 with workerCpuLimit 0", payload)
+	}
+	// Out of range is LADO_DISPATCH_SETTINGS_INVALID, and nothing is stored.
+	bad := domain.DefaultLadoDispatchSettings()
+	bad.WorkerCPULimit = 65
+	if _, err := f.svc.SetSettings(ctx, bad); err == nil || !strings.Contains(err.Error(), "workerCpuLimit") {
+		t.Fatalf("SetSettings with a cap of 65 = %v, want it refused naming workerCpuLimit", err)
+	}
+	if len(f.store.settingsEvents) != 2 {
+		t.Fatalf("a refused change stored an event: %+v", f.store.settingsEvents)
 	}
 }
