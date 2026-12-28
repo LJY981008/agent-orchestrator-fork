@@ -68,3 +68,22 @@ func LadoMatchWorkspaceRepo(prRepo TrackerRepo, children []WorkspaceRepoRecord) 
 	}
 	return match, true
 }
+
+// LadoIssueWorkspaceRepo returns the first child repository of a workspace
+// project whose origin is repo (LadoSameRepo), the repository that holds a
+// task's issue, and false when no child's origin is. A child whose origin
+// LADO cannot read never matches. The plan check (ladotask repoLayout), a
+// workspace worker's skill section (#242) and the queue (ladoqueue
+// taskRepos) find the issue's child with it, so they agree on it (#245).
+// Unlike LadoMatchWorkspaceRepo it has no suffix rule for a GitLab served
+// under a relative URL root: an issue's repository is read from the same
+// kind of origin as the children's.
+func LadoIssueWorkspaceRepo(children []WorkspaceRepoRecord, repo TrackerRepo) (WorkspaceRepoRecord, bool) {
+	for _, child := range children {
+		origin, err := LadoTrackerRepoFromOrigin(child.RepoOriginURL)
+		if err == nil && LadoSameRepo(origin, repo) {
+			return child, true
+		}
+	}
+	return WorkspaceRepoRecord{}, false
+}

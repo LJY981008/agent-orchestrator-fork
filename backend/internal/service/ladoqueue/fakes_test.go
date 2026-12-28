@@ -1201,6 +1201,9 @@ type fakeProjects struct {
 	others  map[string]domain.ProjectRecord
 	repos   []domain.WorkspaceRepoRecord
 	calls   int
+	// listErr fails ListWorkspaceRepos alone, while GetProject and the
+	// branch resolver still answer.
+	listErr error
 }
 
 func (f *fakeProjects) GetProject(_ context.Context, id string) (domain.ProjectRecord, bool, error) {
@@ -1219,6 +1222,9 @@ func (f *fakeProjects) ListWorkspaceRepos(_ context.Context, projectID string) (
 	defer f.mu.Unlock()
 	if projectID != f.project.ID {
 		return nil, errors.New("unknown project")
+	}
+	if f.listErr != nil {
+		return nil, f.listErr
 	}
 	return f.repos, nil
 }
