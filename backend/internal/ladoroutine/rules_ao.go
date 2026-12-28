@@ -104,6 +104,9 @@ func ruleAO(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
 			"claim-pr": c.aoClaimPR,
 		})
 	case "lado":
+		if len(rest) > 0 && rest[0].Text == "heavy" {
+			return c.aoLadoHeavy(rest[1:])
+		}
 		r = c.aoLado(rest)
 	case "preview":
 		r = c.aoPreview(rest)
@@ -117,6 +120,24 @@ func ruleAO(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
 		r = fmt.Sprintf("'%s' 는 자동 허용 목록에 없음", path)
 	}
 	return aoSelf, r, true
+}
+
+// aoLadoHeavy judges `ao lado heavy [--] <command>` (#257) as the command
+// it runs in a turn: allowing the wrapper whole would let any command
+// through, and a command on the allow list stays allowed when wrapped. The
+// wrapper hands its here-document to the command, so the inner judgement
+// checks it and the substitution words.
+func (c *pieceCtx) aoLadoHeavy(args []Word) (domain.LadoRoutineCategory, string, bool) {
+	if len(args) > 0 && args[0].Text == "--" {
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return aoSelf, "'ao lado heavy' 는 돌릴 명령 없이 허용하지 않음", true
+	}
+	inner := Piece{Words: args, Stdin: c.stdin}
+	cat, reason := c.j.piece(&inner, c.cwd, c.pipeToAO)
+	c.stdinOK, c.substOK = true, true
+	return cat, reason, true
 }
 
 // aoSub dispatches a command group to its allowed subcommands.
