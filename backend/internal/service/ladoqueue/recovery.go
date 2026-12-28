@@ -112,8 +112,8 @@ func (s *Service) relink(ctx context.Context, entry domain.LadoQueueEntry, sessi
 // entry started records, as its dispatch did (singleWorkerRepos, #64,
 // #245). A plan that cannot be read now, or is no longer the entry's, gives
 // none: the execution then waits for no PR of its own repositories. The
-// project's repositories are read only for a plan without a repos list, and
-// a failed read records no guess and keeps the execution.
+// project's repositories are read only for a plan without a repos list or
+// parts, and a failed read records no guess and keeps the execution.
 func (s *Service) workerRepos(ctx context.Context, entry domain.LadoQueueEntry) ([]string, string) {
 	task, ok, err := s.deps.Store.LadoTask(ctx, entry.TaskID)
 	if err != nil || !ok {
@@ -124,7 +124,8 @@ func (s *Service) workerRepos(ctx context.Context, entry domain.LadoQueueEntry) 
 		return nil, ""
 	}
 	plan, _ := domain.ParseLadoPlan([]byte(in.PlanText), domain.LadoPlanExpectations{Task: task.ID, Issue: task.IssueRef})
-	if len(plan.Repos) > 0 {
+	if len(plan.Repos) > 0 || len(plan.Parts) > 0 {
+		// A repos list needs no lookup, and a parts plan guesses nothing.
 		return singleWorkerRepos(plan, repoPlace{}, nil)
 	}
 	issue, children, err := s.taskRepos(ctx, task)
