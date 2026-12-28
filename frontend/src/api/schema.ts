@@ -15195,6 +15195,8 @@ export interface components {
             holdOnDiskLow: boolean;
             /** @description Keep queued work and plan requests waiting while memory pressure is tight. */
             holdOnMemoryTight: boolean;
+            /** @description Start LADO's worker sessions, and the builds and tests they run, at a lower CPU priority so the desktop stays responsive. Applies to sessions started after the change. */
+            lowerWorkerPriority: boolean;
             /** @description How many tasks run at once across projects; a task split into parts counts once. Each project has its own cap too. */
             maxConcurrent: number;
             /** @description How many plan requests run their plan workers at once across projects, apart from the executions' caps; a designer and its critic count as one. */
@@ -22117,6 +22119,7 @@ export interface components {
         UpdateLadoDispatchSettingsRequest: {
             holdOnDiskLow?: null | boolean;
             holdOnMemoryTight: boolean;
+            lowerWorkerPriority?: null | boolean;
             maxConcurrent: number;
             maxPlanWorkers?: null | number;
             /** @enum {integer} */
