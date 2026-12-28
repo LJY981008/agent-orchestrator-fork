@@ -289,14 +289,34 @@ type LadoExecution struct {
 	PRs []LadoExecutionTrackedPR
 	// PRRepos are the repositories, slash-separated folders under the
 	// workspace's, where the execution is expected to open a PR, in the
-	// order the PRs merge. Empty when the plan named no order: a
-	// single-repository project, or a workspace plan in one repository.
+	// order the PRs merge: the plan's repos list, or the repositories a
+	// parts run changed (PRReposFirm). Empty when nobody named them: a
+	// single-repository project, or a workspace plan without a repos list,
+	// whose repository the queue only guesses (GuessedPRRepo). The
+	// integration approval, the task's state, settlement, the completion
+	// check and the merge order read them.
 	PRRepos []string
 	// PRReposFirm says PRRepos are facts: an integration execution's, the
-	// repositories its parts changed. Without it they are what the plan
-	// declared, and a repository without a PR once the worker reported done
-	// or its session ended had nothing to change (MissingPRRepos).
+	// repositories its parts changed. Without it they are what the plan's
+	// repos list declared, and a repository without a PR once the worker
+	// reported done or its session ended had nothing to change
+	// (MissingPRRepos).
 	PRReposFirm bool
+	// GuessedPRRepo is the one child repository, a slash-separated folder
+	// under the workspace's, a single worker of a workspace plan without a
+	// repos list works in, as the plan's paths give it by the rule of the
+	// worker's skill section (LadoPlanRepos, #245): the child the paths lie
+	// in, or the issue's child when they lie in none. Empty when PRRepos are
+	// set, for a single-repository project, a parts run, paths in more than
+	// one child, and when the queue could not tell. It is a guess from the
+	// plan's paths, not where the worker opened its PRs: it only places what
+	// the worker reports, such as a skill report (ladoskill). It must never
+	// decide the integration approval, the task's state, settlement, the
+	// completion check or the merge order, and it is never merged into
+	// PRRepos: a worker whose PR lands in another repository than the guess
+	// would otherwise wait for a PR that never comes, and a completion check
+	// that read the guess alone would miss changes in the other children.
+	GuessedPRRepo string
 	// WorkerDone says the newest report of the execution's session is done.
 	WorkerDone bool
 	// SessionActivity is the activity AO last recorded for the execution's
