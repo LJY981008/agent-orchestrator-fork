@@ -183,6 +183,7 @@
 	"settings.connectors.lado.error.draftRefused": "Orchestrator не отправил это сообщение: изменились канал, аккаунт или коннектор. Ничего не отправлено.",
 	"settings.connectors.lado.app.title": "Приложение Slack",
 	"settings.connectors.lado.app.guide1": "Создайте приложение Slack на",
+	"settings.connectors.lado.app.guideMcp": "В разделе Agents включите Slack Model Context Protocol (MCP) Server. В манифесте приложения:",
 	"settings.connectors.lado.app.guide2": "В OAuth & Permissions добавьте эти scope для user token:",
 	"settings.connectors.lado.app.guide3": "Добавьте redirect URL ниже в redirect URL приложения.",
 	"settings.connectors.lado.app.guide4": "Вставьте сюда client ID приложения, сохраните и войдите.",

@@ -185,6 +185,7 @@
 	"settings.connectors.lado.error.draftRefused": "Orchestrator 가 이 메시지를 보내지 않았습니다. 채널, 계정 또는 커넥터가 바뀌었습니다. 아무것도 나가지 않았습니다.",
 	"settings.connectors.lado.app.title": "슬랙 앱",
 	"settings.connectors.lado.app.guide1": "슬랙 앱을 만드는 곳:",
+	"settings.connectors.lado.app.guideMcp": "Agents 에서 Slack Model Context Protocol (MCP) Server 를 켜세요. 앱 매니페스트에서는:",
 	"settings.connectors.lado.app.guide2": "OAuth & Permissions 에서 다음 user token scope 를 더하세요:",
 	"settings.connectors.lado.app.guide3": "아래 redirect 주소를 앱의 redirect URL 에 더하세요.",
 	"settings.connectors.lado.app.guide4": "앱의 client ID 를 여기에 붙여 넣고 저장한 뒤 로그인하세요.",

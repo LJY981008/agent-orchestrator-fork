@@ -185,6 +185,7 @@
 	"settings.connectors.lado.error.draftRefused": "Orchestrator 未发送此消息：频道、账号或连接器已更改。没有发送任何内容。",
 	"settings.connectors.lado.app.title": "Slack 应用",
 	"settings.connectors.lado.app.guide1": "在此创建 Slack 应用：",
+	"settings.connectors.lado.app.guideMcp": "在 Agents 中打开 Slack Model Context Protocol (MCP) Server。在应用清单中：",
 	"settings.connectors.lado.app.guide2": "在 OAuth & Permissions 中添加以下 user token scope：",
 	"settings.connectors.lado.app.guide3": "将下面的 redirect URL 添加到应用的 redirect URL 中。",
 	"settings.connectors.lado.app.guide4": "将应用的 client ID 粘贴到这里，保存后登录。",

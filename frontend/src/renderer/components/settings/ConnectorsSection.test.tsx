@@ -222,6 +222,9 @@ describe("ConnectorsSection", () => {
 		const dialog = await screen.findByRole("dialog");
 		expect(within(dialog).getByTestId("lado-slack-guide")).toHaveTextContent("https://api.slack.com/apps");
 		for (const scope of ["channels:history", "groups:history", "chat:write"]) expect(within(dialog).getByTestId("lado-slack-guide")).toHaveTextContent(scope);
+		// The app needs Slack's MCP switch on, named as the app settings and manifest show it.
+		expect(within(dialog).getByTestId("lado-slack-guide")).toHaveTextContent("Under Agents, turn on Slack Model Context Protocol (MCP) Server.");
+		expect(within(dialog).getByText("is_mcp_enabled: true")).toHaveClass("font-mono");
 		expect(await within(dialog).findByText("http://localhost:3012/oauth/mcp/callback")).toHaveAttribute("data-testid", "lado-redirect-url");
 		expect(within(dialog).getByTestId("lado-pkce-warning")).toHaveTextContent("cannot be turned off again, and you may need to sign in again after 30 days");
 		expect(within(dialog).getByTestId("lado-orchestrator-only")).toHaveTextContent("Only orchestrator sessions get a new connector.");

@@ -185,6 +185,7 @@
 	"settings.connectors.lado.error.draftRefused": "Orchestrator はこのメッセージを送りませんでした。チャンネル、アカウント、またはコネクタが変わりました。何も送信されていません。",
 	"settings.connectors.lado.app.title": "Slack アプリ",
 	"settings.connectors.lado.app.guide1": "Slack アプリを作成する場所:",
+	"settings.connectors.lado.app.guideMcp": "Agents で Slack Model Context Protocol (MCP) Server をオンにします。アプリのマニフェストでは:",
 	"settings.connectors.lado.app.guide2": "OAuth & Permissions で次の user token scope を追加します:",
 	"settings.connectors.lado.app.guide3": "下の redirect URL をアプリの redirect URL に追加します。",
 	"settings.connectors.lado.app.guide4": "アプリの client ID をここに貼り付けて保存し、サインインします。",

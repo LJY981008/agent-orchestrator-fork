@@ -19,6 +19,8 @@ type AppRequest = components["schemas"]["LadoConnectorAppRequest"];
 
 /** Where the Slack apps are made; shown as an address, never opened for the developer. */
 export const LADO_SLACK_APPS_URL = "https://api.slack.com/apps";
+// How the app manifest shows the MCP switch (Agents, "Slack Model Context Protocol (MCP) Server").
+export const LADO_SLACK_MCP_MANIFEST = "is_mcp_enabled: true";
 
 /** The fields as a saved connector has them; the secret field always starts empty. */
 export function ladoSlackAppInitial(connector?: Pick<Connector, "lado">): LadoSlackAppValue {
@@ -104,6 +106,8 @@ export function LadoSlackAppFields({ value, onChange, connector }: {
 				<h3 id={`${ids}-title`} className="text-control font-medium text-settings-label">{t("settings.connectors.lado.app.title")}</h3>
 				<ol className="list-decimal space-y-0.5 pl-4 text-caption leading-4 text-settings-muted" data-testid="lado-slack-guide">
 					<li>{t("settings.connectors.lado.app.guide1")} <code className="font-mono">{LADO_SLACK_APPS_URL}</code></li>
+					{/* The switch name was read off Slack's app settings by the developer (2026-12-28); see ADR 0030. */}
+					<li>{t("settings.connectors.lado.app.guideMcp")} <code className="font-mono">{LADO_SLACK_MCP_MANIFEST}</code></li>
 					<li>
 						{t("settings.connectors.lado.app.guide2")}{" "}
 						{LADO_SLACK_SCOPES.map((scope, index) => (

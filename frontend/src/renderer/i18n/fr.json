@@ -188,6 +188,7 @@
 	"settings.connectors.lado.error.draftRefused": "Orchestrator n'a pas envoyé ce message : le canal, le compte ou le connecteur a changé. Rien n'a été envoyé.",
 	"settings.connectors.lado.app.title": "App Slack",
 	"settings.connectors.lado.app.guide1": "Créez une app Slack sur",
+	"settings.connectors.lado.app.guideMcp": "Dans Agents, activez Slack Model Context Protocol (MCP) Server. Dans le manifeste de l'app :",
 	"settings.connectors.lado.app.guide2": "Dans OAuth & Permissions, ajoutez ces scopes de user token :",
 	"settings.connectors.lado.app.guide3": "Ajoutez l'URL de redirection ci-dessous aux URL de redirection de l'app.",
 	"settings.connectors.lado.app.guide4": "Collez ici le client ID de l'app, enregistrez, puis connectez-vous.",

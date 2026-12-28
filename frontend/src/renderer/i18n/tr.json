@@ -185,6 +185,7 @@
 	"settings.connectors.lado.error.draftRefused": "Orchestrator bu mesajı göndermedi: kanal, hesap veya bağlayıcı değişti. Hiçbir şey gönderilmedi.",
 	"settings.connectors.lado.app.title": "Slack uygulaması",
 	"settings.connectors.lado.app.guide1": "Slack uygulamasını şurada oluşturun:",
+	"settings.connectors.lado.app.guideMcp": "Agents altında Slack Model Context Protocol (MCP) Server'ı açın. Uygulama manifestinde:",
 	"settings.connectors.lado.app.guide2": "OAuth & Permissions altında şu user token scope'larını ekleyin:",
 	"settings.connectors.lado.app.guide3": "Aşağıdaki yönlendirme URL'sini uygulamanın yönlendirme URL'lerine ekleyin.",
 	"settings.connectors.lado.app.guide4": "Uygulamanın client ID'sini buraya yapıştırın, kaydedin ve oturum açın.",
