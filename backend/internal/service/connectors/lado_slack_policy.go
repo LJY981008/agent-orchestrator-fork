@@ -160,11 +160,11 @@ func (s *Service) slackDecide(ctx context.Context, sessionID string, rec *record
 	}
 	i := slices.IndexFunc(slackTools, func(tool slackTool) bool { return tool.Name == call.Name })
 	if i < 0 {
-		return slackRelay{}, nil, "the tool " + quoted(call.Name) + " is not passed. Only reading and replying in allowed channels is"
+		return slackRelay{}, nil, "the tool " + quoted(call.Name) + " is not passed. Only reading and replying in allowed channels is allowed."
 	}
 	tool := slackTools[i]
 	if rec.Lado != nil && slices.ContainsFunc(rec.Lado.Blocked, func(b BlockedTool) bool { return b.Name == tool.Name }) {
-		return slackRelay{}, nil, "the tool " + quoted(tool.Name) + " does not take the arguments the relay knows. Ask the user to check the blocked tools in Settings, Connectors"
+		return slackRelay{}, nil, "the tool " + quoted(tool.Name) + " does not take the arguments the relay knows. Ask the user to check the blocked tools in Settings, Connectors."
 	}
 	projectID := s.ladoSessionProject(ctx, sessionID)
 	checked, problem := checkSlackArgs(tool, call.Arguments, rec.ladoChannelsFor(projectID))
@@ -411,7 +411,7 @@ func checkSlackArgs(tool slackTool, given map[string]json.RawMessage, allowed []
 			case !ValidSlackChannelID(id):
 				return out, "the channel must be a channel ID (C... or G...), not a name"
 			case i < 0:
-				return out, "the channel " + id + " is not allowed for this project. Ask the user to allow it in Settings, Connectors"
+				return out, "the channel " + id + " is not allowed for this project. Ask the user to allow it in Settings, Connectors."
 			}
 			out.channel = allowed[i]
 			out.args[key], _ = json.Marshal(id)
