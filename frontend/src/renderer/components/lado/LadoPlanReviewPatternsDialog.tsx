@@ -99,6 +99,8 @@ export function LadoPlanReviewPatternsDialog({
 				holdOnDiskLow: settings.holdOnDiskLow,
 				minFreeDiskGb: settings.minFreeDiskGb,
 				lowerWorkerPriority: settings.lowerWorkerPriority,
+				workerCpuLimit: settings.workerCpuLimit,
+				maxHeavyRuns: settings.maxHeavyRuns,
 			},
 			{ onSuccess: close },
 		);
