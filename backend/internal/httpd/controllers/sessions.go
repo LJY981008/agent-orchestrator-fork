@@ -3662,20 +3662,7 @@ const latestMessageMaxRunes = 160
 // markdown's leading markers and inline emphasis removed, so a row can show it
 // as plain text.
 func latestMessageLine(text string) string {
-	for _, line := range strings.Split(domain.SanitizeControlChars(text), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "```") {
-			continue
-		}
-		line = strings.TrimLeft(line, "#>*-+ \t")
-		line = strings.NewReplacer("**", "", "__", "", "`", "").Replace(line)
-		line = strings.Join(strings.Fields(line), " ")
-		if line == "" {
-			continue
-		}
-		return domain.CapSingleLine(line, latestMessageMaxRunes-1)
-	}
-	return ""
+	return ladoLatestMessageLine(text)
 }
 
 func sessionViews(r *http.Request, hostID string, sessions []domain.Session) []SessionView {
