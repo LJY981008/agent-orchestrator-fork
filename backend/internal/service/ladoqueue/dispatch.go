@@ -253,10 +253,11 @@ func (s *Service) dispatch(ctx context.Context, entry domain.LadoQueueEntry, set
 	exec := domain.LadoExecution{
 		SessionID: session.ID, PlanRevisionID: in.Revision.ID, DispatchBaseSHA: dispatchSHA, BaseCommitsAhead: ahead,
 		BaseBranch: base.Branch, BaseRemote: base.Remote, DispatchLocalBaseSHA: localSHA,
-		// The plan's repos list says where the worker opens its PRs (#64);
-		// they are what the plan declared, not facts.
-		PRRepos: slices.Clone(plan.Repos),
 	}
+	// The plan's repos list says where the worker opens its PRs (#64); they
+	// are what the plan declared, not facts. Without one, the repository its
+	// paths lie in is recorded as a guess apart from them (#245).
+	exec.PRRepos, exec.GuessedPRRepo = singleWorkerRepos(plan, issueRepo, children)
 	if err != nil {
 		// AO can fail a spawn after it started the session, as when the
 		// reply is lost. The attempt's session then runs, and it is the
@@ -434,23 +435,51 @@ func (s *Service) taskRepos(ctx context.Context, task domain.LadoTask) (repoPlac
 	if err != nil {
 		return repoPlace{}, nil, err
 	}
-	children := make([]repoPlace, 0, len(records))
-	found := false
-	for _, child := range records {
-		relative := filepath.ToSlash(child.RelativePath)
-		place := repoPlace{relative: relative, dir: filepath.Join(project.Path, filepath.FromSlash(relative)), configured: child.DefaultBranch}
-		children = append(children, place)
-		if found {
-			continue
-		}
-		if repo, err := domain.LadoTrackerRepoFromOrigin(child.RepoOriginURL); err == nil && domain.LadoSameRepo(repo, task.Repo) {
-			issue, found = place, true
-		}
-	}
+	record, found := domain.LadoIssueWorkspaceRepo(records, task.Repo)
 	if !found {
 		return repoPlace{}, nil, errors.Errorf("no workspace repository has the origin %s", domain.LadoRepoRef(task.Repo))
 	}
-	return issue, children, nil
+	children := make([]repoPlace, 0, len(records))
+	for _, child := range records {
+		children = append(children, workspacePlace(project.Path, child))
+	}
+	return workspacePlace(project.Path, record), children, nil
+}
+
+// workspacePlace is where the workspace project at root keeps its child
+// repository child.
+func workspacePlace(root string, child domain.WorkspaceRepoRecord) repoPlace {
+	relative := filepath.ToSlash(child.RelativePath)
+	return repoPlace{relative: relative, dir: filepath.Join(root, filepath.FromSlash(relative)), configured: child.DefaultBranch}
+}
+
+// singleWorkerRepos decides the repositories a single worker's execution
+// records (#245), from the plan and where the task's project keeps its
+// repositories (taskRepos): a new execution and one relinked after a restart
+// record the same. A plan's repos list is the execution's PRRepos, with no
+// guess. Without one, a workspace plan's paths give the guess by the rule of
+// the worker's skill section (domain.LadoPlanRepos): the one child they lie
+// in, or the issue's child when they lie in none. Paths in more than one
+// child, a plan with parts and a single-repository project (children nil)
+// give no guess. The guess is never merged into PRRepos: the integration
+// approval, settlement and the completion check read PRRepos alone
+// (domain.LadoExecution.GuessedPRRepo).
+func singleWorkerRepos(plan domain.LadoPlan, issue repoPlace, children []repoPlace) ([]string, string) {
+	if len(plan.Repos) > 0 {
+		return slices.Clone(plan.Repos), ""
+	}
+	if children == nil || len(plan.Parts) > 0 {
+		return nil, ""
+	}
+	relatives := make([]string, len(children))
+	for i, child := range children {
+		relatives[i] = child.relative
+	}
+	names, problems := domain.LadoPlanRepos(plan, relatives, issue.relative)
+	if len(problems) > 0 || len(names) != 1 {
+		return nil, ""
+	}
+	return nil, strings.Trim(names[0], "/")
 }
 
 // resolveBase resolves the branch AO starts a worktree of the repository at

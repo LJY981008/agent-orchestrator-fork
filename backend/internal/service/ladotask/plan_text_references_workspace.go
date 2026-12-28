@@ -17,6 +17,7 @@ package ladotask
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -163,11 +164,11 @@ func (p PromptSource) planRepos(ctx context.Context, rec domain.SessionRecord, r
 	if err != nil {
 		return nil, errors.Errorf("list the repositories of workspace %s: %w", rec.ProjectID, err)
 	}
-	issue, found := issueRepoFolder(children, task.Repo)
+	issue, found := domain.LadoIssueWorkspaceRepo(children, task.Repo)
 	if !found {
 		return nil, nil
 	}
-	touched, _ = domain.LadoPlanRepos(run.Plan, repos, issue)
+	touched, _ = domain.LadoPlanRepos(run.Plan, repos, filepath.ToSlash(issue.RelativePath))
 	return trimmedRepos(touched), nil
 }
 

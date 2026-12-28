@@ -79,6 +79,11 @@ func TestLadoMigrate0015CreatesMultiRepoTables(t *testing.T) {
 		if added.table == "lado_execution_reviews" && len(got) > 0 && got[len(got)-1] == "verdict_seen_at" {
 			got = got[:len(got)-1]
 		}
+		// The PR repository guess migration (#245) adds pr_repo_guess after
+		// lado_executions.pr_repos_firm.
+		if added.table == "lado_executions" && len(got) > 0 && got[len(got)-1] == "pr_repo_guess" {
+			got = got[:len(got)-1]
+		}
 		if !hasColumnRun(got, added.columns) || !slices.Equal(got[len(got)-len(added.columns):], added.columns) {
 			t.Fatalf("%s columns = %v, want them to end with %v", added.table, got, added.columns)
 		}
