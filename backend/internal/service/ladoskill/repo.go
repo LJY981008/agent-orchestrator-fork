@@ -119,9 +119,11 @@ func knownRepo(repo string, list domain.LadoSkillList) bool {
 
 // sessionRepos is the registered repositories a session worked in, most
 // certain first: the repositories of its tracked PRs, then the ones the run
-// expects PRs in, then its part's (domain.LadoPartRepos), then its plan's.
-// The first source that names any is used. Repositories the workspace does
-// not register are left out.
+// expects PRs in, then the one a single worker's paths lie in
+// (LadoExecution.GuessedPRRepo, #245), then its part's
+// (domain.LadoPartRepos), then its plan's. The first source that names any
+// is used. Repositories the workspace does not register are left out. Only
+// placing a report reads the guess; it decides nothing of the run.
 func sessionRepos(plan domain.LadoPlan, exec domain.LadoExecution, list domain.LadoSkillList) []string {
 	keep := func(repos []string) []string {
 		var out []string
@@ -142,6 +144,9 @@ func sessionRepos(plan domain.LadoPlan, exec domain.LadoExecution, list domain.L
 		return repos
 	}
 	if repos := keep(exec.PRRepos); len(repos) > 0 {
+		return repos
+	}
+	if repos := keep([]string{exec.GuessedPRRepo}); len(repos) > 0 {
 		return repos
 	}
 	if exec.PartID != "" {
