@@ -564,6 +564,9 @@ type Manager struct {
 	ladoRoutineEnv LadoRoutineSettingsSource
 	// LADO fork: which roles the browser is on for, see lado_launch_env.go.
 	ladoBrowserSettings LadoBrowserSettings
+	// LADO fork #248: whether LADO's workers start at a lower CPU priority,
+	// see lado_low_priority.go. Nil starts every session at the normal one.
+	ladoLowPriority LadoLowPrioritySource
 	// lookPath is exec.LookPath in production; tests substitute a stub so
 	// they don't need real binaries on PATH. Returns ports.ErrAgentBinaryNotFound
 	// when the binary is missing so the sentinel propagates through toAPIError.

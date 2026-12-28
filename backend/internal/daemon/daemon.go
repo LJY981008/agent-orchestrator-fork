@@ -815,6 +815,9 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	createdPRs.Bind(sessionSvc)
 	// LADO fork: workers launch with their project's routine settings (issue #196).
 	wireLadoRoutineSettings(wiredSessMgr, store, log)
+	// LADO fork: LADO's workers and their reviewers start at a lower CPU
+	// priority (issue #248).
+	wireLadoLowPriority(wiredSessMgr, store, log)
 	lcStack.StartActivityObserver(wiredSessMgr.SessionRuntimeEnv)
 	// The runtime reaper also observes reviewers serving an in-progress review
 	// run; the review engine reduces each pass into run transitions. Its first
