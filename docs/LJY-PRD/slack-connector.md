@@ -9,7 +9,7 @@
 슬랙 MCP 서버는 동적 등록(DCR)을 지원하지 않는다. 그래서 개발자가 만든 슬랙 앱의 client ID 가 필요하다. 워크스페이스 안에서만 쓰는 앱(internal)이면 된다. Marketplace 에 올리지 않는다.
 
 1. <https://api.slack.com/apps> 에서 **Create New App** → **From scratch** 로 연결할 워크스페이스에 앱을 만든다.
-2. **Agents**(또는 Agents & AI Apps) 메뉴에서 **Slack Model Context Protocol (MCP) Server** 를 켠다.
+2. **Agents**(또는 Agents & AI Apps) 메뉴에서 **Slack Model Context Protocol (MCP) Server** 스위치를 켠다. 앱 매니페스트(**App Manifest**)로 만들거나 확인할 때는 `is_mcp_enabled: true` 로 나온다. 스위치와 매니페스트 이름은 개발자가 2026-12-28 실제 슬랙 앱 설정 화면에서 확인한 것이다(공개 문서에서는 찾지 못함, ADR 0030 표).
 3. **OAuth & Permissions** → **User Token Scopes** 에 다음 셋만 더한다. Bot Token Scopes 는 필요 없다.
    - `channels:history` — 공개 채널 읽기
    - `groups:history` — 비공개 채널 읽기(필요 없으면 빼도 된다. 그러면 비공개 채널은 읽지 못한다)

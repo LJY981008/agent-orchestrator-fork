@@ -29,6 +29,7 @@ Before designing the Slack side the worker checked what Slack publishes without 
 | Scopes the read tools need | the docs' table lists `channels:history`, `groups:history`, `mpim:history`, `im:history` for reading a channel or thread; whether the tools work with only the first two is not known | 미확인 | docs.slack.dev/ai/slack-mcp-server (scope table) |
 | Scope the send tool needs | `chat:write` | 확인됨 (docs) | docs.slack.dev/ai/slack-mcp-server (scope table) |
 | App setup | the app turns on "Slack Model Context Protocol (MCP) Server" under Agents, adds user scopes and the redirect URL under OAuth & Permissions; only internal and Marketplace apps may use the MCP server | 확인됨 | docs.slack.dev/ai/slack-mcp-server/developing |
+| MCP switch name in the app settings and manifest | the app settings' Agents screen has the switch "Slack Model Context Protocol (MCP) Server"; the app manifest shows it as `is_mcp_enabled: true` | 확인됨 | the developer, on the real Slack app settings screen, 2026-12-28; not found in the public docs |
 | Confidential client | "use your app's client_id and client_secret" | 확인됨 | docs.slack.dev/ai/slack-mcp-server |
 | Code exchange without a secret | allowed only for an app that turned PKCE on (public client); otherwise unknown | 미확인 | docs.slack.dev/authentication/using-pkce |
 | `http://localhost` redirect | counts as a desktop redirect only when the app turned PKCE on; turning PKCE on cannot be undone except by Slack support | 확인됨 | docs.slack.dev/authentication/using-pkce |
