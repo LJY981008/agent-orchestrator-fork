@@ -12,7 +12,7 @@ import (
 )
 
 const listLadoExecutionsWithReportedPRs = `-- name: ListLadoExecutionsWithReportedPRs :many
-SELECT e.session_id, e.task_id, e.queue_entry_id, e.plan_revision_id, e.plan_approval_id, e.policy_snapshot_id, e.attempt, e.plan_base_sha, e.dispatch_base_sha, e.base_commits_ahead, e.started_at, e.deadline_at, e.timed_out_at, e.base_branch, e.base_remote, e.dispatch_local_base_sha, e.integration_gated, e.settled_at, e.settled_pr_url, e.settled_pr_state, e.role, e.part_id, e.branch, e.start_sha, e.pr_repos_json, e.pr_repos_firm
+SELECT e.session_id, e.task_id, e.queue_entry_id, e.plan_revision_id, e.plan_approval_id, e.policy_snapshot_id, e.attempt, e.plan_base_sha, e.dispatch_base_sha, e.base_commits_ahead, e.started_at, e.deadline_at, e.timed_out_at, e.base_branch, e.base_remote, e.dispatch_local_base_sha, e.integration_gated, e.settled_at, e.settled_pr_url, e.settled_pr_state, e.role, e.part_id, e.branch, e.start_sha, e.pr_repos_json, e.pr_repos_firm, e.pr_repo_guess
 FROM lado_executions e
 JOIN sessions s ON s.id = e.session_id
 WHERE e.role IN ('', 'integration')
@@ -77,6 +77,7 @@ func (q *Queries) ListLadoExecutionsWithReportedPRs(ctx context.Context, maxExec
 			&i.LadoExecution.StartSha,
 			&i.LadoExecution.PRReposJson,
 			&i.LadoExecution.PRReposFirm,
+			&i.LadoExecution.PRRepoGuess,
 		); err != nil {
 			return nil, err
 		}

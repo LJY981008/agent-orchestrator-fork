@@ -555,7 +555,7 @@ func (q *Queries) ListLadoExecutionReviews(ctx context.Context, executionSession
 }
 
 const listLadoExecutionsToVerify = `-- name: ListLadoExecutionsToVerify :many
-SELECT e.session_id, e.task_id, e.queue_entry_id, e.plan_revision_id, e.plan_approval_id, e.policy_snapshot_id, e.attempt, e.plan_base_sha, e.dispatch_base_sha, e.base_commits_ahead, e.started_at, e.deadline_at, e.timed_out_at, e.base_branch, e.base_remote, e.dispatch_local_base_sha, e.integration_gated, e.settled_at, e.settled_pr_url, e.settled_pr_state, e.role, e.part_id, e.branch, e.start_sha, e.pr_repos_json, e.pr_repos_firm,
+SELECT e.session_id, e.task_id, e.queue_entry_id, e.plan_revision_id, e.plan_approval_id, e.policy_snapshot_id, e.attempt, e.plan_base_sha, e.dispatch_base_sha, e.base_commits_ahead, e.started_at, e.deadline_at, e.timed_out_at, e.base_branch, e.base_remote, e.dispatch_local_base_sha, e.integration_gated, e.settled_at, e.settled_pr_url, e.settled_pr_state, e.role, e.part_id, e.branch, e.start_sha, e.pr_repos_json, e.pr_repos_firm, e.pr_repo_guess,
     p.url AS pr_url, p.number AS pr_number, p.pr_state AS pr_state, p.head_sha AS pr_head_sha,
     p.target_branch AS pr_target_branch, p.title AS pr_title, p.mergeability AS pr_mergeability,
     NOT EXISTS (
@@ -635,6 +635,7 @@ func (q *Queries) ListLadoExecutionsToVerify(ctx context.Context, maxExecutions 
 			&i.LadoExecution.StartSha,
 			&i.LadoExecution.PRReposJson,
 			&i.LadoExecution.PRReposFirm,
+			&i.LadoExecution.PRRepoGuess,
 			&i.PRURL,
 			&i.PRNumber,
 			&i.PRState,
@@ -952,7 +953,7 @@ func (q *Queries) ListLadoSessionsNamingPR(ctx context.Context, prUrl string) ([
 }
 
 const listLadoTrackedPRsToVerify = `-- name: ListLadoTrackedPRsToVerify :many
-SELECT e.session_id, e.task_id, e.queue_entry_id, e.plan_revision_id, e.plan_approval_id, e.policy_snapshot_id, e.attempt, e.plan_base_sha, e.dispatch_base_sha, e.base_commits_ahead, e.started_at, e.deadline_at, e.timed_out_at, e.base_branch, e.base_remote, e.dispatch_local_base_sha, e.integration_gated, e.settled_at, e.settled_pr_url, e.settled_pr_state, e.role, e.part_id, e.branch, e.start_sha, e.pr_repos_json, e.pr_repos_firm,
+SELECT e.session_id, e.task_id, e.queue_entry_id, e.plan_revision_id, e.plan_approval_id, e.policy_snapshot_id, e.attempt, e.plan_base_sha, e.dispatch_base_sha, e.base_commits_ahead, e.started_at, e.deadline_at, e.timed_out_at, e.base_branch, e.base_remote, e.dispatch_local_base_sha, e.integration_gated, e.settled_at, e.settled_pr_url, e.settled_pr_state, e.role, e.part_id, e.branch, e.start_sha, e.pr_repos_json, e.pr_repos_firm, e.pr_repo_guess,
     p.url AS pr_url, p.number AS pr_number, p.pr_state AS pr_state, p.head_sha AS pr_head_sha,
     p.target_branch AS pr_target_branch, p.title AS pr_title, p.mergeability AS pr_mergeability,
     NOT EXISTS (
@@ -1028,6 +1029,7 @@ func (q *Queries) ListLadoTrackedPRsToVerify(ctx context.Context, maxExecutions 
 			&i.LadoExecution.StartSha,
 			&i.LadoExecution.PRReposJson,
 			&i.LadoExecution.PRReposFirm,
+			&i.LadoExecution.PRRepoGuess,
 			&i.PRURL,
 			&i.PRNumber,
 			&i.PRState,

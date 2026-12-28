@@ -850,6 +850,7 @@ type LadoExecution struct {
 	StartSha             string
 	PRReposJson          string
 	PRReposFirm          int64
+	PRRepoGuess          string
 }
 
 type LadoExecutionPR struct {
