@@ -220,6 +220,7 @@ func (s *Service) Import(ctx context.Context, ids []string, values map[string]ma
 	}
 	out := make([]Connector, 0, len(inputs))
 	for _, in := range inputs {
+		in.Receivers = ReceiversOrchestrator // a new connector (LADO fork, #253)
 		created, err := s.Create(ctx, in)
 		if err != nil {
 			return out, err

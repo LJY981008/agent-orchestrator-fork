@@ -213,6 +213,7 @@ func (s *Service) ApproveProposal(ctx context.Context, id string, projectID *str
 	created, err := s.Create(ctx, Input{
 		Key: pending.Key, Name: pending.Name, Transport: pending.Transport, URL: pending.URL, Command: pending.Command,
 		Args: pending.Args, Env: env, Headers: headers, Auth: pending.Auth, ProjectID: scope,
+		Receivers: ReceiversOrchestrator,
 	})
 	if err != nil {
 		return Proposal{}, Connector{}, err

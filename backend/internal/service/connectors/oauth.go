@@ -193,7 +193,7 @@ func (s *Service) FinishFromAddress(ctx context.Context, ref, address string) (C
 		address = "http://" + address
 	}
 	pasted, err := url.Parse(address)
-	want, wantErr := url.Parse(s.CallbackURL())
+	want, wantErr := url.Parse(s.redirectFor(&rec))
 	if err != nil || wantErr != nil || len(address) > maxAddressBytes {
 		return Connector{}, wrong
 	}
@@ -230,11 +230,12 @@ func (s *Service) SignOut(_ context.Context, ref string) (Connector, error) {
 	}
 	next := slices.Clone(s.records)
 	next[i].OAuth, next[i].Status, next[i].StatusStep, next[i].StatusError = nil, StatusNeedsSignIn, "", ""
+	next[i].Lado = next[i].Lado.signedOut()
 	if err := s.save(next); err != nil {
 		return Connector{}, err
 	}
 	delete(s.sources, next[i].ID)
-	return next[i].public(), nil
+	return next[i].public(s.view()), nil
 }
 
 func (s *Service) handlerConfig(rec *record, pending *signIn, pageReady chan<- string) *auth.AuthorizationCodeHandlerConfig {
@@ -280,6 +281,7 @@ func (s *Service) handlerConfig(rec *record, pending *signIn, pageReady chan<- s
 		ResponseTypes:           []string{"code"},
 		TokenEndpointAuthMethod: "none",
 	}}
+	s.ladoSignIn(cfg, rec)
 	return cfg
 }
 
@@ -430,7 +432,7 @@ func (s *Service) tokenSource(id string) *savingSource {
 		ClientID: saved.ClientID, ClientSecret: saved.ClientSecret,
 		Endpoint: oauth2.Endpoint{TokenURL: saved.TokenURL, AuthStyle: oauth2.AuthStyle(saved.AuthStyle)},
 	}
-	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, s.http)
+	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, s.oauthClient())
 	source := &savingSource{
 		service: s, id: id,
 		token: oauth2.Token{AccessToken: saved.AccessToken, TokenType: saved.TokenType, RefreshToken: saved.RefreshToken, Expiry: saved.Expiry},

@@ -27,6 +27,7 @@ var ladoSafeErrorCodes = map[string]struct{}{
 	"LADO_COMPLETION_LOAD_FAILED":          {},
 	"LADO_COMPLETION_SAVE_FAILED":          {},
 	"LADO_COMPLETION_UNAVAILABLE":          {},
+	"LADO_CONNECTOR_SAVE_FAILED":           {},
 	"LADO_CREDENTIALS_LOAD_FAILED":         {},
 	"LADO_CREDENTIAL_DELETE_FAILED":        {},
 	"LADO_CREDENTIAL_STORE_FAILED":         {},

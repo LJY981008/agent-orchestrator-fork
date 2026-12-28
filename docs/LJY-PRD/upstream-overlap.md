@@ -1,6 +1,6 @@
 # upstream 과 겹치는 LADO 기능 (#140, #214)
 
-둘째 동기화(#214)에서 정한 것은 [5절](#5-둘째-동기화-214--95c23fa-까지)에 있다. 아래 1~4절은 #140 의 조사다.
+둘째 동기화(#214)에서 정한 것은 [5절](#5-둘째-동기화-214--95c23fa-까지)에 있다. 아래 1~4절은 #140 의 조사이고, 3.3절(커넥터 중계와 슬랙)만 #253 에서 더했다.
 
 첫 upstream 동기화(#130, [upstream-sync.md](upstream-sync.md))로 들어온 upstream 기능 가운데 LADO 기능과 역할이 겹치는 네 쌍을 실제 코드(main `d7c39fe228`)로 조사했다. 이 문서는 쌍마다 다음을 적는다.
 
@@ -299,6 +299,43 @@ cd backend && AO_LADO_SETUP_PROBE=1 go test ./internal/service/ladosetup/ -run T
 **테스트.** `TestSkillSharingLeavesLadoSessionsOut`(`session_manager/lado_skill_bridge_test.go`).
 
 **메모(#187): 린 홈은 사용자 스킬을 넘기지 않는다.** 스킬 공유를 무시하는 것에 더해, LADO 워커의 린 홈은 `skills/`·`agents/`·`commands/`·`output-styles/`·`hooks/` 에 관리 항목만 담고 최상위 `*.md`·`rules/`·플러그인 키를 넘기지 않는다. 그래서 사용자 원본 스킬은 공유 설정과 상관없이 채택해야만 LADO 워커에 간다. 계정 동기화 스킬(`anthropic-skills:*`)과 Claude Code 내장 스킬은 끄는 공개 설정이 확인되지 않아 남는 몫으로 둔다(HARNESS §9.4).
+
+### 3.3 커넥터 중계(`service/connectors`) ↔ 받는 세션·슬랙 채널 제한·전송 승인(#253)
+
+**upstream 동작.**
+
+- `service/connectors` 는 `mcp-connectors.json` 의 서버를 프로젝트 범위에 맞는 모든 세션에 준다. `ForSession`·`admit` 은 프로젝트만 본다.
+- OAuth 클라이언트는 동적 등록(DCR)으로만 만들고, 서버가 광고한 scope 를 모두 요청한다.
+- `ServeProxy` 는 세션의 JSON-RPC 본문을 받은 그대로 상류에 넘긴다.
+
+**조사 결과 — 부족.**
+
+- 워커 세션도 프로젝트의 커넥터를 모두 받는다. 외부 계정으로 글을 쓰는 커넥터를 오케스트레이터에만 줄 수 없다.
+- 슬랙 MCP 서버는 DCR 을 지원하지 않고 미리 등록한 앱의 client id 를 요구한다(ADR 0031 표).
+- 채널 제한과 보내기 전 승인이 없다. 세션의 권한 모드에 따라 확인 없이 메시지가 나갈 수 있다.
+
+**결정: upstream 구조를 그대로 두고 레코드에 `lado` 필드 하나와 공유 파일의 훅 줄만 더한다.** 필드가 없는 옛 커넥터는 지금처럼 모든 세션이 받고(`all`), HTTP 생성·제안 승인·가져오기로 만든 새 커넥터는 오케스트레이터만 받는다(`orchestrator`). 저장소 하네스 분리(#119)로 옮긴 커넥터는 워커가 쓰던 것이라 `all` 이다. 주소가 `slack.com` 이나 그 하위 도메인인 커넥터에는 채널 제한·도구 표·전송 초안을 늘 적용한다.
+
+**이유.** 이슈가 "기존 커넥터는 지금 동작 유지, 새 커넥터는 오케스트레이터만" 을 요구한다. 채널 제한과 승인은 지시문이 아니라 중계에서 강제해야 권한 모드와 상관없이 지켜진다. upstream 이 같은 파일을 계속 고치므로 새 코드는 `lado_` 파일에 두고 공유 파일에는 호출 한 줄씩만 남긴다.
+
+**고친 것.** 새 코드는 `service/connectors/lado_scope.go`·`lado_access.go`·`lado_slack_oauth.go`·`lado_slack_tools.go`(도구 표 데이터)·`lado_slack_policy.go`·`lado_slack_drafts.go` 에 있다. 공유 파일의 훅:
+
+- `store.go`: `record.Lado *ladoRecord`(`json:"lado,omitempty"`).
+- `types.go`: `Connector.Lado`, `Input.Receivers`·`Input.App`.
+- `service.go`: `Service` 에 `ladoState` 를 넣고 `New` 가 `ladoInit` 을 부른다. `Create`·`update` 가 `ladoCreate`·`ladoUpdate` 를 부르고, `public(v ladoView)` 가 lado 값을 응답에 싣는다.
+- `proxy.go`: `ForSession` 의 `ladoIsOrchestrator`·`ladoReceives`, `admit` 의 `ladoAdmits`, `ServeProxy` 의 `ladoSlackRelay` 와 응답 고치기 `ladoAnswers`.
+- `oauth.go`: `handlerConfig` 의 `ladoSignIn`(PreregisteredClient·ScopeFilter), `FinishFromAddress` 의 `redirectFor`, `SignOut` 의 신원 지우기, `tokenSource` 의 `oauthClient`(슬랙 토큰 응답 변환).
+- `probe.go`: `ladoProbed`(auth.test 신원), `ladoProbeListed`(막힌 도구 목록).
+- `proposals.go`·`sources.go`: 새 커넥터에 `ReceiversOrchestrator`.
+- `daemon/connectors_wiring.go`: 세션 종류를 읽는 `SetLadoSessionKind` 와 초안 기록 배선. `ladosetup/repo_split.go`: `ReceiversAll`. `controllers/connectors.go`: 생성에 `orchestrator`, 일반 API 는 받는 세션·채널을 바꾸지 못한다. 접근 설정과 초안 승인은 사람 확인 증명이 필요한 `/api/v1/lado/connectors` 아래에 있다(`controllers/lado_connectors.go`).
+
+**테스트.** `TestAnOldFileWithoutLadoGivesTheConnectorToEverySession`, `TestAnOrchestratorConnectorReachesOnlyOrchestrators`, `TestNewConnectorPathsSaveTheirReceivers`, `TestAnUpdateKeepsTheLadoSettings`(`lado_scope_test.go`), `TestASlackAppSignsInWithoutRegistrationAndOnlyItsScopes`, `TestAConnectorWithoutAnAppStillRegistersItself`(`lado_slack_oauth_test.go`), `TestSlackRefusesWhatThePolicyDoesNotPassWithoutReachingSlack`, `TestSlackBodiesAreRebuiltAndKeepTheNegotiatedFields`, `TestAConnectorOffSlackKeepsItsBodiesAsTheyCame`(`lado_slack_policy_test.go`), `TestASendBecomesADraftAndGoesOutOnceWithItsArgumentsAfterApproval`(`lado_slack_drafts_test.go`), `TestWireConnectorsGivesOrchestratorConnectorsOnlyToOrchestrators`(`daemon/connectors_wiring_test.go`), `TestHTTPCreateSavesAConnectorForTheOrchestratorOnly`(`controllers/connectors_test.go`).
+
+**후속.**
+
+- 슬랙 도구 이름·인자·scope 는 실제 서버 목록으로 확인하기 전까지 ADR 0031 표에 미확인으로 남는다. 개발자가 막힌 도구 목록을 주면 `lado_slack_tools.go` 와 ADR 표를 고친다.
+- upstream 이 세션별 커넥터 범위나 미리 등록한 OAuth 클라이언트를 더하면 `lado` 필드와 훅을 그쪽으로 옮길 수 있는지 다시 본다.
+- 옛 버전의 앱이 파일을 다시 쓰면 `lado` 필드가 사라져 받는 세션이 `all` 로 돌아간다(`slack-connector.md` §7).
 
 ## 4. Ask — Workers "Needs you"(#9710) ↔ #129 Ask 목록
 

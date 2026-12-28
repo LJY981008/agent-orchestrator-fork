@@ -462,6 +462,10 @@ func TestRepoSplitActivatesOnlyAfterTheCleanupCompletes(t *testing.T) {
 	if len(conns) != 1 || conns[0].Key != "docs" || conns[0].ProjectID != testProject || conns[0].Command != "npx" {
 		t.Fatalf("connectors %+v", conns)
 	}
+	// The workers used the server from .mcp.json; they keep it (#253).
+	if conns[0].Lado.Receivers != connectors.ReceiversAll {
+		t.Fatalf("receivers of a moved server = %q", conns[0].Lado.Receivers)
+	}
 	r := f.rules.rules[testProject]
 	for _, rules := range []string{r.agent, r.orch} {
 		if blocks := domain.LadoRepoSplitInstructionBlocks(rules); len(blocks) != 1 || blocks[0].Text != "# Demo\nWork in small steps." {

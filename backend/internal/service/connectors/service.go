@@ -53,6 +53,8 @@ type Service struct {
 	swept    time.Time
 	sources  map[string]*savingSource
 
+	ladoState
+
 	sessions       map[string]*sessionUse
 	sessionLookup  func(ctx context.Context, sessionID string) (projectID string, open bool)
 	importProjects func(ctx context.Context) []ImportProject
@@ -68,6 +70,7 @@ func New(dataDir, baseURL string) *Service {
 		signIns: map[string]*signIn{}, finished: map[string]finishedSignIn{}, sources: map[string]*savingSource{}, sessions: map[string]*sessionUse{},
 	}
 	s.SetBaseURL(baseURL)
+	s.ladoInit()
 	return s
 }
 
@@ -90,7 +93,7 @@ func (s *Service) List(_ context.Context) ([]Connector, error) {
 	}
 	out := make([]Connector, 0, len(s.records))
 	for i := range s.records {
-		out = append(out, s.records[i].public())
+		out = append(out, s.records[i].public(s.view()))
 	}
 	slices.SortFunc(out, func(a, b Connector) int { return strings.Compare(a.Name+a.Key, b.Name+b.Key) })
 	return out, nil
@@ -107,7 +110,7 @@ func (s *Service) Get(_ context.Context, ref string) (Connector, error) {
 	if i < 0 {
 		return Connector{}, errNotFound()
 	}
-	return s.records[i].public(), nil
+	return s.records[i].public(s.view()), nil
 }
 
 // Create validates and saves a new connector.
@@ -118,6 +121,9 @@ func (s *Service) Create(_ context.Context, in Input) (Connector, error) {
 		return Connector{}, err
 	}
 	rec, err := normalize(in, record{})
+	if err == nil {
+		err = ladoCreate(&rec, in, s.base())
+	}
 	if err != nil {
 		return Connector{}, err
 	}
@@ -133,7 +139,7 @@ func (s *Service) Create(_ context.Context, in Input) (Connector, error) {
 	if err := s.save(next); err != nil {
 		return Connector{}, err
 	}
-	return rec.public(), nil
+	return rec.public(s.view()), nil
 }
 
 // Update replaces the definition of a connector and keeps secret values that the input leaves empty.
@@ -161,6 +167,9 @@ func (s *Service) update(ref string, in Input) (updated Connector, retargeted st
 	}
 	in.Key = old.Key
 	rec, err := normalize(in, old)
+	if err == nil {
+		err = ladoUpdate(&rec, old, in, s.view())
+	}
 	if err != nil {
 		return Connector{}, "", err
 	}
@@ -182,7 +191,7 @@ func (s *Service) update(ref string, in Input) (updated Connector, retargeted st
 	if err := s.save(next); err != nil {
 		return Connector{}, "", err
 	}
-	return rec.public(), retargeted, nil
+	return rec.public(s.view()), retargeted, nil
 }
 
 // SetEnabled turns a connector on or off for new sessions.
@@ -201,7 +210,7 @@ func (s *Service) SetEnabled(_ context.Context, ref string, enabled bool) (Conne
 	if err := s.save(next); err != nil {
 		return Connector{}, err
 	}
-	return next[i].public(), nil
+	return next[i].public(s.view()), nil
 }
 
 // Delete removes a connector and its secret values.
@@ -257,7 +266,7 @@ func (s *Service) setStatusOf(id string, probed *record, status Status, step, de
 		return Connector{}, errNotFound()
 	}
 	if probed != nil && !sameTarget(s.records[i], *probed) {
-		return s.records[i].public(), nil
+		return s.records[i].public(s.view()), nil
 	}
 	if len(detail) > maxErrorBytes {
 		detail = strings.ToValidUTF8(detail[:maxErrorBytes], "")
@@ -271,7 +280,7 @@ func (s *Service) setStatusOf(id string, probed *record, status Status, step, de
 	if err := s.save(next); err != nil {
 		return Connector{}, err
 	}
-	return rec.public(), nil
+	return rec.public(s.view()), nil
 }
 
 func (s *Service) load() error {
@@ -303,7 +312,7 @@ func (s *Service) keyTaken(key, exceptID string) bool {
 	return slices.ContainsFunc(s.records, func(r record) bool { return r.Key == key && r.ID != exceptID })
 }
 
-func (r *record) public() Connector {
+func (r *record) public(v ladoView) Connector {
 	return Connector{
 		ID: r.ID, Key: r.Key, Name: r.Name, PresetID: r.PresetID, Transport: r.Transport,
 		URL: r.URL, Command: r.Command, Args: slices.Clone(r.Args),
@@ -311,13 +320,13 @@ func (r *record) public() Connector {
 		Auth: r.Auth, SignedIn: r.OAuth != nil, ProjectID: r.ProjectID, Enabled: r.Enabled,
 		ProjectIDs: slices.Clone(r.ProjectIDs), ExcludedProjectIDs: slices.Clone(r.ExcludedProjectIDs),
 		Status: r.Status, StatusStep: r.StatusStep, StatusError: r.StatusError, Tools: slices.Clone(r.Tools),
-		CheckedAt: r.CheckedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		CheckedAt: r.CheckedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Lado: r.ladoPublic(v),
 	}
 }
 
 func sameTarget(a, b record) bool {
 	return a.Transport == b.Transport && a.URL == b.URL && a.Command == b.Command && slices.Equal(a.Args, b.Args) &&
-		a.Auth == b.Auth && maps.Equal(a.Env, b.Env) && maps.Equal(a.Headers, b.Headers)
+		a.Auth == b.Auth && maps.Equal(a.Env, b.Env) && maps.Equal(a.Headers, b.Headers) && sameLadoApp(a, b)
 }
 
 func normalize(in Input, old record) (record, error) {

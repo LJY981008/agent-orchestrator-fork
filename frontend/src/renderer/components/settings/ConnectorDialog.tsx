@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { connectorImportQueryKey, connectorKeyFrom, connectorsApi, joinCommandLine, splitCommandLine, type Connector, type ConnectorInput } from "../../hooks/useConnectors";
+import { isSlackServerUrl } from "../../hooks/useLadoConnectors";
 import { useWorkspaceQuery } from "../../hooks/useWorkspaceQuery";
 import { STANDALONE_WORKSPACE_ID } from "../../types/workspace";
 import { Button } from "../ui/button";
@@ -20,6 +21,7 @@ import {
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
+import { LadoSlackAppFields, ladoSlackAppInitial, ladoSlackAppRequest } from "../lado/LadoSlackAppFields";
 import type { ConnectorPreset } from "./connectorCatalog";
 import { connectorTarget } from "./ConnectorsSection";
 import { SettingsOptionMenu } from "./SettingsOptionMenu";
@@ -84,6 +86,9 @@ export function ConnectorDialog({ connector, preset, onClose, onSaved }: {
 		: names ? t("settings.connectors.dialog.onlyProjects", { names }) : t("settings.connectors.dialog.selectProject");
 	const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set());
 	const [typed, setTyped] = useState<Record<string, Record<string, string>>>({});
+	// LADO fork (#253): Slack signs in with an app the developer made.
+	const [app, setApp] = useState(() => ladoSlackAppInitial(connector));
+	const slackApp = mode === "url" && auth === "oauth" && isSlackServerUrl(url);
 
 	const candidates = useQuery({ queryKey: connectorImportQueryKey, queryFn: connectorsApi.importCandidates, enabled: mode === "import" });
 	const envValues = parseEnvLines(env);
@@ -105,6 +110,8 @@ export function ConnectorDialog({ connector, preset, onClose, onSaved }: {
 					const kept = (connector?.headerKeys ?? []).filter((name) => name !== first || name === headerName.trim());
 					input.headers = { ...Object.fromEntries(kept.map((name) => [name, ""])), [headerName.trim()]: headerValue };
 				}
+				if (slackApp) input.app = ladoSlackAppRequest(app);
+				else if (connector?.lado?.app) input.app = { clientId: "" };
 			} else {
 				Object.assign(input, { transport: "stdio", command: argv[0] ?? "", args: argv.slice(1), env: envValues ?? {} });
 			}
@@ -118,7 +125,7 @@ export function ConnectorDialog({ connector, preset, onClose, onSaved }: {
 	const ready = mode === "import"
 		? chosen.size > 0 && !missingValue
 		: (includeFuture || exceptions.size > 0) && Boolean(shownKey) && (mode === "url"
-			? Boolean(url.trim()) && (auth !== "header" || (Boolean(headerName.trim()) && (Boolean(headerValue) || Boolean(connector?.headerKeys.includes(headerName.trim())))))
+			? Boolean(url.trim()) && (!slackApp || Boolean(app.clientId.trim())) && (auth !== "header" || (Boolean(headerName.trim()) && (Boolean(headerValue) || Boolean(connector?.headerKeys.includes(headerName.trim())))))
 			: argv.length > 0 && envValues !== null);
 
 	return (
@@ -250,6 +257,7 @@ export function ConnectorDialog({ connector, preset, onClose, onSaved }: {
 												/>
 											</div>
 										) : null}
+										{slackApp ? <LadoSlackAppFields value={app} onChange={setApp} connector={connector} /> : null}
 									</>
 								) : (
 									<Field id={`${ids}-env`} label={t("settings.connectors.dialog.env")} hint={envValues === null ? undefined : t(connector?.envKeys.length ? "settings.connectors.dialog.envKeepHint" : "settings.connectors.dialog.envHint")}>
@@ -298,6 +306,9 @@ export function ConnectorDialog({ connector, preset, onClose, onSaved }: {
 									</div>
 								</fieldset>
 							</>
+						)}
+						{connector ? null : (
+							<p className="text-caption leading-4 text-settings-muted" data-testid="lado-orchestrator-only">{t("settings.connectors.lado.orchestratorOnlyNotice")}</p>
 						)}
 						{save.error ? <p role="alert" className="text-caption leading-4 text-error">{save.error.message}</p> : null}
 					</div>

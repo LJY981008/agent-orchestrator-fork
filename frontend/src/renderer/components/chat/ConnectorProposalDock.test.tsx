@@ -7,7 +7,7 @@ import * as hostClients from "../../lib/host-clients";
 import type { ConversationItem } from "../../types/conversation";
 import { ConnectorProposalDock, connectorAskIn, type ConnectorRestart } from "./ConnectorProposalDock";
 
-function renderDock(props: { asked: boolean; waiting: boolean; hostId?: string; restart?: ConnectorRestart }) {
+function renderDock(props: { asked: boolean; waiting: boolean; hostId?: string; restart?: ConnectorRestart; sessionKind?: string }) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	return render(
 		<QueryClientProvider client={client}>
@@ -132,6 +132,38 @@ describe("ConnectorProposalDock", () => {
 		fireEvent.change(screen.getByLabelText("Value for PAPER_KEY"), { target: { value: "typed" } });
 		fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 		await waitFor(() => expect(offer).toHaveBeenCalledWith({ key: "paper", name: "paper" }));
+	});
+
+	// LADO fork (#253): a connector only orchestrators get never reaches a worker, so a restart would not help.
+	it("says why a session that does not get the new connector gets no restart offer", async () => {
+		const approveIn = async (sessionKind: string) => {
+			let pending = [paper];
+			vi.spyOn(apiClient, "GET").mockImplementation((async () => ({ data: { proposals: pending } })) as never);
+			vi.spyOn(apiClient, "POST").mockImplementation((async () => {
+				pending = [];
+				return { data: { connector: { ...added, id: "c2", key: "paper", name: "Paper", transport: "stdio", auth: "none", lado: { receivers: "orchestrator", slack: false } } } };
+			}) as never);
+			const offer = vi.fn();
+			const view = renderDock({ asked: true, waiting: true, restart: { busy: false, offer, restart: vi.fn() }, sessionKind });
+			fireEvent.click(await screen.findByRole("button", { name: "Review command" }));
+			fireEvent.change(screen.getByLabelText("Value for PAPER_KEY"), { target: { value: "typed" } });
+			fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+			return { offer, view };
+		};
+		const worker = await approveIn("worker");
+		const notice = await screen.findByRole("group", { name: "Connector ready" });
+		expect(notice).toHaveAttribute("data-connector-not-received");
+		expect(notice).toHaveTextContent("Paper was added");
+		expect(notice).toHaveTextContent("Only orchestrator sessions get a new connector, so this session does not get Paper, even after a restart.");
+		expect(worker.offer).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "OK" }));
+		expect(document.querySelector("[data-connector-not-received]")).toBeNull();
+		worker.view.unmount();
+		vi.restoreAllMocks();
+
+		const orchestrator = await approveIn("orchestrator");
+		await waitFor(() => expect(orchestrator.offer).toHaveBeenCalledWith({ key: "paper", name: "Paper" }));
+		expect(document.querySelector("[data-connector-not-received]")).toBeNull();
 	});
 
 	it("restarts and continues from the notice only while the agent is not working, and can wait", async () => {

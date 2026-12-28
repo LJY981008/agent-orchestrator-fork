@@ -707,6 +707,8 @@ if (typeof window !== "undefined") {
 				acceptCompletion: async () => null,
 				changeCompletionSettings: async () => null,
 				changeRoutineSettings: async () => null,
+				changeConnectorAccess: async () => null,
+				approveSlackDraft: async () => null,
 			},
 		},
 	};
