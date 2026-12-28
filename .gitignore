@@ -98,6 +98,8 @@ frontend/cloudflared/
 !.agents/skills/pr-description/**
 !.agents/skills/verify/
 !.agents/skills/verify/**
+!.agents/skills/lado-workspace-runs/
+!.agents/skills/lado-workspace-runs/**
 skills-lock.json
 
 # e2e pod gate: downloaded pod logs/traces (uploaded as CI artifacts, not committed)
