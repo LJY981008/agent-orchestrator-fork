@@ -153,7 +153,8 @@ func FuzzLadoLatestMessageLine(f *testing.F) {
 }
 
 // A long body costs a window's worth of work and memory, not its own size.
-// Named without LatestMessage so the -race run, which changes allocation, skips it.
+// Named without LatestMessage so the focused -race command
+// (-run 'LatestMessage|OmittedPrompts') leaves out its timed benchmarks.
 func TestLadoMessageLineAllocationBound(t *testing.T) {
 	const limit = 64 << 10
 	for name, in := range map[string]string{
