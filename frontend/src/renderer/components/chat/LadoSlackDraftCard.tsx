@@ -19,7 +19,7 @@ import type { MessageKey } from "../../i18n/messages";
 import { Button } from "../ui/button";
 
 const dockClass =
-	"animate-in fade-in-0 slide-in-from-bottom-1 duration-200 mb-2 flex flex-col gap-3 rounded-[var(--radius-chat-composer)] border border-border-strong bg-surface p-3 text-sm shadow-sm";
+	"animate-in fade-in-0 slide-in-from-bottom-1 duration-moderate mb-2 flex flex-col gap-3 rounded-[var(--radius-chat-composer)] border border-border-strong bg-surface p-3 text-sm shadow-sm";
 
 const stateKeys: Record<LadoSlackDraftState, MessageKey> = {
 	pending: "chat.ladoSlack.state.pending",
