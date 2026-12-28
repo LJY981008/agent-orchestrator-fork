@@ -59,6 +59,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	deleteProtectedEnv(env, domain.LadoOwnerEnv, envKeysCaseInsensitive)
 	m.applyLadoLowPriorityEnv(ctx, id, env) // issue #248: before every return, for every agent
 	m.applyLadoCPULimitEnv(ctx, id, env)    // issue #257: likewise
+	clearLadoHeavyEnv(env)                  // issue #257: applyLadoWorkerEnv puts AO_LADO_HEAVY back on a worker
 	if !m.isClaudeCodeAgent(agent) {
 		if m.isAgentFor(agent, domain.HarnessCodex) {
 			return m.applyLadoCodexSetup(ctx, id, env)
@@ -71,7 +72,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	if err := m.markLadoAutomationEnvFor(ctx, id, env); err != nil {
 		return err
 	}
-	if m.ladoSetupHome == nil && m.ladoClaudeChrome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil && m.ladoOwnerKey == "" {
+	if m.ladoSetupHome == nil && m.ladoClaudeChrome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil && m.ladoOwnerKey == "" && m.ladoHeavy == nil {
 		return nil
 	}
 	// Issue #120: before the record is read, so a start whose record cannot
@@ -121,7 +122,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 // rather than start a read-only session unmarked; launch values alone never
 // fail a launch.
 func (m *Manager) applyLadoCodexSetup(ctx context.Context, id domain.SessionID, env map[string]string) error {
-	if m.ladoSetupHome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil && m.ladoOwnerKey == "" {
+	if m.ladoSetupHome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil && m.ladoOwnerKey == "" && m.ladoHeavy == nil {
 		return nil
 	}
 	rec, err := m.getRecord(ctx, id)
@@ -134,7 +135,7 @@ func (m *Manager) applyLadoCodexSetup(ctx context.Context, id domain.SessionID, 
 	if m.ladoLaunchValues != nil {
 		m.applyLadoLaunchEnv(ctx, rec, domain.HarnessCodex, env)
 	}
-	m.applyLadoWorkerEnv(ctx, rec, env) // issues #196, #249: the routine settings and the owner mark
+	m.applyLadoWorkerEnv(ctx, rec, env) // issues #196, #249, #257: the routine settings, the owner mark and the plan's test commands
 	markLadoReadOnlyEnv(rec, env)
 	m.applyLadoBrowserEnv(ctx, rec, env) // issues #189, #193
 	return nil

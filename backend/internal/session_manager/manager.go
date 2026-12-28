@@ -570,6 +570,9 @@ type Manager struct {
 	// LADO fork #257: how many cores a LADO execution worker may use, see
 	// lado_cpu_limit.go. Nil starts every session uncapped.
 	ladoCPULimit LadoCPULimitSource
+	// LADO fork #257: an execution worker's plan test commands, see
+	// lado_worker_env.go. Nil leaves AO_LADO_HEAVY off every launch.
+	ladoHeavy LadoHeavySource
 	// LADO fork: this installation's key for the owner mark of an execution
 	// worker (issue #249), see lado_worker_env.go. Empty leaves
 	// AO_LADO_OWNER off every launch.

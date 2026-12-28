@@ -5,10 +5,14 @@ package sessionmanager
 // pushes to a base branch and its merges before they run. An execution
 // worker's launch carries its routine settings too (issue #196,
 // domain.LadoRoutineEnv), which the Chat drivers read with
-// ladoroutine.ForLaunch to answer its routine commands themselves.
+// ladoroutine.ForLaunch to answer its routine commands themselves. It also
+// carries its plan's test commands (issue #257, domain.LadoHeavyEnv), which
+// tell the hook command that the worker's heavy builds and tests wait for a
+// machine-wide turn (`ao lado heavy`).
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ladoroutine"
@@ -33,6 +37,18 @@ func (m *Manager) SetLadoRoutineSettings(src LadoRoutineSettingsSource) {
 // ended for it.
 func (m *Manager) SetLadoOwnerKey(key string) {
 	m.ladoOwnerKey = key
+}
+
+// LadoHeavySource returns the test commands of the plan an execution worker
+// runs (issue #257): the plan's test_commands, or nil when the run has no plan
+// or the plan lists none. An error still marks the worker, with no commands.
+type LadoHeavySource func(ctx context.Context, rec domain.SessionRecord) ([]string, error)
+
+// SetLadoHeavy installs the source of an execution worker's plan test
+// commands. The daemon calls it before anything can spawn; nil leaves
+// AO_LADO_HEAVY off every launch, so no worker's command waits for a turn.
+func (m *Manager) SetLadoHeavy(src LadoHeavySource) {
+	m.ladoHeavy = src
 }
 
 // applyLadoWorkerEnv marks env when rec is a LADO execution worker (single,
@@ -65,6 +81,60 @@ func (m *Manager) applyLadoWorkerEnv(ctx context.Context, rec domain.SessionReco
 		setProtectedEnv(env, domain.LadoBaseBranchesEnv, branches, envKeysCaseInsensitive)
 	}
 	m.applyLadoRoutineEnv(ctx, rec, env)
+	m.applyLadoHeavyEnv(ctx, rec, env)
+}
+
+// applyLadoHeavyEnv sets an execution worker's AO_LADO_HEAVY to its plan's
+// test commands as a JSON array of strings (issue #257). Both turn marks are
+// removed first, so neither a project's environment nor an earlier turn can
+// set them: AO_LADO_HEAVY_TURN belongs only to a command `ao lado heavy`
+// starts. Without a source the mark stays off. A plan that cannot be read
+// marks the worker with no commands (`[]`): the rule table still finds its
+// heavy builds. An array above domain.LadoHeavyEnvMaxBytes becomes `[]` too,
+// so an outsized plan cannot crowd the launch's environment.
+func (m *Manager) applyLadoHeavyEnv(ctx context.Context, rec domain.SessionRecord, env map[string]string) {
+	if env == nil {
+		return
+	}
+	clearLadoHeavyEnv(env)
+	if m.ladoHeavy == nil || !domain.IsLadoRunClientRequestID(rec.ClientRequestID) {
+		return
+	}
+	setProtectedEnv(env, domain.LadoHeavyEnv, m.ladoHeavyValue(ctx, rec), envKeysCaseInsensitive)
+}
+
+// clearLadoHeavyEnv removes both turn marks from env. applyLadoSetupHome
+// calls it before every return, for every agent, so a launch that never
+// reaches applyLadoWorkerEnv cannot keep a project's marks either.
+func clearLadoHeavyEnv(env map[string]string) {
+	if env == nil {
+		return
+	}
+	deleteProtectedEnv(env, domain.LadoHeavyEnv, envKeysCaseInsensitive)
+	deleteProtectedEnv(env, domain.LadoHeavyTurnEnv, envKeysCaseInsensitive)
+}
+
+// ladoHeavyValue encodes rec's plan test commands for domain.LadoHeavyEnv.
+func (m *Manager) ladoHeavyValue(ctx context.Context, rec domain.SessionRecord) string {
+	commands, err := m.ladoHeavy(ctx, rec)
+	if err != nil {
+		m.logger.Warn("LADO could not read a worker's plan test commands; only the rule table decides which of its commands wait for a turn",
+			"sessionID", rec.ID, "projectID", rec.ProjectID, "err", err)
+		return "[]"
+	}
+	if commands == nil {
+		commands = []string{}
+	}
+	value, err := json.Marshal(commands)
+	if err != nil {
+		return "[]"
+	}
+	if len(value) > domain.LadoHeavyEnvMaxBytes {
+		m.logger.Warn("LADO left a worker's plan test commands out of its launch: they are too long; only the rule table decides which of its commands wait for a turn",
+			"sessionID", rec.ID, "projectID", rec.ProjectID, "bytes", len(value), "maxBytes", domain.LadoHeavyEnvMaxBytes)
+		return "[]"
+	}
+	return string(value)
 }
 
 // applyLadoRoutineEnv sets an execution worker's AO_LADO_ROUTINE from its
