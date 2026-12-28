@@ -15,6 +15,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 )
 
 func wantPrompt() string {
@@ -64,7 +65,8 @@ func wantPrompt() string {
 		"---\n```\n" +
 		"In skills, leave a list empty when you have nothing for it; the verification does not read the section.\n" +
 		"\n" + wantDoneQuestions + "\n" +
-		"\n" + wantAskForm
+		"\n" + wantAskForm +
+		heavyParagraph(ladotask.RunInput{}, roleSingle)
 }
 
 // wantDoneQuestions is the --question guidance of every LADO worker that
