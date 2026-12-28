@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -202,6 +203,10 @@ func TestLadoHeavyShowsItsPlaceWhileWaiting(t *testing.T) {
 		if !strings.Contains(stderr.String(), want) {
 			t.Fatalf("stderr %q lacks %q", stderr.String(), want)
 		}
+	}
+	// The run ahead started 5 seconds before the test began to wait.
+	if !regexp.MustCompile(`running: gradlew build \(session other-1, for ([5-9]|[1-5][0-9])s\)`).MatchString(stderr.String()) {
+		t.Fatalf("stderr %q does not show how long the run ahead has run", stderr.String())
 	}
 	release()
 	select {

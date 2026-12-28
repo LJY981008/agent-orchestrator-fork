@@ -154,9 +154,11 @@ func (g *ladoHeavyGuard) walk(command string, inTurn bool, timeout []string, dep
 			g.unwrapped = ladoHeavyCommandText(words)
 		}
 	}
-	// A substitution runs before the command it is in, outside any turn.
+	// A substitution runs before the command it is in, outside that
+	// command's turn; inside a wrapped script it is still in the script's
+	// turn.
 	for _, nested := range parsed.nested {
-		if !g.walk(nested, false, nil, depth+1) {
+		if !g.walk(nested, inTurn, nil, depth+1) {
 			return false
 		}
 	}

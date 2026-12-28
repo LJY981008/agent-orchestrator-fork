@@ -84,6 +84,10 @@ func TestLadoHeavyGuardDecisions(t *testing.T) {
 		// A substitution runs before the wrapper, outside the turn.
 		{"echo $(go test ./...)", bg, longest, "`go test ./...`"},
 		{`ao lado heavy -- echo "$(go test ./...)"`, bg, longest, "`go test ./...`"},
+		// ... but one inside a wrapped script runs in the script's turn.
+		{`ao lado heavy -- sh -c 'x=$(go test ./...); echo "$x"'`, bg, longest, ""},
+		{`ao lado heavy -- sh -c 'out=$(go test ./... 2>&1); echo "$out" | tail -20'`, bg, longest, ""},
+		{`sh -c 'x=$(go test ./...); echo "$x"'`, bg, longest, "`go test ./...`"},
 		// A wrapped run goes to the background with the longest timeout.
 		{"ao lado heavy -- go test ./...", fg, longest, "run_in_background: true and timeout: 7200000"},
 		{"ao lado heavy -- go test ./...", bg, 600000, "longer than timeout: 600000"},
