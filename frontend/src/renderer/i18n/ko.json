@@ -8073,6 +8073,8 @@
 	"lado.lane.retryAt": "{{time}} 다시 시도",
 	"lado.lane.attempt": "시도 {{attempt}}/{{max}}",
 	"lado.view.openSession": "세션 열기",
+	"lado.view.guessedRepo": "예상 저장소",
+	"lado.view.guessedRepoHint": "계획의 경로로 짐작한 저장소입니다. PR이 연결되면 이 표시는 사라집니다.",
 	"lado.view.openPR": "PR #{{number}} 열기",
 	"lado.view.prNumber": "PR #{{number}}",
 	"lado.card.plan": "계획 r{{number}}",
