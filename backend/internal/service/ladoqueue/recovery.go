@@ -9,7 +9,6 @@ package ladoqueue
 import (
 	"context"
 	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -92,7 +91,8 @@ func (s *Service) recoverEntry(ctx context.Context, entry domain.LadoQueueEntry,
 // then is no longer known, so the execution records no base move.
 func (s *Service) relink(ctx context.Context, entry domain.LadoQueueEntry, session domain.SessionRecord, settings domain.LadoDispatchSettings) error {
 	ctx = context.WithoutCancel(ctx)
-	exec := domain.LadoExecution{SessionID: session.ID, StartedAt: session.CreatedAt.UTC(), PRRepos: s.declaredRepos(ctx, entry)}
+	exec := domain.LadoExecution{SessionID: session.ID, StartedAt: session.CreatedAt.UTC()}
+	exec.PRRepos, exec.GuessedPRRepo = s.workerRepos(ctx, entry)
 	err := s.link(ctx, entry, exec, settings)
 	if errors.Is(err, domain.ErrLadoLeaseLost) {
 		s.deps.Log.Warn("LADO lost the claim of a queue entry before linking the worker it started",
@@ -108,21 +108,32 @@ func (s *Service) relink(ctx context.Context, entry domain.LadoQueueEntry, sessi
 	return nil
 }
 
-// declaredRepos reads the repos list of the plan the entry's worker started
-// from (#64), which its execution keeps as the repositories it opens PRs in.
-// A plan that cannot be read now, or is no longer the entry's, gives none:
-// the execution then waits for no PR of its own repositories.
-func (s *Service) declaredRepos(ctx context.Context, entry domain.LadoQueueEntry) []string {
+// workerRepos decides the repositories the execution of the worker the
+// entry started records, as its dispatch did (singleWorkerRepos, #64,
+// #245). A plan that cannot be read now, or is no longer the entry's, gives
+// none: the execution then waits for no PR of its own repositories. The
+// project's repositories are read only for a plan without a repos list, and
+// a failed read records no guess and keeps the execution.
+func (s *Service) workerRepos(ctx context.Context, entry domain.LadoQueueEntry) ([]string, string) {
 	task, ok, err := s.deps.Store.LadoTask(ctx, entry.TaskID)
 	if err != nil || !ok {
-		return nil
+		return nil, ""
 	}
 	in, err := s.deps.Tasks.RunInput(ctx, task)
 	if err != nil || in.Approval.ID != entry.PlanApprovalID {
-		return nil
+		return nil, ""
 	}
 	plan, _ := domain.ParseLadoPlan([]byte(in.PlanText), domain.LadoPlanExpectations{Task: task.ID, Issue: task.IssueRef})
-	return slices.Clone(plan.Repos)
+	if len(plan.Repos) > 0 {
+		return singleWorkerRepos(plan, repoPlace{}, nil)
+	}
+	issue, children, err := s.taskRepos(ctx, task)
+	if err != nil {
+		s.deps.Log.Warn("LADO could not read the repositories of a relinked worker's project and records no guessed repository",
+			"entry", entry.ID, "task", task.ID, "err", err)
+		return nil, ""
+	}
+	return singleWorkerRepos(plan, issue, children)
 }
 
 // stopUnfinished stops a session AO began for an expired attempt but never

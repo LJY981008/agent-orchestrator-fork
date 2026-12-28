@@ -498,3 +498,84 @@ func TestMultiRepoMergeLeftUnrecordedIsRecoveredInItsRepository(t *testing.T) {
 		t.Fatalf("front's recorded head = %s, want %s", repos[1].HeadSHA, front)
 	}
 }
+
+// singleWorkerPlanText is a plan of task-1 without parts whose worker
+// changes paths, with repos as its repos list when it is not empty.
+func singleWorkerPlanText(repos string, paths ...string) string {
+	var b strings.Builder
+	b.WriteString("---\ntask: task-1\nissue: \"github:acme/app#12\"\nbase_ref: main\n")
+	if repos != "" {
+		b.WriteString("repos: " + repos + "\n")
+	}
+	b.WriteString("steps:\n  - Change it\nacceptance_criteria:\n  - works\naffected_paths:\n")
+	for _, path := range paths {
+		b.WriteString("  - \"" + path + "\"\n")
+	}
+	b.WriteString("test_commands: []\nrisk: low\npermission_ceiling: auto\nreview:\n  required: false\nplan_source: issue\n---\n\n# Plan\n")
+	return b.String()
+}
+
+// singleWorkerRepoCase is a single worker's plan and the repositories its
+// execution records (#245). The workspace's children are back, which holds
+// the issue (acme/app), and front; a case that is not a workspace runs in a
+// single repository.
+type singleWorkerRepoCase struct {
+	name      string
+	workspace bool
+	plan      string
+	prRepos   []string
+	guess     string
+}
+
+var singleWorkerRepoCases = []singleWorkerRepoCase{
+	{name: "paths in front", workspace: true, plan: singleWorkerPlanText("", "front/**"), guess: "front"},
+	{name: "paths in back", workspace: true, plan: singleWorkerPlanText("", "back/svc/**", "back/jobs/*.go"), guess: "back"},
+	{name: "paths in no child", workspace: true, plan: singleWorkerPlanText("", "docs/**"), guess: "back"},
+	{name: "every path", workspace: true, plan: singleWorkerPlanText("", "**"), guess: "back"},
+	{name: "paths in two children", workspace: true, plan: singleWorkerPlanText("", "back/**", "front/**")},
+	{name: "a repos list", workspace: true, plan: singleWorkerPlanText("[back, front]", "back/**", "front/**"), prRepos: []string{"back", "front"}},
+	{name: "a repos list of one", workspace: true, plan: singleWorkerPlanText("[front]", "front/**"), prRepos: []string{"front"}},
+	{name: "a single repository", plan: singleWorkerPlanText("", "front/**")},
+}
+
+// singleWorkerRepoFixture returns the fixture a case's worker runs in and
+// the git its dispatcher reads: the workspace of back and front, both with
+// their origins and branches, or a single repository.
+func singleWorkerRepoFixture(t *testing.T, c singleWorkerRepoCase) (*storeFixture, Git) {
+	t.Helper()
+	if c.workspace {
+		mf := newMultiRepoFixture(t, c.plan)
+		return mf.storeFixture, localBaseGit{}
+	}
+	sf := newStoreFixture(t, nil)
+	sf.tasks.input.PlanText = c.plan
+	return sf, sf.git
+}
+
+// checkSingleWorkerRepos fails unless exec records the case's repositories.
+func checkSingleWorkerRepos(t *testing.T, c singleWorkerRepoCase, exec domain.LadoExecution) {
+	t.Helper()
+	if !slices.Equal(exec.PRRepos, c.prRepos) || exec.PRReposFirm || exec.GuessedPRRepo != c.guess {
+		t.Fatalf("execution PR repositories = %v (firm %v), guess %q; want %v as declared and guess %q",
+			exec.PRRepos, exec.PRReposFirm, exec.GuessedPRRepo, c.prRepos, c.guess)
+	}
+}
+
+// A single worker of a workspace plan without a repos list records the
+// repository its paths lie in as a guess, apart from PRRepos: the child its
+// paths lie in, or the issue's child when they lie in none (#245). Paths in
+// two children and a single repository give no guess, and the worker still
+// starts; a repos list stays the execution's PRRepos.
+func TestASingleWorkerRecordsItsGuessedRepository(t *testing.T) {
+	for _, c := range singleWorkerRepoCases {
+		t.Run(c.name, func(t *testing.T) {
+			sf, git := singleWorkerRepoFixture(t, c)
+			sf.svc = sf.dispatcher(sf.db, git)
+			sf.tick(t, t0)
+			if spawns := sf.sessions.spawned(); len(spawns) != 1 {
+				t.Fatalf("spawned %v, want the single worker", spawnIDs(spawns))
+			}
+			checkSingleWorkerRepos(t, c, sf.execution(t, sf.session(t, 1).ID))
+		})
+	}
+}

@@ -315,3 +315,59 @@ func TestRecoveryKeepsTheLeaseWhenTheStopFails(t *testing.T) {
 		t.Fatalf("spawned %+v, want entry-1's second attempt", spawned)
 	}
 }
+
+// A worker relinked after a restart records the same repositories as one
+// linked when it started (#245), from the same cases. Reading the
+// workspace's repositories fails only for a plan without a repos list: the
+// relinked execution then records no guess and still runs, and the same case
+// without the failure records the guess.
+func TestARelinkedWorkerKeepsTheSameRepositories(t *testing.T) {
+	type relinkCase struct {
+		singleWorkerRepoCase
+		listErr error
+	}
+	cases := make([]relinkCase, 0, len(singleWorkerRepoCases)+2)
+	for _, c := range singleWorkerRepoCases {
+		cases = append(cases, relinkCase{singleWorkerRepoCase: c})
+	}
+	failed := errors.New("the workspace's repositories could not be read")
+	front := singleWorkerRepoCases[0]
+	lost := front
+	lost.name, lost.guess = "paths in front, the repositories unread", ""
+	declared := singleWorkerRepoCases[5]
+	declared.name += ", the repositories unread"
+	cases = append(cases, relinkCase{singleWorkerRepoCase: lost, listErr: failed}, relinkCase{singleWorkerRepoCase: declared, listErr: failed})
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			sf, git := singleWorkerRepoFixture(t, c.singleWorkerRepoCase)
+			crashed := sf.dispatcher(&crashBeforeLink{Store: sf.db}, git)
+			sf.setClock(t0)
+			if err := crashed.Tick(ctx, t0); err == nil || !strings.Contains(err.Error(), "the daemon stopped") {
+				t.Fatalf("Tick before the crash = %v, want the failed link", err)
+			}
+			worker := sf.session(t, 1)
+
+			sf.projects.mu.Lock()
+			sf.projects.listErr = c.listErr
+			sf.projects.mu.Unlock()
+			restarted := t0.Add(30 * time.Second)
+			sf.setClock(restarted)
+			if err := sf.dispatcher(sf.db, git).Tick(ctx, restarted); err != nil {
+				t.Fatalf("Tick after the restart = %v", err)
+			}
+			if n := len(sf.sessions.spawned()); n != 1 {
+				t.Fatalf("AO was asked to start %d workers, want 1", n)
+			}
+			checkSingleWorkerRepos(t, c.singleWorkerRepoCase, sf.execution(t, worker.ID))
+			task, _, err := sf.db.LadoTask(ctx, "task-1")
+			if err != nil || task.StateAt(restarted) != domain.LadoTaskRunning || task.Queue.DispatchedSessionID != worker.ID {
+				t.Fatalf("task %s with entry %+v (%v), want it running %s", task.StateAt(restarted), task.Queue, err, worker.ID)
+			}
+			if logged := strings.Contains(sf.logs.String(), "records no guessed repository"); logged != (c.listErr != nil && c.prRepos == nil) {
+				t.Fatalf("the warning logged = %v for list error %v:\n%s", logged, c.listErr, sf.logs.String())
+			}
+		})
+	}
+}
