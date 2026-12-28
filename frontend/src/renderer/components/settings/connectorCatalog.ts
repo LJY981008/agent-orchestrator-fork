@@ -2,7 +2,9 @@ export type ConnectorShelf = "popular" | "developer" | "productivity";
 
 export type ConnectorPresetId =
 	| "linear" | "notion" | "supabase" | "vercel" | "stripe" | "sentry"
-	| "posthog" | "neon" | "context7" | "atlassian" | "canva" | "monday";
+	| "posthog" | "neon" | "context7" | "atlassian" | "canva" | "monday"
+	// LADO fork (#253): Slack signs in with an app the developer makes.
+	| "slack";
 
 export type ConnectorPreset = {
 	id: ConnectorPresetId;
@@ -27,4 +29,6 @@ export const connectorPresets: readonly ConnectorPreset[] = [
 	{ id: "atlassian", name: "Atlassian", url: "https://mcp.atlassian.com/v1/mcp", auth: "oauth", shelf: "productivity" },
 	{ id: "canva", name: "Canva", url: "https://mcp.canva.com/mcp", auth: "oauth", shelf: "productivity" },
 	{ id: "monday", name: "monday.com", url: "https://mcp.monday.com/mcp", auth: "oauth", shelf: "productivity" },
+	// LADO fork (#253): reads and sends only where Orchestrator allows it.
+	{ id: "slack", name: "Slack", url: "https://mcp.slack.com/mcp", auth: "oauth", shelf: "productivity" },
 ];

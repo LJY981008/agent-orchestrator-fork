@@ -37,6 +37,7 @@ function renderSection() {
 function mockList(connectors: Connector[] = list, one?: () => Connector) {
 	return vi.spyOn(apiClient, "GET").mockImplementation((async (path: string, init?: { params?: { path?: { connectorId?: string } } }) =>
 		path === "/api/v1/connectors/import" ? { data: { candidates: [] } }
+			: path === "/api/v1/lado/connectors/redirects" ? { data: { http: "http://localhost:3012/oauth/mcp/callback", https: "https://localhost:3012/oauth/mcp/callback" } }
 			: path === "/api/v1/connectors/{connectorId}"
 				? { data: { connector: one?.() ?? connectors.find((connector) => connector.id === init?.params?.path?.connectorId) } }
 				: { data: { connectors } }) as never);
@@ -187,7 +188,8 @@ describe("ConnectorsSection", () => {
 		const shelf = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").map((row) => row.textContent);
 		expect(shelf("Popular")).toEqual(["NotionPages and databasesAdd", "SupabasePostgres, projects and Edge FunctionsAdd", "VercelProjects and deploymentsAdd", "StripeCustomers, payments and Stripe docsAdd"]);
 		expect(shelf("Developer tools")).toEqual(["PostHogProduct analytics and feature flagsAdd", "NeonServerless Postgres projectsAdd", "CContext7Current docs for librariesAdd"]);
-		expect(shelf("Productivity")).toHaveLength(3);
+		expect(shelf("Productivity")).toHaveLength(4);
+		expect(shelf("Productivity")).toContain("SSlackMessages in the channels you allow, with replies you approveAdd"); // LADO fork (#253)
 		expect(document.querySelector('[data-connector-preset="notion"] svg[fill="currentColor"] path')).not.toBeNull();
 		expect(document.querySelector('[data-connector="linear"] svg[fill="currentColor"] path')).not.toBeNull();
 		expect(document.querySelector('[data-connector="files"] svg[fill="currentColor"]')).toBeNull();
@@ -204,6 +206,71 @@ describe("ConnectorsSection", () => {
 		fireEvent.change(screen.getByRole("textbox", { name: "Search connectors" }), { target: { value: "sentry" } });
 		expect(document.querySelector('[data-connector="sentry"]')).not.toBeNull();
 		expect(screen.queryByRole("list", { name: "Developer tools" })).not.toBeInTheDocument();
+	});
+
+	// LADO fork (#253): the Slack app, its redirect URL and who gets a new connector.
+	it("adds Slack with its app guide, redirect URL and PKCE warning, and says only orchestrators get it", async () => {
+		mockList([]);
+		vi.spyOn(aoBridge.app, "openExternal").mockResolvedValue(undefined as never);
+		const created: Connector = { ...base, id: "c9", key: "slack", name: "Slack", url: "https://mcp.slack.com/mcp", signedIn: false, status: "unchecked", tools: [] };
+		const post = vi.spyOn(apiClient, "POST").mockImplementation((async (path: string) =>
+			path === "/api/v1/connectors"
+				? { data: { connector: created } }
+				: { data: { authorizationUrl: "https://slack.com/oauth/v2_user/authorize", callbackUrl: "http://localhost:3012/oauth/mcp/callback", connector: created } }) as never);
+		renderSection();
+		fireEvent.click(await screen.findByRole("button", { name: "Add Slack" }));
+		const dialog = await screen.findByRole("dialog");
+		expect(within(dialog).getByTestId("lado-slack-guide")).toHaveTextContent("https://api.slack.com/apps");
+		for (const scope of ["channels:history", "groups:history", "chat:write"]) expect(within(dialog).getByTestId("lado-slack-guide")).toHaveTextContent(scope);
+		expect(await within(dialog).findByText("http://localhost:3012/oauth/mcp/callback")).toHaveAttribute("data-testid", "lado-redirect-url");
+		expect(within(dialog).getByTestId("lado-pkce-warning")).toHaveTextContent("cannot be turned off again, and you may need to sign in again after 30 days");
+		expect(within(dialog).getByTestId("lado-orchestrator-only")).toHaveTextContent("Only orchestrator sessions get a new connector.");
+		const submit = dialog.querySelector('button[type="submit"]') as HTMLButtonElement;
+		expect(submit).toBeDisabled();
+		fireEvent.change(within(dialog).getByLabelText("Client ID"), { target: { value: " 123.456 " } });
+		fireEvent.click(submit);
+		await waitFor(() => expect(post).toHaveBeenCalledWith("/api/v1/connectors", {
+			body: expect.objectContaining({ presetId: "slack", url: "https://mcp.slack.com/mcp", auth: "oauth", app: { clientId: "123.456", redirect: "http" } }),
+		}));
+	});
+
+	it("shows the Slack workspace, who gets it and a changed redirect URL, and never the saved secret", async () => {
+		const slack: Connector = {
+			...base, id: "c9", key: "slack", name: "Slack", url: "https://mcp.slack.com/mcp", tools: [],
+			lado: {
+				receivers: "orchestrator", slack: true,
+				identity: { teamId: "T1", teamName: "Partners", userId: "U1", userName: "jun" },
+				app: { clientId: "123.456", redirect: "http", redirectUrl: "http://localhost:3012/oauth/mcp/callback", registeredRedirectUrl: "http://localhost:3011/oauth/mcp/callback", secretSaved: true },
+			},
+		};
+		mockList([slack, { ...base, lado: { receivers: "all", slack: false } }]);
+		const patch = vi.spyOn(apiClient, "PATCH").mockResolvedValue({ data: { connector: slack } } as never);
+		const user = userEvent.setup();
+		renderSection();
+		await screen.findByText("Slack");
+		const row = document.querySelector('[data-connector="slack"]') as HTMLElement;
+		expect(within(row).getByTestId("lado-connector-receivers")).toHaveTextContent("Orchestrator only");
+		expect(within(row).getByTestId("lado-connector-identity")).toHaveTextContent("Partners as jun");
+		const warning = within(row).getByTestId("lado-redirect-mismatch");
+		expect(warning).toHaveTextContent("http://localhost:3011/oauth/mcp/callback");
+		expect(warning).toHaveTextContent("http://localhost:3012/oauth/mcp/callback");
+		expect(within(document.querySelector('[data-connector="linear"]') as HTMLElement).getByTestId("lado-connector-receivers")).toHaveTextContent("Workers too");
+
+		await user.click(screen.getByRole("button", { name: "Actions for Slack" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+		const dialog = await screen.findByRole("dialog");
+		expect(within(dialog).getByLabelText("Client ID")).toHaveValue("123.456");
+		const secret = within(dialog).getByLabelText("Client secret");
+		expect(secret).toHaveValue("");
+		expect(secret).toHaveAttribute("placeholder", "Saved. Leave empty to keep it.");
+		expect(within(dialog).getByTestId("lado-pkce-warning")).toBeInTheDocument();
+		expect(within(dialog).getByTestId("lado-redirect-mismatch")).toHaveTextContent("http://localhost:3011/oauth/mcp/callback");
+		expect(within(dialog).queryByTestId("lado-orchestrator-only")).not.toBeInTheDocument();
+		fireEvent.click(dialog.querySelector('button[type="submit"]') as HTMLButtonElement);
+		await waitFor(() => expect(patch).toHaveBeenCalledWith("/api/v1/connectors/{connectorId}", expect.objectContaining({
+			params: { path: { connectorId: "c9" } },
+			body: expect.objectContaining({ app: { clientId: "123.456", redirect: "http" } }),
+		})));
 	});
 
 	it("keeps what an edit does not show: the other headers, the command's exact words", async () => {

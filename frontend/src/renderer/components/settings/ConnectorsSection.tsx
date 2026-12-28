@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Globe, Loader2, LogOut, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Terminal, Trash2 } from "@/components/app-icons";
+import { Globe, Loader2, LogOut, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Terminal, Trash2, Users } from "@/components/app-icons";
 import { connectorKeyFrom, connectorsApi, connectorsQueryKey, useConnectors, type Connector } from "../../hooks/useConnectors";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { EmptyState } from "../EmptyState";
+import { LadoConnectorAccessDialog, LadoConnectorRowDetail } from "../lado/LadoConnectorAccessDialog";
 import { Button } from "../ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { Switch } from "../ui/switch";
@@ -40,6 +41,7 @@ export function ConnectorsSection({ titleHidden }: { titleHidden?: boolean }) {
 	const [search, setSearch] = useState("");
 	const [signingIn, setSigningIn] = useState<Connector | null>(null);
 	const [removing, setRemoving] = useState<Connector | null>(null);
+	const [accessing, setAccessing] = useState<Connector | null>(null); // LADO fork (#253)
 	const refresh = () => queryClient.invalidateQueries({ queryKey: connectorsQueryKey });
 
 	const act = useMutation({
@@ -135,6 +137,7 @@ export function ConnectorsSection({ titleHidden }: { titleHidden?: boolean }) {
 										<>
 											<span className="break-all font-mono text-xs">{connectorTarget(connector)}</span>
 											<span className={tone} title={failed ? connector.statusDetail?.error : undefined}>{` · ${statusLine(connector)}`}</span>
+											<LadoConnectorRowDetail connector={connector} />
 										</>
 									)}
 								>
@@ -164,6 +167,10 @@ export function ConnectorsSection({ titleHidden }: { titleHidden?: boolean }) {
 											<DropdownMenuItem onSelect={() => setEditing(connector)}>
 												<Pencil aria-hidden="true" />
 												{t("settings.connectors.edit")}
+											</DropdownMenuItem>
+											<DropdownMenuItem onSelect={() => setAccessing(connector)}>
+												<Users aria-hidden="true" />
+												{t("settings.connectors.lado.accessAction")}
 											</DropdownMenuItem>
 											{connector.signedIn ? (
 												<DropdownMenuItem onSelect={() => act.mutate({ kind: "signOut", connector })}>
@@ -234,6 +241,15 @@ export function ConnectorsSection({ titleHidden }: { titleHidden?: boolean }) {
 					connector={all.find((connector) => connector.id === signingIn.id) ?? signingIn}
 					onClose={() => {
 						setSigningIn(null);
+						void refresh();
+					}}
+				/>
+			) : null}
+			{accessing ? (
+				<LadoConnectorAccessDialog
+					connector={all.find((connector) => connector.id === accessing.id) ?? accessing}
+					onClose={() => {
+						setAccessing(null);
 						void refresh();
 					}}
 				/>
