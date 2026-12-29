@@ -84,6 +84,7 @@ import { SessionPullRequestsList } from "./PullRequestsView";
 import { OrchestratorChildrenSection } from "./OrchestratorChildrenSection";
 import { LadoAskPanel } from "./lado/LadoAskPanel";
 import { LadoExecutionPanel } from "./lado/LadoExecutionPanel";
+import { ladoMergeHold, type LadoMergeHold } from "./lado/lado-merge-hold";
 import { useLadoAskTab } from "../lib/lado-asks";
 import { SessionForksSection } from "./SessionForksSection";
 import { ProductExternalLink } from "./ProductExternalLink";
@@ -978,6 +979,7 @@ export const SessionInspector = memo(function SessionInspector({
 			pr.ci.checks,
 			pr.ci.state,
 			prAwaitingChecks(pr),
+			ladoMergeHold(session?.ladoMerge, t),
 		);
 		const state = prStateIcon[pr.state];
 		const Icon = state.icon;
@@ -1599,6 +1601,7 @@ const SummaryView = memo(function SummaryView({
 											<PRPills
 												branchPR={branchPR}
 												focused={focusedPR}
+												ladoHold={ladoMergeHold(session.ladoMerge, t)}
 												onFocus={focusPR}
 												prs={prSummaries}
 												showRepository={prsSpanRepositories(prSummaries)}
@@ -1614,6 +1617,7 @@ const SummaryView = memo(function SummaryView({
 										guest={guest}
 										hostId={hostId}
 										key={prFocusKey(focusedPR)}
+										ladoHold={ladoMergeHold(session.ladoMerge, t)}
 										layout="focus"
 										onOpenReviews={onOpenReviews}
 										pr={cloudFocusedPR ?? focusedPR}
@@ -2121,6 +2125,7 @@ export function PRSummaryCard({
 	projectId,
 	liveSessionId,
 	sessionId,
+	ladoHold,
 	layout = "card",
 	showRepository = false,
 	work,
@@ -2140,6 +2145,8 @@ export function PRSummaryCard({
 	/** The session on screen, whose live stream says when merge requests change; the card's own by default. */
 	liveSessionId?: string;
 	sessionId: string;
+	/** The session's LADO run cannot merge yet (issue #267): the card says why instead of ready to merge. */
+	ladoHold?: LadoMergeHold;
 	/** "focus" is the inspector's one PR at a time, under a header row; "card" stands alone. */
 	layout?: "card" | "focus";
 	/** Label the card with its repository: the session has PRs on several. */
@@ -2155,7 +2162,7 @@ export function PRSummaryCard({
 	const noChecks = prHasNoChecks(pr);
 	// Labels, reviewers and checks on the card come from the PR's details.
 	usePRDetailsLoad(pr, sessionId, hostId, !cloudOrgId);
-	const presentation = prCardPresentation(pr, { noChecks });
+	const presentation = prCardPresentation(pr, { noChecks, ladoHold });
 	const canMerge = prCanMerge(pr, { noChecks }) && Boolean(pr.url && pr.headSha);
 	const mergeOutsideAO = cloudMergeOutsideAO(pr, canMerge, cloudOrgId);
 	const mergePr = useMutation({

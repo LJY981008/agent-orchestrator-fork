@@ -515,6 +515,11 @@ describe("SessionsBoard", () => {
 		expect(screen.queryByRole("link", { name: /Issue/ })).not.toBeInTheDocument();
 	});
 
+	it("puts a held LADO run's state and reason on the card's status line", () => {
+		const held = boardSession({ id: "held", status: "pr_open", title: "held task", displayStatus: "Merge on hold", ladoMerge: { ready: false, state: "validating", reason: "base_overlap" } });
+		expect(toBoardSessionPresentation(held).prMix).toEqual({ lead: "Validating", detail: "Base moved" });
+	});
+
 	it("uses the last human message time rather than generic session updatedAt", () => {
 		const presentation = toBoardSessionPresentation(
 			boardSession({

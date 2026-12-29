@@ -9541,6 +9541,8 @@
 	"lado.presence.integration.runEvidenceNotApplicable": "运行证据（worker 报告）：不适用",
 	"lado.presence.integration.runEvidenceNotApplicableReason": "运行证据（worker 报告）：不适用 — {{reason}}",
 	"lado.reason.base_overlap": "base 已移动",
+	"lado.reason.db_change_pending": "等待应用数据库变更",
+	"lado.reason.merge_state_unreadable": "LADO 无法读取合并状态",
 	"lado.reason.merge_conflict": "冲突",
 	"lado.reason.resolving": "正在解决",
 	"lado.reason.conflict_unresolved": "需要解决冲突",

@@ -10175,6 +10175,8 @@
 	"lado.presence.integration.runEvidenceNotApplicable": "Доказательство запуска (отчёт worker): не требуется",
 	"lado.presence.integration.runEvidenceNotApplicableReason": "Доказательство запуска (отчёт worker): не требуется — {{reason}}",
 	"lado.reason.base_overlap": "Основа сдвинулась",
+	"lado.reason.db_change_pending": "Ожидание применения изменений базы данных",
+	"lado.reason.merge_state_unreadable": "LADO не смог прочитать состояние слияния",
 	"lado.reason.merge_conflict": "Конфликт",
 	"lado.reason.resolving": "Разрешение",
 	"lado.reason.conflict_unresolved": "Нужно разрешить конфликт",

@@ -9539,6 +9539,8 @@
 	"lado.presence.integration.runEvidenceNotApplicable": "Çalıştırma kanıtı (worker'ın raporu): uygulanmaz",
 	"lado.presence.integration.runEvidenceNotApplicableReason": "Çalıştırma kanıtı (worker'ın raporu): uygulanmaz — {{reason}}",
 	"lado.reason.base_overlap": "Temel kaydı",
+	"lado.reason.db_change_pending": "Veritabanı değişikliklerinin uygulanması bekleniyor",
+	"lado.reason.merge_state_unreadable": "LADO birleştirme durumunu okuyamadı",
 	"lado.reason.merge_conflict": "Çakışma",
 	"lado.reason.resolving": "Çözülüyor",
 	"lado.reason.conflict_unresolved": "Çakışmanın çözülmesi gerekiyor",

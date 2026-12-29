@@ -9559,6 +9559,8 @@
 	"lado.presence.integration.runEvidenceNotApplicable": "Ausführungsnachweis (Bericht des Workers): nicht zutreffend",
 	"lado.presence.integration.runEvidenceNotApplicableReason": "Ausführungsnachweis (Bericht des Workers): nicht zutreffend — {{reason}}",
 	"lado.reason.base_overlap": "Base verschoben",
+	"lado.reason.db_change_pending": "Warte auf das Anwenden der Datenbankänderungen",
+	"lado.reason.merge_state_unreadable": "LADO konnte den Merge-Status nicht lesen",
 	"lado.reason.merge_conflict": "Konflikt",
 	"lado.reason.resolving": "Wird gelöst",
 	"lado.reason.conflict_unresolved": "Konflikt muss gelöst werden",

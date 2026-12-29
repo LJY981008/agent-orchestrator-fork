@@ -9559,6 +9559,8 @@
 	"lado.presence.integration.runEvidenceNotApplicable": "実行の証拠 (ワーカーの報告): 該当なし",
 	"lado.presence.integration.runEvidenceNotApplicableReason": "実行の証拠 (ワーカーの報告): 該当なし — {{reason}}",
 	"lado.reason.base_overlap": "base が移動",
+	"lado.reason.db_change_pending": "データベース変更の適用待ち",
+	"lado.reason.merge_state_unreadable": "LADO がマージ状態を読み取れません",
 	"lado.reason.merge_conflict": "コンフリクト",
 	"lado.reason.resolving": "解消中",
 	"lado.reason.conflict_unresolved": "コンフリクトの解消が必要",
