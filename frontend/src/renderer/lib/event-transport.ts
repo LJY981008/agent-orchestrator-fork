@@ -24,7 +24,7 @@ import { baseUrlForHost, connectedHosts, subscribeConnectedHosts } from "./host-
 import { probeRemoteSse } from "./remote-sse-probe";
 import { ladoPlanQueryRoot, ladoProjectIssuesQueryKey, ladoQueryRoot, ladoTasksQueryKey, ladoTaskViewQueryKey } from "./lado";
 import { listenLadoAlertClicks, showLadoAlertNotifications } from "./lado-alert-notifications";
-import { createLadoEventBatch } from "./lado-events";
+import { createLadoEventBatch, ladoEventMovesSessionList } from "./lado-events";
 import { persistLocalChats } from "./local-chat-cache";
 import { persistRemoteCache } from "./remote-chat-cache";
 import { idOnlySessionUpdate as isIdOnlySessionUpdate, sessionUpdateRefreshesChat } from "../../../../packages/shared/chat/conversation-refresh";
@@ -734,6 +734,7 @@ export function createEventTransport(queryClient: QueryClient): EventTransport {
 							ladoOnly = true;
 						}
 						if (ladoEvents.note(payload, decoded)) ladoOnly = true;
+						if (ladoEventMovesSessionList(payload)) workspaceInvalidationPending = true;
 						if (
 							typeof payload?.reviewId === "string" &&
 							payload.reviewId &&

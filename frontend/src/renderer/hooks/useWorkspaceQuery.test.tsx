@@ -338,6 +338,7 @@ describe("useWorkspaceQuery", () => {
 							scmStatus: "review_pending",
 							kanbanColumn: "ready",
 							displayStatus: "Mergeable",
+							ladoMerge: { ready: true, state: "integration_pending" },
 							isTerminated: false,
 							autoInjectReview: false,
 							autoInjectCI: false,
@@ -389,6 +390,7 @@ describe("useWorkspaceQuery", () => {
 			scmStatus: "review_pending",
 			kanbanColumn: "ready",
 			displayStatus: "Mergeable",
+			ladoMerge: { ready: true, state: "integration_pending" },
 			activity: { state: "idle", lastActivityAt: "2026-06-10T15:30:00Z" },
 			lastUserMessageAt: "2026-06-10T16:10:00Z",
 			autoInjectReview: false,
@@ -405,6 +407,7 @@ describe("useWorkspaceQuery", () => {
 			autoInjectReview: true,
 			autoInjectCI: true,
 		});
+		expect(workspace.sessions[1]).not.toHaveProperty("ladoMerge");
 		expect(captureRendererEventMock).toHaveBeenCalledWith("ao.renderer.session_state_unknown", {
 			field: "status",
 			reason: "unrecognized",
