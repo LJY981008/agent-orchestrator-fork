@@ -1,6 +1,6 @@
-# upstream 과 겹치는 LADO 기능 (#140, #214)
+# upstream 과 겹치는 LADO 기능 (#140, #214, #251)
 
-둘째 동기화(#214)에서 정한 것은 [5절](#5-둘째-동기화-214--95c23fa-까지)에 있다. 아래 1~4절은 #140 의 조사이고, 3.3절(커넥터 중계와 슬랙)만 #253 에서 더했다.
+둘째 동기화(#214)에서 정한 것은 [5절](#5-둘째-동기화-214--95c23fa-까지)에, 셋째 동기화(#251)에서 정한 것은 [6절](#6-셋째-동기화-251--ba67de7-까지)에 있다. 아래 1~4절은 #140 의 조사이고, 3.3절(커넥터 중계와 슬랙)만 #253 에서 더했다.
 
 첫 upstream 동기화(#130, [upstream-sync.md](upstream-sync.md))로 들어온 upstream 기능 가운데 LADO 기능과 역할이 겹치는 네 쌍을 실제 코드(main `d7c39fe228`)로 조사했다. 이 문서는 쌍마다 다음을 적는다.
 
@@ -413,7 +413,7 @@ Claude Code 자체의 하위 에이전트는 이 경로를 쓰지 않으므로 �
 
 - **upstream**: CI 실패·충돌·리뷰 코멘트를 `lifecycle/batch.go` 가 모아 보내고, 보내기 직전에 아직 맞는 내용인지 다시 본다. 4,000자를 넘으면 세션 폴더의 파일로 뺀다.
 - **LADO**: #89 가 리뷰 코멘트만 묶었다. 고유 규칙은 답글 필터, 코멘트 상한, 빠진 코멘트 안내, 해결 안내다.
-- **결정**: 묶음은 upstream 것을 쓰고, 고유 규칙은 항목을 만들 때 적용한다. 파일로 뺀 피드백이 LADO 검증의 `worktree_dirty` 가 되지 않게 그 폴더를 git 에서 숨긴다(`attachmentstore/lado_ignore.go`).
+- **결정**: 묶음은 upstream 것을 쓰고, 고유 규칙은 항목을 만들 때 적용한다. 파일로 뺀 피드백이 LADO 검증의 `worktree_dirty` 가 되지 않게 그 폴더를 git 에서 숨긴다(포크 파일이었고, #251 에서 upstream 이 같은 일을 해 지웠다. 6.10).
 - **테스트**: `lifecycle/lado_batch_rules_test.go`, `service/ladoverify/lado_overflow_feedback_test.go`.
 
 ### 5.9 그 밖
@@ -426,8 +426,89 @@ Claude Code 자체의 하위 에이전트는 이 경로를 쓰지 않으므로 �
 ### 5.10 후속
 
 - 오케스트레이터 V2 에서 LADO 를 지원할지, LADO 프로젝트에서 subagent 를 허용할지는 정하지 않았다. 필요하면 이슈로 따로 정한다.
-- 디자인 lint 의 오류급 56건: `ao/no-raw-button` 28, `lucide-react` 직접 import 25, `ao/motion-tokens` 3. 대부분 LADO 화면이다. upstream 이 `frontend.yml` 의 `--warn-only` 를 떼면 CI 가 막히므로 그 전에 고친다.
+- 디자인 lint 의 오류급 56건: `ao/no-raw-button` 28, `lucide-react` 직접 import 25, `ao/motion-tokens` 3. 대부분 LADO 화면이다. upstream 이 `frontend.yml` 의 `--warn-only` 를 떼면 CI 가 막히므로 그 전에 고친다. #251 에서 떼어 고쳤다(6.6).
 
+## 6. 셋째 동기화 (#251) — ba67de7 까지
+
+upstream `95c23fa329..ba67de7e3d`(814개)에서 LADO 와 겹치는 변경이다. 5절의 결정은 모두 그대로다. 줄마다의 훅은 TDD §1.2 "After the third upstream sync (#251)", 확인 결과는 [upstream-sync.md](upstream-sync.md) 의 점검표 116~118행, 결정 배경은 [adr/0033](adr/0033-third-upstream-sync.md) 에 있다. 충돌을 풀며 맞춘 작은 자리는 upstream-sync.md 의 "따로 찾은 겹침과 고친 것"에 모았다.
+
+### 6.1 채팅 세션의 훅 축소(`2302885d51`, #12045) — LADO 세션에만 복구
+
+- **upstream**: 채팅(ACP) 세션은 TUI 용 훅이 필요 없다며 `PreToolUse` `^Artifact$` 하나만 설치한다.
+- **LADO**: 워커 경로 제한, 읽기 전용 자동화, 오케스트레이터 명령 막기, 권한 요청 판정, 재확인 블록이 모두 `ao hook` 으로 돈다. 채팅으로 띄운 LADO 세션에서 훅이 빠지면 가드 다섯이 오류 없이 멈추고, 빌드와 단위 시험은 통과한다.
+- **결정과 이유**: 가드가 읽는 값이 시작 환경에 있는 세션에만 되돌린다. 모든 채팅 세션에 되돌리면 upstream 이 줄인 시작 비용을 LADO 가 아닌 세션도 다시 낸다.
+- **한 것**: `adapters/agent/claudecode/lado_chat_hooks.go`. LADO 표식 다섯(`AO_LADO_PLAN_WORKER`, `AO_LADO_WORKER`, `AO_LADO_READONLY_AUTOMATION`, `AO_LADO_WORKER_AUTOMATION`, `AO_LADO_ORCHESTRATOR`) 가운데 하나가 `1` 이면 매처 없는 `PreToolUse` 와 `PermissionRequest` 에, 재확인 파일이 있으면 `SessionStart` 에 명령을 채운다. 이벤트 목록은 upstream 채팅 목록 그대로다.
+- **테스트**: `session_manager` `TestChatLaunchInstallsLadoGuardHooksForEveryLadoSession`, `TestLadoGuardHooksSurviveChatStartsAndBorrowingSubagents`.
+
+### 6.2 `LoadOrchestratorMode` — 이것도 V1
+
+- **upstream**: 세션 관리자가 새 읽기 함수 `LoadOrchestratorMode` 로 모드를 읽고, 시작 뒤 V2 오케스트레이터의 지시문을 다시 띄운다(`RefreshOrchestratorPromptsAfterStart`).
+- **결정**: 5.1 의 V1 고정을 새 함수에도 건다. 재시작 고루틴은 받되 v2 가 아니면 돌지 않는다.
+- **한 것**: `service/settings/lado_orchestrator_mode.go`.
+- **테스트**: `daemon` `TestOrchestratorModeIsV1WhateverIsSaved`.
+
+### 6.3 앱 전체 기본 권한·모델(`b6b1f9fd3e` #11698, #11664) — LADO 세션에는 넣지 않음
+
+- **upstream**: 세션을 만들 때 앱 설정의 기본 권한 모드와 마지막으로 고른 모델·노력을 넣는다.
+- **LADO**: 계획이 워커의 권한(#164)과 단계 모델(#103)을 정한다. 비어 있는 단계 모델은 "에이전트 기본값"이라는 뜻이다.
+- **결정과 이유**: LADO 가 만든 세션(client request id `lado:`)은 건너뛴다. 넣으면 사람이 한 번 고른 bypass 권한이나 큰 모델이 모든 워커로 샌다.
+- **한 것**: `session_manager/lado_gate.go` `ladoMadeSpawn`.
+- **테스트**: `TestLadoSpawnKeepsItsModeAndModelOverSettingsDefaults`.
+
+### 6.4 MCP over HTTP(`30e090c85c`, #12048) — 받고 거절이 같은지 고정
+
+- **upstream**: 세션이 stdio 대신 데몬의 HTTP 로 `ao` MCP 서버를 쓴다. 호출자는 bearer 토큰의 세션이다.
+- **결정**: 받는다. LADO 게이트는 같은 세션으로 판정하고, 세션을 알아내지 못하면 거절한다. 두 전송의 거절 코드가 같아야 한다.
+- **테스트**: `mcpserver/relay_test.go` `TestLadoRefusalsMatchOverHTTPAndStdio`.
+
+### 6.5 봇 은퇴(`3b3a6610b4`, #10732) — 따름
+
+- **upstream**: 오케스트레이터 V2 봇을 지우고 마이그레이션 `20261219210000000_drop_bots` 가 표를 지운다.
+- **결정**: 따른다. LADO 는 봇을 쓰지 않았고, 운영 DB 의 봇 행은 0 이라(읽기 전용으로 셈) 잃는 데이터가 없다. daemon 의 봇 배선도 함께 지웠다.
+- **테스트**: `storage/sqlite/lado_migrate_upstream_sync_test.go` 의 #251 행(알림 표 재작성·봇 삭제·CHECK 재작성 뒤 LADO 트랙과 CDC 트리거가 남는다).
+
+### 6.6 디자인 lint 가 막는 검사로(`24ef9557a9`, #12962) — LADO 코드를 고침
+
+- **upstream**: `frontend.yml` 에서 `--warn-only` 를 뗐다. 5.10 후속이 걱정한 그 변경이다.
+- **결정과 이유**: 예외나 경고 모드를 더하지 않고 LADO 화면을 고친다. 예외는 다음 동기화마다 다시 맞춰야 한다.
+- **한 것**: raw `<button>` 을 `Pressable` 로, `lucide-react` 직접 import 를 `@/components/app-icons` 로 바꿨다(새 아이콘 `ArchiveRestore`·`FileDown`·`FolderInput`). `design-lint-baseline.json` 은 내리기만 했다(728→720). 5.10 의 오류급 56건은 이것으로 끝났다.
+- **테스트**: `npm run lint:design`.
+
+### 6.7 depguard 층 규칙 — 포트 주입
+
+- **upstream**: golangci 의 depguard 가 service 가 store·adapter 를 import 하는 것을 막는다.
+- **결정**: `.golangci.yml` 예외 목록을 늘리지 않고 의존을 주입한다.
+- **한 것**: 채팅 승인 재생 표시(#105)를 `ports/lado_interaction_replay.go` 로, `ladosetup` 의 AO 훅 목록을 `Deps.AOHooks` 로, `ladotask` 의 "이슈 없음" 판정을 `Deps.IssueNotFound` 로 옮겼다.
+- **테스트**: golangci-lint v2.14.0 0건.
+
+### 6.8 앱을 닫아도 데몬 유지(`a939699819`, `b870e00ad2`, #12756·#12829) — 받음
+
+- **upstream**: 데스크톱 앱을 닫아도 데몬이 계속 돈다.
+- **LADO**: LADO 워커에 대한 사람 입력은 데스크톱 서명(`X-LADO-Desktop`, #143)이 있어야 한다.
+- **결정**: 받는다. 앱 없이 도는 데몬에는 서명하는 쪽이 없으므로 사람 입력은 거절되고 감사에 남는다. 앱 기본값은 `keepDaemonAlive` 의 LADO 기본값을 따른다. 셸 세션의 `onBeforeSendHeaders` 리스너는 여전히 `installLadoDesktopOrigin` 하나다(`browser-identity.ts` 는 Browser panel partition 에만 단다).
+- **테스트**: `TestHumanInputWithoutTheDesktopOriginIsRefusedAndAudited`, `TestDesktopRefusesWhatTheAppDidNotSign`.
+
+### 6.9 LADO 게이트 밖의 새 입력·시작 경로
+
+| 새 경로 | 그대로 두면 | 한 것 | 테스트 |
+|---|---|---|---|
+| 턴 중 모델 바꾸고 이어 가기(#11994) | 게이트를 거치지 않은 메시지가 LADO 워커에 들어간다 | `authorizeLadoMessage`·`authorizeLadoSameAgentSwitch` | `service/chat` `TestLadoGateRefusesSwitchAndContinueBeforeTheTurnStops` |
+| Codex 목표(#11232) | 목표가 작업 지시로 워커에 들어간다 | `authorizeLadoGoal` | `TestLadoGateRefusesAGoalBeforeTheAgentWorksOnIt` |
+| 미리 띄운 작업 에이전트(#11816) | 승인 전에 에이전트가 시작된다 | `ladoRefusesEarlyTaskAgent` | `session_manager` `TestLadoGateKeepsAPreparedTaskFromStartingItsAgentEarly` |
+| 데스크톱 종료 뒤 재개(#10008) | 멈춘 LADO 세션이 다시 시작된다 | `authorizeLadoRestore` | `TestLadoGateKeepsTheResumeAfterQuitSweepFromRestartingAStoppedSession` |
+| 데스크톱 직접 경로 두 개 | 서명 없는 사람 입력이 지나간다 | `ladopresence/desktop.go` `DirectSession` 에 `switch-and-continue`·`goal` | `ladopresence` `TestDirectSession` |
+
+나머지 새 경로(MCP over HTTP, cloud walled session, `spawn --host`, 세션 이동, 서비스 키 subagent, 관리자 병합, 첨부를 단 `ao send`·`ao spawn` 등)는 기존 게이트를 지나는 것을 확인했고 코드는 바꾸지 않았다. 전체 목록은 upstream-sync.md "#130 뒤 LADO 게이트 밖 경로 (#138)" 절의 #251 목록에, 확인 명령은 점검표 117행에 있다.
+
+### 6.10 첨부 폴더 숨김 — upstream 으로 대체
+
+- **upstream**: `attachmentstore/agent_text.go` 의 `ignoreWorkspaceAttachments` 가 세션 폴더의 첨부 폴더에 `.gitignore` 를 쓴다.
+- **결정**: 5.8 에서 포크가 더한 `lado_ignore.go` 와 같은 일이라 지웠다(R7 대체). `lado_ignore_test.go` 는 `worktree_dirty` 회귀 확인으로 남았다.
+
+### 6.11 후속
+
+- 5.10 의 첫 항목(오케스트레이터 V2 의 LADO 지원, LADO 프로젝트의 subagent)은 여전히 정하지 않았다.
+- 채팅 훅(6.1)은 upstream 이 채팅 훅 목록을 다시 바꾸면 오류 없이 빗나갈 수 있다. 다음 동기화에서 `hooks.go` 의 Chat 분기가 `ladoChatHooks` 를 부르는지 먼저 본다.
 ## 통합 검수 (1~4절, #140)
 
 세 파트(watch·session·notify)는 따로 돌았다. 통합 워커가 병합 결과를 계획과 서로 맞춰 본 결과는 다음과 같다.

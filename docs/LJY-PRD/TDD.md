@@ -243,7 +243,7 @@ The #130 merge took upstream `117d16aa17` (common ancestor `55b02b848d`). The ro
 | `daemon/daemon.go` (#248) | `wireLadoLowPriority(wiredSessMgr, store, log)` under a `LADO fork:` comment right after `wireLadoRoutineSettings(...)` (`daemon/lado_low_priority_wiring.go`) |
 | `cli/hooks.go` (#257) | The comment of the push guard's line in `runHook` names #257 too; the line itself is unchanged. The heavy run check rides on `answerLadoPushGuard`: after its push check it calls `ladoHeavyGuardPayloadDecision` (`cli/lado_heavy_guard.go`) on the same PreToolUse and PermissionRequest events |
 | `session_manager/manager.go` (#257) | The `ladoCPULimit` and `ladoHeavy` fields with their comments (6 lines); the setters are in `session_manager/lado_cpu_limit.go` and `lado_worker_env.go`, called from `lado_setup_home.go` |
-| `daemon/daemon.go` (#257) | `wireLadoHeavy(cfg, wiredSessMgr, store, log)` with an `issue #257` comment right after `wireLadoLowPriority(...)` (`daemon/lado_heavy_wiring.go`) |
+| `daemon/daemon.go` (#257) | `wireLadoHeavy(cfg, wiredSessMgr, store, log)` with an `issue #257` comment after `wireLadoLowPriority(...)`; from #251 right after `NoteInterruptedWork` (`daemon/lado_heavy_wiring.go`) |
 | `frontend/src/renderer/i18n/*.json` (#257) | Six keys in each of the ten locales: `lado.runs.workerCpuLimit`, `workerCpuLimitHint`, `maxHeavyRuns`, `maxHeavyRunsHint`, `heavyAuto` and `heavyOff` |
 
 As built for the completion check (#122), the rows that name #122 are all its edits to upstream files besides the generated ones (`openapi.yaml`, `schema.ts`, `gen/`, `tray-catalog.generated.ts`). The API finds its services through optional interfaces on the task and usage services (`c.Tasks.(LadoCompletionService)`, `c.Usage.(LadoCompletionStatsService)`), so `httpd/api.go`, `daemon/daemon.go` and `specgen/build.go` need no line; the wiring is in `daemon/lado_wiring.go` (`gate.SetCompletions`, the task service's `Language`) and `daemon/lado_completion_wiring.go` (compile-time assertions that the store and the services fit). The session manager, the Chat service and `cli/hooks.go`, `cli/root.go` need no line: the judge's mark rides in `markLadoReadOnlyEnv` (`session_manager/lado_setup_home.go`) and its hook decision in `answerLadoPlanWorker` (`cli/lado_plan_worker.go`). `DESIGN.md`'s decisions log got one row (Settings › Runs completion card, the task dialog's completion tab).
@@ -270,11 +270,39 @@ The #214 merge took upstream `95c23fa329` (common ancestor `117d16aa17`, 391 com
 | `session_manager/prompt.go`, `session_manager/lado_prompt.go`, `lado_worker_prompt.go` (LADO files) | Upstream shortened the standing instructions and renamed their sections. `ladoReadOnlyDroppedSections` names the new titles; tests fail when a title or a sentence LADO replaces is no longer in upstream's text |
 | `service/chat/continuation.go`, `service/chat/lado_clear_unanswered.go` (LADO file) | One condition: a request that `/clear` left behind is not sent again as unanswered (`ladoClearedAfter`) |
 | `service/chat/project_memo.go`, `service/chat/controller.go` | The project memo also goes with a batch of queued messages, which upstream now sends as one turn |
-| `attachmentstore/agent_text.go`, `attachmentstore/lado_ignore.go` (LADO file) | One call, `ignoreWorkspaceDir`: feedback over 4,000 characters goes to a file in the session's worktree, and a `.gitignore` in that folder keeps it out of `worktree_dirty` (§7.3) |
+| `attachmentstore/agent_text.go` | One call, `ignoreWorkspaceDir`: feedback over 4,000 characters goes to a file in the session's worktree, and a `.gitignore` in that folder keeps it out of `worktree_dirty` (§7.3). From #251 upstream does this itself (table below) |
 | `review/workspace_checkout.go`, `domain/lado_remote_host.go` (LADO file) | `domain.LadoSameRemoteHost` in two places compares an SSH remote with the pull request's web host by name, because a self-managed GitLab's SSH port is not its web port |
 | `cli/lado_json.go` (LADO file) | Upstream requires every command to print JSON for `--json` or refuse it. LADO's commands do one or the other here; `cli/root.go` needs no new line |
 | `service/chat/service.go`, `service/chat/lado_side_cleanup.go` | The fork's side conversation cleanup (`ladoCleanup`) is gone: upstream `138733505c` deletes the provider fork itself |
 | `frontend/src/renderer/components/lado/**`, `WorkspaceAssetsSettings.tsx`, `CreateProjectFlow.tsx`, `chat/ChatTimelineItems.tsx` | Classes only: upstream's `design-system-guard.test.ts` allows a fixed list of text, icon and radius classes, and LADO's screens now use it |
+
+#### After the third upstream sync (#251)
+
+The #251 merge took upstream `ba67de7e3d` (common ancestor `95c23fa329`, 814 commits). These rows are new or changed by it; the rows above still hold where this table says nothing. The decisions behind them are in [upstream-overlap.md](upstream-overlap.md) §6 and [adr/0033](adr/0033-third-upstream-sync.md).
+
+| File | Hook |
+|---|---|
+| `adapters/agent/claudecode/hooks.go`, `adapters/agent/claudecode/lado_chat_hooks.go` (LADO file) | One line in `GetAgentHooks`: a Chat launch installs `ladoChatHooks(cfg)` instead of `claudeChatHooks`. Upstream #12045 keeps only `PreToolUse` `^Artifact$` for Chat; a launch whose env has one of the five LADO marks (`AO_LADO_PLAN_WORKER`, `AO_LADO_WORKER`, `AO_LADO_READONLY_AUTOMATION`, `AO_LADO_WORKER_AUTOMATION`, `AO_LADO_ORCHESTRATOR`) at `1` also gets the matcherless `PreToolUse` and `PermissionRequest`, and one with the recheck file (`domain.LadoRecheckPath`) gets `SessionStart`. Without the line the five `runHook` guards stop in every Chat LADO session while builds and unit tests pass |
+| `session_manager/manager.go`, `session_manager/lado_gate.go` (LADO file) | Two `if !ladoMadeSpawn(cfg)` conditions in spawn: around `withSavedModelDefault` (#11664) and `defaultPermissions` (#11698). A session LADO makes (client request id `lado:`) keeps its plan's permission and stage model; an empty stage model starts the agent's own default |
+| `service/settings/lado_orchestrator_mode.go` (LADO file) | `LoadOrchestratorMode`, upstream's new reader the session manager uses, answers V1 like `OrchestratorMode`, so `RefreshOrchestratorPromptsAfterStart` never restarts an orchestrator with the V2 prompt |
+| `observe/scm/observer.go` | `loadRetainedSessions`: upstream polls `ListLiveSessions`; the retained LADO sessions (#53) are read by id beside it, so their open pull requests stay observed |
+| `service/chat/clear_memo.go` | The memo request before `/clear` is sent inline (`&msg` as its display text), not as the Codex overflow file of #11808 |
+| `session_manager/prompt.go` | The resolve-comments failure sentence names `ladoBlockedReportFlag(s.v2Reports)` |
+| `service/chat/goal.go`, `service/chat/switch_and_continue.go`, `service/chat/lado_gate.go` (LADO file) | First lines `authorizeLadoGoal` (#11232) and `authorizeLadoMessage`/`authorizeLadoSameAgentSwitch` (#11994): a LADO worker's goal or switch-and-continue goes through the work gate |
+| `session_manager/resume_after_quit.go`, `session_manager/task_agent.go` | `authorizeLadoRestore` in the resume-after-quit sweep (#10008) and `ladoRefusesEarlyTaskAgent` before a prepared task starts its agent (#11816) |
+| `service/ladopresence/desktop.go` (LADO file) | `DirectSession` lists `POST .../conversation/switch-and-continue` and `POST .../conversation/goal` |
+| `service/chat/controller.go`, `storage/sqlite/store/conversation_store.go`, `ports/lado_interaction_replay.go` (LADO file) | The replay mark of a chat approval (#105) is `ports.WithInteractionReplay`/`ports.MarkInteractionReplay`: upstream's depguard forbids a service importing the store for it |
+| `service/ladosetup/service.go`, `service/ladotask/service.go` (LADO packages), `daemon/lado_setup_wiring.go`, `daemon/lado_repo_clients.go` (LADO files) | `Deps.AOHooks` (the adapter's hook events, `ladoAOHooks`) and `Deps.IssueNotFound` (the tracker's "no such issue", `ladoIssueNotFound`) are injected; upstream's layer rules forbid the imports |
+| `attachmentstore/agent_text.go` | The fork's `ignoreWorkspaceDir` call and `lado_ignore.go` are gone: upstream's `ignoreWorkspaceAttachments` writes the same `.gitignore`. `lado_ignore_test.go` stays |
+| `daemon/daemon.go` | Upstream retired bots (#10732): their wiring is gone. `wireLadoHeavy(...)` (#257) now sits right after `NoteInterruptedWork` |
+| `frontend/src/renderer/components/SessionInspector.tsx` | Upstream's inspector is always modular, so the LADO Ask tab lives behind the `+` launcher; the launcher badge shows a dot while a question is open |
+| `frontend/src/renderer/lib/event-transport.ts` | `hasGeneralPending` keeps the LADO pending condition |
+| `frontend/src/renderer/components/chat/ChatTimelineItems.tsx` | The #192 purpose line sits outside the approval group's label (`id={questionId}`) |
+| `frontend/src/renderer/components/chat/ChatComposer.tsx` | A clicked suggestion row (#40) is looked up again by value and kind, so upstream's stale-selection check also covers the `@browser` row |
+| `frontend/src/renderer/components/WorkerListControls.tsx` | `canMessage` on `WorkerRowActions` (#129) |
+| `frontend/src/main.ts`, `frontend/src/shared/sentry-config.ts` | Upstream's terminal host replaced the tmux staging; `keepDaemonAlive` keeps the LADO default. The nightly daemon DSN is empty too |
+| `frontend/src/renderer/components/app-icons.tsx` | Three icons LADO screens use (`ArchiveRestore`, `FileDown`, `FolderInput`): upstream's design lint now blocks direct `lucide-react` imports |
+| `scripts/check-doc-links.mjs` | `HISTORY` also matches `docs/work-history/` and `docs/LJY-PRD/adr/`: upstream's `doc-links` job, now in `ci-ok`, fails on paths of deleted files |
 
 #### Slack connector (#253)
 
@@ -321,7 +349,7 @@ The rows of this table are all #253's edits to upstream files besides the genera
 
 ### 1.4 Upstream sync
 
-The first sync (#130, December 2026) merged upstream `117d16aa17` into the fork; its full record, the shared file list, the CI workflow table and the feature check list, is `docs/LJY-PRD/upstream-sync.md`. The second sync (#214, December 2026) merged upstream `95c23fa329` with the same steps and updated that record in place. The next sync follows them too:
+The first sync (#130, December 2026) merged upstream `117d16aa17` into the fork; its full record, the shared file list, the CI workflow table and the feature check list, is `docs/LJY-PRD/upstream-sync.md`. The second sync (#214, December 2026) merged upstream `95c23fa329` and the third (#251, December 2026) upstream `ba67de7e3d`, with the same steps, each updating that record in place. The next sync follows them too:
 
 1. **Pin the upstream commit.** `git fetch upstream` (the remote exists; never `git remote add` in a worktree, fetch by URL instead), and write the sha in the sync's record. Do not follow upstream while the sync runs.
 2. **Measure before merging.** On an untouched `origin/main` worktree fill the feature check list's "before" column: every fork PR since the last sync gets a row (`git log --first-parent --format='%h %s' <last sync>..origin/main`), each with a command or an isolated daemon or app step. Snapshot the real database once (`VACUUM INTO` or `sqlite3 .backup` into a `mkdir -m 700` folder) and run the isolated daemon and app on copies of it (upstream-sync.md, "격리 절차 기록").
