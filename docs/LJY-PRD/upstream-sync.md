@@ -326,7 +326,7 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 
 | | 파일 수 |
 |---|---|
-| 포크가 고친 upstream 파일 | 335행. 지금 upstream 과 다른 파일은 319개(이번에 upstream 도 바꾸거나 더한 파일 252개, 그대로인 파일 67개)다. 나머지 16행은 이제 upstream 과 같거나 이미 지운 파일로, 이유를 남기려고 둔다 |
+| 포크가 고친 upstream 파일 | 336행. 지금 upstream 과 다른 파일은 320개(이번에 upstream 도 바꾸거나 더한 파일 253개, 그대로인 파일 67개)다. 나머지 16행은 이제 upstream 과 같거나 이미 지운 파일로, 이유를 남기려고 둔다 |
 | 포크가 더한 lado 접두어 없는 파일 | 125행, 파일 205개(`docs/work-history` 등은 한 행으로 묶음) |
 
 ### PR 마다 CI 가 검사한다 (#184)
@@ -414,6 +414,7 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 | `backend/internal/cli/dto_drift_e2e_test.go` | #223 | 포크 버그 수정 (테스트) | 수정(+4/-0) | api | `b42a38e0ad`(원본 PR 10737) 와 같은 내용이라 다음 동기화는 upstream 쪽을 받는다; #214: 이제 upstream 과 같다(훅 없음, 확인함); #251: 자동 병합, 이제 upstream 과 같다 |
 | `backend/internal/cli/hooks.go` | #37, #52, #266 | TDD §1.2 훅 | 수정(+79/-52) | api | R4: upstream 쪽 + 포크 훅 재적용; 계획 워커·push 가드 블록을 upstream `emitArtifactNudge`·`emitComputerUsePermissionNotice` 앞에; #214: 자동 병합; #251: 자동 병합 |
 | `backend/internal/cli/hooks_test.go` | #131, #144 | 포크 기능(§1.2 밖) (테스트) | 수정(+73/-0) | 통합 | #214: 자동 병합; #251: 자동 병합 |
+| `backend/internal/cli/message_files.go` | #269 | 포크 버그 수정 | 추가(+144/-0) | 통합 | #251: upstream 이 이번 범위에서 더한 `ao send/spawn --attach`(#13306)의 `filepath.Clean(path) != EvalSymlinks(path)` 거절 7줄을 지웠다. symlink 인 상위 폴더(macOS `/var`), Windows 의 8.3 짧은 이름(`RUNNER~1`)·대소문자 정규화 때문에 보통 파일도 `symlinks are not supported` 로 거절돼, 포크 PR 에서만 도는 `CI / cli-e2e / native (windows-latest)` 의 `TestCloudSendFiles`·`TestSendFilesRefusesUnsupportedAndInvalidFiles` 가 실패했다. upstream main 의 `c4943c0706`(#13472)과 같은 변경이다. 다음 동기화: upstream 쪽을 받으면 포크 차이가 없어진다 |
 | `backend/internal/cli/orchestrator_shell_test.go` | #269 | TDD §1.2 훅 (테스트) | 추가(+111/-0) | 통합 | #251: 병합 때 보정: 오케스트레이터 셸 명령 목록에 `lado` 를 넣음(upstream 새 시험) |
 | `backend/internal/cli/project.go` | #131, #226 | 포크 기능(§1.2 밖) | 수정(+25/-28) | 통합 | #214: 충돌, upstream 쪽 + 포크 훅; #251: 자동 병합 |
 | `backend/internal/cli/report.go` | #205, #226, #269 | TDD §1.2 훅 | 수정(+33/-14) | 통합 | 다음 동기화: `--question` 플래그(`StringArrayVar`)·`reportOptions.questions`·`reportAPIRequest.Questions`, 세션 검사 앞의 `validateReportQuestions(selected, o.questions)` 한 줄(본문 `cli/report_lado_question.go`), 요청의 `Questions: o.questions`이 남았는지 90행으로 본다; #214: 충돌, upstream 쪽 + 포크 훅; #251: 충돌, upstream 쪽 + 포크 훅 |
