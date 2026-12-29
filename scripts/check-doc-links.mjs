@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 
 const NOT_DOCS = /^(backend\/(?!(AGENTS|CLAUDE)\.md$)|\.agents\/skills\/bug-triage\/|integrations\/grok-bot\/published\/)/;
-const HISTORY = /^docs\/(plans|research|superpowers)\/|^docs\/adr\//;
+const HISTORY = /^docs\/(plans|research|superpowers)\/|^docs\/adr\/|^docs\/work-history\/|^docs\/LJY-PRD\/adr\//;
 const PATH_BASES = ['', 'backend', 'frontend'];
 // Broken before this check existed. Only ever remove entries.
 const KNOWN = new Set(['DESIGN.md assets/devices-empty-iphone.webp']);
