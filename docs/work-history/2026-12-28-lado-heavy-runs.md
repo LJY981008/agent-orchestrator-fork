@@ -5,6 +5,7 @@
 - 결과: **`CPUQuota` 는 모든 경우에 쓰는 CPU 를 상한 안으로 묶었다**(상한 2에서 1.94~1.99코어). 계획대로 간다.
   워커 시작 env 에 넣는 변수는 `GRADLE_OPTS` 의 `-Dorg.gradle.workers.max=<상한>` 과 `GOMAXPROCS=<상한>` 두 개다.
   `GOFLAGS=-p`·`VITEST_MAX_WORKERS` 는 빼고, Playwright 는 쓸 변수가 없고, cargo 는 못 쟀다. 이유는 [결정](#7단계에-넣는-변수)에 있다.
+- #264 후속(2026-12-29): 실행 워커마다 Gradle 데몬을 따로 두어 데몬이 워커 scope 안에서 뜨고, 두 번째 빌드가 같은 데몬을 다시 쓴다(8.5~9.8.1 일곱 버전). 결과는 [#264 측정](#264-워커-전용-gradle-데몬-측정)에 있다.
 - 완료 측정(16단계): 3회 평균으로 실행 대기 프로세스 29%·압박 28%(기준 60%·80% 이하)는 통과했고, 모두 끝나는 시간은 **1.40배로 기준(1.25배 이하)을 넘었다**. 원인과 회차별 값은 [완료 측정](#완료-측정)에 있다.
 
 ## 측정한 PC
@@ -108,6 +109,8 @@
 | 도구 | 넣는 것 | 근거 | 있는 값 |
 |---|---|---|---|
 | Gradle | `GRADLE_OPTS` 끝에 `-Dorg.gradle.workers.max=<상한>` | g2·g9·g10·g12·g14: 포크 수를 묶고, 스코프 밖 데몬에 붙은 빌드에도 듣는다 | 뒤에 덧붙인다. 같은 속성이 이미 상한 이하면 그대로 둔다 |
+| Gradle | `GRADLE_OPTS` 끝에 `"-Dorg.gradle.daemon.registry.base=<data>/lado/gradle/<세션>"` (#264) | 워커마다 제 등록부를 써서 데몬이 워커 scope 안에서 뜨고 `CPUQuota` 를 받는다. 두 번째 빌드는 같은 데몬을 다시 쓴다([#264 측정](#264-워커-전용-gradle-데몬-측정)) | 세션·데몬 env 의 `GRADLE_OPTS`·`JAVA_OPTS`, 사용자·프로젝트의 `gradle.properties` 에 이미 있으면 이 옵션만 붙이지 않는다. 경로에 허용 목록 밖 글자가 있으면 두 옵션 모두 붙이지 않는다 |
+| Gradle | `GRADLE_OPTS` 끝에 `-Dorg.gradle.daemon.idletimeout=900000` (#264) | 워커마다 데몬이 하나 생기므로 15분 쉬면 스스로 끝나 메모리를 오래 잡지 않는다(기본 3시간) | 위와 같이 따로 판정한다 |
 | Go | `GOMAXPROCS=<상한>` | go2·go2b: 쓰는 코어가 줄고 `-p` 기본값도 따라 준다. Windows·macOS 에는 cgroup 인식이 없다 | 숫자가 이미 상한 이하면 그대로 둔다 |
 | Go | `GOFLAGS=-p` 넣지 않음 | `-p` 기본값이 `GOMAXPROCS` 라 겹치고, 효과도 더 작다(go3·go3b) | — |
 | vitest | 넣지 않음 — OS 상한만 | `VITEST_MAX_WORKERS` 가 직렬 설정을 덮어쓴다(vt6) | — |
@@ -122,7 +125,7 @@
 
 ## 한계
 
-- 스코프 밖에 이미 떠 있는 Gradle 데몬에 붙은 빌드는 `CPUQuota` 를 받지 않는다. `GRADLE_OPTS` 의 최대 워커 수만 묶는다(g6·g9).
+- 스코프 밖에 이미 떠 있는 Gradle 데몬에 붙은 빌드는 `CPUQuota` 를 받지 않는다. `GRADLE_OPTS` 의 최대 워커 수만 묶는다(g6·g9). #264 부터 실행 워커는 제 등록부를 써서 바깥 데몬에 붙지 않는다. 남은 경우는 상한과 우선순위가 모두 꺼진 워커, 등록부를 이미 정한 프로젝트, 명령에 `-D` 로 등록부를 적은 빌드다.
 - vitest 는 Linux 상한 아래에서 워커가 `상한 - 1` 로 줄어 상한보다 덜 쓴다(vt3).
 - Playwright 의 워커 수는 줄지 않는다. Linux·Windows 의 OS 상한이 CPU 만 묶는다.
 - Windows 의 JVM·Node 는 잡 객체 CPU 상한을 코어 수로 보지 않는다. 그래서 Windows 에서는 변수가 도구의 병렬 수를 정하는 유일한 길이다. Windows 실제 기기 측정은 못 했다.
@@ -181,3 +184,66 @@
 - `LadoPlanReviewPatternsDialog.tsx` 의 screen 파트 변경(PUT 본문에 두 필드를 싣는 두 줄)을 affected_paths 밖으로 잘못 보고 되돌렸다가(dcf0afee14), 계획의 affected_paths 와 12단계가 이 파일을 이름으로 대는 것을 확인하고 다시 살렸다.
 - 파트들이 남긴 생성 파일(sqlc 의 `gen/`, `openapi.yaml`, `schema.ts`)을 최신 main 위에서 다시 만들어 따로 커밋했다.
 - golangci-lint 가 limits 파트의 실제 스코프 테스트 도우미(`cpulimit_linux_test.go`)에서 SA5004(빈 default 로 도는 for+select)를 짚어 `atomic.Bool` 검사 루프로 바꿨다. CPU 를 태우는 동작은 같다(비율 2.05, 기준 2.2 이하).
+
+## #264 워커 전용 Gradle 데몬 측정
+
+[#264](https://github.com/LJY981008/agent-orchestrator-fork/issues/264)는 #257 뒤에 남은 세 곳을 고쳤다. 첫째, 컨테이너·통합 테스트를 `--tests` 로 좁히면 가볍다. 둘째, `package.json` 스크립트는 실제로 도는 명령으로 판정한다. 셋째, 실행 워커마다 Gradle 데몬을 따로 둔다. 판정 규칙은 ADR 0032 와 TDD §5.22 에 있다. 이 절은 데몬을 이 PC 의 실제 Gradle 로 잰 결과다. 측정일은 2026-12-29(KST)다.
+
+### 방법
+
+도구와 원자료는 `/tmp/ao264/` 에 두었다(저장소에 넣지 않음). 개발자의 `~/.ao` 는 쓰지 않았고, 이미 도는 다른 Gradle 데몬도 끝내지 않았다.
+
+- **격리.** `AO_*` 변수를 모두 지우고 `AO_DATA_DIR=/tmp/ao264/data` 를 주었다. `AO_RUN_FILE` 은 없는 파일을 가리켰다. `ao` 는 이 작업 트리에서 빌드한 것을 썼다.
+- **워커 흉내.** `ao agent-process supervise` 로 워커를 띄웠다. 실제 실행 워커와 같은 env 를 주었다.
+  - 표식: `AO_LADO_CPU_LIMIT=2`, `AO_LADO_LOW_PRIORITY=1`, `AO_LADO_OWNER`.
+  - `GRADLE_OPTS`: `-Dorg.gradle.workers.max=2 "-Dorg.gradle.daemon.registry.base=<data>/lado/gradle/<세션>" -Dorg.gradle.daemon.idletimeout=<값>`.
+- **빌드.** 워커 안에서 `ao lado heavy -- ./gradlew clean build` 를 두 번 돌렸다(`policy.json` `{"maxRuns":2}`).
+- **프로젝트.** Java 클래스 8개다. `probe` 작업이 데몬 pid 와 `maxWorkerCount` 를 찍는다.
+
+### 결과
+
+| Gradle | 첫 빌드 | 두 번째 빌드 | 데몬 pid | 데몬 cgroup | workers.max | 데몬 RSS |
+|---|---|---|---|---|---|---|
+| 8.5 | 4320 ms | 830 ms | 같음 | 워커 scope | 2 | 약 420 MB |
+| 8.7 | 3933 ms | 519 ms | 같음 | 워커 scope | 2 | 386 MB |
+| 8.9 | 4059 ms | 533 ms | 같음 | 워커 scope | 2 | 428 MB |
+| 8.11.1 | 4355 ms | 531 ms | 같음 | 워커 scope | 2 | 418 MB |
+| 8.14 | 4468 ms | 640 ms | 같음 | 워커 scope | 2 | 422 MB |
+| 9.4.0 | 4093 ms | 543 ms | 같음 | 워커 scope | 2 | 429 MB |
+| 9.8.1 | 4194 ms | 618 ms | 같음 | 워커 scope | 2 | 440 MB |
+| 8.14, 바깥 데몬(비교) | 978 ms | 586 ms | 같음 | 워커 scope 밖 | — | — |
+| 8.14, `--no-daemon`(비교) | 3854 ms | 3584 ms | 다름 | — | — | — |
+
+- **등록부와 상한.**
+  - 등록부는 `<data>/lado/gradle/<세션>/<버전>/` 에 생겼다(`registry.bin`, `registry.bin.lock`, `daemon-<pid>.out.log`).
+  - 워커 scope 의 `cpu.max` 는 `200000 100000`, 슬라이스의 `cpu.weight` 는 1 이었다.
+  - 데몬의 `/proc/<pid>/environ` 에 `AO_LADO_OWNER` 와 위 `GRADLE_OPTS` 가 있었다. 그래서 Linux 의 `ladoreap` 이 정리할 수 있다.
+- **바깥 데몬(비교).**
+  - 워커를 띄우기 전에, 같은 등록부로 워커 밖(이 세션의 scope)에서 데몬을 먼저 띄웠다.
+  - 워커의 두 빌드는 그 데몬에 붙었다. 데몬은 워커 scope 밖이라 `CPUQuota` 를 받지 않는다. 묶이는 것은 #257 의 g9 대로 `workers.max` 뿐이다.
+  - 워커 전용 등록부가 없으면 이 상황이 된다. 그래서 등록부를 세션마다 둔다.
+- **데몬 없음(비교).** 두 빌드 모두 새 JVM 을 띄워 매번 약 3.6~3.9초가 걸렸다.
+- **쉬는 시간.** `idletimeout=20000` 으로 띄우자 8.5·9.8.1 데몬이 워커가 끝나고 26초 뒤 스스로 끝났다(로그 "Daemon will be stopped at the end of the build after being idle for 0 minutes"). 기준인 1분 안이다.
+- **폴더만 지웠을 때.**
+  - 8.5 데몬은 10초 뒤에, 나머지 여섯 버전은 15초 안에 끝났다.
+  - 각 데몬이 끝나면서 `<세션>/<버전>/registry.bin(.lock)` 을 다시 만들었다. 한 번 더 지우자 남은 것이 없었다. 감시의 다음 주기가 이 역할을 한다.
+- **공백이 든 경로.** 데이터 폴더를 `/tmp/ao264/data with space` 로 두었다.
+  - 8.5 는 3408 → 480 ms, 9.8.1 은 3754 → 566 ms 였다. 데몬 pid 가 같았고 워커 scope 안이었다.
+  - 등록부도 공백 경로 아래에 생겼다.
+- **속성을 모르는 버전.** 모르는 버전이 없어, 8.14 에 속성 이름을 `org.gradle.daemon.registry.bsae` 로 틀리게 적어 흉내 냈다(따로 둔 `GRADLE_USER_HOME`).
+  - 첫 빌드 4185 ms, 두 번째 빌드 621 ms 였다.
+  - 데몬은 기본 등록부(`$GRADLE_USER_HOME/daemon/8.14`)를 썼고, `<data>/lado/gradle/` 은 생기지 않았다. `workers.max` 는 2로 묶였다.
+  - 모르는 버전은 원래 데몬을 쓰고, 병렬 수만 지켜진다.
+- **남은 것.** 측정 뒤 이 측정이 띄운 Gradle 데몬은 하나도 남지 않았다. `/tmp/ao264/data` 의 등록부도 지웠다.
+- **Kotlin 데몬.** 확인하지 못했다. 이 PC 의 Gradle 캐시에 Kotlin Gradle 플러그인과 컴파일러가 없고, 내려받지 않았다.
+
+계획이 멈추라고 한 경우는 없었다. 8.5·9.8.1 데몬이 scope 밖에 뜨거나, 두 번째 빌드가 새 데몬을 띄운 경우다.
+
+### 남는 한계
+
+- **Windows.** `ao lado heavy` 는 자식을 kill-on-close 잡 객체에 넣고, 끝날 때 함께 끝낸다. 그래서 차례 안에서 뜬 데몬은 다음 빌드에 다시 쓰이지 않는다.
+- **macOS·Windows 의 상한.** 둘 다 cgroup 상한이 없다. 전용 데몬이 그곳에서 주는 것은 워커의 우선순위와 잡 객체를 따르는 것뿐이고, 재지 못했다.
+- **재지 못한 버전.** Gradle 7.x 이하는 이 PC 에 없어 재지 못했다.
+- **찾지 못하는 설정.** settings 스크립트 안에서 정한 등록부처럼 `gradle.properties` 한 줄로 알 수 없는 설정은 찾지 못한다. 그때는 우리 옵션이 앞선다.
+- **메모리.** 워커마다 데몬 하나의 메모리를 쓴다. 위 표대로 386~440 MB 이고, 15분 쉬면 끝난다.
+- **Kotlin 컴파일 데몬.** 확인하지 못했다.
