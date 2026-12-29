@@ -33,7 +33,6 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/filesnapshot"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
-	sqlitestore "github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/store"
 )
 
 const (
@@ -5200,7 +5199,7 @@ func (c *Controller) apply(ctx context.Context, event ports.ChatEvent) error {
 		detail := mergeApprovalDetail(event)
 		replayed := false
 		defer func() { c.interactionReplayed.Store(replayed) }()
-		return c.store.UpsertActivity(sqlitestore.WithInteractionReplay(ctx, &replayed), c.conversation.ID, event.ProviderTurnID,
+		return c.store.UpsertActivity(ports.WithInteractionReplay(ctx, &replayed), c.conversation.ID, event.ProviderTurnID,
 			domain.ConversationActivity{
 				ID:             c.newID(),
 				Kind:           domain.ActivityKindApproval,
@@ -5242,7 +5241,7 @@ func (c *Controller) apply(ctx context.Context, event ports.ChatEvent) error {
 		})
 		replayed := false
 		defer func() { c.interactionReplayed.Store(replayed) }()
-		return c.store.UpsertActivity(sqlitestore.WithInteractionReplay(ctx, &replayed), c.conversation.ID, event.ProviderTurnID,
+		return c.store.UpsertActivity(ports.WithInteractionReplay(ctx, &replayed), c.conversation.ID, event.ProviderTurnID,
 			domain.ConversationActivity{
 				ID:             c.newID(),
 				Kind:           domain.ActivityKindUserInput,

@@ -214,6 +214,9 @@ type Deps struct {
 	CodexHome  string
 	// ClaudeDirFromEnv reports that ClaudeDir came from CLAUDE_CONFIG_DIR.
 	ClaudeDirFromEnv bool
+	// AOHooks are the hooks AO's agent adapters install, part of the AO
+	// system layer (CurrentAOSystem) and of the hook conflict checks.
+	AOHooks AOHooks
 	// GOOS is the OS the daemon runs on, which decides whether adoption is
 	// allowed (domain.LadoSetupDeliveryVerified); empty uses runtime.GOOS.
 	GOOS string

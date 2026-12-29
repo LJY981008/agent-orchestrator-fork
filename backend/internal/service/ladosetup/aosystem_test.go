@@ -23,7 +23,8 @@ import (
 // TestAOSystemHashFollowsAOSources checks that the AO system layer holds
 // what AO's code installs, and that each input changes its hash.
 func TestAOSystemHashFollowsAOSources(t *testing.T) {
-	layer, sum, err := CurrentAOSystem()
+	svc := New(newFakeHome(t).deps())
+	layer, sum, err := svc.CurrentAOSystem()
 	if err != nil {
 		t.Fatalf("CurrentAOSystem: %v", err)
 	}
@@ -107,7 +108,7 @@ func TestAOSystemHashFollowsAOSources(t *testing.T) {
 	}
 	// A caller cannot change the layer the daemon computed once.
 	layer.ClaudeHookEvents[0] = "Changed"
-	if again, sumAgain, err := CurrentAOSystem(); err != nil || sumAgain != sum || again.ClaudeHookEvents[0] == "Changed" {
+	if again, sumAgain, err := svc.CurrentAOSystem(); err != nil || sumAgain != sum || again.ClaudeHookEvents[0] == "Changed" {
 		t.Errorf("CurrentAOSystem changed after a caller edited its result: %s, %v", sumAgain, err)
 	}
 
