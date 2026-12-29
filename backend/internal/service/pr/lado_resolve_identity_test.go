@@ -194,8 +194,8 @@ func TestLadoResolveCommentsCallerOwnsOtherPRsThread(t *testing.T) {
 	ctx := caller.With(context.Background(), "w-1")
 
 	_, err := svc.ResolveComments(ctx, "42", []string{"disc-gl"})
-	if !errors.Is(err, ErrPRPreconditions) {
-		t.Fatalf("err = %v, want ErrPRPreconditions from the provider listing", err)
+	if !errors.Is(err, ErrThreadNotFound) {
+		t.Fatalf("err = %v, want ErrThreadNotFound from the provider listing", err)
 	}
 	var ambiguous *LadoAmbiguousPRNumberError
 	if errors.As(err, &ambiguous) {

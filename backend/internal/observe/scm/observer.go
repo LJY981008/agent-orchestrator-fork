@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -1531,20 +1532,17 @@ func (o *Observer) discoverSubjects(ctx context.Context) (map[string]*subject, [
 		}
 		return nil
 	}
-	var retained []domain.SessionRecord
 	for _, sess := range sessions {
-		if sess.Kind == domain.KindSubagent {
-			continue
-		}
-		if sess.IsTerminated {
-			if _, ok := retainedIDs[sess.ID]; ok {
-				retained = append(retained, sess)
-			}
+		if sess.Kind == domain.KindSubagent || sess.IsTerminated {
 			continue
 		}
 		if err := addSession(sess, false); err != nil {
 			return nil, nil, err
 		}
+	}
+	retained, err := o.loadRetainedSessions(ctx, retainedIDs)
+	if err != nil {
+		return nil, nil, err
 	}
 	for _, sess := range retained {
 		if err := addSession(sess, true); err != nil {
@@ -1552,6 +1550,23 @@ func (o *Observer) discoverSubjects(ctx context.Context) (map[string]*subject, [
 		}
 	}
 	return out, sessionRepos, nil
+}
+
+// loadRetainedSessions loads the terminated sessions retainedIDs names, which
+// ListLiveSessions no longer returns.
+func (o *Observer) loadRetainedSessions(ctx context.Context, retainedIDs map[domain.SessionID]struct{}) ([]domain.SessionRecord, error) {
+	ids := slices.Sorted(maps.Keys(retainedIDs))
+	var out []domain.SessionRecord
+	for _, id := range ids {
+		sess, ok, err := o.loadSession(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if ok && sess.IsTerminated && sess.Kind != domain.KindSubagent {
+			out = append(out, sess)
+		}
+	}
+	return out, nil
 }
 
 // retainedSessionIDs reads Config.RetainedSessions once per discovery. A

@@ -657,3 +657,54 @@ func TestRestoreOnAnotherModelAsksTheLadoGate(t *testing.T) {
 		}
 	}
 }
+
+// ladoSettingsDefaults is Settings with an app-wide mode (#11698) and a saved
+// model (#11664) for Claude Code.
+type ladoSettingsDefaults struct{}
+
+func (ladoSettingsDefaults) DefaultSessionMode(context.Context) domain.SessionMode {
+	return domain.SessionModeTUI
+}
+
+func (ladoSettingsDefaults) DefaultPermissions(context.Context, domain.AgentHarness) domain.PermissionMode {
+	return domain.PermissionModeBypassPermissions
+}
+
+func (ladoSettingsDefaults) HarnessDefault(context.Context, domain.AgentHarness) domain.HarnessDefault {
+	return domain.HarnessDefault{DefaultModel: "claude-saved", DefaultEffort: "max"}
+}
+
+func (ladoSettingsDefaults) StandaloneDefault(context.Context) domain.StandaloneDefault {
+	return domain.StandaloneDefault{}
+}
+
+func TestLadoSpawnKeepsItsModeAndModelOverSettingsDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name, request, wantModel, wantEffort string
+		permissions, want                    domain.PermissionMode
+	}{
+		{name: "AO session takes Settings", want: domain.PermissionModeBypassPermissions, wantModel: "claude-saved", wantEffort: "max"},
+		{name: "LADO keeps the ceiling it resolved", request: domain.LadoClientRequestID("entry", 1), permissions: domain.PermissionModeAuto, want: domain.PermissionModeAuto},
+		{name: "LADO without a mode starts in Auto as before", request: domain.LadoClientRequestID("entry", 2), want: domain.PermissionModeAuto},
+		{name: "LADO plan worker on the agent's model", request: domain.LadoPlanWorkerClientRequestID("req", domain.LadoPlanRoleDesigner, 1), permissions: domain.PermissionModeAcceptEdits, want: domain.PermissionModeAcceptEdits},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _, rt, _ := newManager()
+			m.defaults = ladoSettingsDefaults{}
+			m.modelCatalog = &refreshCountingCatalog{catalog: ports.AgentModelCatalog{Models: []ports.AgentModelInfo{{ID: "claude-saved", Efforts: []string{"max"}}}}}
+			rec, _, _, err := m.Spawn(ctx, ports.SpawnConfig{
+				ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessClaudeCode, ClientRequestID: tc.request,
+				AgentConfig: ports.AgentConfig{Permissions: tc.permissions},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := rt.lastCfg.Env[EnvPermissionMode]; got != string(tc.want) || rec.Metadata.Permissions != tc.want {
+				t.Fatalf("launched in %q, saved %q; want %q", got, rec.Metadata.Permissions, tc.want)
+			}
+			if rec.Metadata.Model != tc.wantModel || rec.Metadata.Effort != tc.wantEffort {
+				t.Fatalf("model %q effort %q, want %q %q", rec.Metadata.Model, rec.Metadata.Effort, tc.wantModel, tc.wantEffort)
+			}
+		})
+	}
+}

@@ -94,7 +94,7 @@ func TestRequestKillNamesNoStageWhenTheSessionEnds(t *testing.T) {
 			ws.destroyErr = destroyErr
 
 			result, err := m.RequestKill(ctx, "mer-1")
-			if err != nil || result != (KillResult{Freed: destroyErr == nil}) {
+			if err != nil || result != (KillResult{Freed: destroyErr == nil, terminated: true}) {
 				t.Fatalf("result = %+v, err = %v, want no failed stage", result, err)
 			}
 			if !st.sessions["mer-1"].IsTerminated {

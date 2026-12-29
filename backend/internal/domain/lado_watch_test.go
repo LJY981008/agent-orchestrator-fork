@@ -107,7 +107,7 @@ func TestLadoAccountKey(t *testing.T) {
 		{HarnessClaudeCode, "work", "claude:work", true},
 		{HarnessCodex, "", "codex:device-codex", true},
 		{HarnessCodex, "acct-2", "codex:acct-2", true},
-		{"opencode", "x", "", false},
+		{"aider", "x", "", false},
 	} {
 		got, ok := LadoAccountKey(tc.harness, tc.account)
 		if got != tc.want || ok != tc.ok {

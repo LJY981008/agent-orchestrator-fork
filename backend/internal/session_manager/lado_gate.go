@@ -159,6 +159,13 @@ func (m *Manager) ResolveDefaultBranch(ctx context.Context, repoPath, configured
 	return refresher.ResolveDefaultBranch(ctx, repoPath, configuredBranch)
 }
 
+// ladoMadeSpawn reports a session LADO starts (#251): it runs with the agent,
+// model and mode LADO resolved, so Settings' saved model and permission
+// defaults (#11664, #11698) never reach it.
+func ladoMadeSpawn(cfg ports.SpawnConfig) bool {
+	return domain.IsLadoWorkerClientRequestID(cfg.ClientRequestID)
+}
+
 func (m *Manager) authorizeLadoSpawn(ctx context.Context, cfg ports.SpawnConfig) error {
 	if m.workGate == nil {
 		return nil

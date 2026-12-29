@@ -591,12 +591,12 @@ var goldenWorkspaceRepos = []domain.WorkspaceRepoRecord{
 	{Name: "web", RelativePath: "apps/web"},
 }
 
-// Pinned from upstream (95c23fa329, the #214 sync; first pinned from
+// Pinned from upstream (ba67de7e3d, the #251 sync; first pinned from
 // origin/main before LADO's orchestrator role, #51): an orchestrator outside
 // LADO mode keeps AO's prompt byte for byte. Re-pin from upstream's own
 // buildSystemPromptText at each sync.
 const (
-	goldenOrchestratorPromptSHA256 = "533d71570b15d0fd014df68edb41a83e09acd7f8350b22e0a2355a3d95ed42e8"
+	goldenOrchestratorPromptSHA256 = "f81d860f135a5ada9a9bdbe2977e54da908ab098edcf5deb2cafedf23df5068b"
 	goldenWorkspaceOrchestratorSHA = "08f87c332fd0a01a456ef6ff39a74937844aab993965caa3a7f686a36642fd9c"
 )
 

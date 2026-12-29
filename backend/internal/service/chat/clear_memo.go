@@ -305,7 +305,9 @@ func (c *Controller) sendMemoRequest(ctx context.Context, text string) (domain.C
 	}
 	c.memoRequestInFlight = true
 	defer func() { c.memoRequestInFlight = false }()
-	return c.sendLocked(ctx, ports.ChatUserMessage{Text: text, Origin: domain.MessageOriginDaemon}, false, nil, nil, nil)
+	msg := ports.ChatUserMessage{Text: text, Origin: domain.MessageOriginDaemon}
+	// The memo request stays inline: Codex's overflow file (#11808) would hide it.
+	return c.sendLocked(ctx, msg, false, &msg, nil, nil)
 }
 
 // awaitTurnSettled polls a turn until it leaves queued or running.

@@ -1550,7 +1550,9 @@ func (m *Manager) Spawn(ctx context.Context, cfg ports.SpawnConfig) (result doma
 			project.Config.Worker.Harness = cfg.Harness
 		}
 	}
-	cfg = m.withSavedModelDefault(ctx, cfg, project.Config)
+	if !ladoMadeSpawn(cfg) {
+		cfg = m.withSavedModelDefault(ctx, cfg, project.Config)
+	}
 	if err := m.repairOwnedRoot(ctx, project); err != nil {
 		return domain.SessionRecord{}, 0, 0, errors.Errorf("spawn: recreate project root: %w", err)
 	}
@@ -1593,7 +1595,10 @@ func (m *Manager) Spawn(ctx context.Context, cfg ports.SpawnConfig) (result doma
 	if rolePermission := roleOverride(cfg.Kind, project.Config).AgentConfig.Permissions; rolePermission != "" {
 		projectPermission = rolePermission
 	}
-	appPermissions := m.defaultPermissions(ctx, resolvedHarness, cfg.Kind, project.Config)
+	var appPermissions domain.PermissionMode
+	if !ladoMadeSpawn(cfg) {
+		appPermissions = m.defaultPermissions(ctx, resolvedHarness, cfg.Kind, project.Config)
+	}
 	inheritsOrchestrator := false
 	if cfg.ParentSessionID != "" {
 		parentHarness, parentPermission, isOrchestrator, sameProject, err := m.inheritedSpawnPermissions(ctx, cfg.ProjectID, cfg.ParentSessionID)
