@@ -3,6 +3,7 @@ package sessionmanager
 import (
 	"context"
 	"errors"
+	"runtime"
 	"testing"
 
 	claudeagent "github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/claudecode"
@@ -23,12 +24,30 @@ func (s *cpuLimitSource) get(context.Context) (int, error) {
 }
 
 // stubDaemonEnv makes the daemon's own environment, which a launch inherits,
-// hold exactly vars for the test.
+// hold exactly vars for the test, with an empty GRADLE_USER_HOME unless vars
+// sets one, so no test reads the user's ~/.gradle.
 func stubDaemonEnv(t *testing.T, vars map[string]string) {
 	t.Helper()
 	old := ladoDaemonGetenv
 	t.Cleanup(func() { ladoDaemonGetenv = old })
-	ladoDaemonGetenv = func(key string) string { return vars[key] }
+	gradleHome := t.TempDir()
+	ladoDaemonGetenv = func(key string) string {
+		if value, ok := vars[key]; ok || key != ladoGradleUserHomeEnv {
+			return value
+		}
+		return gradleHome
+	}
+}
+
+// ladoGradleDaemonOpts is what a capped worker's GRADLE_OPTS gains after
+// workers.max (issue #264): its own registry and the idle timeout.
+func ladoGradleDaemonOpts(t *testing.T, dataDir, session string) string {
+	t.Helper()
+	registry, ok := ladoGradleRegistryOption(dataDir, session, runtime.GOOS)
+	if !ok {
+		t.Fatalf("registry option for %q refused", dataDir)
+	}
+	return " " + registry + " -D" + ladoGradleIdleProperty + "=" + ladoGradleIdleTimeout
 }
 
 // ladoCPULimitRoles are the sessions whose launch must or must not carry
@@ -54,12 +73,12 @@ func ladoCPULimitRoles() map[string]struct {
 }
 
 // wantLadoCPULimit checks env's mark and tool limits: limit cores for a
-// capped session, none of them for any other.
-func wantLadoCPULimit(t *testing.T, name string, env map[string]string, capped bool, limit string) {
+// capped session, with gradle after workers.max, none of them for any other.
+func wantLadoCPULimit(t *testing.T, name string, env map[string]string, capped bool, limit, gradle string) {
 	t.Helper()
 	for key, want := range map[string]string{
 		domain.LadoCPULimitEnv: limit,
-		ladoGradleOptsEnv:      ladoGradleWorkersMax + limit,
+		ladoGradleOptsEnv:      ladoGradleWorkersMax + limit + gradle,
 		ladoGoMaxProcsEnv:      limit,
 	} {
 		got, ok := env[key]
@@ -93,14 +112,15 @@ func TestLadoCPULimitCapsExecutionWorkersOnly(t *testing.T) {
 			rec.ID = domain.SessionID(name)
 			st.sessions[rec.ID] = rec
 		}
-		m := New(Deps{Store: st, DataDir: t.TempDir(), Agents: testAgentRegistry{domain.HarnessClaudeCode: claude, domain.HarnessCodex: codex}})
+		dataDir := t.TempDir()
+		m := New(Deps{Store: st, DataDir: dataDir, Agents: testAgentRegistry{domain.HarnessClaudeCode: claude, domain.HarnessCodex: codex}})
 		m.SetLadoCPULimit((&cpuLimitSource{limit: 2}).get)
 		for name, role := range roles {
 			env := map[string]string{"PATH": "/bin", domain.LadoCPULimitEnv: "9"}
 			if err := m.applyLadoSetupHome(ctx, agent, domain.SessionID(name), env); err != nil {
 				t.Fatalf("%T %s: %v", agent, name, err)
 			}
-			wantLadoCPULimit(t, name, env, role.capped, "2")
+			wantLadoCPULimit(t, name, env, role.capped, "2", ladoGradleDaemonOpts(t, dataDir, name))
 		}
 	}
 }
@@ -132,7 +152,7 @@ func TestLadoCPULimitLeavesTheWorkerUncapped(t *testing.T) {
 		if err := m.applyLadoSetupHome(ctx, claude, tc.id, env); err != nil {
 			t.Fatalf("%s: the start failed: %v", tc.name, err)
 		}
-		wantLadoCPULimit(t, tc.name, env, false, "")
+		wantLadoCPULimit(t, tc.name, env, false, "", "")
 		if tc.name == "unreadable record" && tc.src.calls != 0 {
 			t.Fatalf("%s: cap read %d times, want none", tc.name, tc.src.calls)
 		}
@@ -148,7 +168,7 @@ func TestLadoCPULimitHoldsTheMark(t *testing.T) {
 	m.SetLadoCPULimit((&cpuLimitSource{limit: 500}).get)
 	env := map[string]string{}
 	m.applyLadoCPULimitEnv(context.Background(), "s-1", env)
-	wantLadoCPULimit(t, "s-1", env, true, "64")
+	wantLadoCPULimit(t, "s-1", env, true, "64", "")
 }
 
 // The project's and the daemon's own tool settings are kept: GRADLE_OPTS
@@ -232,10 +252,11 @@ func TestLadoCPULimitReachesChatAndTerminalSpawns(t *testing.T) {
 				project.Config.Env = map[string]string{domain.LadoCPULimitEnv: "9", "GRADLE_OPTS": "-Xmx2g", "GOFLAGS": "-p=8"}
 				st.projects[string(chatTestProject)] = project
 				m.SetLadoCPULimit((&cpuLimitSource{limit: 3}).get)
-				if _, _, _, err := m.Spawn(ctx, ports.SpawnConfig{
+				rec, _, _, err := m.Spawn(ctx, ports.SpawnConfig{
 					ProjectID: chatTestProject, Kind: domain.KindWorker, Harness: domain.HarnessClaudeCode,
 					RequestedMode: mode, ClientRequestID: tc.crid,
-				}); err != nil {
+				})
+				if err != nil {
 					t.Fatalf("Spawn: %v", err)
 				}
 				env := rt.lastCfg.Env
@@ -256,7 +277,7 @@ func TestLadoCPULimitReachesChatAndTerminalSpawns(t *testing.T) {
 				}
 				wantOpts := "-Xmx2g"
 				if tc.capped {
-					wantOpts = "-Xmx2g -Dorg.gradle.workers.max=3"
+					wantOpts = "-Xmx2g -Dorg.gradle.workers.max=3" + ladoGradleDaemonOpts(t, m.dataDir, string(rec.ID))
 				}
 				if env["GRADLE_OPTS"] != wantOpts || env["GOFLAGS"] != "-p=8" {
 					t.Fatalf("GRADLE_OPTS = %q, GOFLAGS = %q, want %q and the project's -p=8", env["GRADLE_OPTS"], env["GOFLAGS"], wantOpts)

@@ -57,9 +57,10 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	}
 	deleteProtectedEnv(env, domain.LadoRoutineEnv, envKeysCaseInsensitive)
 	deleteProtectedEnv(env, domain.LadoOwnerEnv, envKeysCaseInsensitive)
-	m.applyLadoLowPriorityEnv(ctx, id, env) // issue #248: before every return, for every agent
-	m.applyLadoCPULimitEnv(ctx, id, env)    // issue #257: likewise
-	clearLadoHeavyEnv(env)                  // issue #257: applyLadoWorkerEnv puts AO_LADO_HEAVY back on a worker
+	m.applyLadoLowPriorityEnv(ctx, id, env)  // issue #248: before every return, for every agent
+	m.applyLadoCPULimitEnv(ctx, id, env)     // issue #257: likewise
+	m.applyLadoGradleDaemonEnv(ctx, id, env) // issue #264: after both marks
+	clearLadoHeavyEnv(env)                   // issue #257: applyLadoWorkerEnv puts AO_LADO_HEAVY back on a worker
 	if !m.isClaudeCodeAgent(agent) {
 		if m.isAgentFor(agent, domain.HarnessCodex) {
 			return m.applyLadoCodexSetup(ctx, id, env)
