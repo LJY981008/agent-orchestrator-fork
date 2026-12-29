@@ -13,6 +13,11 @@ package cli
 // `ao lado heavy --` right before it, or inside `ao lado heavy -- sh -c '…'`.
 // A line it cannot read, an unreadable policy file and turns that are off all
 // pass with no output: a wrong refusal would stop a worker's tests.
+//
+// The guard follows the folder each command runs in (the payload's cwd, then
+// cd and pushd) and judges a package.json script by its content first
+// (lado_heavy_scripts.go, #264); what that cannot decide goes to the name
+// rule and the plan.
 
 import (
 	"encoding/json"
@@ -41,6 +46,7 @@ func ladoHeavyGuardPayloadDecision(payload []byte) string {
 	}
 	var p struct {
 		ToolName  string `json:"tool_name"`
+		Cwd       string `json:"cwd"`
 		ToolInput struct {
 			Command         string `json:"command"`
 			RunInBackground bool   `json:"run_in_background"`
@@ -58,8 +64,12 @@ func ladoHeavyGuardPayloadDecision(payload []byte) string {
 	if err != nil || policy.MaxRuns <= 0 {
 		return ""
 	}
-	g := ladoHeavyGuard{plan: ladoHeavyPlanCommands(planJSON)}
-	if !g.walk(p.ToolInput.Command, false, nil, 0) {
+	cwd := strings.TrimSpace(p.Cwd)
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	g := ladoHeavyGuard{plan: ladoHeavyPlanCommands(planJSON), scripts: newLadoScriptJudge()}
+	if !g.walk(p.ToolInput.Command, false, nil, 0, cwd) {
 		return ""
 	}
 	return g.reason(policy.MaxRuns, p.ToolInput.RunInBackground, p.ToolInput.Timeout)
@@ -91,6 +101,8 @@ func ladoHeavyPlanCommands(planJSON string) [][]string {
 // ladoHeavyGuard collects what one shell line does wrong.
 type ladoHeavyGuard struct {
 	plan [][]string
+	// scripts judges package.json scripts by their content.
+	scripts *ladoScriptJudge
 	// unwrapped is the first heavy command outside a turn.
 	unwrapped string
 	// wrapped is set when the line runs a command through ao lado heavy.
@@ -101,9 +113,9 @@ type ladoHeavyGuard struct {
 }
 
 // walk reads command; inTurn is set inside a wrapper's sh -c, timeout holds
-// the words of a timeout that runs around it. It reports false when the line
-// cannot be read.
-func (g *ladoHeavyGuard) walk(command string, inTurn bool, timeout []string, depth int) bool {
+// the words of a timeout that runs around it, and dir is the folder the line
+// starts in ("" when unknown). It reports false when the line cannot be read.
+func (g *ladoHeavyGuard) walk(command string, inTurn bool, timeout []string, depth int, dir string) bool {
 	if depth > ladoMaxCommandDepth {
 		return false
 	}
@@ -111,13 +123,17 @@ func (g *ladoHeavyGuard) walk(command string, inTurn bool, timeout []string, dep
 	if !ok {
 		return false
 	}
+	subshell, start := ladoHasSubshell(command), dir
 	for _, words := range parsed.commands {
-		turn, timeoutWords := inTurn, timeout
+		turn, timeoutWords, cmdDir := inTurn, timeout, dir
 		for {
 			stripped := ladoStripShellPrefix(words)
 			prefix := words[:len(words)-len(stripped)]
 			if i := slices.Index(prefix, "timeout"); i >= 0 {
 				timeoutWords = prefix[i:]
+			}
+			if ladoPrefixChangesDir(prefix) {
+				cmdDir = ""
 			}
 			words = stripped
 			inner, isWrapper := ladoHeavyWrapperInner(words)
@@ -137,32 +153,58 @@ func (g *ladoHeavyGuard) walk(command string, inTurn bool, timeout []string, dep
 			continue
 		}
 		switch ladoProgram(words[0]) {
+		case "cd", "pushd":
+			dir = ladoHeavyChangeDir(dir, words[1:], subshell)
+			continue
+		case "popd":
+			dir = ""
+			continue
 		case "bash", "sh", "zsh", "dash", "ksh":
 			if script, ok := ladoShellScriptArg(words[1:]); ok {
-				if !g.walk(script, turn, timeoutWords, depth+1) {
+				if !g.walk(script, turn, timeoutWords, depth+1, cmdDir) {
 					return false
 				}
 				continue
 			}
 		case "eval":
-			if !g.walk(strings.Join(words[1:], " "), turn, timeoutWords, depth+1) {
+			if !g.walk(strings.Join(words[1:], " "), turn, timeoutWords, depth+1, cmdDir) {
 				return false
 			}
 			continue
 		}
-		if !turn && g.unwrapped == "" && ladoheavy.Heavy(words, g.plan) {
+		if !turn && g.unwrapped == "" && g.heavy(words, cmdDir) {
 			g.unwrapped = ladoHeavyCommandText(words)
 		}
 	}
 	// A substitution runs before the command it is in, outside that
 	// command's turn; inside a wrapped script it is still in the script's
 	// turn.
+	nestedDir := ""
+	if dir == start {
+		nestedDir = dir
+	}
 	for _, nested := range parsed.nested {
-		if !g.walk(nested, inTurn, nil, depth+1) {
+		if !g.walk(nested, inTurn, nil, depth+1, nestedDir) {
 			return false
 		}
 	}
 	return true
+}
+
+// heavy judges one command outside a turn run in dir: by the content of the
+// package.json script it runs when that decides, else by the name rule and
+// the plan.
+func (g *ladoHeavyGuard) heavy(words []string, dir string) bool {
+	if g.scripts != nil {
+		switch g.scripts.command(words, dir) {
+		case ladoheavy.VerdictHeavy:
+			return true
+		case ladoheavy.VerdictLight:
+			return false
+		case ladoheavy.VerdictUnknown:
+		}
+	}
+	return ladoheavy.Heavy(words, g.plan)
 }
 
 // ladoHeavyCommandText shows a command in a refusal, cut short.
