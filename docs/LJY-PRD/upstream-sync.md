@@ -10,11 +10,9 @@
 
 ## 미리 가져온 upstream 커밋
 
-다음 동기화 범위에 들어올 upstream 커밋 가운데, 포크가 먼저 필요해 일부를 미리 옮긴 것이다. 다음 동기화 때 그 커밋이 범위에 들어오면 아래 처리대로 한다.
+다음 동기화 범위에 들어올 upstream 커밋 가운데, 포크가 먼저 필요해 일부를 미리 옮긴 것이다. 다음 동기화 때 그 커밋이 범위에 들어오면 upstream 쪽을 받고 포크 훅만 다시 넣는다.
 
-| upstream 커밋 | 포크 PR | 옮긴 부분 | 옮기지 않은 부분 | 다음 동기화 처리 |
-|---|---|---|---|---|
-| `5d9f2e5d09`(upstream PR 11883) | #233 (#232) | `acp/client.go` 의 `mergePermissionToolCall` 과 `RequestPermission` 안의 호출(잠금 안에서 `c.tools[id]` 와 병합한 뒤 Qwen 질문 판정·정책·사람 승인). `acp/permissions_test.go` 의 `newPermissionTestConversation`·`TestRequestPermissionMergesStoredToolCallForPolicy`·`TestRequestPermissionMergesStoredToolCallForInteractiveApproval`, `claudeacp/driver_test.go` 의 kind 없는 거부 행 | `noFileEdits` 관련 변경(포크에 그 기능이 없음)과 그 밖의 파일 | `acp/client.go` 는 upstream 쪽을 받고, 정책 뒤·사람 승인 앞의 포크 #196 훅 블록(`hook != nil` 부터 `approvalToolDetailNoted` 까지)만 다시 넣는다. 훅은 병합된 `params.ToolCall` 을 봐야 한다. 두 테스트 파일은 upstream 쪽을 받으면 같아진다. 105행으로 본다 |
+지금 미리 가져온 커밋은 없다. #232(PR #233)가 미리 가져온 `5d9f2e5d09`(upstream PR 11883, `acp/client.go` 의 `mergePermissionToolCall` 과 그 호출)는 #251 의 범위에 들어왔다. #251 은 `acp/client.go`·`acp/permissions_test.go` 를 upstream 쪽으로 받고, 정책 뒤·사람 승인 앞의 #196 훅 블록(`hook != nil` 부터 `approvalToolDetailNoted` 까지)만 다시 넣었다. 훅은 병합된 `params.ToolCall` 을 본다(`acp/lado_permission_merge_test.go`, `claudeacp/lado_permission_wire_test.go`).
 
 `claude-agent-acp` 0.118.0 은 AIR 클라이언트에게 `session/request_permission` 을 `toolCallId`·`title`·`rawInput` 만으로 보낸다. 병합이 빠지면 읽기 전용 리뷰어의 제출이 모두 거부되고 워커 자동 허용(#196)이 '요청한 도구를 알 수 없음' 으로 사람에게 묻는다.
 
@@ -40,6 +38,18 @@
 upstream 은 공통 조상 뒤 커밋 814개로 4,169개 파일을 바꿨다(`--no-renames` 기준: 추가 1,003, 삭제 269, 수정 2,897). 새 마이그레이션은 35개다. #214 때는 `117d16aa17` 뒤 커밋 391개, 파일 3,345개, 마이그레이션 25개였다. 병합 뒤 포크가 upstream 과 다르게 두는 파일은 아래 두 표에 있다.
 
 #214 의 origin/main 은 `c517a60b4a595d2759f2a1dcd6465156aec5b7d7`(#223)이었다. 첫 동기화의 공통 조상은 `55b02b848dd3f05f4d010fc5d603d5e9e6217669`(2026-10-19), origin/main 은 `0d79ac53600b1c8384fae6255b425befec21084a`(#118)이었다.
+
+## 이번 동기화 기록 (#251)
+
+`95c23fa329..ba67de7e3d` 의 커밋 814개를 병합 커밋 `b78a18d2ef`(부모 `83a3dfe598`·`ba67de7e3d`) 하나로 합치고, 보정은 그 뒤 단계별 커밋으로 나눈다. 충돌은 #214 와 같은 규칙(R1~R7, TDD §1.4)으로 풀었다. 병합 전 기준선은 origin/main `83a3dfe598` 에서 쟀다. 운영 DB 의 봇 행(`bots`·`bot_repos`·`session_bot_repos`·`sessions.bot_id`·`sessions.bot_repo_id`)은 모두 0 이다(읽기 전용으로 셈).
+
+### 진행
+
+| 단계 | 커밋 | 한 일 |
+|---|---|---|
+| 1 기준선 | — | 병합 전 실패 목록(Go 8, 프런트 73, 디자인 lint 오류 56)과 포크 수정 파일 목록을 남겼다. 기준 커밋 표를 `ba67de7e3d` 로 바꿨다 |
+| 2 병합 | `b78a18d2ef` | 충돌을 풀고 sqlc·API·tray 카탈로그를 다시 만들었다. i18n 10개 언어는 키별 3자 병합, `HomePage.tsx` 는 upstream 삭제를 따랐다(R3, 포크 변경은 저장소 링크 한 줄뿐이고 대체 홈에 그 자리가 없음) |
+| 3 채팅 훅 가드 | 이 커밋 | upstream #12045 가 채팅 세션에서 뺀 `PreToolUse`(매처 없음)·`PermissionRequest` 를 LADO 표식(`AO_LADO_PLAN_WORKER`·`AO_LADO_WORKER`·`AO_LADO_READONLY_AUTOMATION`·`AO_LADO_WORKER_AUTOMATION`·`AO_LADO_ORCHESTRATOR` 가 `1`)이 있는 세션에, `SessionStart` 를 재확인 파일(`domain.LadoRecheckPath`)이 있는 세션에 다시 단다(`claudecode/lado_chat_hooks.go`). 그 밖의 채팅 세션은 upstream 과 같다. 터미널 리뷰어와 폴더를 빌린 subagent 는 `ChatMode` 가 거짓이라 전체 훅을 받는다. upstream 이 지운 awake 재연결(#12153)은 대체 경로가 없다. 테스트: `TestChatLaunchInstallsLadoGuardHooksForEveryLadoSession`, `TestLadoGuardHooksSurviveChatStartsAndBorrowingSubagents` |
 
 ## 이번 동기화 기록 (#214)
 

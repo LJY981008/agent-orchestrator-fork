@@ -78,6 +78,7 @@ func ManagedHookEvents() []string {
 
 // HookCommandPrefix returns claudeHookCommandPrefix (see ManagedHookEvents).
 func HookCommandPrefix() string { return claudeHookCommandPrefix }
+
 var claudeChatManagedHooks = []hooksjson.HookSpec{
 	{Event: "SessionStart"},
 	{Event: "UserPromptSubmit"},
@@ -120,7 +121,7 @@ func claudeSettingsPath(workspacePath string) string {
 // GetAgentHooks installs AO's Claude Code hooks, preserving user-defined hooks and unrelated settings.
 func (p *Plugin) GetAgentHooks(ctx context.Context, cfg ports.WorkspaceHookConfig) error {
 	if cfg.ChatMode {
-		return claudeChatHooks.Install(ctx, cfg.WorkspacePath)
+		return ladoChatHooks(cfg).Install(ctx, cfg.WorkspacePath) // LADO fork (#251): guarded Chat sessions keep their hooks
 	}
 	return claudeHooks.Install(ctx, cfg.WorkspacePath)
 }

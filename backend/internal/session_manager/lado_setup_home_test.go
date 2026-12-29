@@ -7,10 +7,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	claudeagent "github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/claudecode"
+	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/hooksjson"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/sqlitetest"
@@ -333,4 +336,183 @@ func TestLadoSelfAnalystIsMarked(t *testing.T) {
 			}
 		}
 	}
+}
+
+const ladoClaudeHookPrefix = "ao hooks claude-code "
+
+// ladoInstalledHooks reads the AO commands in workspace's Claude Code
+// settings: event, then command, then its matcher ("" for none).
+func ladoInstalledHooks(t *testing.T, workspace string) map[string]map[string]string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(workspace, ".claude", "settings.local.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var settings struct {
+		Hooks map[string][]hooksjson.MatcherGroup `json:"hooks"`
+	}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]map[string]string{}
+	for event, groups := range settings.Hooks {
+		for _, group := range groups {
+			for _, hook := range group.Hooks {
+				if !strings.HasPrefix(hook.Command, ladoClaudeHookPrefix) {
+					continue
+				}
+				if out[event] == nil {
+					out[event] = map[string]string{}
+				}
+				matcher := ""
+				if group.Matcher != nil {
+					matcher = *group.Matcher
+				}
+				out[event][hook.Command] = matcher
+			}
+		}
+	}
+	return out
+}
+
+func assertLadoGuardHooks(t *testing.T, stage string, hooks map[string]map[string]string) {
+	t.Helper()
+	if matcher, ok := hooks["PreToolUse"][ladoClaudeHookPrefix+"pre-tool-use"]; !ok || matcher != "" {
+		t.Fatalf("%s: PreToolUse = %v, want the hook command for every tool", stage, hooks["PreToolUse"])
+	}
+	if _, ok := hooks["PermissionRequest"][ladoClaudeHookPrefix+"permission-request"]; !ok {
+		t.Fatalf("%s: PermissionRequest = %v, want the hook command", stage, hooks["PermissionRequest"])
+	}
+}
+
+// Issue #251: upstream's Chat hook set (#12045) leaves out the hooks LADO's
+// guards run in. Every kind of LADO session gets the guard hooks back in
+// Chat mode, a session with a recheck block gets SessionStart back, and any
+// other Chat session gets upstream's set unchanged.
+func TestChatLaunchInstallsLadoGuardHooksForEveryLadoSession(t *testing.T) {
+	ctx := context.Background()
+	claude := claudeagent.New()
+	st := newFakeStore()
+	dataDir := t.TempDir()
+	m := New(Deps{Store: st, DataDir: dataDir, Agents: testAgentRegistry{domain.HarnessClaudeCode: claude, domain.HarnessCodex: fakeAgent{}}})
+	m.SetLadoSetupHome(&fakeLadoHome{home: t.TempDir()})
+	m.SetLadoLaunchValues(compactValues(t, map[domain.ProjectID]bool{"mer": true}, nil))
+	m.SetWorkGate(&launchingWorkGate{
+		readOnly: map[domain.SessionID]bool{"auto-r": true},
+		worker:   map[domain.SessionID]bool{"auto-w": true},
+	})
+
+	upstream := t.TempDir()
+	if err := claude.GetAgentHooks(ctx, ports.WorkspaceHookConfig{SessionID: "ref", WorkspacePath: upstream, DataDir: t.TempDir(), ChatMode: true}); err != nil {
+		t.Fatal(err)
+	}
+	upstreamHooks := ladoInstalledHooks(t, upstream)
+
+	for _, tt := range []struct {
+		name             string
+		rec              domain.SessionRecord
+		guarded, recheck bool
+	}{
+		{name: "execution worker", rec: domain.SessionRecord{ClientRequestID: domain.LadoClientRequestID("entry-1", 1)}, guarded: true, recheck: true},
+		{name: "part worker", rec: domain.SessionRecord{ClientRequestID: "lado:entry-1/api/1"}, guarded: true},
+		{name: "plan designer", rec: domain.SessionRecord{ClientRequestID: domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleDesigner, 1)}, guarded: true},
+		{name: "plan critic", rec: domain.SessionRecord{ClientRequestID: domain.LadoPlanWorkerClientRequestID("req-1", domain.LadoPlanRoleCritic, 1)}, guarded: true},
+		{name: "knowledge gardener", rec: domain.SessionRecord{ClientRequestID: domain.LadoGardenerClientRequestID("mer", "run-1", 1)}, guarded: true},
+		{name: "completion judge", rec: domain.SessionRecord{ClientRequestID: domain.LadoJudgeClientRequestID("lado-completion-abc", 1)}, guarded: true},
+		{name: "part reviewer", rec: domain.SessionRecord{ClientRequestID: domain.LadoPartReviewerClientRequestID("lado-part-review-1")}, guarded: true},
+		{name: "self-watch analyst", rec: domain.SessionRecord{ClientRequestID: domain.LadoSelfAnalystClientRequestID("mer", 7, 1)}, guarded: true},
+		{name: "read-only automation", rec: domain.SessionRecord{ID: "auto-r"}, guarded: true},
+		{name: "worker automation", rec: domain.SessionRecord{ID: "auto-w"}, guarded: true},
+		{name: "LADO orchestrator", rec: domain.SessionRecord{Kind: domain.KindOrchestrator}, guarded: true},
+		{name: "worker with a recheck block outside LADO mode", rec: domain.SessionRecord{ProjectID: "other"}, recheck: true},
+		{name: "orchestrator with a recheck block outside LADO mode", rec: domain.SessionRecord{ProjectID: "other", Kind: domain.KindOrchestrator}, recheck: true},
+		{name: "other Chat session", rec: domain.SessionRecord{ProjectID: "other"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := tt.rec
+			if rec.ID == "" {
+				rec.ID = domain.SessionID(strings.ReplaceAll(tt.name, " ", "-"))
+			}
+			if rec.ProjectID == "" {
+				rec.ProjectID = "mer"
+			}
+			if rec.Kind == "" {
+				rec.Kind = domain.KindWorker
+			}
+			st.sessions[rec.ID] = rec
+			if tt.recheck {
+				path := domain.LadoRecheckPath(dataDir, rec.ID)
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("recheck"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			workspace := t.TempDir()
+			env := map[string]string{"PATH": "/bin"}
+			if err := m.prepareWorkspace(ctx, claude, rec.ID, workspace, "", "", ports.AgentConfig{}, env, workspaceRestoreContext{}, true); err != nil {
+				t.Fatalf("prepareWorkspace: %v", err)
+			}
+			hooks := ladoInstalledHooks(t, workspace)
+			if !tt.guarded && !tt.recheck {
+				if !reflect.DeepEqual(hooks, upstreamHooks) {
+					t.Fatalf("hooks = %v, want upstream's Chat set %v", hooks, upstreamHooks)
+				}
+				return
+			}
+			if tt.guarded {
+				assertLadoGuardHooks(t, tt.name, hooks)
+			} else if hooks["PreToolUse"][ladoClaudeHookPrefix+"pre-tool-use"] != "^Artifact$" || len(hooks["PermissionRequest"]) != 0 {
+				t.Fatalf("PreToolUse %v, PermissionRequest %v; want upstream's Chat hooks", hooks["PreToolUse"], hooks["PermissionRequest"])
+			}
+			if _, ok := hooks["SessionStart"][ladoClaudeHookPrefix+"session-start"]; ok != tt.recheck {
+				t.Fatalf("SessionStart = %v, want it only with a recheck block", hooks["SessionStart"])
+			}
+		})
+	}
+}
+
+// Issue #251: the guard hooks are in place after a first Chat start
+// (launchChatController), after a subagent that borrows the worker's folder
+// installs its own hooks there (prepareSubagentWorkspace) and after a Chat
+// resume (resumeChatController).
+func TestLadoGuardHooksSurviveChatStartsAndBorrowingSubagents(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	ctx := context.Background()
+	claude := claudeagent.New()
+	workspace := t.TempDir()
+	launcher := &recordingLauncher{}
+	st := newFakeStore()
+	st.projects["mer"] = domain.ProjectRecord{ID: "mer", Config: testRoleAgents()}
+	m := New(Deps{
+		Runtime: &fakeRuntime{}, Agents: testAgentRegistry{domain.HarnessClaudeCode: claude}, Workspace: &fakeWorkspace{path: workspace},
+		Store: st, Messenger: &fakeMessenger{}, Chat: launcher, Lifecycle: &fakeLCM{store: st}, DataDir: t.TempDir(),
+		LookPath: func(string) (string, error) { return "/bin/true", nil },
+	})
+	m.SetLadoLaunchValues(compactValues(t, map[domain.ProjectID]bool{"mer": true}, nil))
+	if _, _, _, err := m.Spawn(ctx, ports.SpawnConfig{
+		ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessClaudeCode, Prompt: "go",
+		RequestedMode: domain.SessionModeChat, ClientRequestID: domain.LadoClientRequestID("entry-1", 1), ClientRequestHash: "hash",
+	}); err != nil {
+		t.Fatalf("Spawn: %v", err)
+	}
+	if len(launcher.started) != 1 || launcher.started[0].Env[domain.LadoWorkerEnv] != "1" {
+		t.Fatalf("started %d controllers, want one with %s", len(launcher.started), domain.LadoWorkerEnv)
+	}
+	assertLadoGuardHooks(t, "first start", ladoInstalledHooks(t, workspace))
+
+	sub := domain.SessionRecord{ID: "sub-1", ProjectID: "mer", Kind: domain.KindSubagent, Harness: domain.HarnessClaudeCode}
+	st.sessions[sub.ID] = sub
+	launch := subagentLaunch{record: sub, cfg: ports.SpawnConfig{Harness: domain.HarnessClaudeCode}}
+	if err := m.prepareSubagentWorkspace(ctx, claude, launch, workspace, "", map[string]string{"PATH": "/bin"}); err != nil {
+		t.Fatalf("prepareSubagentWorkspace: %v", err)
+	}
+	assertLadoGuardHooks(t, "borrowing subagent", ladoInstalledHooks(t, workspace))
+
+	start := ladoResumeOwing(t, true, "lado:entry-1/integration/1", true)
+	if start.Env[domain.LadoWorkerEnv] != "1" {
+		t.Fatalf("resumed controller env %s = %q, want 1", domain.LadoWorkerEnv, start.Env[domain.LadoWorkerEnv])
+	}
+	assertLadoGuardHooks(t, "resume", ladoInstalledHooks(t, start.WorkspacePath))
 }
