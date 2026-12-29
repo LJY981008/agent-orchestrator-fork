@@ -1,6 +1,7 @@
 package chat_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,6 +145,7 @@ type memoHarness struct {
 
 type memoHarnessOptions struct {
 	kind           domain.SessionKind
+	harness        domain.AgentHarness
 	noEmbeddedCtx  bool
 	respond        memoResponder
 	budget         time.Duration
@@ -190,7 +192,7 @@ func newMemoHarness(t *testing.T, opts memoHarnessOptions) *memoHarness {
 	}
 	h.cfg = chatsvc.StartConfig{
 		SessionID: testSession, ProjectID: testProject, Kind: kind,
-		Harness: domain.HarnessCodex, WorkspacePath: t.TempDir(), SystemPrompt: "orchestrator prompt",
+		Harness: cmp.Or(opts.harness, domain.HarnessCodex), WorkspacePath: t.TempDir(), SystemPrompt: "orchestrator prompt",
 	}
 	if opts.fenceOwner {
 		h.cfg.PrepareControllerEnv = func(ctx context.Context, expected domain.SessionControllerOwner) (map[string]string, error) {
@@ -601,6 +603,7 @@ func TestClearContextClearsWhenMemoStepFails(t *testing.T) {
 func TestClearContextHoldsMessagesUntilTheNewBranch(t *testing.T) {
 	release := make(chan struct{})
 	h := newMemoHarness(t, memoHarnessOptions{
+		harness: domain.HarnessClaudeCode,
 		respond: func(conv *fakeConversation, msg ports.ChatUserMessage, providerTurnID string) {
 			if !isMemoRequest(msg) {
 				answerTurn(conv, providerTurnID, "reply to "+msg.Text, domain.TurnStateCompleted)
@@ -780,6 +783,7 @@ func TestClearContextFailedCloseReleasesTheMemoHold(t *testing.T) {
 func TestClearContextHoldsSteerOrSendUntilTheNewBranch(t *testing.T) {
 	release := make(chan struct{})
 	h := newMemoHarness(t, memoHarnessOptions{
+		harness: domain.HarnessClaudeCode,
 		respond: func(conv *fakeConversation, msg ports.ChatUserMessage, providerTurnID string) {
 			if !isMemoRequest(msg) {
 				answerTurn(conv, providerTurnID, "reply to "+msg.Text, domain.TurnStateCompleted)

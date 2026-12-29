@@ -70,7 +70,7 @@ func TestLadoSessionsAreNeverArchivedOnMerge(t *testing.T) {
 				st.sessions[rec.ID], st.prs[rec.ID] = rec, []domain.PullRequest{pr}
 
 				tc.act(t, m, rec)
-				if terminator.calls != want || m.teardownAdmitted[rec.ID] && want == 0 {
+				if terminator.calls != want || m.teardownAdmitted[rec.ID] != nil && want == 0 {
 					t.Fatalf("archived %d times (admitted %v), want %d", terminator.calls, m.teardownAdmitted[rec.ID], want)
 				}
 			})

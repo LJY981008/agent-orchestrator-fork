@@ -657,3 +657,109 @@ func TestRestoreOnAnotherModelAsksTheLadoGate(t *testing.T) {
 		}
 	}
 }
+
+// ladoSettingsDefaults is Settings with an app-wide mode (#11698) and a saved
+// model (#11664) for Claude Code.
+type ladoSettingsDefaults struct{}
+
+func (ladoSettingsDefaults) DefaultSessionMode(context.Context) domain.SessionMode {
+	return domain.SessionModeTUI
+}
+
+func (ladoSettingsDefaults) DefaultPermissions(context.Context, domain.AgentHarness) domain.PermissionMode {
+	return domain.PermissionModeBypassPermissions
+}
+
+func (ladoSettingsDefaults) HarnessDefault(context.Context, domain.AgentHarness) domain.HarnessDefault {
+	return domain.HarnessDefault{DefaultModel: "claude-saved", DefaultEffort: "max"}
+}
+
+func (ladoSettingsDefaults) StandaloneDefault(context.Context) domain.StandaloneDefault {
+	return domain.StandaloneDefault{}
+}
+
+func TestLadoSpawnKeepsItsModeAndModelOverSettingsDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name, request, wantModel, wantEffort string
+		permissions, want                    domain.PermissionMode
+	}{
+		{name: "AO session takes Settings", want: domain.PermissionModeBypassPermissions, wantModel: "claude-saved", wantEffort: "max"},
+		{name: "LADO keeps the ceiling it resolved", request: domain.LadoClientRequestID("entry", 1), permissions: domain.PermissionModeAuto, want: domain.PermissionModeAuto},
+		{name: "LADO without a mode starts in Auto as before", request: domain.LadoClientRequestID("entry", 2), want: domain.PermissionModeAuto},
+		{name: "LADO plan worker on the agent's model", request: domain.LadoPlanWorkerClientRequestID("req", domain.LadoPlanRoleDesigner, 1), permissions: domain.PermissionModeAcceptEdits, want: domain.PermissionModeAcceptEdits},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, _, rt, _ := newManager()
+			m.defaults = ladoSettingsDefaults{}
+			m.modelCatalog = &refreshCountingCatalog{catalog: ports.AgentModelCatalog{Models: []ports.AgentModelInfo{{ID: "claude-saved", Efforts: []string{"max"}}}}}
+			rec, _, _, err := m.Spawn(ctx, ports.SpawnConfig{
+				ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessClaudeCode, ClientRequestID: tc.request,
+				AgentConfig: ports.AgentConfig{Permissions: tc.permissions},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := rt.lastCfg.Env[EnvPermissionMode]; got != string(tc.want) || rec.Metadata.Permissions != tc.want {
+				t.Fatalf("launched in %q, saved %q; want %q", got, rec.Metadata.Permissions, tc.want)
+			}
+			if rec.Metadata.Model != tc.wantModel || rec.Metadata.Effort != tc.wantEffort {
+				t.Fatalf("model %q effort %q, want %q %q", rec.Metadata.Model, rec.Metadata.Effort, tc.wantModel, tc.wantEffort)
+			}
+		})
+	}
+}
+
+func TestLadoGateKeepsAPreparedTaskFromStartingItsAgentEarly(t *testing.T) {
+	m, st, launcher, token := newTaskAgentManager(t)
+	gate := &recordingWorkGate{spawnErr: apierr.Conflict("LADO_TASK_REQUIRED", "refused", nil)}
+	m.SetWorkGate(gate)
+
+	m.StartTaskAgent(token, asyncChatSpawnConfig(""))
+	if len(launcher.started) != 0 || st.sessions[domain.SessionID(token)].Metadata.ControllerGeneration != "" {
+		t.Fatalf("early agent started %d times in a refused project", len(launcher.started))
+	}
+	if len(gate.spawns) != 1 || gate.spawns[0].ProjectID != chatTestProject {
+		t.Fatalf("gate saw spawns %+v, want one for %s", gate.spawns, chatTestProject)
+	}
+	m.StopTaskAgent(token)
+
+	gate.spawnErr = nil
+	m.StartTaskAgent(token, asyncChatSpawnConfig(""))
+	if len(launcher.started) != 1 {
+		t.Fatalf("early agent started %d times once the gate allows it, want 1", len(launcher.started))
+	}
+}
+
+// The sweep after a desktop quit (#10008) restarts a session through the gate
+// a person's restore asks: a LADO session its execution keeps stopped stays
+// stopped and loses its marker.
+func TestLadoGateKeepsTheResumeAfterQuitSweepFromRestartingAStoppedSession(t *testing.T) {
+	runtime := &fakeRuntime{aliveByHandle: map[string]bool{"pane-mer-1": true}}
+	agent := supervisedLaunchAgent{launchArgvAgent{argv: []string{"codex", "resume", "agent-x"}}}
+	m, st, _ := newExitedResumeManagerWith(t, runtime, agent, &fakeMessenger{})
+	gate := &recordingWorkGate{restoreErr: errors.New("LADO_EXECUTION_FIXED")}
+	m.SetWorkGate(gate)
+	if err := m.noteResumeAfterQuit("mer-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ResumeAfterQuit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.created != 0 || st.sessions["mer-1"].Activity.State != domain.ActivityExited || resumeMarked(t, m, "mer-1") {
+		t.Fatalf("created=%d state=%q marker=%v; want it left stopped", runtime.created, st.sessions["mer-1"].Activity.State, resumeMarked(t, m, "mer-1"))
+	}
+	if len(gate.restores) != 1 || gate.restores[0] != "mer-1" {
+		t.Fatalf("gate restores = %v", gate.restores)
+	}
+
+	gate.restoreErr = nil
+	if err := m.noteResumeAfterQuit("mer-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ResumeAfterQuit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st.sessions["mer-1"].Activity.State != domain.ActivityIdle {
+		t.Fatalf("allowed sweep left the agent %q", st.sessions["mer-1"].Activity.State)
+	}
+}

@@ -3,12 +3,13 @@
 // seen. The board reads the project's usage totals and unseen alert counts once for
 // all its cards; the watch and alert events refresh them, so a seen alert in
 // any window takes the badge down.
-import { Bell } from "lucide-react";
+import { Bell } from "@/components/app-icons";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoProjectUsage, useLadoUnseenAlertCounts } from "../../hooks/useLado";
 import { ladoCostText, ladoUnseenAlertCounts } from "../../lib/lado-usage";
 import { cn } from "../../lib/utils";
+import { Pressable } from "@/components/ui/pressable";
 
 /** A task's watch on the board: its cost in nanodollars when its sessions spent any, and its unseen alerts. */
 export type LadoTaskWatch = { costNanos?: number; unseen: number };
@@ -63,7 +64,7 @@ export function LadoCardWatch({
 			) : null}
 			{watch.unseen > 0 ? (
 				onOpenAlerts ? (
-					<button
+					<Pressable
 						type="button"
 						className={cn(badgeClass, "outline-none hover:opacity-80 focus-visible:outline-2 focus-visible:outline-ring")}
 						aria-label={label}
@@ -76,7 +77,7 @@ export function LadoCardWatch({
 						}}
 					>
 						{badge}
-					</button>
+					</Pressable>
 				) : (
 					<span className={badgeClass} role="img" aria-label={label} title={label} data-testid="lado-card-alerts">
 						{badge}

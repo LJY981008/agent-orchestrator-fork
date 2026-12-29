@@ -73,8 +73,6 @@ func TestCheckNoteRunsAfterTheSessionChecks(t *testing.T) {
 		{"unknown session", &fakeStore{}, CreateInput{SessionID: "ao-7", State: domain.ReportNeedsInput, Note: "x"}, "SESSION_NOT_FOUND"},
 		{"orchestrator", &fakeStore{ok: true, session: domain.SessionRecord{ID: "ao-7", ProjectID: "ao", Kind: domain.KindOrchestrator}},
 			CreateInput{SessionID: "ao-7", State: domain.ReportNeedsInput, Note: "x"}, "REPORT_WORKER_REQUIRED"},
-		{"bot worker", &fakeStore{ok: true, session: domain.SessionRecord{ID: "ao-7", BotID: "bot", Kind: domain.KindWorker}},
-			CreateInput{SessionID: "ao-7", State: domain.ReportNeedsInput, Note: "x"}, "REPORT_BOT_WORKER_UNSUPPORTED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0

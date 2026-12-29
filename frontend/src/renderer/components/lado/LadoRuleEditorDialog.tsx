@@ -7,7 +7,7 @@
 // newest version. A plan worker role's instructions keep their category and
 // take no conflicts, so their editor leaves both out.
 import { useQueryClient } from "@tanstack/react-query";
-import { Check } from "lucide-react";
+import { Check } from "@/components/app-icons";
 import { Fragment, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useRestoreFocusOnClose } from "../../hooks/useRestoreFocusOnClose";

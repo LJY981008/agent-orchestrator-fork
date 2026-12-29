@@ -11,8 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	githubtracker "github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/github"
-	gitlabtracker "github.com/aoagents/agent-orchestrator/backend/internal/adapters/tracker/gitlab"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
@@ -158,11 +156,11 @@ func (s *Service) readIssueWithComments(ctx context.Context, task domain.LadoTas
 	defer cancel()
 	issue, err := client.Get(readCtx, id)
 	if err != nil {
-		return domain.Issue{}, nil, issueReadFailed(task.IssueRef, err)
+		return domain.Issue{}, nil, s.issueReadFailed(task.IssueRef, err)
 	}
 	comments, err := client.IssueComments(readCtx, id)
 	if err != nil {
-		return domain.Issue{}, nil, issueReadFailed(task.IssueRef, err)
+		return domain.Issue{}, nil, s.issueReadFailed(task.IssueRef, err)
 	}
 	issue.ID = id
 	now := s.deps.Clock().UTC()
@@ -173,12 +171,12 @@ func (s *Service) readIssueWithComments(ctx context.Context, task domain.LadoTas
 }
 
 // issueReadFailed is the error of an issue the tracker did not give. When the
-// tracker answered that the issue does not exist, it also wraps
-// domain.ErrLadoIssueNotFound.
-func issueReadFailed(ref domain.IssueID, err error) error {
+// tracker answered that the issue does not exist (Deps.IssueNotFound), it
+// also wraps domain.ErrLadoIssueNotFound.
+func (s *Service) issueReadFailed(ref domain.IssueID, err error) error {
 	failed := apierr.New(apierr.KindUnavailable, "LADO_ISSUE_READ_FAILED", fmt.Sprintf("Could not read %s: %v", ref, err),
 		map[string]any{"issue": string(ref), "reason": err.Error()})
-	if errors.Is(err, githubtracker.ErrNotFound) || errors.Is(err, gitlabtracker.ErrNotFound) {
+	if s.deps.IssueNotFound != nil && s.deps.IssueNotFound(err) {
 		return errors.Errorf("%w: %w", domain.ErrLadoIssueNotFound, failed)
 	}
 	return failed

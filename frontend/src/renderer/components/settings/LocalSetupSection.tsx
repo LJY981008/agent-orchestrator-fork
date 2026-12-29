@@ -5,7 +5,7 @@
 // restoring an adoption. Adopted items reach only the sessions AO starts, and
 // adoption and new items stay off on an OS where LADO has not checked that
 // they do.
-import { FolderInput, Plus, RefreshCw } from "lucide-react";
+import { FolderInput, Plus, RefreshCw } from "@/components/app-icons";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoSetupConflicts, useLadoSetupInventory, useScanLadoSetup } from "../../hooks/useLadoSetup";

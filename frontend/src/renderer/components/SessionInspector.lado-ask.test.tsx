@@ -68,26 +68,34 @@ describe("SessionInspector Ask tab", () => {
 	it("shows on a local LADO worker with the project's open questions, and opens the Ask list", async () => {
 		const user = userEvent.setup();
 		renderInspector({ session: session() });
+		await user.click(screen.getByTestId("inspector-add-tab"));
+		const item = await screen.findByTestId("inspector-launcher-item-ask");
+		expect(item).toHaveTextContent("2");
+		await user.click(item);
 		const tab = screen.getByRole("tab", { name: /Ask/ });
-		expect(tab).toHaveTextContent("2");
 		expect(tab).toHaveAttribute("data-telemetry-id", "inspector.tab_lado_ask");
-		await user.click(tab);
 		expect(await screen.findByTestId("lado-ask-panel")).toHaveTextContent("lado-project");
 	});
 
-	it("shows on a local LADO orchestrator too", () => {
+	it("shows on a local LADO orchestrator too", async () => {
+		const user = userEvent.setup();
 		renderInspector({ orchestrator: true, session: session({ id: "orch-1", kind: "orchestrator" }) });
-		expect(screen.getByRole("tab", { name: /Ask/ })).toBeInTheDocument();
+		await user.click(screen.getByTestId("inspector-add-tab"));
+		expect(await screen.findByTestId("inspector-launcher-item-ask")).toBeInTheDocument();
 	});
 
-	it("is not offered outside LADO mode, on a remote host or in the cloud", () => {
-		const { unmount } = renderInspector({ session: session({ workspaceId: "plain-project" }) });
-		expect(screen.queryByRole("tab", { name: /Ask/ })).not.toBeInTheDocument();
-		unmount();
-		const remote = renderInspector({ hostId: "box-a", session: session({ hostId: "box-a" }) });
-		expect(screen.queryByRole("tab", { name: /Ask/ })).not.toBeInTheDocument();
-		remote.unmount();
-		renderInspector({ session: session({ cloud: { orgId: "org-1" } } as Partial<WorkspaceSession>) });
-		expect(screen.queryByRole("tab", { name: /Ask/ })).not.toBeInTheDocument();
+	it("is not offered outside LADO mode, on a remote host or in the cloud", async () => {
+		const user = userEvent.setup();
+		for (const props of [
+			{ session: session({ workspaceId: "plain-project" }) },
+			{ hostId: "box-a", session: session({ hostId: "box-a" }) },
+			{ session: session({ cloud: { orgId: "org-1" } } as Partial<WorkspaceSession>) },
+		]) {
+			const view = renderInspector(props);
+			await user.click(screen.getByTestId("inspector-add-tab"));
+			expect(await screen.findByTestId("inspector-tab-menu")).toBeInTheDocument();
+			expect(screen.queryByTestId("inspector-launcher-item-ask")).not.toBeInTheDocument();
+			view.unmount();
+		}
 	});
 });

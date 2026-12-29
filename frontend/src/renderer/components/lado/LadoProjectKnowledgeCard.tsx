@@ -6,7 +6,7 @@
 // of a project path or from another knowledge folder, an archived project's
 // too; the source is only read. Archived notes wait in a collapsed group
 // with Restore, and the gardener's settings and runs follow (issue #113).
-import { Check, Copy } from "lucide-react";
+import { Check, Copy } from "@/components/app-icons";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useClaimLadoKnowledge, useImportLadoKnowledge, useLadoKnowledge } from "../../hooks/useLado";

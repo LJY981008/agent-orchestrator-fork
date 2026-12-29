@@ -300,6 +300,8 @@ export function ladoRoutineErrorText(t: TFunction, error: unknown): string {
 					? t("lado.routine.error.invalidLine", { line: index + 1, reason: why })
 					: why;
 			}
+			default:
+				break;
 		}
 	}
 	return ladoErrorText(t, error);

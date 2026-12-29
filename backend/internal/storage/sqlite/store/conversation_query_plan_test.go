@@ -150,6 +150,48 @@ var turnQueryPlans = map[string]turnQueryPlan{
 	"MoveUndispatchedTurnMessagesToBranch":   noScan,
 	"MoveUndispatchedTurnActivitiesToBranch": noScan,
 
+	"SetQueuedComposerSwitch": {searches: map[string]string{
+		"m": messagesTurnIndex,
+	}},
+	"SelectTurnLeadUserMessage": {searches: map[string]string{
+		"m": messagesTurnIndex,
+	}},
+	"TurnAsksUser": {searches: map[string]string{
+		"conversation_activities": activitiesTurnIndex,
+	}},
+	"SelectTurnFirstUserSteerSequence": {searches: map[string]string{
+		"conversation_activities": activitiesTurnIndex,
+	}},
+	"SelectPromotedTurnSteer": noScan,
+	"SelectTurnAssistantTextsAfter": {searches: map[string]string{
+		"conversation_messages": messagesTurnIndex,
+	}},
+	"SelectTurnUserSteers": {searches: map[string]string{
+		"conversation_activities": activitiesTurnIndex,
+	}},
+	"SelectTurnLastUserSteerSequence": {searches: map[string]string{
+		"conversation_activities": activitiesTurnIndex,
+	}},
+	"SelectTurnReplyTimes": {searches: map[string]string{
+		"conversation_messages": messagesTurnIndex,
+	}},
+	"SelectTurnLastAssistantText": {searches: map[string]string{
+		"conversation_messages": messagesTurnIndex,
+	}},
+	"SelectFinalAssistantTextsForTurn": {searches: map[string]string{
+		"message":  messagesTurnIndex,
+		"activity": activitiesTurnIndex,
+	}},
+	"SelectTurnToolTimes": {searches: map[string]string{
+		"conversation_activities": activitiesTurnIndex,
+	}},
+	"ReleaseHeldConversationSteers": {searches: map[string]string{
+		"conversation_activities": activitiesTurnIndex,
+	}},
+	"ListTurnsWithHeldSteers": {searches: map[string]string{
+		"steer": activitiesTurnIndex,
+	}},
+
 	"InsertConversationMessage":  {exempt: "inserts one row and looks nothing up"},
 	"InsertConversationActivity": {exempt: "inserts one row and looks nothing up"},
 }

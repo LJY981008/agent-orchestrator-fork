@@ -37,3 +37,12 @@ func killFailed(stage KillStage, err error) (KillResult, error) {
 	}
 	return KillResult{FailedStage: stage}, err
 }
+
+// failed is killFailed for the steps after kill started building its result:
+// the result keeps what already happened, such as a terminated row.
+func (s KillStage) failed(result KillResult, err error) (KillResult, error) {
+	if err != nil {
+		result.FailedStage = s
+	}
+	return result, err
+}

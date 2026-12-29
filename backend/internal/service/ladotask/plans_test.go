@@ -299,10 +299,11 @@ func newPlanFixture(t *testing.T) *planFixture {
 	pf.orchestrators.session = OrchestratorSession{ID: orchestratorID, ArtifactDir: pf.artifactDir}
 	ids := 0
 	fx.svc = New(Deps{
-		Store:    fx.store,
-		Projects: fx.store,
-		Clients:  fx.clients,
-		Clock:    func() time.Time { return fx.now },
+		Store:         fx.store,
+		Projects:      fx.store,
+		Clients:       fx.clients,
+		IssueNotFound: trackerIssueNotFound,
+		Clock:         func() time.Time { return fx.now },
 		NewID: func() string {
 			ids++
 			return strconv.Itoa(ids)

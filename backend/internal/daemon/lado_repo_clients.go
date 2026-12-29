@@ -166,3 +166,8 @@ func (c *ladoRepoClients) gitlabTokens(host, token string) scmgitlab.TokenSource
 	}
 	return append(chain, ladoGitLabToken{host: host})
 }
+
+// ladoIssueNotFound tells the trackers' answer that an issue does not exist.
+func ladoIssueNotFound(err error) bool {
+	return errors.Is(err, trackergithub.ErrNotFound) || errors.Is(err, trackergitlab.ErrNotFound)
+}

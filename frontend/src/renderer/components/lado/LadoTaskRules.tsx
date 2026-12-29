@@ -5,7 +5,7 @@
 // approval fixed, the warnings accepted for it, and the task's own overrides
 // of rules and setup items.
 import { agentLabel } from "@aoagents/product-ui";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "@/components/app-icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoEffective, useLadoRules } from "../../hooks/useLado";
@@ -21,6 +21,7 @@ import { LadoRuleImpactDialog } from "./LadoRuleImpactDialog";
 import { ladoModelEffortText, ladoStageLabel, ladoStageSourceLabel } from "./lado-stage-agents";
 import { ladoCeilingModeLabel } from "./LadoRuleRows";
 import { LadoSetupScopeCard } from "./setup/LadoSetupScopeRows";
+import { Pressable } from "@/components/ui/pressable";
 
 type Severity = LadoPolicyProblem["severity"];
 
@@ -304,7 +305,7 @@ function WorkerText({ prompt }: { prompt: string }) {
 	const [open, setOpen] = useState(false);
 	return (
 		<section className="flex flex-col gap-(--size-settings-section-inner-gap)">
-			<button
+			<Pressable
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen((current) => !current)}
@@ -316,7 +317,7 @@ function WorkerText({ prompt }: { prompt: string }) {
 					aria-hidden="true"
 					className={cn("size-icon-sm text-settings-muted transition-transform duration-fast", open && "rotate-180")}
 				/>
-			</button>
+			</Pressable>
 			{open ? (
 				prompt ? (
 					<div

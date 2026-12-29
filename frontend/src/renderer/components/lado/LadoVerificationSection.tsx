@@ -10,7 +10,7 @@
 // desktop app confirms, then merge it.
 import { InspectorSection } from "@aoagents/product-ui";
 import type { TFunction } from "i18next";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "@/components/app-icons";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -51,6 +51,7 @@ import { Button } from "../ui/button";
 import { LadoDBChangePanel } from "./LadoDBChangePanel";
 import { LadoSkillUse } from "./LadoSkillUse";
 import { ladoModelEffortText } from "./lado-stage-agents";
+import { Pressable } from "@/components/ui/pressable";
 import {
 	ladoMergeable,
 	ladoMissingPRRepos,
@@ -617,6 +618,8 @@ function itemDetail(t: TFunction, item: LadoVerifyItem, verification: LadoVerifi
 					const count = Math.max(details.dirtyCount ?? 0, details.dirty?.length ?? 0);
 					return count > 0 ? t("lado.verify.commands.dirty", { count }) : fallback;
 				}
+				default:
+					break;
 			}
 			if (code) return fallback;
 			return t("lado.verify.commands.passed", { passed: named(["passed"]).length, count: runs.length });
@@ -668,6 +671,8 @@ function itemDetail(t: TFunction, item: LadoVerifyItem, verification: LadoVerifi
 								defaultBranch: details.defaultBranch,
 							})
 						: fallback;
+				default:
+					break;
 			}
 			return code ? fallback : t("lado.verify.base.passed", { branch });
 		}
@@ -684,6 +689,8 @@ function itemDetail(t: TFunction, item: LadoVerifyItem, verification: LadoVerifi
 					return details.error ? t("lado.verify.protection.unknownError", { error: details.error }) : t("lado.verify.protection.unknown");
 				case "unprotected_gitlab":
 					return t("lado.verify.protection.gitlab");
+				default:
+					break;
 			}
 			return code ? fallback : t("lado.verify.protection.passed", { branch: details.branch ?? "" });
 		}
@@ -727,6 +734,8 @@ function itemDetail(t: TFunction, item: LadoVerifyItem, verification: LadoVerifi
 					return t("lado.verify.db.appliedModified", { count: Math.max(1, details.modified?.length ?? 0) });
 				case "db_change_unplanned":
 					return t("lado.verify.db.unplanned", { count: files.length });
+				default:
+					break;
 			}
 			if (code) return fallback;
 			const afterDeploy = files.filter((file) => file.phase === "after_deploy").length;
@@ -760,11 +769,12 @@ function itemDetail(t: TFunction, item: LadoVerifyItem, verification: LadoVerifi
 					}
 				case "completion_released":
 					return t("lado.verify.completion.released");
+				default:
+					break;
 			}
 			return code ? fallback : t("lado.verify.completion.passed");
 		}
 	}
-	return fallback;
 }
 
 /**
@@ -883,7 +893,7 @@ function CommandRun({ sessionId, run }: { sessionId: string; run: LadoVerifyComm
 				) : null}
 				{/* Output shows once the command ended: while it runs there is none to read yet. */}
 				{run.checkRunId && finishedRun(run) ? (
-					<button
+					<Pressable
 						type="button"
 						aria-expanded={open}
 						aria-label={t("lado.verify.run.outputOf", { name: run.name })}
@@ -893,7 +903,7 @@ function CommandRun({ sessionId, run }: { sessionId: string; run: LadoVerifyComm
 						{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 						<span className="text-xs">{t("lado.verify.run.output")}</span>
 						<ChevronDown aria-hidden="true" className={cn("size-icon-xs transition-transform duration-fast", open && "rotate-180")} />
-					</button>
+					</Pressable>
 				) : null}
 			</div>
 			{open ? (
@@ -950,7 +960,7 @@ function EvidenceList({ execution, verification }: { execution: LadoExecution; v
 	}
 	return (
 		<div className="flex flex-col gap-1.5 pt-1 pl-3.5">
-			<button
+			<Pressable
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen((current) => !current)}
@@ -959,7 +969,7 @@ function EvidenceList({ execution, verification }: { execution: LadoExecution; v
 				{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 				<span className="text-xs">{t("lado.verify.evidence.toggle")}</span>
 				<ChevronDown aria-hidden="true" className={cn("size-icon-xs transition-transform duration-fast", open && "rotate-180")} />
-			</button>
+			</Pressable>
 			{open ? (
 				<ol className="flex flex-col gap-1.5" data-testid="lado-verify-evidence">
 					{verification.evidence.map((criterion) => (
@@ -1034,7 +1044,7 @@ function RunEvidenceList({ run }: { run: LadoRunEvidence }) {
 	const [open, setOpen] = useState(false);
 	return (
 		<div className="flex flex-col gap-1.5 pt-1 pl-3.5">
-			<button
+			<Pressable
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen((current) => !current)}
@@ -1043,7 +1053,7 @@ function RunEvidenceList({ run }: { run: LadoRunEvidence }) {
 				{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 				<span className="text-xs">{t("lado.verify.runEvidence.toggle")}</span>
 				<ChevronDown aria-hidden="true" className={cn("size-icon-xs transition-transform duration-fast", open && "rotate-180")} />
-			</button>
+			</Pressable>
 			{open ? (
 				<div className="flex min-w-0 flex-col gap-1 text-xs" data-testid="lado-verify-run-report">
 					{run.skill ? <p className="break-words text-muted-foreground">{t("lado.verify.runEvidence.skill", { skill: run.skill })}</p> : null}

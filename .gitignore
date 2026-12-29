@@ -62,6 +62,7 @@ Thumbs.db
 
 # Personal local overrides (not for the team)
 .envrc.local
+.claude/settings.local.json
 
 # electron-forge / vite build output
 .vite/
@@ -77,7 +78,6 @@ frontend/test-results/
 frontend/daemon/
 # built AO Browser Bridge extension (scripts/build-browser-extension.mjs)
 frontend/browser-extension/
-frontend/tmux/
 frontend/resources/acp-runtime/
 
 # pinned native binaries (browser automation, cloudflared) copied during package preparation

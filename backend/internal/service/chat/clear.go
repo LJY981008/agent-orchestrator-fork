@@ -168,7 +168,7 @@ func (s *Service) clearContext(ctx context.Context, id domain.SessionID, opts cl
 		return ClearContextResult{ActiveBranchID: sourceBranchID, ClearedAt: s.now(), Memo: memo}, nil
 	}
 
-	cfg, driver, err := s.branchLaunchConfig(source)
+	cfg, driver, err := s.branchLaunchConfig(ctx, source)
 	if err != nil {
 		return ClearContextResult{}, err
 	}

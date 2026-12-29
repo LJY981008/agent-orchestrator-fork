@@ -162,6 +162,9 @@ type Deps struct {
 	Store    Store
 	Projects Projects
 	Clients  ports.LadoRepoClients
+	// IssueNotFound tells a tracker's answer that an issue does not exist;
+	// nil reads no answer so.
+	IssueNotFound func(error) bool
 	// Clock stamps changes; nil uses time.Now.
 	Clock func() time.Time
 	// NewID returns a new unique id; nil uses uuid.NewString.

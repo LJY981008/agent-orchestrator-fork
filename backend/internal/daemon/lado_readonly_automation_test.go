@@ -42,7 +42,7 @@ func (s *readOnlyAutomationSpawner) ResumeAutomationAgent(ctx context.Context, i
 	return s.ResumeAgent(ctx, id)
 }
 
-func (s *readOnlyAutomationSpawner) SendAutomationPrompt(ctx context.Context, id domain.SessionID, message, clientMessageID, _ string) error {
+func (s *readOnlyAutomationSpawner) SendAutomationPrompt(ctx context.Context, id domain.SessionID, message, clientMessageID, _, _ string) error {
 	return s.SendWithClientMessageID(ctx, id, message, clientMessageID)
 }
 

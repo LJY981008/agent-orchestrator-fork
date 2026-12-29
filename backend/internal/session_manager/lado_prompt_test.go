@@ -177,7 +177,7 @@ func TestLadoPromptReplacementsMatchAOsText(t *testing.T) {
 // Threads are resolved through the daemon (#85), so a worker whose project has
 // a remote is told the command, and only for the threads it fixed.
 func TestWorkerPromptTeachesThreadResolutionThroughTheDaemon(t *testing.T) {
-	prompt := workerSystemPrompt(promptProject{ID: "mer", Repo: "https://github.com/acme/mercury"}, true, "", false)
+	prompt := workerSystemPrompt(promptProject{ID: "mer", Repo: "https://github.com/acme/mercury"}, true, "", false, false, false, false, false)
 	for _, want := range []string{
 		"`ao pr resolve-comments <pr-number> <thread-id...>`",
 		"no glab, gh or token needed",

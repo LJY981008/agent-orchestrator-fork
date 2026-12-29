@@ -180,6 +180,7 @@ function ProjectChannels({ projectId, projectName, channels, onChange }: {
 					))}
 				</ul>
 			)}
+			{/* oxlint-disable-next-line shadcn/no-arbitrary-values -- two fields sharing the row beside the add button; no grid token */}
 			<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
 				<Input
 					id={`${ids}-id`}
@@ -188,7 +189,6 @@ function ProjectChannels({ projectId, projectName, channels, onChange }: {
 					autoComplete="off"
 					spellCheck={false}
 					maxLength={32}
-					className="font-mono text-xs"
 					value={id}
 					aria-invalid={problem ? true : undefined}
 					onChange={(event) => setId(event.target.value)}
@@ -204,7 +204,6 @@ function ProjectChannels({ projectId, projectName, channels, onChange }: {
 					placeholder={t("settings.connectors.lado.access.channelNamePlaceholder")}
 					autoComplete="off"
 					maxLength={81}
-					className="text-xs"
 					value={name}
 					onChange={(event) => setName(event.target.value)}
 				/>
@@ -255,10 +254,13 @@ export function LadoConnectorAccessDialog({ connector, onClose }: { connector: C
 
 	return (
 		<Dialog open onOpenChange={(open) => { if (!open && !change.isPending) onClose(); }}>
+			{/* oxlint-disable-next-line shadcn/no-arbitrary-values, shadcn/require-static-classes -- the connector dialogs' width, as in ConnectorDialog */}
 			<DialogContent showCloseButton={false} className={cn(settingsDialogContentClass, "w-[min(560px,calc(100vw-24px))]")} data-lado-connector-access aria-describedby={undefined}>
 				<div className={cn(settingsDialogHeaderClass, "border-b-0 pb-0")}>
+					{/* oxlint-disable-next-line shadcn/no-restyle -- the connector dialogs' title, as in ConnectorSignInDialog */}
 					<DialogTitle className="settings-dialog-title text-base">{t("settings.connectors.lado.access.title", { name: connector.name })}</DialogTitle>
 				</div>
+				{/* oxlint-disable-next-line shadcn/no-arbitrary-values -- the body scrolls inside the dialog's height */}
 				<div className={cn(settingsDialogBodyClass, "max-h-[min(640px,calc(100vh-160px))] gap-4 overflow-y-auto")}>
 					{access.isLoading ? (
 						<p className="text-caption text-settings-muted" role="status">{t("settings.connectors.loading")}</p>

@@ -80,3 +80,12 @@ const workspaceSpawnSentence = "When spawning workers, name the repository path 
 func ladoWorkspaceOrchestratorPrompt(prompt string) string {
 	return strings.Replace(prompt, workspaceSpawnSentence, "", 1)
 }
+
+// ladoBlockedReportFlag is the report a worker sends when ao pr
+// resolve-comments fails: a V2 orchestrator takes --blocked, not --needs-input.
+func ladoBlockedReportFlag(v2Reports bool) string {
+	if v2Reports {
+		return "--blocked"
+	}
+	return "--needs-input"
+}

@@ -12,7 +12,6 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
-	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/store"
 )
 
 // ErrQueuedTurnTextRequired refuses an empty rewrite of a queued prompt.
@@ -81,7 +80,7 @@ func (s *Service) EditQueuedTurn(
 		}
 		if found {
 			if hash != delivery.RequestHash {
-				return store.ErrQueuedEditDeliveryConflict
+				return domain.ErrQueuedEditDeliveryConflict
 			}
 			return nil
 		}
@@ -137,7 +136,7 @@ func (c *Controller) EditQueuedTurn(ctx context.Context, turnID string, edit Que
 		}
 		if found {
 			if hash != delivery.RequestHash {
-				return store.ErrQueuedEditDeliveryConflict
+				return domain.ErrQueuedEditDeliveryConflict
 			}
 			return nil
 		}
@@ -237,7 +236,7 @@ func (c *Controller) ReorderQueuedTurns(ctx context.Context, turnIDs []string) e
 		return ErrControllerHandoff
 	}
 	if err := c.store.ReorderQueuedTurns(ctx, c.conversation.ID, turnIDs); err != nil {
-		if errors.Is(err, store.ErrInvalidQueuedTurnOrder) {
+		if errors.Is(err, domain.ErrInvalidQueuedTurnOrder) {
 			return ErrInvalidQueuedTurnOrder
 		}
 		return err

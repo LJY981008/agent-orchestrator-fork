@@ -19,7 +19,7 @@ import type { MessageKey } from "../../i18n/messages";
 import { Button } from "../ui/button";
 
 const dockClass =
-	"animate-in fade-in-0 slide-in-from-bottom-1 duration-moderate mb-2 flex flex-col gap-3 rounded-[var(--radius-chat-composer)] border border-border-strong bg-surface p-3 text-sm shadow-sm";
+	"animate-in fade-in-0 slide-in-from-bottom-1 duration-moderate mb-2 flex flex-col gap-3 rounded-(--radius-chat-composer) border border-border-strong bg-surface p-3 text-sm shadow-sm";
 
 const stateKeys: Record<LadoSlackDraftState, MessageKey> = {
 	pending: "chat.ladoSlack.state.pending",
@@ -79,6 +79,7 @@ export function LadoSlackDraftCard({ draft, onClose }: { draft: LadoSlackDraft; 
 				</p>
 				{draft.state === "failed" && draft.detail ? <p className="whitespace-pre-wrap break-words text-xs leading-snug text-error">{draft.detail}</p> : null}
 			</div>
+			{/* oxlint-disable-next-line shadcn/no-arbitrary-values -- label and value columns; no grid token */}
 			<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
 				{rows.map((row) => (
 					<div key={row.label} className="contents">

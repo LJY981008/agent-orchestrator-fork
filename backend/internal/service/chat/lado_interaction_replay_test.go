@@ -57,6 +57,14 @@ type ladoLiveInputConversation struct {
 	ladoInputAnswers
 }
 
+func (c *ladoInputConversation) ResolveInput(ctx context.Context, requestID string, response ports.ChatInputResponse) error {
+	return c.ladoInputAnswers.ResolveInput(ctx, requestID, response)
+}
+
+func (c *ladoLiveInputConversation) ResolveInput(ctx context.Context, requestID string, response ports.ChatInputResponse) error {
+	return c.ladoInputAnswers.ResolveInput(ctx, requestID, response)
+}
+
 var (
 	_ ports.ChatInputResponder = (*ladoInputConversation)(nil)
 	_ ports.ChatInputResponder = (*ladoLiveInputConversation)(nil)

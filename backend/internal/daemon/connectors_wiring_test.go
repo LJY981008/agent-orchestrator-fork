@@ -113,13 +113,13 @@ func TestWireConnectorsGivesOrchestratorConnectorsOnlyToOrchestrators(t *testing
 	}
 	kinds := fakeConnectorStore{sessions: map[domain.SessionID]domain.SessionRecord{
 		"orch": {ProjectID: "p1", Kind: domain.KindOrchestrator}, "work": {ProjectID: "p1", Kind: domain.KindWorker},
-		"bot": {ProjectID: "p1", Kind: domain.KindBot}, "sub": {ProjectID: "p1", Kind: domain.KindSubagent},
+		"sub":   {ProjectID: "p1", Kind: domain.KindSubagent},
 		"blank": {ProjectID: "p1"},
 	}}
 	if got := names(kinds, "orch"); len(got) != 1 || got[0] != "lead" {
 		t.Fatalf("orchestrator got %v", got)
 	}
-	for _, id := range []string{"work", "bot", "sub", "blank", "missing"} {
+	for _, id := range []string{"work", "sub", "blank", "missing"} {
 		if got := names(kinds, id); len(got) != 0 {
 			t.Fatalf("%s got %v", id, got)
 		}

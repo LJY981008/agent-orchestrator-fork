@@ -73,6 +73,7 @@ import {
 	Sun as MynaSun,
 	Table as MynaTable,
 	Tablet as MynaTablet,
+	Target as MynaTarget,
 	Terminal as MynaTerminal,
 	TypeBold as MynaTypeBold,
 	TypeItalic as MynaTypeItalic,
@@ -99,7 +100,10 @@ import {
 	Edit as MynaEdit,
 } from "@mynaui/icons-react";
 import {
+	ArchiveRestore as LucideArchiveRestore,
 	ArrowDownUp as LucideArrowDownUp,
+	AudioLines as LucideAudioLines,
+	FileDown as LucideFileDown,
 	FileText as LucideFileText,
 	Globe as LucideGlobe,
 	Search as LucideSearch,
@@ -108,13 +112,13 @@ import {
 	BellOff as LucideBellOff,
 	CaseSensitive as LucideCaseSensitive,
 	CheckCheck as LucideCheckCheck,
-	ChevronsDownUp as LucideChevronsDownUp,
 	ClipboardCheck as LucideClipboardCheck,
 	Eraser as LucideEraser,
 	FileCode2 as LucideFileCode2,
 	FileJson2 as LucideFileJson2,
 	FilePen as LucideFilePen,
 	Frame as LucideFrame,
+	FolderInput as LucideFolderInput,
 	FolderTree as LucideFolderTree,
 	Folders as LucideFolders,
 	GitFork as LucideGitFork,
@@ -133,7 +137,9 @@ import {
 	QrCode as LucideQrCode,
 	Quote as LucideQuote,
 	Regex as LucideRegex,
+	Smile as LucideSmile,
 	RotateCcw as LucideRotateCcw,
+	ScanSearch as LucideScanSearch,
 	Sheet as LucideSheet,
 	Cpu as LucideCpu,
 	Split as LucideSplit,
@@ -228,6 +234,7 @@ export const Activity = fromEditorial(editorialIcons.Activity, "activity");
 export const AlertCircle = fromMyna(MynaDangerCircle, "circle-alert");
 export const AlertTriangle = fromEditorial(editorialIcons.AlertTriangle, "triangle-alert");
 export const Archive = fromEditorial(editorialIcons.Archive, "archive");
+export const ArchiveRestore = fromLucide(LucideArchiveRestore, "archive-restore");
 export const ArrowDown = fromEditorial(editorialIcons.ArrowDown, "arrow-down");
 export const ArrowLeft = fromEditorial(editorialIcons.ArrowLeft, "arrow-left");
 export const ArrowLeftRight = fromMyna(MynaArrowLeftRight, "arrow-left-right");
@@ -237,6 +244,7 @@ export const ArrowUp = fromEditorial(editorialIcons.ArrowUp, "arrow-up");
 export const ArrowUpFromLine = fromMyna(MynaUpload, "arrow-up-from-line");
 export const ArrowUpRight = fromEditorial(editorialIcons.ArrowUpRight, "arrow-up-right");
 export const AtSign = fromMyna(MynaAt, "at-sign");
+export const AudioLines = fromLucide(LucideAudioLines, "audio-lines");
 export const BadgeCheck = fromMyna(MynaCheckWaves, "badge-check", "full");
 export const Ban = fromEditorial(editorialIcons.Ban, "ban");
 export const Bell = fromEditorial(editorialIcons.Bell, "bell");
@@ -262,7 +270,6 @@ export const ChevronRight = fromEditorial(editorialIcons.ChevronRight, "chevron-
 export const ChevronRightIcon = fromMyna(MynaChevronRight, "chevron-right", "full");
 export const ChevronUp = fromMyna(MynaChevronUp, "chevron-up", "full");
 export const ChevronUpIcon = fromMyna(MynaChevronUp, "chevron-up", "full");
-export const ChevronsDownUp = fromLucide(LucideChevronsDownUp, "chevrons-down-up");
 export const ChevronsUpDown = fromMyna(MynaChevronsUpDown, "chevrons-up-down", "full");
 export const Circle = fromMyna(MynaCircle, "circle");
 export const CircleAlert = fromEditorial(editorialIcons.CircleAlert, "circle-alert");
@@ -302,6 +309,7 @@ export const EyeOff = fromMyna(MynaEyeOff, "eye-off", "full");
 export const File = fromMyna(MynaFile, "file");
 export const FileCode2 = fromLucide(LucideFileCode2, "file-code-2");
 export const FileDiff = fromEditorial(editorialIcons.FileDiff, "file-diff");
+export const FileDown = fromLucide(LucideFileDown, "file-down");
 export const FileIcon = fromMyna(MynaFile, "file");
 export const FileJson2 = fromLucide(LucideFileJson2, "file-json-2");
 export const FilePen = fromEditorial(editorialIcons.FilePen, "file-pen");
@@ -315,6 +323,7 @@ export const FolderClosed = fromMyna(MynaFolder, "folder-closed");
 export const FolderGit2 = fromEditorial(editorialIcons.FolderGit2, "folder-git-2");
 export const FolderOpen = fromEditorial(editorialIcons.FolderOpen, "folder-open");
 export const FolderPlus = fromEditorial(editorialIcons.FolderPlus, "folder-plus");
+export const FolderInput = fromLucide(LucideFolderInput, "folder-input");
 export const FolderTree = fromLucide(LucideFolderTree, "folder-tree");
 export const Folders = fromLucide(LucideFolders, "folders");
 export const Frame = fromLucide(LucideFrame, "frame");
@@ -419,11 +428,13 @@ export const QrCode = fromLucide(LucideQrCode, "qr-code");
 export const Quote = fromLucide(LucideQuote, "quote");
 export const RefreshCw = fromEditorial(editorialIcons.RefreshCw, "refresh-cw");
 export const Regex = fromLucide(LucideRegex, "regex");
+export const Smile = fromLucide(LucideSmile, "smile");
 export const Repeat = fromMyna(MynaRepeat, "repeat");
 export const RotateCcw = fromLucide(LucideRotateCcw, "rotate-ccw");
 export const RotateCw = fromEditorial(editorialIcons.RotateCw, "rotate-cw");
 export const Rows3 = fromMyna(MynaRows, "rows-3");
 export const Save = fromMyna(MynaSave, "save");
+export const ScanSearch = fromLucide(LucideScanSearch, "scan-search");
 export const ScrollText = fromEditorial(editorialIcons.ScrollText, "scroll-text");
 export const Search = fromEditorial(editorialIcons.Search, "search");
 export const SelectMultiple = fromMyna(MynaSelectMultiple, "select-multiple");
@@ -454,6 +465,7 @@ export const Sun = fromMyna(MynaSun, "sun");
 export const Table2 = fromMyna(MynaTable, "table-2");
 export const Tablet = fromMyna(MynaTablet, "tablet");
 export const Tag = fromEditorial(editorialIcons.Tag, "tag");
+export const Target = fromMyna(MynaTarget, "target");
 export const TerminalSquare = fromMyna(MynaTerminal, "square-terminal");
 export const Trash2 = fromEditorial(editorialIcons.Trash2, "trash-2");
 export const TriangleAlert = fromMyna(MynaDangerTriangle, "triangle-alert");

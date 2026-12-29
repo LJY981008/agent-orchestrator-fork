@@ -114,6 +114,13 @@ func TestChatSpawnGetsTheCompactWindowAndThePlanFolder(t *testing.T) {
 // window in .claude/settings.json.
 func ladoResume(t *testing.T, ladoMode bool, clientRequestID string) ChatStart {
 	t.Helper()
+	return ladoResumeOwing(t, ladoMode, clientRequestID, false)
+}
+
+// ladoResumeOwing is ladoResume; with prepOwed the session owes its workspace
+// preparation, so the resume installs its hooks again.
+func ladoResumeOwing(t *testing.T, ladoMode bool, clientRequestID string, prepOwed bool) ChatStart {
+	t.Helper()
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	ctx := context.Background()
 	store := sqlitetest.MustOpenAt(t, t.TempDir())
@@ -146,14 +153,23 @@ func ladoResume(t *testing.T, ladoMode bool, clientRequestID string) ChatStart {
 		t.Fatal(err)
 	}
 	launcher := &recordingLauncher{}
+	dataDir := ""
+	if prepOwed {
+		dataDir = t.TempDir()
+	}
 	manager := New(Deps{
 		Runtime: &fakeRuntime{}, Agents: singleAgent{agent: claudeagent.New()}, Workspace: &fakeWorkspace{},
-		Store: store, Messenger: &fakeMessenger{}, Chat: launcher,
+		Store: store, Messenger: &fakeMessenger{}, Chat: launcher, DataDir: dataDir,
 		Lifecycle: &sqliteTransitionLifecycle{store: store},
 		LookPath:  func(string) (string, error) { return "/bin/true", nil },
 	})
 	manager.SetLadoLaunchValues(compactValues(t, map[domain.ProjectID]bool{"proj": ladoMode}, nil))
 	manager.SetLadoAdditionalDirectories(fixedReadDirs("/data/lado/runs/rev-1"))
+	if prepOwed {
+		if err := manager.noteWorkspacePrepOwed(created.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := manager.ResumeAgentWithMode(ctx, created.ID); err != nil {
 		t.Fatalf("ResumeAgentWithMode: %v", err)
 	}

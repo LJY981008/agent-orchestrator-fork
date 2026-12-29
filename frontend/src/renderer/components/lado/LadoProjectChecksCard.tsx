@@ -3,7 +3,7 @@
 // may run. The daemon runs them in the run's worktree outside any agent
 // sandbox, so saving them goes through the desktop app's confirmation; a
 // cancelled confirmation keeps the edits. The time limit saves at once.
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "@/components/app-icons";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useUpdateLadoCheckTimeout, useUpdateLadoProjectChecks } from "../../hooks/useLado";

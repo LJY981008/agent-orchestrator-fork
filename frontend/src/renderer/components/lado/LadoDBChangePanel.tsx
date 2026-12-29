@@ -12,7 +12,7 @@
 // deployed. The desktop app confirms each; a cancelled confirmation changes
 // nothing. Shown only while a record of the run names SQL files.
 import type { TFunction } from "i18next";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "@/components/app-icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApplyLadoDBChanges, useLadoDBChangeFile, useLadoExecutionDBChanges } from "../../hooks/useLado";
@@ -32,6 +32,7 @@ import {
 import { ladoErrorText } from "../../lib/lado-errors";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
+import { Pressable } from "@/components/ui/pressable";
 
 const phaseKeys: Record<LadoDBChangePhase, MessageKey> = {
 	pre_merge: "lado.dbChange.phase.pre_merge",
@@ -82,7 +83,6 @@ export function ladoDBChangeRunText(t: TFunction, run: LadoDBChangeRun): string 
 		case "done":
 			return t("lado.dbChange.run.done");
 	}
-	return run.state;
 }
 
 /** The record of the pull request's head, to read whether the plan names the change. */
@@ -245,7 +245,7 @@ function FileRow({ sessionId, prUrl, file }: { sessionId: string; prUrl: string;
 				<span className="shrink-0 text-muted-foreground">{t(phaseKeys[file.phase])}</span>{" "}
 				<span aria-hidden="true" className="text-passive">·</span>{" "}
 				<span className="shrink-0 text-muted-foreground">{t(fileStatusKeys[file.status])}</span>
-				<button
+				<Pressable
 					type="button"
 					aria-expanded={open}
 					aria-label={t("lado.dbChange.viewFile", { path: file.path })}
@@ -255,7 +255,7 @@ function FileRow({ sessionId, prUrl, file }: { sessionId: string; prUrl: string;
 					{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 					<span className="text-xs">{t("lado.dbChange.view")}</span>
 					<ChevronDown aria-hidden="true" className={cn("size-icon-xs transition-transform duration-fast", open && "rotate-180")} />
-				</button>
+				</Pressable>
 			</div>
 			{file.lastMessage && file.status !== "applied" ? (
 				<p className="break-words pl-3 text-xs text-muted-foreground" data-testid="lado-db-change-message">

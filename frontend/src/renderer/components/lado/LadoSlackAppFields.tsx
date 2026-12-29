@@ -119,17 +119,18 @@ export function LadoSlackAppFields({ value, onChange, connector }: {
 				</ol>
 			</div>
 			<div className="flex flex-col gap-1.5">
+				{/* oxlint-disable-next-line shadcn/no-restyle -- the field titles read like this section's other titles (its heading, the redirect URL) */}
 				<Label htmlFor={`${ids}-client`} className="text-control font-medium text-settings-label">{t("settings.connectors.lado.app.clientId")}</Label>
-				<Input id={`${ids}-client`} autoComplete="off" spellCheck={false} className="font-mono text-xs" value={value.clientId} maxLength={256} onChange={(event) => set({ clientId: event.target.value })} />
+				<Input id={`${ids}-client`} autoComplete="off" spellCheck={false} value={value.clientId} maxLength={256} onChange={(event) => set({ clientId: event.target.value })} />
 				<p className="text-caption leading-4 text-settings-muted">{t("settings.connectors.lado.app.clientIdHint")}</p>
 			</div>
 			<div className="flex flex-col gap-1.5">
+				{/* oxlint-disable-next-line shadcn/no-restyle -- the field titles read like this section's other titles (its heading, the redirect URL) */}
 				<Label htmlFor={`${ids}-secret`} className="text-control font-medium text-settings-label">{t("settings.connectors.lado.app.clientSecret")}</Label>
 				<Input
 					id={`${ids}-secret`}
 					type="password"
 					autoComplete="off"
-					className="font-mono text-xs"
 					value={value.clientSecret}
 					maxLength={256}
 					disabled={value.clearSecret}

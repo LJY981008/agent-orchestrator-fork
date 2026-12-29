@@ -1,6 +1,7 @@
 package chat_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -95,6 +96,7 @@ type autoClearOptions struct {
 // its session row a Claude session, which is what the auto clear reads.
 func newAutoClearHarness(t *testing.T, opts autoClearOptions) *autoClearHarness {
 	t.Helper()
+	opts.memo.harness = cmp.Or(opts.harness, domain.HarnessClaudeCode)
 	h := &autoClearHarness{memoHarness: newMemoHarness(t, opts.memo), settings: newAutoClearSettings()}
 	ctx := context.Background()
 	record, found, err := h.st.GetSession(ctx, testSession)

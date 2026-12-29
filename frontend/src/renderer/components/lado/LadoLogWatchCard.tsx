@@ -10,7 +10,7 @@
 // from the same list as the default repository. While the card shows, it reads
 // the settings every 10 seconds for the hosts' states, which only the
 // daemon's memory holds. The ignored fingerprints can be ignored no more.
-import { FileDown, Plus, ShieldAlert } from "lucide-react";
+import { FileDown, Plus, ShieldAlert } from "@/components/app-icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {

@@ -48,3 +48,23 @@ func TestLadoTaskRequiredStillPausesTrackerIntake(t *testing.T) {
 		t.Fatalf("fourth intake start = %v after %d attempts, want AUTO_SPAWN_PAUSED", err, *attempts)
 	}
 }
+
+// The LADO dispatcher's start carries no parent, creator or automation run, so
+// its failures never pause the queue's next attempts (#251).
+func TestLadoDispatcherStartsNeverPause(t *testing.T) {
+	svc, _, fc, attempts := newBreakerService(t)
+	fc.spawnErr = fmt.Errorf("spawn: %w", apierr.Conflict("CHAT_AGENT_TOO_OLD", "Claude Code is too old for Chat.", nil))
+	dispatch := ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker, RequestedMode: domain.SessionModeChat,
+		ClientRequestID: domain.LadoClientRequestID("entry-1", 1), ClientRequestHash: "hash"}
+	for i := 0; i < autoSpawnFailureLimit+1; i++ {
+		if _, _, _, err := svc.Spawn(context.Background(), dispatch); spawnCode(err) == "AUTO_SPAWN_PAUSED" {
+			t.Fatalf("dispatcher start %d paused: %v", i+1, err)
+		}
+	}
+	if *attempts != autoSpawnFailureLimit+1 {
+		t.Fatalf("attempts = %d, want every dispatcher start tried", *attempts)
+	}
+	if pauses := svc.AutoSpawnPauses(context.Background(), domain.ProjectRecord{ID: "mer", Config: domain.ProjectConfig{AgentConfig: domain.AgentConfig{Model: "old-model"}}}); len(pauses) != 0 {
+		t.Fatalf("pauses = %+v, want none", pauses)
+	}
+}

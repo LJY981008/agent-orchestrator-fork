@@ -63,7 +63,7 @@ func (s *workerAutomationSpawner) ResumeAutomationAgent(ctx context.Context, id 
 	return s.ResumeAgent(ctx, id)
 }
 
-func (s *workerAutomationSpawner) SendAutomationPrompt(ctx context.Context, id domain.SessionID, message, clientMessageID, _ string) error {
+func (s *workerAutomationSpawner) SendAutomationPrompt(ctx context.Context, id domain.SessionID, message, clientMessageID, _, _ string) error {
 	return s.SendWithClientMessageID(ctx, id, message, clientMessageID)
 }
 

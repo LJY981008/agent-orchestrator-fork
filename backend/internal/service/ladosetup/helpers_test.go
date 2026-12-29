@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/claudecode"
+	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/agent/codex"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
 
@@ -49,9 +51,19 @@ func (h *fakeHome) deps() Deps {
 		ClaudeDir:  h.claude,
 		ClaudeJSON: h.claudeJSON,
 		CodexHome:  h.codex,
+		AOHooks:    testAOHooks(),
 		GOOS:       "linux",
 		Clock:      func() time.Time { return scanAt },
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+}
+
+// testAOHooks are the hooks AO's adapters install, as the daemon passes them.
+func testAOHooks() AOHooks {
+	return AOHooks{
+		ClaudeEvents:        claudecode.ManagedHookEvents(),
+		ClaudeCommandPrefix: claudecode.HookCommandPrefix(),
+		CodexEvents:         codex.ManagedHookEvents(),
 	}
 }
 

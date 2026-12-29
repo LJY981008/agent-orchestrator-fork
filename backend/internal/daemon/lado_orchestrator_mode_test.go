@@ -53,6 +53,9 @@ func TestOrchestratorModeIsV1WhateverIsSaved(t *testing.T) {
 		if got := svc.OrchestratorMode(ctx); got != domain.OrchestratorModeV1 {
 			t.Fatalf("OrchestratorMode with %s saved = %s, want v1", mode, got)
 		}
+		if got, err := svc.LoadOrchestratorMode(ctx); err != nil || got != domain.OrchestratorModeV1 {
+			t.Fatalf("LoadOrchestratorMode with %s saved = %s, %v, want v1", mode, got, err)
+		}
 		if code, got := call(http.MethodGet, "/settings", ""); code != http.StatusOK || got["orchestratorMode"] != "v1" {
 			t.Fatalf("GET /settings with %s saved = %d %v, want v1", mode, code, got["orchestratorMode"])
 		}

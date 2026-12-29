@@ -10,7 +10,7 @@
 // and its menu switches the mode through the desktop confirmation and opens
 // what it observed.
 import type { TFunction } from "i18next";
-import { Archive, ArchiveRestore, Eye, History, MoreHorizontal, Pencil, ShieldCheck, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Eye, History, MoreHorizontal, Pencil, ShieldCheck, Trash2 } from "@/components/app-icons";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { LADO_CEILING_MODES, type LadoCeilingMode, type LadoRuleOperation } from "../../../shared/lado-presence";
