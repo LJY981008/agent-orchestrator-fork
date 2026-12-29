@@ -2,11 +2,11 @@ package ladoheavy
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -104,7 +104,7 @@ func TestLadoHeavyPackageScriptsFIFO(t *testing.T) {
 		t.Skip("no named pipes in the file system on Windows")
 	}
 	dir := t.TempDir()
-	if err := syscall.Mkfifo(filepath.Join(dir, "package.json"), 0o600); err != nil {
+	if err := exec.Command("mkfifo", filepath.Join(dir, "package.json")).Run(); err != nil {
 		t.Skipf("mkfifo: %v", err)
 	}
 	done := make(chan error, 1)

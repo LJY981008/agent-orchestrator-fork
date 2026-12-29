@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -267,7 +267,7 @@ func TestLadoHeavyScriptsFIFO(t *testing.T) {
 	}
 	ladoHeavyGuardEnv(t, "npm run typecheck")
 	dir := t.TempDir()
-	if err := syscall.Mkfifo(filepath.Join(dir, "package.json"), 0o600); err != nil {
+	if err := exec.Command("mkfifo", filepath.Join(dir, "package.json")).Run(); err != nil {
 		t.Skipf("mkfifo: %v", err)
 	}
 	done := make(chan bool, 1)
