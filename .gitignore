@@ -62,6 +62,7 @@ Thumbs.db
 
 # Personal local overrides (not for the team)
 .envrc.local
+.claude/settings.local.json
 
 # electron-forge / vite build output
 .vite/
