@@ -55,6 +55,7 @@ func Judge(argv []string) Verdict {
 // Verdict is what a rule says about a command.
 type Verdict int
 
+// The verdicts a rule gives.
 const (
 	VerdictUnknown Verdict = iota
 	VerdictLight

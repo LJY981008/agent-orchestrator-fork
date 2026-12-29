@@ -83,7 +83,8 @@ func (j *ladoScriptJudge) script(call ladoheavy.ScriptCall, dir string, depth in
 		if !ok {
 			continue
 		}
-		if j.read++; j.read > ladoMaxScripts {
+		j.read++
+		if j.read > ladoMaxScripts {
 			j.gaveUp = true
 			return ladoheavy.VerdictUnknown, true
 		}

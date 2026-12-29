@@ -140,7 +140,8 @@ func ladoGradlePropertiesFiles(env map[string]string, projectDir string) []strin
 		if !entry.IsDir() {
 			continue
 		}
-		if folders++; folders > ladoGradleProjectFolders {
+		folders++
+		if folders > ladoGradleProjectFolders {
 			break
 		}
 		files = append(files, filepath.Join(projectDir, entry.Name(), "gradle.properties"))
