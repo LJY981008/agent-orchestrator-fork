@@ -764,7 +764,6 @@ function itemDetail(t: TFunction, item: LadoVerifyItem, verification: LadoVerifi
 			return code ? fallback : t("lado.verify.completion.passed");
 		}
 	}
-	return fallback;
 }
 
 /**

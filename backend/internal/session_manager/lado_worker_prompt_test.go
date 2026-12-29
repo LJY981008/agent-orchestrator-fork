@@ -63,7 +63,7 @@ func TestLadoTrimHeadingsAppearInAssembledPrompts(t *testing.T) {
 	desktop := promptHeadings(buildWorkerPrompt(t, m, "mer-1"))
 	m.agentBrowserURL = "http://127.0.0.1:9222"
 	remote := promptHeadings(buildWorkerPrompt(t, m, "mer-1"))
-	noRemote := promptHeadings(workerSystemPrompt(promptProject{ID: "mer"}, true, "", false))
+	noRemote := promptHeadings(workerSystemPrompt(promptProject{ID: "mer"}, true, "", false, false, false, false, false))
 
 	want := append(append([]string{ladoChatPagesSection, ladoSubagentsHeading, "## Using the ao CLI"}, ladoReadOnlyDroppedSections...), "## AO Device panel", "## Orchestrator desktop Browser panel")
 	for _, heading := range want {

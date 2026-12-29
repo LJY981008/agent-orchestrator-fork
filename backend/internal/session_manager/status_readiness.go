@@ -94,6 +94,15 @@ func (m *Manager) SessionStatusRecoveryDetail(rec domain.SessionRecord) (reason 
 	return result.reason, retryAt
 }
 
+// statusRecoveryPending reports a check of the session's agent still under
+// way, such as a startup chat reattach retrying in the background: until it
+// settles, the record still says what the agent was doing before the launch.
+func (m *Manager) statusRecoveryPending(id domain.SessionID) bool {
+	m.statusRecoveryMu.RLock()
+	defer m.statusRecoveryMu.RUnlock()
+	return m.statusRecoveries[id].pending
+}
+
 // beginStatusRecovery keeps the previous reason and retry time, so the UI can
 // still say what went wrong while the new attempt runs.
 func (m *Manager) beginStatusRecovery(id domain.SessionID) {

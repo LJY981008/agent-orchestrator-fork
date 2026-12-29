@@ -103,7 +103,7 @@ func TestApplyLadoSetupHomeMarksReadOnlyAutomations(t *testing.T) {
 
 	// A terminal launch: prepareWorkspace marks the environment first.
 	env = inherited()
-	if err := m.prepareWorkspace(ctx, claude, "auto-1", t.TempDir(), "", "", ports.AgentConfig{}, env, workspaceRestoreContext{}); err != nil {
+	if err := m.prepareWorkspace(ctx, claude, "auto-1", t.TempDir(), "", "", ports.AgentConfig{}, env, workspaceRestoreContext{}, false); err != nil {
 		t.Fatalf("prepareWorkspace: %v", err)
 	}
 	wantJSON, _ := json.Marshal(list)

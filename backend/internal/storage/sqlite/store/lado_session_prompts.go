@@ -12,22 +12,9 @@ import (
 
 // LADO (#224): ListAllSessions and ListSessions leave the prompt and
 // latest_user_prompt bodies of terminated sessions out, marking those records
-// PromptsOmitted. This file holds what keeps that safe and cheap: the live
-// list, the write-back guard and the list's batch read of latest prompts.
-
-// ListLiveSessions returns the sessions that are not terminated, ordered like
-// ListAllSessions. Their bodies are included.
-func (s *Store) ListLiveSessions(ctx context.Context) ([]domain.SessionRecord, error) {
-	rows, err := s.qr.ListLiveSessions(ctx)
-	if err != nil {
-		return nil, errors.Errorf("list live sessions: %w", err)
-	}
-	out := make([]domain.SessionRecord, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, rowToRecord(gen.GetSessionRow(r)))
-	}
-	return out, nil
-}
+// PromptsOmitted. This file holds what keeps that safe and cheap: the
+// write-back guard and the list's batch read of latest prompts. The live list
+// (ListLiveSessions) is upstream's since the third sync (#251).
 
 // ladoMarkPromptsOmitted marks a terminated record read through a list, whose
 // bodies the list query returns empty.

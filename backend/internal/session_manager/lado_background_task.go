@@ -40,7 +40,7 @@ func (m *Manager) RunLadoBackgroundTask(
 	}
 	rec.Metadata.Model = model
 	rec.Metadata.Effort = ""
-	return m.runRecordBackgroundTask(ctx, rec, systemPrompt, prompt, runner.RunBackgroundTask)
+	return m.runRecordBackgroundTask(ctx, rec, systemPrompt, prompt, nil, runner.RunBackgroundTask)
 }
 
 // isLadoBackgroundTaskID reports whether id is the synthetic record of a

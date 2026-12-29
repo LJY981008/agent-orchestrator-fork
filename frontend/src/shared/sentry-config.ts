@@ -13,8 +13,7 @@ export const DEFAULT_DAEMON_SENTRY_DSN = "";
 
 export const DEFAULT_ELECTRON_SENTRY_DSN = "";
 
-// Nightly builds send every non-fatal error (no 1-in-10 install sample) through
-// these keys instead. The fork ships none either.
+// Nightly builds send through these keys instead. The fork ships none either.
 export const NIGHTLY_DAEMON_SENTRY_DSN = "";
 
 export const NIGHTLY_ELECTRON_SENTRY_DSN = "";

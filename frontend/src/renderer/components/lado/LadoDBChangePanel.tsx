@@ -82,7 +82,6 @@ export function ladoDBChangeRunText(t: TFunction, run: LadoDBChangeRun): string 
 		case "done":
 			return t("lado.dbChange.run.done");
 	}
-	return run.state;
 }
 
 /** The record of the pull request's head, to read whether the plan names the change. */

@@ -17,6 +17,7 @@ export const UI_SURFACES = [
 	"inspector_summary",
 	"inspector_reviews",
 	"inspector_browser",
+	"inspector_desktop",
 	"inspector_device",
 	"inspector_computer_use",
 	"inspector_files",
@@ -28,6 +29,7 @@ export const UI_SURFACES = [
 	// LADO fork: the inspector's Ask tab (#129).
 	"inspector_lado_ask",
 	"inspector_pull_requests",
+	"inspector_session",
 	"cmdk",
 	"notifications_panel",
 	"archive_modal",
@@ -50,6 +52,7 @@ export const UI_SURFACES = [
 	"settings_mobile",
 	"settings_shortcuts",
 	"settings_diagnostics",
+	"settings_storage",
 	"settings_updates",
 	"settings_help",
 	"settings_project",
@@ -105,6 +108,8 @@ export function settingsSurface(section: string): UiSurface {
 			return "settings_shortcuts";
 		case "diagnostics":
 			return "settings_diagnostics";
+		case "storage":
+			return "settings_storage";
 		case "updates":
 			return "settings_updates";
 		case "help":
