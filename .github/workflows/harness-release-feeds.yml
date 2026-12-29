@@ -27,7 +27,7 @@ concurrency:
 jobs:
   live-feeds:
     # Forks inherit the schedule but nobody watches their runs.
-    if: github.event_name != 'schedule' || !github.event.repository.fork
+    if: (github.event_name != 'schedule' && github.event_name != 'pull_request') || !github.event.repository.fork
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:

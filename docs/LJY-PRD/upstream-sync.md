@@ -326,7 +326,7 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 
 | | 파일 수 |
 |---|---|
-| 포크가 고친 upstream 파일 | 336행. 지금 upstream 과 다른 파일은 320개(이번에 upstream 도 바꾸거나 더한 파일 253개, 그대로인 파일 67개)다. 나머지 16행은 이제 upstream 과 같거나 이미 지운 파일로, 이유를 남기려고 둔다 |
+| 포크가 고친 upstream 파일 | 337행. 지금 upstream 과 다른 파일은 321개(이번에 upstream 도 바꾸거나 더한 파일 253개, 그대로인 파일 68개)다. 나머지 16행은 이제 upstream 과 같거나 이미 지운 파일로, 이유를 남기려고 둔다 |
 | 포크가 더한 lado 접두어 없는 파일 | 125행, 파일 205개(`docs/work-history` 등은 한 행으로 묶음) |
 
 ### PR 마다 CI 가 검사한다 (#184)
@@ -367,6 +367,7 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 | `.github/workflows/cli-e2e.yml` | #115 | CI | 수정(+3/-2) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); #114 macOS exclude 를 upstream 의 `inputs.native` 행렬 아래에 다시 넣음; #214: upstream 변경 없음; #251: 자동 병합 |
 | `.github/workflows/frontend.yml` | #115 | CI | 수정(+116/-37) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); #114 저장소 조건을 upstream 의 mac-update-helper·mac-dmg-layout 두 작업의 `if` 에 더함; #214: 자동 병합; #251: 자동 병합 |
 | `.github/workflows/go.yml` | #31, #100 | CI | 수정(+35/-10) | merge | R6: upstream 쪽 + 5단계 포크 차이(CI 워크플로 표); Windows ladoverify 단계를 windows-workspace 에 다시 넣음; #99/#100 sqlite-race 6샤드는 upstream storage-race 로 대체; #214: 자동 병합; #251: 자동 병합 |
+| `.github/workflows/harness-release-feeds.yml` | #269 | CI | 그대로 | 통합 | #251: upstream 변경 없음. `live-feeds` 의 `if` 한 줄에 `github.event_name != 'pull_request'` 를 더해 포크에서는 PR 에서도 건너뛴다(CI 워크플로 표). 다음 동기화에서 upstream 이 이 줄을 바꾸면 포크 저장소의 `pull_request` 를 건너뛰는 조건을 유지한다 |
 | `.github/workflows/host-packages.yml` | #131, #269 | CI | 수정(+147/-34) | 통합 | #214: 자동 병합; #251: 충돌, upstream 쪽 + 포크 훅 |
 | `.gitignore` | #213, #256, #269 | 설정(포크 줄) | 수정(+0/-1) | 통합 | 다음 동기화도 포크 허용 줄 유지: `# Locally-added agent skills` 목록의 `!.agents/skills/verify/`·`!.agents/skills/verify/**` 두 줄이 빠지면 새로 받은 verify 스킬 파일이 추적되지 않는다; #214: upstream 변경 없음; #256(#255): 같은 목록의 `!.agents/skills/lado-workspace-runs/`·`!.agents/skills/lado-workspace-runs/**` 두 줄도 유지(빠지면 lado-workspace-runs 스킬 본문이 추적되지 않는다); #251: 자동 병합, `# Personal local overrides` 에 `.claude/settings.local.json` 한 줄을 더했다. upstream 이 더한 `scripts/check-doc-links.mjs` 는 무시된 경로만 건너뛰는데, 이 경로를 무시하던 `.claude` 폴더 안의 ignore 파일은 Orchestrator 가 worktree 마다 만드는 추적되지 않는 파일이라 CI 에서는 LADO 문서(HARNESS·PRD·TDD)의 8곳이 깨진 경로로 잡혔다. 다음 동기화도 이 줄을 유지한다 |
 | `AGENTS.md` | #3, #128, #204, #226, #269 | 문서(포크 줄) | 수정(+104/-153) | merge(R7) | R7: upstream 쪽 + 포크 줄; 포크의 로그인 시 시작 쓰기 예외 줄 유지. #128(동기화 뒤): 'API contract changes' 의 함께 커밋 줄 아래 'LADO fork:' 한 줄(파트 워커는 생성 파일을 커밋하지 않고 통합 워커가 다시 만든다) — 다음 동기화도 포크 줄로 유지; #214: 충돌, upstream 쪽 + 포크 훅; #251: 충돌, upstream 쪽 + 포크 훅 |
@@ -913,7 +914,7 @@ upstream 은 PR CI 를 `ci.yml` 하나로 모았다. `ci.yml` 의 `changes` 작�
 | `tau-conformance.yml`·`open-interpreter-conformance.yml` | 남김 | 해당 어댑터 경로를 바꿀 때만 돈다. 공개 릴리스를 해시로 고정해 받는다 |
 | `cloud-contract-compat.yml` | 남김 | `contracts/cloud/openapi.yaml` 을 바꿀 때만 돈다 |
 | `e2e-gate-tests.yml`, `optional-private-submodule.yml`, `pricing-catalog-validate.yml` | 남김 | 병합 전과 같다. 경로 필터로만 돈다 |
-| `harness-release-feeds.yml` | 남김 | 일정 실행은 upstream 이 이미 `!github.event.repository.fork` 로 막는다 |
+| `harness-release-feeds.yml` | 남김 + 포크 차이(#269) | 일정 실행은 upstream 이 이미 `!github.event.repository.fork` 로 막는다. #269 부터 `live-feeds` 의 `if` 에 `pull_request` 도 더해 포크에서는 PR 에서도 건너뛴다. 이 검사는 외부 릴리스 피드를 그대로 부르므로, 피드 하나가 사라지면(#251 때 `memcode-ai/memcode` 404) 다시 돌려도 통과하지 않고, LADO 가 통합 승인을 checks_failed 로 막는다. 포크에서도 `workflow_dispatch` 로는 돌릴 수 있다 |
 | `deploy-docs.yml`, `release-latest-guard.yml` | 건너뜀(조건 이미 있음) | upstream 이 `!github.event.repository.fork` 로 막는다. 포크는 GitHub 상 fork 다. #214: `deploy-docs.yml` 의 경로에 에이전트 어댑터가 늘었지만 조건은 그대로다 |
 | `build-artifacts.yml`, `harness-proof-build.yml`, `mac-update-e2e.yml` | 남김(수동 실행만) | `workflow_dispatch` 로만 돈다. PR 검사에 나타나지 않는다. #214: `build-artifacts.yml` 이 포장 영수증(packaging receipt)을 남긴다 |
 | `lado-upstream-sync-check.yml`(포크) | 남김 | upstream 에 없는 포크 전용 워크플로(#184). 다음 동기화에서 충돌하지 않는다. 동기화 PR 은 스스로 면제된다. 필수 검사 이름을 걸게 되면 `upstream-sync-doc` 도 넣는다 |
