@@ -270,9 +270,11 @@ func TestTimestampRepairLeavesLadoTablesAlone(t *testing.T) {
 	}
 }
 
-// The upstream sync to 95c23fa (issue #214). A fork database stands at the
-// fork's main before it (c517a60b4a): upstream's migrations through
-// 20261208081618535 and the LADO track through 0042.
+// The upstream syncs to 95c23fa (issue #214) and ba67de7 (issue #251). A
+// fork database stands at the fork's main before one: before #214
+// (c517a60b4a) upstream's migrations through 20261208081618535 and the LADO
+// track through 0042, before #251 (83a3dfe598) through 20261216135312664 and
+// 0047.
 
 // syncedMigrations95c23fa lists the upstream migrations that sync brought in.
 // Two are numbered below the fork database's newest version, so goose applies
@@ -305,10 +307,75 @@ var syncedMigrations95c23fa = []string{
 	"20261216135312664_session_engaged_at.sql",
 }
 
-const (
-	forkMainUpstreamVersion = 20261208081618535
-	forkMainLadoVersion     = 42
-)
+// syncedMigrationsBa67de7 lists the upstream migrations the sync to ba67de7
+// brought in. The two session_reads ones are numbered below the fork
+// database's newest version.
+var syncedMigrationsBa67de7 = []string{
+	"20261215114559574_session_reads.sql",
+	"20261215125113438_session_reads_cdc.sql",
+	"20261217141834809_orchestrator_digest_item_detail.sql",
+	"20261217160000000_orchestrator_blocked_reports.sql",
+	"20261217205044000_read_resolved_notifications.sql",
+	"20261218190633118_agent_accounts_opencode.sql",
+	"20261219043000000_conversation_replaced_approval_mode.sql",
+	"20261219163000000_turn_finished_notifications.sql",
+	"20261219170000000_notifications_revamp.sql",
+	"20261219190000000_orchestrator_notifications.sql",
+	"20261219200000000_pr_facts_covering_indexes.sql",
+	"20261219210000000_drop_bots.sql",
+	"20261220024236444_conversation_turn_model.sql",
+	"20261220092013000_session_started_by_user.sql",
+	"20261220140754261_orchestrator_pr_watches.sql",
+	"20261220211156101_conversation_message_delta_cdc.sql",
+	"20261220215437495_review_surface_and_config_cdc.sql",
+	"20261221090000000_standalone_default.sql",
+	"20261221150535087_session_cloud_origin.sql",
+	"20261222063955221_orchestrator_prompt_launches.sql",
+	"20261222090000782_bot_mentions.sql",
+	"20261223095155257_allow_perplexity_harness.sql",
+	"20261223150657288_session_search_stamp_indexes.sql",
+	"20261223155716666_session_browser_temporary.sql",
+	"20261224060000000_allow_freebuff_harness.sql",
+	"20261224100449762_switch_continue_outcomes.sql",
+	"20261224165821249_orchestrator_open_wakes.sql",
+	"20261224171214639_follow_up_turns.sql",
+	"20261224200401603_transition_message_sender_name.sql",
+	"20261225053208824_artifact_versions_by_artifact_id.sql",
+	"20261225195901742_session_folders.sql",
+	"20261225210433599_project_default_colors.sql",
+	"20261226075709114_follow_up_requested_by.sql",
+	"20261226145254391_message_sender_host.sql",
+	"20261227111242049_usage_limit_verification.sql",
+}
+
+// forkSync is the fork's main before one upstream sync.
+type forkSync struct {
+	name            string
+	synced          []string
+	upstreamVersion int64
+	ladoVersion     int64
+	// notifications are the kinds the fork's sessions wrote; retired is the
+	// one of them the sync deletes.
+	notifications []string
+	retired       string
+	// archivesLiveWorkers: the sync's migration turns on archiving for live
+	// workers.
+	archivesLiveWorkers bool
+}
+
+var forkSyncs = []forkSync{
+	{
+		name: "before #214", synced: syncedMigrations95c23fa, upstreamVersion: 20261208081618535, ladoVersion: 42,
+		notifications: []string{"needs_input", "ready_to_merge", "pr_merged", "pr_closed_unmerged",
+			"review_completed", "review_changes_requested", "browser_approval"},
+		retired: "browser_approval", archivesLiveWorkers: true,
+	},
+	{
+		name: "before #251", synced: syncedMigrationsBa67de7, upstreamVersion: 20261216135312664, ladoVersion: 47,
+		notifications: []string{"needs_input", "ready_to_merge", "pr_merged", "pr_closed_unmerged",
+			"review_completed", "review_changes_requested", "orchestrator_message"},
+	},
+}
 
 func migrationVersion(t *testing.T, name string) int64 {
 	t.Helper()
@@ -321,20 +388,20 @@ func migrationVersion(t *testing.T, name string) int64 {
 
 // upgradeToForkMain applies to db, which stands at an earlier upstream
 // migration, the upstream migrations the fork's main had before the sync.
-func upgradeToForkMain(t *testing.T, db *sql.DB) {
+func upgradeToForkMain(t *testing.T, db *sql.DB, sync forkSync) {
 	t.Helper()
 	entries, err := fs.ReadDir(migrationsFS, "migrations")
 	if err != nil {
 		t.Fatalf("read migrations: %v", err)
 	}
 	forkMain := fstest.MapFS{}
-	left := slices.Clone(syncedMigrations95c23fa)
+	left := slices.Clone(sync.synced)
 	for _, entry := range entries {
 		if i := slices.Index(left, entry.Name()); i >= 0 {
 			left = slices.Delete(left, i, i+1)
 			continue
 		}
-		if migrationVersion(t, entry.Name()) > forkMainUpstreamVersion {
+		if migrationVersion(t, entry.Name()) > sync.upstreamVersion {
 			continue // A later sync's migration.
 		}
 		data, err := fs.ReadFile(migrationsFS, "migrations/"+entry.Name())
@@ -353,18 +420,20 @@ func upgradeToForkMain(t *testing.T, db *sql.DB) {
 	if _, err := provider.Up(context.Background()); err != nil {
 		t.Fatalf("migrate to the fork's main: %v", err)
 	}
-	if got := appliedVersion(t, db, "goose_db_version"); got != forkMainUpstreamVersion {
-		t.Fatalf("fork main database at %d, want %d", got, int64(forkMainUpstreamVersion))
+	if got := appliedVersion(t, db, "goose_db_version"); got != sync.upstreamVersion {
+		t.Fatalf("fork main database at %d, want %d", got, sync.upstreamVersion)
 	}
 }
 
-// wantSyncedDatabase fails unless db has every migration of the sync and of the
-// LADO track recorded exactly once.
+// wantSyncedDatabase fails unless db has every migration of the syncs and of
+// the LADO track recorded exactly once.
 func wantSyncedDatabase(t *testing.T, db *sql.DB) {
 	t.Helper()
-	for _, name := range syncedMigrations95c23fa {
-		if got := historyRows(t, db, migrationVersion(t, name)); got != 1 {
-			t.Errorf("%d history rows of %s, want 1", got, name)
+	for _, sync := range forkSyncs {
+		for _, name := range sync.synced {
+			if got := historyRows(t, db, migrationVersion(t, name)); got != 1 {
+				t.Errorf("%d history rows of %s, want 1", got, name)
+			}
 		}
 	}
 	upstream, err := expectedMigrationVersion()
@@ -374,7 +443,15 @@ func wantSyncedDatabase(t *testing.T, db *sql.DB) {
 	if got := appliedVersion(t, db, "goose_db_version"); got != upstream {
 		t.Errorf("goose_db_version = %d, want %d", got, upstream)
 	}
-	for version := range int64(forkMainLadoVersion) + 1 {
+	lado, err := fs.ReadDir(ladoMigrationsFS, "migrations_lado")
+	if err != nil {
+		t.Fatalf("read LADO migrations: %v", err)
+	}
+	newestLado := migrationVersion(t, lado[len(lado)-1].Name())
+	if newestLado < forkSyncs[len(forkSyncs)-1].ladoVersion {
+		t.Fatalf("newest LADO migration %d is below the last sync's %d", newestLado, forkSyncs[len(forkSyncs)-1].ladoVersion)
+	}
+	for version := range newestLado + 1 {
 		var rows int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM lado_goose_db_version WHERE version_id = ? AND is_applied = 1`, version).Scan(&rows); err != nil || rows != 1 {
 			t.Errorf("%d LADO history rows of %d (err %v), want 1", rows, version, err)
@@ -390,8 +467,18 @@ func wantSyncedDatabase(t *testing.T, db *sql.DB) {
 			t.Errorf("%s.%s missing after the sync", table, column)
 		}
 	}
-	if !tableExists(t, db, "session_transfers") {
-		t.Error("session_transfers missing after the sync")
+	for _, table := range []string{"session_transfers", "session_reads", "orchestrator_follow_ups", "session_artifact_versions", "session_folders"} {
+		if !tableExists(t, db, table) {
+			t.Errorf("%s missing after the sync", table)
+		}
+	}
+	for _, table := range []string{"bots", "bot_repos", "session_bot_repos"} {
+		if tableExists(t, db, table) {
+			t.Errorf("%s left after the sync dropped bots", table)
+		}
+	}
+	if columns := tableColumns(t, db, "sessions"); slices.Contains(columns, "bot_id") || !slices.Contains(columns, "browser_temporary") {
+		t.Errorf("sessions columns after the sync: %v", columns)
 	}
 }
 
@@ -406,14 +493,20 @@ func TestSyncedBuildCreatesANewDatabase(t *testing.T) {
 }
 
 func TestSyncedBuildOpensForkMainDatabase(t *testing.T) {
+	for _, sync := range forkSyncs {
+		t.Run(sync.name, func(t *testing.T) { testSyncedBuildOpensForkMainDatabase(t, sync) })
+	}
+}
+
+func testSyncedBuildOpensForkMainDatabase(t *testing.T, sync forkSync) {
 	dir := t.TempDir()
 	db := openMigratedDatabaseCopyAt(t, dir, 212, pragmas)
-	upgradeToForkMain(t, db)
+	upgradeToForkMain(t, db, sync)
 	if err := migrateLado(db); err != nil {
 		t.Fatalf("apply the LADO track: %v", err)
 	}
-	if got := appliedVersion(t, db, ladoVersionTable); got < forkMainLadoVersion {
-		t.Fatalf("LADO track at %d, want %d", got, forkMainLadoVersion)
+	if got := appliedVersion(t, db, ladoVersionTable); got < sync.ladoVersion {
+		t.Fatalf("LADO track at %d, want %d", got, sync.ladoVersion)
 	}
 	mustExec(t, db, `INSERT INTO projects (id, path, registered_at) VALUES ('p', '/p', CURRENT_TIMESTAMP)`)
 	mustExec(t, db, `INSERT INTO sessions (id, project_id, num, kind, client_request_id, created_at, updated_at, activity_last_at)
@@ -422,8 +515,7 @@ func TestSyncedBuildOpensForkMainDatabase(t *testing.T) {
 	insertLadoVerifyRow(t, db, "lado_verifications")
 	// A notification of each kind the fork's sessions wrote, among them the
 	// kind the sync retires.
-	for i, kind := range []string{"needs_input", "ready_to_merge", "pr_merged", "pr_closed_unmerged",
-		"review_completed", "review_changes_requested", "browser_approval"} {
+	for i, kind := range sync.notifications {
 		mustExec(t, db, `INSERT INTO notifications (id, session_id, project_id, pr_url, type, title, body, status, created_at)
 			VALUES (?, 'session', 'p', ?, ?, '제목', '본문', 'read', CURRENT_TIMESTAMP)`, kind, "https://example.com/"+strconv.Itoa(i), kind)
 	}
@@ -438,8 +530,8 @@ func TestSyncedBuildOpensForkMainDatabase(t *testing.T) {
 	}
 	const keptNotifications = `SELECT id || quote(session_id) || quote(project_id) || quote(pr_url) || quote(type) || quote(title) ||
 		quote(body) || quote(status) || quote(resolved_at) || quote(dismissed_at) || quote(source_key)
-		FROM notifications WHERE type <> 'browser_approval' ORDER BY id`
-	notificationsBefore := querySQLiteNames(t, db, keptNotifications)
+		FROM notifications WHERE type <> ? ORDER BY id`
+	notificationsBefore := querySQLiteNames(t, db, keptNotifications, sync.retired)
 	ladoBefore := ladoDump(t, db)
 	ladoVersionsBefore := querySQLiteNames(t, db, `SELECT version_id || ',' || is_applied FROM lado_goose_db_version ORDER BY id`)
 	if err := db.Close(); err != nil {
@@ -477,13 +569,15 @@ func TestSyncedBuildOpensForkMainDatabase(t *testing.T) {
 		t.Fatalf("%d LADO change triggers after the upgrade, want %d", len(got), len(ladoCDCTriggers))
 	}
 
-	// The sync rebuilds the notification table: only the retired browser
-	// approvals go.
-	if after := querySQLiteNames(t, db, keptNotifications); len(after) != 6 || !slices.Equal(after, notificationsBefore) {
+	// The syncs rebuild the notification table: only the retired kind goes.
+	if after := querySQLiteNames(t, db, keptNotifications, sync.retired); len(after) != len(sync.notifications)-min(len(sync.retired), 1) || !slices.Equal(after, notificationsBefore) {
 		t.Fatalf("notifications changed:\n  before %q\n  after  %q", notificationsBefore, after)
 	}
-	if got := querySQLiteNames(t, db, `SELECT id FROM notifications WHERE type = 'browser_approval'`); len(got) != 0 {
-		t.Fatalf("browser approval notifications left: %v", got)
+	if got := querySQLiteNames(t, db, `SELECT id FROM notifications WHERE type = ?`, sync.retired); sync.retired != "" && len(got) != 0 {
+		t.Fatalf("%s notifications left: %v", sync.retired, got)
+	}
+	if !sync.archivesLiveWorkers {
+		return
 	}
 	// It also turns on archiving for live workers, LADO's among them, so the
 	// stored value cannot be what keeps a LADO worker open: the lifecycle's
