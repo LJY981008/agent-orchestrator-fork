@@ -255,6 +255,8 @@ type Manager struct {
 	// ladoSessionEnded hears every terminal path (LADO fork, issue #249);
 	// see lado_session_ended.go.
 	ladoSessionEnded ladoSessionEndedHook
+	// ladoMerge holds ready-to-merge notices for LADO executions that cannot merge yet (issue #267).
+	ladoMerge ladoMergeState
 	// reconcileMu serializes ReconcileSessionOutputType calls so an older scan
 	// can never persist over a newer one. It is separate from mu, so a slow
 	// artifact walk never blocks lifecycle mutations.

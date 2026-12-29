@@ -668,6 +668,9 @@ func (m *Manager) ApplySCMObservation(ctx context.Context, id domain.SessionID, 
 	if err != nil {
 		return err
 	}
+	m.ladoMerge.mu.Lock()
+	defer m.ladoMerge.mu.Unlock()
+	ready = m.ladoMergeAllows(ctx, id, ready)
 	intent, err := m.notificationIntentForCurrentSCM(ctx, id, o, ready)
 	if err != nil {
 		return err
