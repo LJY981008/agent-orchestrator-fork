@@ -59,7 +59,8 @@ upstream 은 공통 조상 뒤 커밋 814개로 4,169개 파일을 바꿨다(`--
 | origin/main 병합 | `6784c9f774` | #266(#257 무거운 실행 차례)을 받았다. `daemon.go` 충돌은 `wireLadoHeavy(cfg, wiredSessMgr, store, log)` 를 `NoteInterruptedWork` 바로 뒤에 두어 풀었다. `cli/hooks.go`·`session_manager/manager.go`·`lado_setup_home.go` 의 #257 훅은 충돌 없이 들어왔고 TDD §1.2 #251 표에 적었다 |
 | 4 보충 | `2ffb31f35d` | 디스패처 모양의 스폰(`lado:` client request id, 부모·만든 이·자동화 실행 없음)이 상한보다 많이 실패해도 `AUTO_SPAWN_PAUSED` 가 나오지 않음을 고정했다(`TestLadoDispatcherStartsNeverPause`). `CreatedBy: automation` 을 넣으면 실패하는 것을 확인했다 |
 | 10 문서·스킬 | `fe30ca8dcc` | 공유 파일 두 표를 `ba67de7e3d` 와의 diff 로 다시 계산했다(고친 파일 334행, 더한 파일 125행). 아래 결정·겹침 절, 점검표 #251 행, TDD §1.2 "After the third upstream sync (#251)", `upstream-overlap.md` §6, ADR 0033 을 썼다 |
-| 11 전체 확인 | `c84a6b5fff`, 이 커밋 | 점검표 118행을 병합 전(`25105b1cc8`)·뒤로 다시 쟀다: 자동 명령 101행 468개가 두 쪽 모두 통과, 98행은 upstream 이 지운 `botrepos` 대신 같은 Windows 작업의 정리 시험으로 대체. 102행을 단독으로 돌려 `TestSyncedBuildOpensForkMainDatabase` 의 서브테스트 이름 `#` 이 임시 DB 경로(file: URI)를 자르는 것을 찾아 `before_214`·`before_251` 로 바꿨다. 실제 DB 사본으로 격리 데몬·앱을 띄웠다("격리 기록"). 빈 랩 데몬에서 LADO 워커의 낮은 우선순위와 남은 프로세스 정리를 봤다(110·113행) |
+| 11 전체 확인 | `c84a6b5fff`, `eaad6f5a02` | 점검표 118행을 병합 전(`25105b1cc8`)·뒤로 다시 쟀다: 자동 명령 101행 468개가 두 쪽 모두 통과, 98행은 upstream 이 지운 `botrepos` 대신 같은 Windows 작업의 정리 시험으로 대체. 102행을 단독으로 돌려 `TestSyncedBuildOpensForkMainDatabase` 의 서브테스트 이름 `#` 이 임시 DB 경로(file: URI)를 자르는 것을 찾아 `before_214`·`before_251` 로 바꿨다. 실제 DB 사본으로 격리 데몬·앱을 띄웠다("격리 기록"). 빈 랩 데몬에서 LADO 워커의 낮은 우선순위와 남은 프로세스 정리를 봤다(110·113행) |
+| origin/main 병합 | `5ac13348e8` | #268(#263 자동 허용의 `timeout` 감싼 명령 판정)을 받았다. 바뀐 코드는 LADO 전용 `ladoroutine`(`rules_timeout.go` 추가)·`ladoqueue` 시험뿐이라 충돌이 없었고, 공유 파일 표·점검표에 더할 훅 줄은 없다(95행 자동 허용의 판정 안쪽 변경). `go test ./internal/ladoroutine/ ./internal/service/ladoqueue/` 통과 |
 
 ### 맞춰 본 결정
 
