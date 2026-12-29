@@ -139,7 +139,7 @@ export function PRPills({ branchPR, focused, ladoHold, onFocus, prs, showReposit
 								<DropdownMenuItem className="min-w-0 gap-2" key={prFocusKey(pr)} onSelect={() => onFocus(pr)}>
 									<state.icon aria-hidden="true" className={cn("size-icon-sm shrink-0", state.className)} />
 									<span className="min-w-0 flex-1 truncate"><span className="font-medium">{t("pr.others.short", { number: pr.number })}</span> <span className="text-muted-foreground">{pr.title}</span></span>
-									<span className="shrink-0 text-caption text-passive">{prStatusDotLabel(prStatusDot(pr), t)}</span>
+									<span className="shrink-0 text-caption text-passive">{prStatusDotLabel(prStatusDot(pr, ladoHold), t)}</span>
 								</DropdownMenuItem>
 							);
 						})}
