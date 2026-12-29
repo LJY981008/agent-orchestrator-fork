@@ -99,6 +99,9 @@ type judge struct {
 	worktree  string
 	artifacts string
 	extras    [][]string
+	// timeoutDepth is how many timeout wrappers the piece being judged is
+	// inside (ruleTimeout).
+	timeoutDepth int
 }
 
 func newJudge(in Input) (*judge, string) {
@@ -260,7 +263,7 @@ func decideCommand(in Input) Decision {
 			cwd, linked = next, viaLink
 			continue
 		}
-		pipeToAO := p.Op == "|" && i+1 < len(pieces) && len(pieces[i+1].Words) > 0 && pieces[i+1].Words[0].Text == "ao"
+		pipeToAO := p.Op == "|" && i+1 < len(pieces) && pipesToAO(pieces[i+1].Words)
 		c, r := j.piece(p, cwd, pipeToAO)
 		if r != "" {
 			return askf(c, "%s", r)
@@ -342,7 +345,8 @@ type pieceCtx struct {
 	// sets stdinOK.
 	stdin   *Heredoc
 	stdinOK bool
-	// pipeToAO is set when the piece pipes its output to an ao command.
+	// pipeToAO is set when the piece pipes its output to an ao command,
+	// out of its timeout and ao lado heavy wrappers (pipesToAO).
 	pipeToAO bool
 	// substOK is set by a rule that takes a "$(cat <<'EOF' ...)" word as
 	// data (ao report's note).

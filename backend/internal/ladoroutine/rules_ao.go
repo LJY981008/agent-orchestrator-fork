@@ -67,24 +67,54 @@ var aoBrowserDenied = map[string]string{ //nolint:gosec // G101: reasons shown t
 	"devtools":    "개발자 도구를 연다",
 }
 
-func ruleAO(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
-	args := c.args
+// aoSubcommandAt reads the global flags before an ao subcommand (args are
+// the words after ao): only --dry-run passes. It returns the subcommand's
+// index in args, or a reason to ask.
+func aoSubcommandAt(args []Word) (int, string) {
 	i := 0
 	for ; i < len(args) && strings.HasPrefix(args[i].Text, "-"); i++ {
 		name, _, _ := strings.Cut(args[i].Text, "=")
 		if why, ok := aoDenied[name]; ok {
-			return aoSelf, deniedReason("ao", name, why), true
+			return i, deniedReason("ao", name, why)
 		}
 		if name != "--dry-run" {
-			return aoSelf, unknownFlag("ao", name), true
+			return i, unknownFlag("ao", name)
 		}
 	}
 	if i == len(args) {
-		return aoSelf, "'ao' 하위 명령이 없음", true
+		return i, "'ao' 하위 명령이 없음"
+	}
+	return i, ""
+}
+
+// heavyInner reads `ao [--dry-run] lado heavy [--] <command>` (args are the
+// words after ao) as ruleAO does and returns <command>; ok is false for any
+// other ao command.
+func heavyInner(args []Word) (inner []Word, ok bool) {
+	i, r := aoSubcommandAt(args)
+	if r != "" || i+1 >= len(args) || args[i].Text != "lado" || args[i+1].Text != "heavy" {
+		return nil, false
+	}
+	return heavyCommand(args[i+2:]), true
+}
+
+// heavyCommand is the command of `ao lado heavy` (args are the words after
+// heavy): an optional "--" ends the wrapper's own words.
+func heavyCommand(args []Word) []Word {
+	if len(args) > 0 && args[0].Text == "--" {
+		return args[1:]
+	}
+	return args
+}
+
+func ruleAO(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
+	args := c.args
+	i, r := aoSubcommandAt(args)
+	if r != "" {
+		return aoSelf, r, true
 	}
 	sub, rest := args[i].Text, args[i+1:]
 	path := "ao " + sub
-	var r string
 	switch sub {
 	case "report":
 		r = c.aoReport(rest)
@@ -128,9 +158,7 @@ func ruleAO(c *pieceCtx) (domain.LadoRoutineCategory, string, bool) {
 // wrapper hands its here-document to the command, so the inner judgement
 // checks it and the substitution words.
 func (c *pieceCtx) aoLadoHeavy(args []Word) (domain.LadoRoutineCategory, string, bool) {
-	if len(args) > 0 && args[0].Text == "--" {
-		args = args[1:]
-	}
+	args = heavyCommand(args)
 	if len(args) == 0 {
 		return aoSelf, "'ao lado heavy' 는 돌릴 명령 없이 허용하지 않음", true
 	}

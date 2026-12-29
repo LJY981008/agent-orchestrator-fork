@@ -16,13 +16,6 @@ import (
 // ladoHeavyHead is the command that takes a heavy run turn (#257).
 const ladoHeavyHead = "ao lado heavy"
 
-// heavyInnerAsks are the heavy run forms whose inner command ladoroutine
-// does not allow on its own: `timeout` has no rule there, so the wrapped
-// form only has to give the inner command's answer.
-var heavyInnerAsks = map[string]bool{
-	`ao lado heavy -- timeout 600 go test ./...`: true,
-}
-
 // promptAOCommand finds an ao command the prompts quote in backticks.
 var promptAOCommand = regexp.MustCompile("`(ao [^`]*)`")
 
@@ -101,9 +94,9 @@ func routinePromptCommands(artifacts string) map[string][]string {
 			`ao artifact add ` + artifacts + `/lado/verify/test-log.md`,
 			`mkdir -p ` + artifacts + `/lado/verify && ao artifact add ` + artifacts + `/lado/verify/test-log.md 2>&1 | tail -2`,
 		},
-		// #257: the wrapped command is judged as the command inside it
-		// (ladoroutine, the cli part), so these get the inner command's
-		// answer rather than ao_self.
+		// #257: the wrapped command is judged as the command inside it, and
+		// a time limit as the command it limits (#263), so these get the
+		// inner command's answer rather than ao_self.
 		ladoHeavyHead: {
 			`ao lado heavy -- go test ./...`,
 			`cd backend && ao lado heavy -- go test ./...`,
@@ -164,33 +157,25 @@ func TestPromptAOCommandsAreRoutine(t *testing.T) {
 			t.Errorf("the prompts quote %q: add the forms a worker sends to routinePromptCommands", head)
 		}
 	}
-	decide := func(cmd string) ladoroutine.Decision {
+	decideWith := func(cmd string, settings domain.LadoRoutineSettings) ladoroutine.Decision {
 		return ladoroutine.Decide(ladoroutine.Input{
 			Command:     cmd,
 			Worktree:    worktree,
 			ArtifactDir: artifacts,
+			Settings:    settings,
 		})
 	}
-	// Until the cli part of #257 teaches ladoroutine `ao lado heavy`, the
-	// wrapped forms ask; the probe leaves the wrapped forms out then, and
-	// checks them once it allows a wrapped read-only command. The inner
-	// commands are checked either way.
-	heavyKnown := decide(ladoHeavyHead + " -- git status").Allow
+	decide := func(cmd string) ladoroutine.Decision { return decideWith(cmd, domain.LadoRoutineSettings{}) }
 	for head, forms := range commands {
 		for _, cmd := range forms {
 			d := decide(cmd)
 			if head == ladoHeavyHead {
 				inner := strings.Replace(cmd, ladoHeavyHead+" -- ", "", 1)
-				want := decide(inner)
-				if !want.Allow && !heavyInnerAsks[cmd] {
-					t.Errorf("%s: the inner command %q asks: %s", head, inner, want.Reason)
+				if want := decide(inner); d != want {
+					t.Errorf("%s: %q = %+v, want the inner command's %+v", head, cmd, d, want)
 				}
-				if !heavyKnown {
-					t.Logf("ladoroutine does not know %q yet; %q itself is not checked", ladoHeavyHead, cmd)
-					continue
-				}
-				if d.Allow != want.Allow || d.Category != want.Category {
-					t.Errorf("%s: %q = allow %v as %q, want the inner command's allow %v as %q", head, cmd, d.Allow, d.Category, want.Allow, want.Category)
+				if !d.Allow {
+					t.Errorf("%s: %q asks: %s", head, cmd, d.Reason)
 				}
 				continue
 			}
@@ -199,6 +184,15 @@ func TestPromptAOCommandsAreRoutine(t *testing.T) {
 			} else if d.Category != domain.LadoRoutineAOSelf && d.Category != domain.LadoRoutineArtifactWrite {
 				t.Errorf("%s: %q allowed as %q, want ao_self", head, cmd, d.Category)
 			}
+		}
+	}
+
+	// The prompt's own example runs a build the project lists as an extra
+	// command.
+	gradle := domain.LadoRoutineSettings{ExtraCommands: []string{"./gradlew test"}}
+	for _, cmd := range []string{ladoHeavyHead + " -- timeout 600 ./gradlew test", "timeout 600 ./gradlew test"} {
+		if d := decideWith(cmd, gradle); !d.Allow || d.Category != domain.LadoRoutineExtra {
+			t.Errorf("%q with the extra command ./gradlew test = %+v, want allowed as extra", cmd, d)
 		}
 	}
 }
