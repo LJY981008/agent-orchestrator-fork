@@ -15367,9 +15367,9 @@ export interface components {
             taskId: string;
         };
         LadoDispatchSettingsResponse: {
-            /** @description The heavy runs at once -1 means on this computer: the core count divided by 10, kept within 1 to 4. */
+            /** @description The number of heavy runs at once that maxHeavyRuns -1 stands for on this computer: the core count divided by 10, kept within 1 to 4. */
             readonly autoMaxHeavyRuns: number;
-            /** @description The worker CPU cap -1 means on this computer: the core count divided by 5, kept within 2 to 8 and never above the core count. */
+            /** @description The cap that workerCpuLimit -1 stands for on this computer: the core count divided by 5, kept within 2 to 8 and never above the core count. */
             readonly autoWorkerCpuLimit: number;
             /** @description Keep new runs and parts waiting while the free disk space is under minFreeDiskGb. */
             holdOnDiskLow: boolean;

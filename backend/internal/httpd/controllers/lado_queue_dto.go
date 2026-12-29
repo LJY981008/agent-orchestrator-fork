@@ -233,8 +233,8 @@ type LadoDispatchSettingsResponse struct {
 	LowerWorkerPriority bool                      `json:"lowerWorkerPriority" description:"Start LADO's worker sessions, and the builds and tests they run, at a lower CPU priority so the desktop stays responsive. Applies to sessions started after the change."`
 	WorkerCPULimit      int                       `json:"workerCpuLimit" minimum:"-1" maximum:"64" description:"How many CPU cores one LADO worker, with the builds and tests it runs, may use: -1 lets LADO pick from the core count (autoWorkerCpuLimit), 0 turns the cap off. Applies to workers started after the change."`
 	MaxHeavyRuns        int                       `json:"maxHeavyRuns" minimum:"-1" maximum:"8" description:"How many heavy builds and tests LADO workers run at once on this computer, the rest waiting their turn: -1 lets LADO pick from the core count (autoMaxHeavyRuns), 0 turns the waiting off."`
-	AutoWorkerCPULimit  int                       `json:"autoWorkerCpuLimit" minimum:"1" readOnly:"true" description:"The worker CPU cap -1 means on this computer: the core count divided by 5, kept within 2 to 8 and never above the core count."`
-	AutoMaxHeavyRuns    int                       `json:"autoMaxHeavyRuns" minimum:"1" readOnly:"true" description:"The heavy runs at once -1 means on this computer: the core count divided by 10, kept within 1 to 4."`
+	AutoWorkerCPULimit  int                       `json:"autoWorkerCpuLimit" minimum:"1" readOnly:"true" description:"The cap that workerCpuLimit -1 stands for on this computer: the core count divided by 5, kept within 2 to 8 and never above the core count."`
+	AutoMaxHeavyRuns    int                       `json:"autoMaxHeavyRuns" minimum:"1" readOnly:"true" description:"The number of heavy runs at once that maxHeavyRuns -1 stands for on this computer: the core count divided by 10, kept within 1 to 4."`
 	UpdatedAt           *time.Time                `json:"updatedAt,omitempty" description:"When the settings last changed; omitted while the defaults apply."`
 }
 
