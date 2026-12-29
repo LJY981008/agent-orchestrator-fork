@@ -188,6 +188,7 @@ function ReviewDetailContent() {
 	useLayoutEffect(() => navigation.setOptions({
 		title: review ? `PR #${review.prNumber}` : "Pull request",
 		headerTitleStyle: { color: t.textPrimary, fontFamily: "DMSans_600SemiBold", fontWeight: "600" },
+	// oxlint-disable-next-line react-hooks/exhaustive-deps -- upstream code as merged in the #251 sync
 	}), [navigation, review?.prNumber, t.textPrimary]);
 	// Memoized: each new element re-registers the header's items, and the page
 	// re-renders on every poll while a review runs.

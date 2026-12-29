@@ -62,6 +62,7 @@ export function useRememberProjectPermissions(projectId: string, sourceHarness?:
 	const { settings } = useSettings(hostId, claude && hasProject);
 	const appDefault = useUpdateHarnessDefault(hostId);
 	const rememberForAll = useCallback((permissions: ApprovalMode | null) =>
+		// oxlint-disable-next-line react-hooks/exhaustive-deps -- upstream code as merged in the #251 sync
 		appDefault.update({ agentId: "claude-code", permissions: permissions ?? "" }), [appDefault.update]);
 	const belongsToProject = mutation.variables?.targetProjectId === projectId;
 	const config = project.data?.config;

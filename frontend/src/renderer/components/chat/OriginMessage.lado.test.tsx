@@ -33,14 +33,14 @@ describe("OriginMessage label for LADO's relay", () => {
 		render(<OriginMessage message={automationMessage({ senderDisplayName: ` ${ladoRelayLabel} ` })} />);
 
 		expect(screen.getByText(ladoRelayLabel)).toBeInTheDocument();
-		expect(screen.queryByText("automation")).not.toBeInTheDocument();
+		expect(screen.queryByText("Automation update")).not.toBeInTheDocument();
 		expect(screen.queryByRole("link")).not.toBeInTheDocument();
 	});
 
 	it("keeps the origin as the label without a display name", () => {
 		render(<OriginMessage message={automationMessage()} />);
 
-		expect(screen.getByText("automation")).toBeInTheDocument();
+		expect(screen.getByText("Automation update")).toBeInTheDocument();
 	});
 
 	it("labels a session's message from the session, not as LADO", () => {
@@ -54,7 +54,7 @@ describe("OriginMessage label for LADO's relay", () => {
 			/>,
 		);
 
-		expect(screen.getByText(/\[from/)).toHaveTextContent("[from Orchestrator]");
+		expect(screen.getByText(/Message from/)).toHaveTextContent("Message from Orchestrator");
 		expect(screen.queryByText(ladoRelayLabel)).not.toBeInTheDocument();
 	});
 });

@@ -3,7 +3,7 @@
 // away, and each comment added, edited or removed since, by whom and when.
 // The developer reads it to decide whether the change affects the plan: a
 // new plan through Request changes, or "Ignore changes and approve".
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "@/components/app-icons";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { formatTimeCompact } from "../../lib/format-time";

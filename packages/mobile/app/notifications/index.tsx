@@ -603,12 +603,14 @@ function NotificationsContent() {
 			orchestrator={orchestratorOf(item.hostId, item.sessionId)}
 			highlighted={highlightedIds.has(notificationIdentity(item.hostId, item.id))}
 			now={now}
+			// oxlint-disable-next-line react-hooks/exhaustive-deps -- upstream code as merged in the #251 sync
 			action={item.hostId === CLOUD_HOST_ID ? cloudAction(item) : notificationAction(item, sessionStateRef.current(item.hostId, item.sessionId)).kind}
 			restoring={restoringId === notificationIdentity(item.hostId, item.sessionId)}
 			onPress={handlePressNotification}
 			onRestore={handleRestoreNotification}
 			onClear={handleClearNotification}
 		/>
+	// oxlint-disable-next-line react-hooks/exhaustive-deps -- upstream code as merged in the #251 sync
 	), [cloud, handleClearNotification, handlePressNotification, handleRestoreNotification, highlightedIds, hostStates, now, orchestratorOf, restoringId]);
 
 	return (

@@ -82,6 +82,7 @@ import { LadoTaskTimings } from "./LadoTaskTimings";
 import { LadoTaskUsage } from "./LadoTaskUsage";
 import { LadoIntegrationAction, LadoRepostStatus } from "./LadoVerificationSection";
 import { CloseButton } from "../ui/close-button";
+import { Pressable } from "@/components/ui/pressable";
 
 
 /** The states of a task whose worker runs, or whose PR LADO verifies, integrates or saw merged. */
@@ -586,7 +587,7 @@ function RunStatus({ task, onClose }: { task: LadoTask; onClose: () => void }) {
 				{execution ? (
 					<>
 						{separator}
-						<button
+						<Pressable
 							type="button"
 							className="rounded-sm text-foreground underline-offset-2 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-ring"
 							onClick={() => {
@@ -596,7 +597,7 @@ function RunStatus({ task, onClose }: { task: LadoTask; onClose: () => void }) {
 						>
 							{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 							<span className="text-caption leading-4">{t("lado.view.openSession")}</span>
-						</button>
+						</Pressable>
 					</>
 				) : null}
 				{/* A guess from the plan's paths, worded and colored apart from a known repository. */}

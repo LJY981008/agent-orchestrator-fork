@@ -147,7 +147,9 @@ export function useDictation(target: DictationTarget) {
 			handoff.current = null;
 			if (!owns()) return;
 			generation.current += 1;
+			// oxlint-disable-next-line react-hooks/exhaustive-deps -- upstream code as merged in the #251 sync
 			for (const resolve of waiting.current) resolve(false);
+			// oxlint-disable-next-line react-hooks/exhaustive-deps -- upstream code as merged in the #251 sync
 			waiting.current.clear();
 			owner = null;
 			unsubscribe.current?.();

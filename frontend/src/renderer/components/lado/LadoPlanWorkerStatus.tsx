@@ -10,6 +10,7 @@ import { ladoPlanFailureText } from "../../lib/lado-errors";
 import { useNavigateToSession } from "../../lib/navigate-to-session";
 import { cn } from "../../lib/utils";
 import { ladoPlanWorkerReason, ladoPlanWorkerStatus, ladoTaskToneDotClass } from "./lado-task-status";
+import { Pressable } from "@/components/ui/pressable";
 
 /** Spaces for the text read aloud; the flex gap lays the row out. */
 function Separator() {
@@ -21,15 +22,17 @@ function Separator() {
 	);
 }
 
-function SessionButton({ className, onClick, children }: { className?: string; onClick: () => void; children: ReactNode }) {
+function SessionButton({ placement, onClick, children }: { placement: "inline" | "card"; onClick: () => void; children: ReactNode }) {
 	return (
-		<button
-			type="button"
-			className={cn("rounded-sm underline-offset-2 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-ring", className)}
+		<Pressable
+			className={cn(
+				"rounded-sm underline-offset-2 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-ring",
+				placement === "inline" ? "text-foreground" : "ml-auto shrink-0 text-muted-foreground hover:text-foreground",
+			)}
 			onClick={onClick}
 		>
 			{children}
-		</button>
+		</Pressable>
 	);
 }
 
@@ -75,7 +78,7 @@ export function LadoPlanWorkerStatus({ task, worker, onClose }: { task: LadoTask
 			{sessions.map((session) => (
 				<span key={session.id} className="contents">
 					<Separator />
-					<SessionButton className="text-foreground" onClick={() => open(session.id)}>
+					<SessionButton placement="inline" onClick={() => open(session.id)}>
 						{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 						<span className="text-caption leading-4">{session.label}</span>
 					</SessionButton>
@@ -97,7 +100,7 @@ export function LadoPlanWorkerCardLink({ task, worker }: { task: LadoTask; worke
 	const sessionId = critic ?? worker.designerSessionId;
 	if (!sessionId) return null;
 	return (
-		<SessionButton className="ml-auto shrink-0 text-muted-foreground hover:text-foreground" onClick={() => navigateToSession(task.projectId, sessionId)}>
+		<SessionButton placement="card" onClick={() => navigateToSession(task.projectId, sessionId)}>
 			{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 			<span className="text-caption">{critic ? t("lado.planWorker.openCritic") : t("lado.planWorker.openDesigner")}</span>
 		</SessionButton>

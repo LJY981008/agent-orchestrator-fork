@@ -6,7 +6,7 @@
 // each target picks the repository its issues go to, the project's default
 // unless it names one, and says when it needs one the project does not set.
 // The edits stay in the card's draft until Save.
-import { Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { Plus, ShieldAlert, Trash2 } from "@/components/app-icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useCheckLadoLogSource, useDeleteLadoLogTLS, useImportLadoLogTLS } from "../../hooks/useLado";

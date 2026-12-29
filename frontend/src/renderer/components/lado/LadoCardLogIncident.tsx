@@ -5,7 +5,7 @@
 // open; the task view also lists the instances that logged the error (m of
 // the n instances of the service the log watch follows now) and lets
 // the developer ignore it, so it creates no further issue.
-import { TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "@/components/app-icons";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoLogIncidents, useSetLadoLogFingerprintIgnored } from "../../hooks/useLado";

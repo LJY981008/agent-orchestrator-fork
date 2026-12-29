@@ -1157,7 +1157,7 @@ export const SessionInspector = memo(function SessionInspector({
 			: availableById.get(id))
 		.filter((entry): entry is (typeof VIEW_DEFS)[number] => entry !== undefined)
 		.map((entry) => ({
-			badge: (entry.id === "browser" && browserUnseen) || (entry.id === "artifacts" && artifactsUnseen) || (entry.id === "computerUse" && computerUseUnseen) || (entry.id === "device" && deviceOn),
+			badge: (entry.id === "browser" && browserUnseen) || (entry.id === "artifacts" && artifactsUnseen) || (entry.id === "computerUse" && computerUseUnseen) || (entry.id === "device" && deviceOn) || (entry.id === "ask" && ladoAsk.count > 0),
 			count:
 				entry.id === "files"
 					? filesChangedCount

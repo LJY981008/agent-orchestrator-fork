@@ -808,7 +808,8 @@ export function createEventTransport(queryClient: QueryClient): EventTransport {
 					pendingReviewSessions.size > 0 ||
 					pendingReviewerConversations.size > 0 ||
 					pendingInterfaceTransitionSessions.size > 0 ||
-					pendingModelCatalogScopes.size > 0;
+					pendingModelCatalogScopes.size > 0 ||
+					ladoOnly || pendingLadoTaskProjects.size > 0 || pendingLadoTasks.size > 0;
 				if (hasGeneralPending) scheduleFlush();
 				if (pendingConversationSessions.size > 0) scheduleConversationFlush();
 			};

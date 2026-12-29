@@ -17,7 +17,7 @@
 // A task whose production SQL waits or failed shows where it stands; a pull
 // request merged outside LADO without its SQL gives the card a red edge, and
 // after-deploy SQL that waits an amber one (issue #97).
-import { Ban } from "lucide-react";
+import { Ban } from "@/components/app-icons";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useCancelLadoTask, useLadoRepositories, useLadoTasks } from "../../hooks/useLado";
@@ -39,6 +39,7 @@ import { LadoDBChangeBadge, ladoDBChangeBorderClass, useLadoBoardDBChanges } fro
 import { LadoPartWorkerCardLink } from "./LadoPartWorkerLink";
 import { LadoPlanWorkerCardLink } from "./LadoPlanWorkerStatus";
 import { LadoTaskDialog, type LadoTaskTab } from "./LadoTaskDialog";
+import { Pressable } from "@/components/ui/pressable";
 
 export function LadoLanes({ projectId }: { projectId: string }) {
 	const { t } = useTranslation();
@@ -301,7 +302,7 @@ function LadoTaskCard({
 		>
 			<div className="px-3.5 pb-2.5 pt-2.5">
 				<div className="flex min-w-0 items-center gap-2.5">
-					<button
+					<Pressable
 						type="button"
 						className="min-w-0 flex-1 rounded-sm text-left outline-none focus-visible:outline-2 focus-visible:outline-ring"
 						title={task.issue.title}
@@ -312,17 +313,17 @@ function LadoTaskCard({
 						<span className="line-clamp-2 overflow-hidden text-balance text-xs font-semibold leading-tight tracking-tight text-foreground">
 							{task.issue.title}
 						</span>
-					</button>
+					</Pressable>
 					<Tooltip>
 						<TooltipTrigger asChild>
-							<button
+							<Pressable
 								type="button"
 								aria-label={t("lado.task.cancel")}
-								className="-mr-1 grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity duration-[120ms] hover:bg-interactive-hover hover:text-destructive focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover:opacity-100"
+								className="-mr-1 grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-opacity duration-fast hover:bg-interactive-hover hover:text-destructive focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-hover:opacity-100"
 								onClick={() => onCancel(task)}
 							>
 								<Ban className="size-icon-xs" aria-hidden="true" />
-							</button>
+							</Pressable>
 						</TooltipTrigger>
 						<TooltipContent>{t("lado.task.cancel")}</TooltipContent>
 					</Tooltip>

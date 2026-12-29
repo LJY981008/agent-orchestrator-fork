@@ -387,7 +387,7 @@ describe("OrchestratorChildrenSection", () => {
 			expect(screen.queryByRole("button", { name: /^Send .* a message$/ })).not.toBeInTheDocument();
 
 			await user.click(screen.getByRole("button", { name: "Actions for lado-part" }));
-			expect(await screen.findByRole("menuitem", { name: /^Open session/ })).toBeInTheDocument();
+			expect(await screen.findByRole("menuitem", { name: /^Open worker/ })).toBeInTheDocument();
 			expect(screen.queryByRole("menuitem", { name: /^Send message/ })).not.toBeInTheDocument();
 			expect(screen.queryByRole("menuitem", { name: "Kill worker…" })).not.toBeInTheDocument();
 			await user.keyboard("{Escape}");

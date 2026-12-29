@@ -7,6 +7,7 @@ import { useLadoRepositories } from "../../hooks/useLado";
 import { ladoErrorText } from "../../lib/lado-errors";
 import { cn } from "../../lib/utils";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { Pressable } from "@/components/ui/pressable";
 
 const rememberedKey = (projectId: string) => `lado.issueRepository.${projectId}`;
 
@@ -93,14 +94,14 @@ export function LadoComposerContext({
 						: t("lado.task.createsIssue")}
 				</span>
 			)}
-			<button
+			<Pressable
 				type="button"
 				className="shrink-0 rounded-md px-1.5 py-0.5 font-medium text-foreground outline-none hover:bg-interactive-hover focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
 				disabled={disabled}
 				onClick={onImport}
 			>
 				{t("lado.task.importIssues")}
-			</button>
+			</Pressable>
 		</div>
 	);
 }

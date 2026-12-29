@@ -10,7 +10,7 @@
 // worker opened a PR, the Verification section under it shows what LADO
 // verified on the PR's head.
 import { agentLabel, InspectorSection } from "@aoagents/product-ui";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from "@/components/app-icons";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoExecution } from "../../hooks/useLado";
@@ -26,6 +26,7 @@ import { ladoModelEffortText, ladoStageLabel } from "./lado-stage-agents";
 import { ladoCeilingModeLabel } from "./LadoRuleRows";
 import { ladoSessionProjectId } from "./LadoSessionLine";
 import { LadoVerificationSection } from "./LadoVerificationSection";
+import { Pressable } from "@/components/ui/pressable";
 
 export function LadoExecutionPanel({ session, hostId }: { session: WorkspaceSession; hostId?: string }) {
 	const { t } = useTranslation();
@@ -165,14 +166,14 @@ function ResolveWorker({ resolve, projectId }: { resolve: LadoExecutionResolve; 
 					.join(" · ")}
 			</span>
 			{resolve.sessionId ? (
-				<button
+				<Pressable
 					type="button"
 					className="self-start rounded-sm text-foreground underline-offset-2 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-ring"
 					onClick={() => navigateToSession(projectId, resolve.sessionId ?? "")}
 				>
 					{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 					<span className="text-xs leading-5">{t("lado.view.openSession")}</span>
-				</button>
+				</Pressable>
 			) : null}
 			{resolve.error ? <span className="break-words text-xs text-muted-foreground">{resolve.error}</span> : null}
 		</span>
@@ -185,7 +186,7 @@ function SetupItems({ items }: { items: LadoExecution["snapshot"]["setup"] }) {
 	const [open, setOpen] = useState(false);
 	return (
 		<div className="flex flex-col gap-1">
-			<button
+			<Pressable
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen((current) => !current)}
@@ -194,7 +195,7 @@ function SetupItems({ items }: { items: LadoExecution["snapshot"]["setup"] }) {
 				{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 				<span className="text-sm">{t("lado.setup.adoptions.items", { count: items.length })}</span>
 				<ChevronDown aria-hidden="true" className={cn("size-icon-xs text-muted-foreground transition-transform duration-fast", open && "rotate-180")} />
-			</button>
+			</Pressable>
 			{open ? (
 				<ul className="flex flex-col gap-0.5" data-testid="lado-run-setup">
 					{items.map((item) => (
@@ -215,7 +216,7 @@ function WorkerText({ prompt }: { prompt: string }) {
 	const [open, setOpen] = useState(false);
 	return (
 		<div className="flex flex-col gap-1.5">
-			<button
+			<Pressable
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen((current) => !current)}
@@ -224,7 +225,7 @@ function WorkerText({ prompt }: { prompt: string }) {
 				{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 				<span className="text-sm">{t("lado.task.rules.workerText")}</span>
 				<ChevronDown aria-hidden="true" className={cn("size-icon-xs transition-transform duration-fast", open && "rotate-180")} />
-			</button>
+			</Pressable>
 			{open ? (
 				prompt ? (
 					<div

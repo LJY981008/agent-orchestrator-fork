@@ -108,6 +108,7 @@ import {
 import { browserOffNotice, rankBrowserMentions, type BrowserMentionState } from "./browserMention";
 import { chatUnavailableCommandNotice } from "./chatCommands";
 import type { ClearMemoOutcome } from "./useContextClearAction";
+import { Pressable } from "@/components/ui/pressable";
 
 /** LADO fork (#40): the chip a row that names its own kind inserts (an `@browser` mention). */
 function rowToken(row: Suggestion | undefined): ComposerRowToken | undefined {
@@ -3006,7 +3007,7 @@ export const ChatComposer = memo(function ChatComposer({
 		editor.current?.flushPendingSnapshot();
 		const currentTrigger = editor.current?.getSnapshot().trigger;
 		if (!currentTrigger) return;
-		const liveMatch = item ?? suggestionsFor(currentTrigger).find((suggestion) => suggestion.value === value);
+		const liveMatch = suggestionsFor(currentTrigger).find((suggestion) => suggestion.value === value && (!item || suggestion.kind === item.kind));
 		const staleMatch = !liveMatch && previous && previous.key === currentTrigger.key && previous.kind === currentTrigger.kind
 			? suggestionsFor(previous).find((suggestion) => suggestion.value === value)
 			: undefined;
@@ -4837,13 +4838,13 @@ export const ChatComposer = memo(function ChatComposer({
 						{onOpenProjectMemo ? (
 							<>
 								{" "}
-								<button
+								<Pressable
 									type="button"
 									className="text-foreground underline underline-offset-2 hover:text-primary"
 									onClick={onOpenProjectMemo}
 								>
 									<span className="text-xs">Open memo</span>
-								</button>
+								</Pressable>
 							</>
 						) : null}
 					</p>

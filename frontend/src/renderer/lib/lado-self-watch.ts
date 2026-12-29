@@ -256,6 +256,8 @@ export function ladoSelfWatchErrorText(t: TFunction, error: unknown): string {
 				return t("lado.selfWatch.error.incidentNotFound");
 			case "LADO_SELF_WATCH_FAILED":
 				return t("lado.error.internal");
+			default:
+				break;
 		}
 	}
 	return ladoErrorText(t, error);

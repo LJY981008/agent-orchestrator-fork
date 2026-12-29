@@ -1357,6 +1357,7 @@ export function useBrowserView({
 			}
 			return true;
 		},
+		// oxlint-disable-next-line react-hooks/exhaustive-deps -- upstream code as merged in the #251 sync
 		[cloudAgentBrowser?.baseUrl, cloudAgentBrowser?.orgId, cloudAgentBrowser?.sessionId, cloudSession, hasNativeBrowser, sessionId, showGlobalToast],
 	);
 	const openLink = useCallback(

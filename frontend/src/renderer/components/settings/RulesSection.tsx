@@ -10,7 +10,7 @@
 // opens what it observed.
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { ChevronDown, Plus } from "lucide-react";
+import { ChevronDown, Plus } from "@/components/app-icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDeleteLadoRule, useLadoRules } from "../../hooks/useLado";
@@ -38,6 +38,7 @@ import { ladoCategoryKey, ladoCategoryLabel, LadoProtectedRuleRow, LadoRuleRow, 
 import { Button } from "../ui/button";
 import { SettingsSearch } from "./SettingsSearch";
 import { SettingsPageTitleContext, SettingsSection } from "./SettingsSection";
+import { Pressable } from "@/components/ui/pressable";
 
 type RuleGroup = { key: string; label: string; rules: LadoRule[] };
 
@@ -236,7 +237,7 @@ export function RulesSection({ titleHidden }: { titleHidden?: boolean }) {
 							))}
 							{archivedRules.length > 0 ? (
 								<section className="flex w-full flex-col items-stretch gap-(--size-settings-section-inner-gap)">
-									<button
+									<Pressable
 										type="button"
 										aria-expanded={archivedOpen}
 										onClick={() => setArchivedOpen((open) => !open)}
@@ -248,7 +249,7 @@ export function RulesSection({ titleHidden }: { titleHidden?: boolean }) {
 											aria-hidden="true"
 											className={cn("size-icon-sm text-settings-muted transition-transform duration-fast", archivedOpen && "rotate-180")}
 										/>
-									</button>
+									</Pressable>
 									{archivedOpen ? (
 										<div className="settings-grouped-rows flex w-full flex-col">
 											{archivedRules.map((rule) => (

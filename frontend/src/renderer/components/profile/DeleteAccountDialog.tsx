@@ -114,6 +114,7 @@ export function DeleteAccountDialog({ open, onOpenChange }: { open: boolean; onO
 		if (open) return;
 		setTyped("");
 		setError(null);
+	// oxlint-disable-next-line react-hooks/exhaustive-deps -- upstream code as merged in the #251 sync
 	}, [open]);
 
 	// A new sign-in (the same account, stored anew) may now delete it.

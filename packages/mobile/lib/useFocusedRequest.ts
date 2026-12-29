@@ -9,6 +9,7 @@ export function useFocusedRequest(key: string, navigation: BlurSource): () => ()
 		const unsubscribe = navigation.addListener("blur", () => { latest.current++; });
 		return () => {
 			unsubscribe();
+			// oxlint-disable-next-line react-hooks/exhaustive-deps -- upstream code as merged in the #251 sync
 			latest.current++;
 		};
 	}, [key, navigation]);

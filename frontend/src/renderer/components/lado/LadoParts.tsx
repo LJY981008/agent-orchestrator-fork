@@ -22,6 +22,7 @@ import { cn } from "../../lib/utils";
 import { formatDuration } from "../SessionMemoryPanel";
 import { ladoModelEffortText } from "./lado-stage-agents";
 import { type LadoTaskStatusTone, ladoTaskToneDotClass } from "./lado-task-status";
+import { Pressable } from "@/components/ui/pressable";
 
 /** Parts grouped by their display phase, in the plan's order; phase 0 (a cycle) last. */
 function byPhase<T extends { phase: number }>(parts: readonly T[]): [number, T[]][] {
@@ -390,13 +391,13 @@ function PartReviewLine({ partId, review, onOpen }: { partId: string; review: La
 
 function SessionLink({ label, onClick }: { label: string; onClick: () => void }) {
 	return (
-		<button
+		<Pressable
 			type="button"
 			className="rounded-sm text-foreground underline-offset-2 outline-none hover:underline focus-visible:outline-2 focus-visible:outline-ring"
 			onClick={onClick}
 		>
 			{/* The app styles buttons outside Tailwind's layers, so the type sits on the span. */}
 			<span className="text-xs leading-5">{label}</span>
-		</button>
+		</Pressable>
 	);
 }

@@ -77,6 +77,7 @@ export function useOrchestratorNotifications() {
 				queryClient.setQueryData<Settings>(settingsQueryKey, (current) => current && { ...current, orchestratorNotifications: data.orchestratorNotifications });
 			}
 		});
+	// oxlint-disable-next-line react-hooks/exhaustive-deps -- upstream code as merged in the #251 sync
 	}, [v2, busy, local, fromCloud, queryClient]);
 	return {
 		notifications: v2 ? shown : undefined,

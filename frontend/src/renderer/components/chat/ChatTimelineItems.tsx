@@ -819,7 +819,7 @@ export function ContextClearedMarker({ fold, auto = false }: { fold?: ClearFoldC
 				detail={t(fold?.folded ? "chat.clear.foldedDetail" : "chat.clear.detail")}
 				wrapDetail
 				action={fold ? (
-					<button
+					<Pressable
 						type="button"
 						aria-expanded={!fold.folded}
 						onClick={fold.onToggle}
@@ -827,7 +827,7 @@ export function ContextClearedMarker({ fold, auto = false }: { fold?: ClearFoldC
 					>
 						<ChevronRight aria-hidden="true" className={cn("size-icon-xs transition-transform motion-reduce:transition-none", !fold.folded && "rotate-90")} />
 						<span className="text-xs">{t(fold.folded ? "chat.clear.showEarlier" : "chat.clear.hideEarlier")}</span>
-					</button>
+					</Pressable>
 				) : undefined}
 			/>
 		</div>
@@ -5844,8 +5844,10 @@ export function ApprovalCard({
 					</div>
 					<div className="flex min-h-7 flex-wrap items-center justify-end gap-1.5">
 						{/* Markdown like the reply, so its code, paths and links read as they do there. */}
-						<div id={questionId} className="mr-auto min-w-0">
-							<ChatMarkdown text={question} inertImages linkPreviews={false} className="pl-[7px] text-sm leading-[1.4] text-foreground" />
+						<div className="mr-auto min-w-0 pl-[7px]">
+							<div id={questionId}>
+								<ChatMarkdown text={question} inertImages linkPreviews={false} className="text-sm leading-[1.4] text-foreground" />
+							</div>
 							{derivedHeadline}
 						</div>
 						{actions}

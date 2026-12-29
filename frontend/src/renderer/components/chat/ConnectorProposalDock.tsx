@@ -116,7 +116,7 @@ export function ConnectorProposalDock({ sessionId, hostId, asked, waiting, resta
 						role="group"
 						aria-label={t("chat.connectorRestart.dock")}
 						data-connector-not-received
-						className="animate-in fade-in-0 slide-in-from-bottom-1 duration-moderate mb-2 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-chat-composer)] border border-border-strong bg-surface p-3 text-sm shadow-sm"
+						className="animate-in fade-in-0 slide-in-from-bottom-1 duration-moderate mb-2 flex flex-wrap items-center justify-between gap-3 rounded-(--radius-chat-composer) border border-border-strong bg-surface p-3 text-sm shadow-sm"
 					>
 						<div className="flex min-w-0 flex-col gap-0.5">
 							<p className="font-medium text-foreground">{t("chat.connectorRestart.notReceivedTitle", { name: notReceived })}</p>

@@ -9,7 +9,7 @@
 // items (#119) stay out of it: they list on that project's page, as project
 // only, without a Global switch.
 import { agentLabel } from "@aoagents/product-ui";
-import { ChevronDown, FileDiff, History, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, FileDiff, History, MoreHorizontal, Pencil, Trash2 } from "@/components/app-icons";
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ladoErrorText } from "../../../lib/lado-errors";
@@ -45,6 +45,7 @@ import {
 	ladoSetupStatusText,
 } from "./lado-setup-view";
 import { Button } from "../../ui/button";
+import { Pressable } from "@/components/ui/pressable";
 
 type Deleting = { open: boolean; entry: LadoSetupEntry | null; error: unknown };
 // The editor, the history or a drift review of one item. Each opening mounts it again.
@@ -206,7 +207,7 @@ function CollapsedGroup({ label, entries, row }: { label: string; entries: LadoS
 	const [open, setOpen] = useState(false);
 	return (
 		<section className="flex w-full flex-col items-stretch gap-(--size-settings-section-inner-gap)">
-			<button
+			<Pressable
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen((current) => !current)}
@@ -218,7 +219,7 @@ function CollapsedGroup({ label, entries, row }: { label: string; entries: LadoS
 					aria-hidden="true"
 					className={cn("size-icon-sm text-settings-muted transition-transform duration-fast", open && "rotate-180")}
 				/>
-			</button>
+			</Pressable>
 			{open ? <div className="settings-grouped-rows flex w-full flex-col">{entries.map(row)}</div> : null}
 		</section>
 	);

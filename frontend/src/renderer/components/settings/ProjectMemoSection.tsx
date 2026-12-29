@@ -24,6 +24,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./SettingsRow";
 import { SettingsSection } from "./SettingsSection";
+import { Pressable } from "@/components/ui/pressable";
 
 /** Why a memo request failed, in the person's words. */
 export function projectMemoErrorText(t: TFunction, error: unknown, maxChars: string): string {
@@ -77,9 +78,9 @@ export function ProjectMemoSection({ projectId }: { projectId: string }) {
 		return (
 			<div className="space-y-2 px-(--settings-row-inset) text-sm" role="alert">
 				<p className="text-error">{t("projectMemo.error.load", { reason: apiErrorMessage(view.error, "") })}</p>
-				<button className="text-settings-label underline underline-offset-2" onClick={() => void view.refetch()} type="button">
+				<Pressable className="text-settings-label underline underline-offset-2" onClick={() => void view.refetch()} type="button">
 					{t("settings.project.retry")}
-				</button>
+				</Pressable>
 			</div>
 		);
 	}

@@ -100,8 +100,10 @@ import {
 	Edit as MynaEdit,
 } from "@mynaui/icons-react";
 import {
+	ArchiveRestore as LucideArchiveRestore,
 	ArrowDownUp as LucideArrowDownUp,
 	AudioLines as LucideAudioLines,
+	FileDown as LucideFileDown,
 	FileText as LucideFileText,
 	Globe as LucideGlobe,
 	Search as LucideSearch,
@@ -116,6 +118,7 @@ import {
 	FileJson2 as LucideFileJson2,
 	FilePen as LucideFilePen,
 	Frame as LucideFrame,
+	FolderInput as LucideFolderInput,
 	FolderTree as LucideFolderTree,
 	Folders as LucideFolders,
 	GitFork as LucideGitFork,
@@ -231,6 +234,7 @@ export const Activity = fromEditorial(editorialIcons.Activity, "activity");
 export const AlertCircle = fromMyna(MynaDangerCircle, "circle-alert");
 export const AlertTriangle = fromEditorial(editorialIcons.AlertTriangle, "triangle-alert");
 export const Archive = fromEditorial(editorialIcons.Archive, "archive");
+export const ArchiveRestore = fromLucide(LucideArchiveRestore, "archive-restore");
 export const ArrowDown = fromEditorial(editorialIcons.ArrowDown, "arrow-down");
 export const ArrowLeft = fromEditorial(editorialIcons.ArrowLeft, "arrow-left");
 export const ArrowLeftRight = fromMyna(MynaArrowLeftRight, "arrow-left-right");
@@ -305,6 +309,7 @@ export const EyeOff = fromMyna(MynaEyeOff, "eye-off", "full");
 export const File = fromMyna(MynaFile, "file");
 export const FileCode2 = fromLucide(LucideFileCode2, "file-code-2");
 export const FileDiff = fromEditorial(editorialIcons.FileDiff, "file-diff");
+export const FileDown = fromLucide(LucideFileDown, "file-down");
 export const FileIcon = fromMyna(MynaFile, "file");
 export const FileJson2 = fromLucide(LucideFileJson2, "file-json-2");
 export const FilePen = fromEditorial(editorialIcons.FilePen, "file-pen");
@@ -318,6 +323,7 @@ export const FolderClosed = fromMyna(MynaFolder, "folder-closed");
 export const FolderGit2 = fromEditorial(editorialIcons.FolderGit2, "folder-git-2");
 export const FolderOpen = fromEditorial(editorialIcons.FolderOpen, "folder-open");
 export const FolderPlus = fromEditorial(editorialIcons.FolderPlus, "folder-plus");
+export const FolderInput = fromLucide(LucideFolderInput, "folder-input");
 export const FolderTree = fromLucide(LucideFolderTree, "folder-tree");
 export const Folders = fromLucide(LucideFolders, "folders");
 export const Frame = fromLucide(LucideFrame, "frame");

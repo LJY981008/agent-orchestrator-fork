@@ -10,7 +10,7 @@
 // edits. A value typed here goes to the daemon once and is never shown again:
 // the card only says which names have one stored.
 import type { TFunction } from "i18next";
-import { Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { Plus, ShieldAlert, Trash2 } from "@/components/app-icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoDBChangeSettings, useUpdateLadoDBChangeSettings } from "../../hooks/useLado";

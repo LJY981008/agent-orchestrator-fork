@@ -6,7 +6,7 @@
 // belong to.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronLeft, Folder, FolderTree, KeyRound, Link2 } from "lucide-react";
+import { ChevronLeft, Folder, FolderTree, KeyRound, Link2 } from "@/components/app-icons";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useWorkspaceQuery, workspaceQueryKey } from "../../hooks/useWorkspaceQuery";

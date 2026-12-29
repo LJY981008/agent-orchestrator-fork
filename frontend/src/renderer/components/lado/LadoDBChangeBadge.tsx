@@ -4,7 +4,7 @@
 // them. A pull request merged outside LADO without its pre-merge SQL gives
 // the card a red edge, after-deploy SQL that waits for the developer an
 // amber one, and the other states only the small badge.
-import { Database } from "lucide-react";
+import { Database } from "@/components/app-icons";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoProjectDBChanges } from "../../hooks/useLado";
