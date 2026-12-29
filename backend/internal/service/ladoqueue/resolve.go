@@ -833,6 +833,7 @@ func resolvePrompt(task domain.LadoTask, in ladotask.RunInput, checks []domain.L
 	b.WriteString(planSection(in))
 	// A migration number verification found taken is renumbered before
 	// this worker starts: the paragraph names the new one (#128).
+	b.WriteString(heavyParagraph(in, roleResolve))
 	b.WriteString(sharedFilesParagraph(in, roleResolve))
 	return b.String()
 }

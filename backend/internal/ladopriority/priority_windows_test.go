@@ -43,7 +43,7 @@ func stubClass(t *testing.T, current uint32, setErr error) *[]uint32 {
 
 func TestApplySetsBelowNormal(t *testing.T) {
 	set := stubClass(t, windows.NORMAL_PRIORITY_CLASS, nil)
-	if notes := apply(context.Background()); len(notes) != 1 || notes[0] != "priority class below normal" {
+	if notes := apply(context.Background(), options{low: true}); len(notes) != 1 || notes[0] != "priority class below normal" {
 		t.Fatalf("apply() = %v", notes)
 	}
 	if len(*set) != 1 || (*set)[0] != windows.BELOW_NORMAL_PRIORITY_CLASS {
@@ -53,7 +53,7 @@ func TestApplySetsBelowNormal(t *testing.T) {
 
 func TestApplyLeavesAnIdleProcessAlone(t *testing.T) {
 	set := stubClass(t, windows.IDLE_PRIORITY_CLASS, nil)
-	if notes := apply(context.Background()); len(notes) != 1 || Failed(notes[0]) {
+	if notes := apply(context.Background(), options{low: true}); len(notes) != 1 || Failed(notes[0]) {
 		t.Fatalf("apply() = %v", notes)
 	}
 	if len(*set) != 0 {
@@ -63,7 +63,7 @@ func TestApplyLeavesAnIdleProcessAlone(t *testing.T) {
 
 func TestApplyReportsAFailure(t *testing.T) {
 	stubClass(t, windows.NORMAL_PRIORITY_CLASS, errors.New("access denied"))
-	if notes := apply(context.Background()); len(notes) != 1 || !Failed(notes[0]) {
+	if notes := apply(context.Background(), options{low: true}); len(notes) != 1 || !Failed(notes[0]) {
 		t.Fatalf("apply() = %v, want a failure note", notes)
 	}
 }

@@ -14,6 +14,9 @@ import {
 	fetchLadoTaskTimings,
 	fetchLadoTimings,
 	importLadoKnowledge,
+	LADO_HEAVY_AUTO,
+	LADO_MAX_HEAVY_RUNS,
+	LADO_MAX_WORKER_CPU_LIMIT,
 	LadoApiError,
 	ladoRuleObservationsQueryKey,
 	ladoRulesQueryRoot,
@@ -309,7 +312,7 @@ describe("runs and dispatch settings", () => {
 		});
 	});
 
-	it("sends every dispatch setting it is given, the worker priority included", async () => {
+	it("sends every dispatch setting it is given, the worker priority, CPU cap and heavy runs included", async () => {
 		put.mockResolvedValue({ data: {}, error: undefined });
 		const input = {
 			maxConcurrent: 3,
@@ -321,9 +324,26 @@ describe("runs and dispatch settings", () => {
 			holdOnDiskLow: false,
 			minFreeDiskGb: 20,
 			lowerWorkerPriority: false,
+			workerCpuLimit: 0,
+			maxHeavyRuns: 3,
 		};
 		await updateLadoDispatchSettings(input);
 		expect(put).toHaveBeenCalledWith("/api/v1/lado/dispatch-settings", { body: input });
+	});
+
+	it("sends automatic as -1 for the worker CPU cap and heavy runs", async () => {
+		put.mockResolvedValue({ data: {}, error: undefined });
+		await updateLadoDispatchSettings({
+			maxConcurrent: 2,
+			maxRunMinutes: 480,
+			holdOnMemoryTight: true,
+			workerCpuLimit: LADO_HEAVY_AUTO,
+			maxHeavyRuns: LADO_HEAVY_AUTO,
+		});
+		expect(put).toHaveBeenCalledWith("/api/v1/lado/dispatch-settings", {
+			body: { maxConcurrent: 2, maxRunMinutes: 480, holdOnMemoryTight: true, workerCpuLimit: -1, maxHeavyRuns: -1 },
+		});
+		expect([LADO_MAX_WORKER_CPU_LIMIT, LADO_MAX_HEAVY_RUNS]).toEqual([64, 8]);
 	});
 
 	it("keeps the daemon's code when the settings are refused", async () => {

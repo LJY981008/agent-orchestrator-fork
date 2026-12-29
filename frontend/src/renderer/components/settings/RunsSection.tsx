@@ -8,11 +8,13 @@
 // (issue #122): its mode, whether parts are judged, its verdict cap and its
 // observation stats. Then the global model and
 // effort of each LADO stage's workers (issue #103) and last the worker
-// watch's global defaults (issue #42); a project can override both.
+// watch's global defaults (issue #42); a project can override both. The
+// worker CPU cap and the heavy runs at once (issue #257) each offer
+// automatic, off or a number.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLadoDispatchSettings, useUpdateLadoDispatchSettings } from "../../hooks/useLado";
-import type { LadoDispatchSettings, LadoRunMinutes } from "../../lib/lado";
+import { LADO_HEAVY_AUTO, LADO_MAX_HEAVY_RUNS, LADO_MAX_WORKER_CPU_LIMIT, type LadoDispatchSettings, type LadoRunMinutes } from "../../lib/lado";
 import { ladoErrorText } from "../../lib/lado-errors";
 import { LadoCompletionSettingsCard } from "../lado/LadoCompletionSettingsCard";
 import { LadoPlanReviewPatternsDialog } from "../lado/LadoPlanReviewPatternsDialog";
@@ -36,6 +38,12 @@ const workerOptions: SettingsOption<string>[] = Array.from({ length: 12 }, (_, i
 	return { value, label: value };
 });
 
+/** The worker CPU caps on offer, in cores, up to the daemon's highest. */
+const cpuLimitChoices = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 24, 32, 48, LADO_MAX_WORKER_CPU_LIMIT];
+
+/** The heavy runs at once on offer: 1 to 8. */
+const heavyRunChoices = Array.from({ length: LADO_MAX_HEAVY_RUNS }, (_, index) => index + 1);
+
 /** The free disk thresholds on offer, in gigabytes. */
 const diskChoices = [5, 10, 20, 50, 100];
 
@@ -48,7 +56,7 @@ const reviewMaxPathChoices = Array.from({ length: 20 }, (_, index) => index + 1)
 /** The values a change sends, all of them every time. */
 type RunsValues = Pick<
 	LadoDispatchSettings,
-	"maxConcurrent" | "maxRunMinutes" | "holdOnMemoryTight" | "maxPlanWorkers" | "planReview" | "maxWorkers" | "holdOnDiskLow" | "minFreeDiskGb" | "lowerWorkerPriority"
+	"maxConcurrent" | "maxRunMinutes" | "holdOnMemoryTight" | "maxPlanWorkers" | "planReview" | "maxWorkers" | "holdOnDiskLow" | "minFreeDiskGb" | "lowerWorkerPriority" | "workerCpuLimit" | "maxHeavyRuns"
 >;
 
 /** The row a change comes from, to put a refusal under it. */
@@ -60,6 +68,8 @@ type RunsSetting =
 	| "holdOnDiskLow"
 	| "minFreeDiskGb"
 	| "lowerWorkerPriority"
+	| "workerCpuLimit"
+	| "maxHeavyRuns"
 	| "maxPlanWorkers"
 	| "reviewSkip"
 	| "reviewMaxPaths";
@@ -90,6 +100,8 @@ export function RunsSection({ titleHidden }: { titleHidden?: boolean }) {
 			holdOnDiskLow: saved.holdOnDiskLow,
 			minFreeDiskGb: saved.minFreeDiskGb,
 			lowerWorkerPriority: saved.lowerWorkerPriority,
+			workerCpuLimit: saved.workerCpuLimit,
+			maxHeavyRuns: saved.maxHeavyRuns,
 		};
 		const next = { ...current, ...change };
 		if (JSON.stringify(next) === JSON.stringify(current)) return;
@@ -114,6 +126,18 @@ export function RunsSection({ titleHidden }: { titleHidden?: boolean }) {
 	const diskOptions: SettingsOption<string>[] = [...new Set([...diskChoices, shown?.minFreeDiskGb ?? 10])]
 		.sort((a, b) => a - b)
 		.map((gb) => ({ value: String(gb), label: t("lado.runs.diskGb", { gb }) }));
+
+	// Automatic shows what it means on this computer; a cap set outside the
+	// menu's choices still shows as itself.
+	const heavyOptions = (choices: number[], current: number | undefined, auto: number | undefined): SettingsOption<string>[] => [
+		{ value: String(LADO_HEAVY_AUTO), label: t("lado.runs.heavyAuto", { value: auto ?? "" }) },
+		{ value: "0", label: t("lado.runs.heavyOff") },
+		...[...new Set([...choices, ...(current !== undefined && current > 0 ? [current] : [])])]
+			.sort((a, b) => a - b)
+			.map((value) => ({ value: String(value), label: String(value) })),
+	];
+	const cpuLimitOptions = heavyOptions(cpuLimitChoices, shown?.workerCpuLimit, saved?.autoWorkerCpuLimit);
+	const heavyRunOptions = heavyOptions(heavyRunChoices, shown?.maxHeavyRuns, saved?.autoMaxHeavyRuns);
 
 	const reviewMaxPathOptions: SettingsOption<string>[] = reviewMaxPathChoices.map((limit) => ({
 		value: String(limit),
@@ -237,6 +261,40 @@ export function RunsSection({ titleHidden }: { titleHidden?: boolean }) {
 								checked={shown.lowerWorkerPriority}
 								disabled={update.isPending}
 								onCheckedChange={(on) => save("lowerWorkerPriority", { lowerWorkerPriority: on })}
+							/>
+						</SettingsRow>
+						<SettingsRow
+							label={t("lado.runs.workerCpuLimit")}
+							description={
+								<>
+									{t("lado.runs.workerCpuLimitHint")}
+									{failure("workerCpuLimit")}
+								</>
+							}
+						>
+							<SettingsOptionMenu
+								aria-label={t("lado.runs.workerCpuLimit")}
+								value={String(shown.workerCpuLimit)}
+								options={cpuLimitOptions}
+								disabled={update.isPending}
+								onChange={(value) => save("workerCpuLimit", { workerCpuLimit: Number(value) })}
+							/>
+						</SettingsRow>
+						<SettingsRow
+							label={t("lado.runs.maxHeavyRuns")}
+							description={
+								<>
+									{t("lado.runs.maxHeavyRunsHint")}
+									{failure("maxHeavyRuns")}
+								</>
+							}
+						>
+							<SettingsOptionMenu
+								aria-label={t("lado.runs.maxHeavyRuns")}
+								value={String(shown.maxHeavyRuns)}
+								options={heavyRunOptions}
+								disabled={update.isPending}
+								onChange={(value) => save("maxHeavyRuns", { maxHeavyRuns: Number(value) })}
 							/>
 						</SettingsRow>
 					</>

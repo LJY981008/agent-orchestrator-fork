@@ -42,7 +42,8 @@ func ladoExecutionWorkerSession() bool {
 var ladoPushGuardTools = []string{"Bash", "PowerShell"}
 
 // answerLadoPushGuard answers a LADO execution worker's PreToolUse or
-// PermissionRequest hook when its command pushes to a base branch or merges.
+// PermissionRequest hook when its command pushes to a base branch or merges,
+// or runs a heavy build or test outside a turn (#257, lado_heavy_guard.go).
 // It writes nothing for any other call. It reports whether the hook is done:
 // a permission prompt it refused reports no activity, since nothing waits.
 func answerLadoPushGuard(out io.Writer, event string, payload []byte) (bool, error) {
@@ -51,20 +52,15 @@ func answerLadoPushGuard(out io.Writer, event string, payload []byte) (bool, err
 	}
 	reason := ladoPushGuardPayloadDecision(payload, execLadoGit{})
 	if reason == "" {
+		// LADO fork (#257): a heavy build or test runs in a turn
+		// (lado_heavy_guard.go). One refusal at most, so one event gets one
+		// hook output.
+		reason = ladoHeavyGuardPayloadDecision(payload)
+	}
+	if reason == "" {
 		return false, nil
 	}
-	if event == "pre-tool-use" {
-		var res claudePreToolUseHookOutput
-		res.HookSpecificOutput.HookEventName = "PreToolUse"
-		res.HookSpecificOutput.PermissionDecision = "deny"
-		res.HookSpecificOutput.PermissionDecisionReason = reason
-		return false, json.NewEncoder(out).Encode(res)
-	}
-	var res claudePermissionHookOutput
-	res.HookSpecificOutput.HookEventName = "PermissionRequest"
-	res.HookSpecificOutput.Decision.Behavior = "deny"
-	res.HookSpecificOutput.Decision.Message = reason
-	return true, json.NewEncoder(out).Encode(res)
+	return ladoWriteHookDeny(out, event, reason)
 }
 
 // ladoPushGuardPayloadDecision reads a hook payload and returns why its
@@ -320,10 +316,39 @@ func ladoWindowsShellRoot(to string) (string, bool) {
 }
 
 // ladoStripCommandPrefix drops what runs before the program: variable
-// assignments, shell keywords, and the wrappers env, command, builtin, exec,
-// nohup, time, nice, timeout and sudo with their options. command -v only
-// looks a program up, so it leaves nothing.
+// assignments, shell keywords, the wrappers env, command, builtin, exec,
+// nohup, time, nice, timeout and sudo with their options, and LADO's turn
+// wrapper `ao lado heavy --` (#257), so every guard reads the command a turn
+// runs as if it were written alone. command -v only looks a program up, so
+// it leaves nothing.
 func ladoStripCommandPrefix(words []string) []string {
+	for {
+		words = ladoStripShellPrefix(words)
+		inner, ok := ladoHeavyWrapperInner(words)
+		if !ok {
+			return words
+		}
+		words = inner
+	}
+}
+
+// ladoHeavyWrapperInner reads words as `ao lado heavy [--] <command>` and
+// returns the command; ok is false for any other command. It takes the
+// command with or without the `--`, as `ao lado heavy` runs both.
+func ladoHeavyWrapperInner(words []string) ([]string, bool) {
+	if len(words) < 3 || ladoProgram(words[0]) != "ao" || words[1] != "lado" || words[2] != "heavy" {
+		return nil, false
+	}
+	inner := words[3:]
+	if len(inner) > 0 && inner[0] == "--" {
+		inner = inner[1:]
+	}
+	return inner, true
+}
+
+// ladoStripShellPrefix is ladoStripCommandPrefix without the turn wrapper:
+// the shell's own prefixes and the plain wrappers.
+func ladoStripShellPrefix(words []string) []string {
 	for len(words) > 0 {
 		w := words[0]
 		switch {

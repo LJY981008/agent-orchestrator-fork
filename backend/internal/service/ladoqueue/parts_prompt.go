@@ -93,6 +93,7 @@ func partPrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTask
 		b.WriteString("\n")
 	}
 	b.WriteString(planSection(in))
+	b.WriteString(heavyParagraph(in, rolePart))
 	b.WriteString(sharedFilesParagraph(in, rolePart))
 	return b.String()
 }
@@ -137,6 +138,7 @@ func mergePrompt(task domain.LadoTask, in ladotask.RunInput, part domain.LadoTas
 		fmt.Fprintf(&b, "The part's worker reported:\n\n> %s\n\n", oneLine(part.Summary))
 	}
 	b.WriteString(planSection(in))
+	b.WriteString(heavyParagraph(in, roleMerge))
 	b.WriteString(sharedFilesParagraph(in, roleMerge))
 	return b.String()
 }
@@ -222,6 +224,7 @@ func integrationPrompt(task domain.LadoTask, in ladotask.RunInput, checks []doma
 	b.WriteString("\n\n" + evidenceForm(workspaceRun(repos), true))
 	b.WriteString(doneQuestionsParagraph)
 	b.WriteString("\n" + askFormParagraph())
+	b.WriteString(heavyParagraph(in, roleIntegration))
 	b.WriteString(sharedFilesParagraph(in, roleIntegration))
 	return b.String()
 }

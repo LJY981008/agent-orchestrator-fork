@@ -550,3 +550,43 @@ func TestDecideCwd(t *testing.T) {
 		t.Errorf("relative worktree allowed")
 	}
 }
+
+// TestLadoHeavyWrapperSameDecision checks that `ao lado heavy [--] <command>`
+// (#257) gets the answer its inner command gets: wrapping neither opens a
+// hole nor loses a command on the allow list.
+func TestLadoHeavyWrapperSameDecision(t *testing.T) {
+	d := newTestDirs(t)
+	for _, tc := range []struct{ before, command, after string }{
+		{"", `go test ./...`, ""},
+		{"", `go test -race -count=1 -run 'TestX|TestY' ./internal/...`, ""},
+		{"", `npm test`, ""},
+		{"", `npx vitest run src/app.ts`, ""},
+		{"cd web && ", `npm run typecheck`, ""},
+		{"", `go test ./...`, " 2>&1 | tail -20"},
+		{"", `cat main.go`, ""},
+		{"", `ao report --done --note x`, ""},
+		{"", "tee {artifacts}/lado/evidence.md >/dev/null <<'EOF'\n# x\nEOF", ""},
+		// Asked bare, so asked wrapped.
+		{"", `rm -rf out`, ""},
+		{"", `sh -c 'go test ./...'`, ""},
+		{"", `git push origin main`, ""},
+		{"", `./gradlew build`, ""},
+		{"", `cat ../outside/hostname`, ""},
+		{"", "cat <<'EOF'\nx\nEOF", ""},
+		{"", `go test "$(cat <<'EOF'` + "\nx\nEOF\n)\"", ""},
+	} {
+		bare := Decide(d.input(d.expand(tc.before + tc.command + tc.after)))
+		for _, wrapper := range []string{"ao lado heavy -- ", "ao lado heavy "} {
+			cmd := d.expand(tc.before + wrapper + tc.command + tc.after)
+			got := Decide(d.input(cmd))
+			if got.Allow != bare.Allow || got.Category != bare.Category {
+				t.Errorf("Decide(%q) = %+v, want the bare command's %+v", cmd, got, bare)
+			}
+		}
+	}
+	for _, cmd := range []string{`ao lado heavy`, `ao lado heavy --`} {
+		if got := Decide(d.input(cmd)); got.Allow {
+			t.Errorf("Decide(%q) allows a wrapper with no command", cmd)
+		}
+	}
+}

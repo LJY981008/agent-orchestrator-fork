@@ -6,6 +6,7 @@ package controllers
 import (
 	"context"
 	"net/http"
+	"runtime"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -176,11 +177,13 @@ func (c *LadoController) putDispatchSettings(w http.ResponseWriter, r *http.Requ
 		}
 		change.MaxWorkers = *req.MaxWorkers
 	}
-	// The disk fields and the worker priority keep their stored values when
-	// left out: a false the service cannot tell from "not sent" would turn the
-	// priority off for every screen that does not know the field (#248).
+	// The disk fields, the worker priority, the worker CPU cap and the heavy
+	// runs keep their stored values when left out: a false or a 0 the service
+	// cannot tell from "not sent" would turn them off for every screen that
+	// does not know the field (#248, #257).
 	var current domain.LadoDispatchSettings
-	if req.HoldOnDiskLow != nil || req.MinFreeDiskGB != nil || req.LowerWorkerPriority == nil {
+	if req.HoldOnDiskLow != nil || req.MinFreeDiskGB != nil || req.LowerWorkerPriority == nil ||
+		req.WorkerCPULimit == nil || req.MaxHeavyRuns == nil {
 		var err error
 		if current, err = c.Queue.Settings(r.Context()); err != nil {
 			envelope.WriteError(w, r, err)
@@ -190,6 +193,13 @@ func (c *LadoController) putDispatchSettings(w http.ResponseWriter, r *http.Requ
 	change.LowerWorkerPriority = current.LowerWorkerPriority
 	if req.LowerWorkerPriority != nil {
 		change.LowerWorkerPriority = *req.LowerWorkerPriority
+	}
+	change.WorkerCPULimit, change.MaxHeavyRuns = current.WorkerCPULimit, current.MaxHeavyRuns
+	if req.WorkerCPULimit != nil {
+		change.WorkerCPULimit = *req.WorkerCPULimit
+	}
+	if req.MaxHeavyRuns != nil {
+		change.MaxHeavyRuns = *req.MaxHeavyRuns
 	}
 	if req.HoldOnDiskLow != nil || req.MinFreeDiskGB != nil {
 		change.HoldOnDiskLow, change.MinFreeDiskGB = current.HoldOnDiskLow, current.MinFreeDiskGB
@@ -416,6 +426,10 @@ func ladoExecutionResponse(view ladoqueue.ExecutionView) LadoExecutionResponse {
 }
 
 func ladoDispatchSettingsResponse(settings domain.LadoDispatchSettings) LadoDispatchSettingsResponse {
+	// The automatic worker CPU cap and heavy run count resolve from this
+	// computer's core count (#257).
+	cpus := runtime.NumCPU()
+	auto := domain.LadoDispatchSettings{WorkerCPULimit: domain.LadoHeavyAuto, MaxHeavyRuns: domain.LadoHeavyAuto}
 	patterns := settings.PlanReview.Patterns
 	if patterns == nil {
 		patterns = map[string][]string{}
@@ -432,6 +446,10 @@ func ladoDispatchSettingsResponse(settings domain.LadoDispatchSettings) LadoDisp
 		HoldOnDiskLow:       settings.HoldOnDiskLow,
 		MinFreeDiskGB:       settings.MinFreeDiskGB,
 		LowerWorkerPriority: settings.LowerWorkerPriority,
+		WorkerCPULimit:      settings.WorkerCPULimit,
+		MaxHeavyRuns:        settings.MaxHeavyRuns,
+		AutoWorkerCPULimit:  auto.CPULimitFor(cpus),
+		AutoMaxHeavyRuns:    auto.HeavyRunsFor(cpus),
 		UpdatedAt:           ladoOptionalTime(settings.UpdatedAt),
 	}
 }

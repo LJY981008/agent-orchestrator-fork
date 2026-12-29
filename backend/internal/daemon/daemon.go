@@ -899,6 +899,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if err := wiredSessMgr.NoteInterruptedWork(ctx); err != nil {
 		log.Warn("recording the work the last run left could not finish", "err", err)
 	}
+	wireLadoHeavy(cfg, wiredSessMgr, store, log) // issue #257: the worker CPU cap and the heavy run turn
 	lcStack.StartActivityObserver(wiredSessMgr.SessionRuntimeEnv)
 	// The runtime reaper also observes reviewers serving an in-progress review
 	// run; the review engine reduces each pass into run transitions. Its first

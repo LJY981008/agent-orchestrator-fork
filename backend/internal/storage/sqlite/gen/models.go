@@ -813,6 +813,8 @@ type LadoDispatchSetting struct {
 	HoldOnDiskLow          int64
 	MinFreeDiskGb          int64
 	LowerWorkerPriority    int64
+	WorkerCpuLimit         int64
+	MaxHeavyRuns           int64
 }
 
 type LadoEvidenceLink struct {

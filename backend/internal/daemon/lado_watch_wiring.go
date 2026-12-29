@@ -74,6 +74,9 @@ type ladoWatchServices struct {
 	usage  *ladousage.Service
 	watch  *ladowatch.Service
 	alerts *ladoalert.Service
+	// heavy keeps the heavy run turn's policy file in step with the setting
+	// (issue #257); nil in tests of other parts.
+	heavy *ladoHeavyPolicy
 }
 
 // ladoWatchHooks are where the watch's launch hooks go. A nil field installs
@@ -104,6 +107,9 @@ func wireLadoWatch(cfg config.Config, store *sqlite.Store, hooks ladoWatchHooks,
 		CompactCounter: usage,
 		Language:       ladoResponseLanguage(cfg, log),
 		Log:            log,
+		// Issue #257: a worker waiting for or holding a heavy run's turn
+		// is not stalled.
+		HeavyRuns: ladoHeavyBoard(cfg),
 	}
 	if accounts != nil {
 		deps.Accounts = accounts
@@ -139,7 +145,7 @@ func wireLadoWatch(cfg config.Config, store *sqlite.Store, hooks ladoWatchHooks,
 			}
 		}
 	}
-	return ladoWatchServices{launch: launch, usage: usage, watch: watch, alerts: alerts}
+	return ladoWatchServices{launch: launch, usage: usage, watch: watch, alerts: alerts, heavy: newLadoHeavyPolicy(cfg, store, log)}
 }
 
 // ladoWatchIdentities is the accounts service as the watch's reader of which
@@ -173,6 +179,7 @@ func startLadoWatch(ctx context.Context, w ladoWatchServices, interval time.Dura
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		w.heavy.sync(ctx) // issue #257: the turn's policy from the start
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -189,6 +196,9 @@ func startLadoWatch(ctx context.Context, w ladoWatchServices, interval time.Dura
 
 // runLadoWatchPass is one pass of the watch loop.
 func runLadoWatchPass(ctx context.Context, w ladoWatchServices, log *slog.Logger) {
+	if ctx.Err() == nil {
+		w.heavy.sync(ctx) // issue #257: a removed file or a changed setting
+	}
 	if w.watch != nil {
 		if err := w.watch.Tick(ctx); err != nil && ctx.Err() == nil {
 			log.Warn("LADO watch pass failed", "err", err)
