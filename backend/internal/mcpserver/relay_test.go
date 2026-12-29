@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -899,5 +900,96 @@ func TestHTTPServiceBindsLaunchComputerUseTargetInHMAC(t *testing.T) {
 	defer mu.Unlock()
 	if len(seenTargets) != 1 || seenTargets[0] != "host-mac-1" {
 		t.Fatalf("seenTargets = %v, want [host-mac-1]", seenTargets)
+	}
+}
+
+// LADO fork (#251): a LADO refusal reaches the agent the same over MCP HTTP
+// (#12048) as over stdio, from a daemon call that names the same caller.
+func TestLadoRefusalsMatchOverHTTPAndStdio(t *testing.T) {
+	refusals := map[string]struct {
+		args   map[string]any
+		status int
+		code   string
+	}{
+		"session_spawn":               {map[string]any{"projectId": "p1", "prompt": "work"}, http.StatusConflict, "LADO_TASK_REQUIRED"},
+		"project_instructions_update": {map[string]any{"projectId": "p1", "workerInstructions": "x"}, http.StatusForbidden, "LADO_INSTRUCTIONS_REQUIRE_USER"},
+		"pending_respond":             {map[string]any{"sessionId": "ao-2", "requestId": "r-1", "action": "decline"}, http.StatusForbidden, "LADO_HUMAN_INPUT_REQUIRES_APP"},
+	}
+	var (
+		mu      sync.Mutex
+		refuse  string
+		callers []string
+	)
+	var httpSvc *HTTPService
+	mux := http.NewServeMux()
+	mux.HandleFunc("/internal/telemetry/", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	})
+	mux.HandleFunc("/mcp/s/", func(w http.ResponseWriter, r *http.Request) {
+		sessionID, _ := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/mcp/s/"), "/ao")
+		httpSvc.ServeSession(w, r, sessionID)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		tool := refusals[refuse]
+		callers = append(callers, r.Header.Get(caller.Header))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(tool.status)
+		_, _ = fmt.Fprintf(w, `{"error":"refused","code":%q,"message":"refused by LADO"}`, tool.code)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	cfg := setConfigEnv(t)
+	writeRunFileFor(t, cfg, srv)
+	t.Setenv("AO_SESSION_ID", "ao-1")
+	t.Setenv("AO_TOKEN", "")
+	t.Setenv("AO_SHELL_TERMINAL", "")
+
+	httpSvc = NewHTTPService(HTTPServiceOptions{
+		BaseURL: srv.URL, DataDir: t.TempDir(), Version: "test",
+		SessionLookup: func(_ context.Context, sessionID string) (SessionConfig, bool) {
+			return SessionConfig{SessionID: sessionID}, sessionID == "ao-1"
+		},
+	})
+	defer httpSvc.Wait()
+	endpoint, headers, _ := httpSvc.ForSession("ao-1")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint:   endpoint,
+		HTTPClient: &http.Client{Transport: headerRoundTripper{base: http.DefaultTransport, headers: headers}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer func() { _ = session.Close() }()
+
+	for _, tool := range slices.Sorted(maps.Keys(refusals)) {
+		want := refusals[tool]
+		mu.Lock()
+		refuse, callers = tool, nil
+		mu.Unlock()
+		stdioText, stdioErr := callTool(t, tool, want.args)
+		mu.Lock()
+		stdioCallers := callers
+		callers = nil
+		mu.Unlock()
+
+		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: want.args})
+		if err != nil || len(res.Content) != 1 {
+			t.Fatalf("%s over HTTP: err=%v res=%+v", tool, err, res)
+		}
+		text, _ := res.Content[0].(*mcp.TextContent)
+		mu.Lock()
+		httpCallers := callers
+		mu.Unlock()
+
+		if !stdioErr || !res.IsError || text == nil || !strings.Contains(stdioText, want.code) || text.Text != stdioText {
+			t.Fatalf("%s: stdio %v %q, HTTP %v %+v; want the same %s refusal", tool, stdioErr, stdioText, res.IsError, res.Content[0], want.code)
+		}
+		if len(stdioCallers) == 0 || !slices.Equal(stdioCallers, httpCallers) || slices.ContainsFunc(httpCallers, func(c string) bool { return c != "ao-1" }) {
+			t.Fatalf("%s: daemon saw callers stdio %v HTTP %v, want ao-1 on both", tool, stdioCallers, httpCallers)
+		}
 	}
 }

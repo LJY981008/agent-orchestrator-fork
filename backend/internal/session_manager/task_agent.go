@@ -133,6 +133,9 @@ func (m *Manager) applyTaskAgent(ctx context.Context, prep *taskPreparation, cfg
 	if !current || prep.err != nil || prep.workspace.Path == "" {
 		return nil
 	}
+	if m.ladoRefusesEarlyTaskAgent(ctx, prep, cfg) { // LADO fork (#251)
+		return nil
+	}
 	err := m.startTaskAgent(ctx, prep, cfg)
 	if err != nil && ctx.Err() != nil && cfg != nil {
 		return nil // replaced by a later choice

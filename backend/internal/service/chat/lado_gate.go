@@ -8,8 +8,11 @@ package chat
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/caller"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
@@ -242,4 +245,42 @@ func ladoRelaySenderName(options ports.MessageDeliveryOptions) string {
 		return strings.TrimSpace(options.SenderDisplayName)
 	}
 	return ""
+}
+
+// authorizeLadoSameAgentSwitch asks the gate before a same-agent
+// switch-and-continue (#11994) interrupts the turn: the model, the approval
+// mode and each config option ask as SetTurnSettings and SetConfigOption ask.
+// A switch to another agent asks in switchProviderAgentWithOptions.
+func (s *Service) authorizeLadoSameAgentSwitch(ctx context.Context, record domain.SessionRecord, controller *Controller, req SwitchAndContinueRequest, next domain.ConversationSettings) error {
+	if s.workGate == nil {
+		return nil
+	}
+	if err := s.authorizeLadoModelChange(ctx, record.ID, controller.Settings().Model, next.Model); err != nil {
+		return err
+	}
+	if req.PermissionMode != "" {
+		if err := s.workGate.AuthorizeConfigMode(ctx, record.ID, req.PermissionMode); err != nil {
+			return err
+		}
+	}
+	configurer, _ := controller.conv.(ports.ChatConfigOptionController)
+	for _, configID := range slices.Sorted(maps.Keys(req.ConfigOptions)) {
+		value := req.ConfigOptions[configID]
+		if err := s.authorizeLadoConfigOption(ctx, record.ID, record.Harness, configID, value); err != nil {
+			return err
+		}
+		if configurer != nil {
+			if err := s.authorizeLadoConfigModel(ctx, record.ID, configurer, configID, value); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// authorizeLadoGoal asks the gate before a goal starts or resumes: the agent
+// then works toward it on its own, so it is a message into the session, from
+// the calling session when one asks.
+func (s *Service) authorizeLadoGoal(ctx context.Context, id domain.SessionID) error {
+	return s.authorizeLadoMessage(ctx, id, ports.ChatUserMessage{Origin: domain.MessageOriginHuman, SenderSessionID: caller.From(ctx)})
 }

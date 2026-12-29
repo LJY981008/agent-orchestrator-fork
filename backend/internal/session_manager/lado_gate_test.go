@@ -708,3 +708,58 @@ func TestLadoSpawnKeepsItsModeAndModelOverSettingsDefaults(t *testing.T) {
 		})
 	}
 }
+
+func TestLadoGateKeepsAPreparedTaskFromStartingItsAgentEarly(t *testing.T) {
+	m, st, launcher, token := newTaskAgentManager(t)
+	gate := &recordingWorkGate{spawnErr: apierr.Conflict("LADO_TASK_REQUIRED", "refused", nil)}
+	m.SetWorkGate(gate)
+
+	m.StartTaskAgent(token, asyncChatSpawnConfig(""))
+	if len(launcher.started) != 0 || st.sessions[domain.SessionID(token)].Metadata.ControllerGeneration != "" {
+		t.Fatalf("early agent started %d times in a refused project", len(launcher.started))
+	}
+	if len(gate.spawns) != 1 || gate.spawns[0].ProjectID != chatTestProject {
+		t.Fatalf("gate saw spawns %+v, want one for %s", gate.spawns, chatTestProject)
+	}
+	m.StopTaskAgent(token)
+
+	gate.spawnErr = nil
+	m.StartTaskAgent(token, asyncChatSpawnConfig(""))
+	if len(launcher.started) != 1 {
+		t.Fatalf("early agent started %d times once the gate allows it, want 1", len(launcher.started))
+	}
+}
+
+// The sweep after a desktop quit (#10008) restarts a session through the gate
+// a person's restore asks: a LADO session its execution keeps stopped stays
+// stopped and loses its marker.
+func TestLadoGateKeepsTheResumeAfterQuitSweepFromRestartingAStoppedSession(t *testing.T) {
+	runtime := &fakeRuntime{aliveByHandle: map[string]bool{"pane-mer-1": true}}
+	agent := supervisedLaunchAgent{launchArgvAgent{argv: []string{"codex", "resume", "agent-x"}}}
+	m, st, _ := newExitedResumeManagerWith(t, runtime, agent, &fakeMessenger{})
+	gate := &recordingWorkGate{restoreErr: errors.New("LADO_EXECUTION_FIXED")}
+	m.SetWorkGate(gate)
+	if err := m.noteResumeAfterQuit("mer-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ResumeAfterQuit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.created != 0 || st.sessions["mer-1"].Activity.State != domain.ActivityExited || resumeMarked(t, m, "mer-1") {
+		t.Fatalf("created=%d state=%q marker=%v; want it left stopped", runtime.created, st.sessions["mer-1"].Activity.State, resumeMarked(t, m, "mer-1"))
+	}
+	if len(gate.restores) != 1 || gate.restores[0] != "mer-1" {
+		t.Fatalf("gate restores = %v", gate.restores)
+	}
+
+	gate.restoreErr = nil
+	if err := m.noteResumeAfterQuit("mer-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ResumeAfterQuit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st.sessions["mer-1"].Activity.State != domain.ActivityIdle {
+		t.Fatalf("allowed sweep left the agent %q", st.sessions["mer-1"].Activity.State)
+	}
+}

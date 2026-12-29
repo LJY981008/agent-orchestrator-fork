@@ -166,6 +166,23 @@ func ladoMadeSpawn(cfg ports.SpawnConfig) bool {
 	return domain.IsLadoWorkerClientRequestID(cfg.ClientRequestID)
 }
 
+// ladoRefusesEarlyTaskAgent reports an agent the new-task page would start
+// ahead of its send (#11816) that the gate refuses as a spawn of the
+// preparation's project: in a LADO project the send is refused, so no agent
+// starts there before it. A stop (nil cfg) always runs.
+func (m *Manager) ladoRefusesEarlyTaskAgent(ctx context.Context, prep *taskPreparation, cfg *ports.SpawnConfig) bool {
+	if cfg == nil || m.workGate == nil {
+		return false
+	}
+	spawn := *cfg
+	spawn.ProjectID = domain.ProjectID(prep.project.ID)
+	if err := m.workGate.AuthorizeSpawn(ctx, spawn); err != nil {
+		m.logger.Info("LADO gate: no early agent for a prepared task", "session", prep.record.ID, "reason", err)
+		return true
+	}
+	return false
+}
+
 func (m *Manager) authorizeLadoSpawn(ctx context.Context, cfg ports.SpawnConfig) error {
 	if m.workGate == nil {
 		return nil

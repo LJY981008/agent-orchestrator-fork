@@ -170,6 +170,8 @@ var directSessionRoutes = [][]string{
 	{"conversation", "messages"},
 	{"conversation", "steer"},
 	{"conversation", "steer-or-send"},
+	{"conversation", "switch-and-continue"},
+	{"conversation", "goal"},
 	{"conversation", "turns", "*", "edit"},
 	{"conversation", "turns", "*", "steer"},
 	{"conversation", "turns", "*", "queue", "edit"},

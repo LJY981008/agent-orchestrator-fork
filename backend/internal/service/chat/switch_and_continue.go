@@ -68,6 +68,10 @@ func (s *Service) SwitchAndContinue(
 	if err != nil {
 		return SwitchAndContinueResult{}, err
 	}
+	// LADO fork: the continuation is a message into the session (#143, lado_gate.go).
+	if err := s.authorizeLadoMessage(ctx, id, ports.ChatUserMessage{Origin: domain.MessageOriginHuman, SenderSessionID: req.SenderSessionID}); err != nil {
+		return SwitchAndContinueResult{}, err
+	}
 	conversation, err := s.store.ConversationForSession(ctx, id)
 	if err != nil {
 		if errors.Is(err, domain.ErrNoConversation) {
@@ -384,6 +388,9 @@ func (s *Service) switchModelAndContinueSameAgent(
 
 	nextSettings, err := s.validateSameAgentSwitch(ctx, record, controller, req)
 	if err != nil {
+		return SwitchAndContinueResult{}, err
+	}
+	if err := s.authorizeLadoSameAgentSwitch(ctx, record, controller, req, nextSettings); err != nil { // LADO fork (#138)
 		return SwitchAndContinueResult{}, err
 	}
 

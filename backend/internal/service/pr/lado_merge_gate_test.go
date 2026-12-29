@@ -120,6 +120,28 @@ func TestMergeAsksTheGate(t *testing.T) {
 			t.Errorf("merge into the stored branch = %v after asking about %v with %d merges, want one question and one merge", err, gate.targets, reader.mergeCalls)
 		}
 	})
+	// #11950 and #12441 reach the admin merge from the PR view and ao pr merge
+	// --admin: it skips the readiness guard and the queue, never the gate.
+	t.Run("an admin merge", func(t *testing.T) {
+		pr, reader, _ := setup()
+		pr.TargetBranch = "main"
+		svc := NewActionService(ActionDeps{Store: &fakeActionStore{pr: pr, ok: true}, Reader: reader, Merger: reader.fakeSCMAction})
+		admin := func() error {
+			_, err := svc.Merge(context.Background(), MergeRequest{PRID: "42", PRURL: pr.URL, ExpectedHeadSHA: pr.HeadSHA, Admin: true})
+			return err
+		}
+		refusal := apierr.Conflict("LADO_INTEGRATION_APPROVAL_REQUIRED", "Approve the integration first.", nil)
+		svc.SetMergeGate(&fakeLadoMergeGate{err: refusal})
+		if err := admin(); !errors.Is(err, refusal) || reader.mergeCalls != 0 {
+			t.Fatalf("admin merge = %v with %d merges, want the gate's refusal and none", err, reader.mergeCalls)
+		}
+		reader.observation.PR.TargetBranch = "release"
+		changed := apierr.Conflict("LADO_INTEGRATION_TARGET_CHANGED", "Review it again.", nil)
+		svc.SetMergeGate(&fakeLadoMergeGate{refuseTarget: "release", targetErr: changed})
+		if err := admin(); !errors.Is(err, changed) || reader.mergeCalls != 0 {
+			t.Fatalf("admin merge into a changed target = %v with %d merges, want the gate's refusal and none", err, reader.mergeCalls)
+		}
+	})
 }
 
 // fakeLadoCIWaiver is a merge gate that allows and also waives a missing

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aoagents/agent-orchestrator/backend/internal/caller"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
@@ -728,5 +729,98 @@ func TestLadoGateLetsAnAllowedAnswerThrough(t *testing.T) {
 				t.Fatal("the decision never reached the provider")
 			}
 		})
+	}
+}
+
+// Switch-and-continue (#11994) asks the LADO gate before it stops the running
+// turn: its continuation as a message, and a same-agent switch's model and
+// approval as SetTurnSettings asks them. A refusal leaves the turn running.
+func TestLadoGateRefusesSwitchAndContinueBeforeTheTurnStops(t *testing.T) {
+	conv := newSwitchContinueFakeConversation()
+	h := newHarnessWithConversation(t, conv)
+	ctx := context.Background()
+	if _, err := h.svc.SetTurnSettings(ctx, testSession, domain.ConversationSettings{Model: "sonnet", ApprovalMode: domain.PermissionModeAuto}); err != nil {
+		t.Fatalf("SetTurnSettings: %v", err)
+	}
+	turn, err := h.svc.Send(ctx, testSession, ports.ChatUserMessage{Text: "work", ClientMessageID: "lado-switch-1", Origin: domain.MessageOriginHuman})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	conv.emit(ports.ChatEvent{Kind: ports.ChatEventTurnStarted, ProviderTurnID: turn.ProviderTurnID})
+
+	humanRefused := apierr.New(apierr.KindForbidden, domain.LadoHumanInputRequiresApp, "from the app", nil)
+	modeRefused := apierr.Conflict("LADO_APPROVAL_ABOVE_CEILING", "above the ceiling", nil)
+	for name, tc := range map[string]struct {
+		gate    *ladoRecordingGate
+		req     chatsvc.SwitchAndContinueRequest
+		code    string
+		origins []ports.SendOrigin
+	}{
+		"person without the app": {
+			gate: &ladoRecordingGate{err: humanRefused}, req: chatsvc.SwitchAndContinueRequest{Model: "opus"},
+			code: domain.LadoHumanInputRequiresApp, origins: []ports.SendOrigin{ports.SendOriginHuman},
+		},
+		"another session": {
+			gate: &ladoRecordingGate{err: apierr.Conflict("LADO_SEND_REFUSED", "refused", nil)}, req: chatsvc.SwitchAndContinueRequest{Model: "opus", SenderSessionID: "p1-9"},
+			code: "LADO_SEND_REFUSED", origins: []ports.SendOrigin{ports.SendOriginSession},
+		},
+		"execution model": {
+			gate: &ladoRecordingGate{changeErr: ladoExecutionFixedFor(testSession)}, req: chatsvc.SwitchAndContinueRequest{Model: "opus"},
+			code: "LADO_EXECUTION_FIXED", origins: []ports.SendOrigin{ports.SendOriginHuman},
+		},
+		"execution model option": {
+			gate: &ladoRecordingGate{changeErr: ladoExecutionFixedFor(testSession)}, req: chatsvc.SwitchAndContinueRequest{ConfigOptions: map[string]ports.ChatConfigOptionValue{"model": {Select: "opus"}}},
+			code: "LADO_EXECUTION_FIXED", origins: []ports.SendOrigin{ports.SendOriginHuman},
+		},
+		"approval above the ceiling": {
+			gate: &ladoRecordingGate{modeErr: modeRefused}, req: chatsvc.SwitchAndContinueRequest{PermissionMode: domain.PermissionModeBypassPermissions},
+			code: "LADO_APPROVAL_ABOVE_CEILING", origins: []ports.SendOrigin{ports.SendOriginHuman},
+		},
+	} {
+		h.svc.SetWorkGate(tc.gate)
+		tc.req.ExpectedTurnID, tc.req.IdempotencyKey = turn.ID, "lado-"+name
+		_, err := h.svc.SwitchAndContinue(ctx, testSession, tc.req)
+		var apiErr *apierr.Error
+		if !errors.As(err, &apiErr) || apiErr.Code != tc.code {
+			t.Fatalf("%s: error = %v, want %s", name, err, tc.code)
+		}
+		if !reflect.DeepEqual(tc.gate.origins, tc.origins) {
+			t.Fatalf("%s: gate saw origins %v, want %v", name, tc.gate.origins, tc.origins)
+		}
+		conv.cfgMu.Lock()
+		interrupts := conv.interruptCalls
+		conv.cfgMu.Unlock()
+		if interrupts != 0 {
+			t.Fatalf("%s: the running turn was interrupted %d times after a refusal", name, interrupts)
+		}
+		if got := h.ctrl.Settings(); got.Model != "sonnet" || got.ApprovalMode != domain.PermissionModeAuto {
+			t.Fatalf("%s: settings = %+v after a refusal", name, got)
+		}
+	}
+}
+
+func TestLadoGateRefusesAGoalBeforeTheAgentWorksOnIt(t *testing.T) {
+	conv := &goalConversation{fakeConversation: newFakeConversation()}
+	h := newHarnessWithConversation(t, conv)
+	gate := &ladoRecordingGate{err: apierr.New(apierr.KindForbidden, domain.LadoHumanInputRequiresApp, "from the app", nil)}
+	h.svc.SetWorkGate(gate)
+	ctx := caller.With(context.Background(), "p1-9")
+
+	_, err := h.svc.StartGoal(ctx, testSession, "Ship", nil)
+	var apiErr *apierr.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != domain.LadoHumanInputRequiresApp {
+		t.Fatalf("StartGoal error = %v, want %s", err, domain.LadoHumanInputRequiresApp)
+	}
+	if _, err := h.svc.SetGoalStatus(context.Background(), testSession, ports.ChatGoalActive); !errors.As(err, &apiErr) {
+		t.Fatalf("resume error = %v, want a refusal", err)
+	}
+	if conv.objective != "" || len(conv.statuses) != 0 {
+		t.Fatalf("the agent got objective %q statuses %v after a refusal", conv.objective, conv.statuses)
+	}
+	if want := []ports.SendOrigin{ports.SendOriginSession, ports.SendOriginHuman}; !reflect.DeepEqual(gate.origins, want) {
+		t.Fatalf("gate saw origins %v, want %v", gate.origins, want)
+	}
+	if _, err := h.svc.SetGoalStatus(context.Background(), testSession, ports.ChatGoalPaused); err != nil {
+		t.Fatalf("pausing is not input and must not ask the gate: %v", err)
 	}
 }
