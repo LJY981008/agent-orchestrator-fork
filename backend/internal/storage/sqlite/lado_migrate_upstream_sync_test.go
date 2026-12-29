@@ -365,13 +365,13 @@ type forkSync struct {
 
 var forkSyncs = []forkSync{
 	{
-		name: "before #214", synced: syncedMigrations95c23fa, upstreamVersion: 20261208081618535, ladoVersion: 42,
+		name: "before_214", synced: syncedMigrations95c23fa, upstreamVersion: 20261208081618535, ladoVersion: 42,
 		notifications: []string{"needs_input", "ready_to_merge", "pr_merged", "pr_closed_unmerged",
 			"review_completed", "review_changes_requested", "browser_approval"},
 		retired: "browser_approval", archivesLiveWorkers: true,
 	},
 	{
-		name: "before #251", synced: syncedMigrationsBa67de7, upstreamVersion: 20261216135312664, ladoVersion: 47,
+		name: "before_251", synced: syncedMigrationsBa67de7, upstreamVersion: 20261216135312664, ladoVersion: 47,
 		notifications: []string{"needs_input", "ready_to_merge", "pr_merged", "pr_closed_unmerged",
 			"review_completed", "review_changes_requested", "orchestrator_message"},
 	},
