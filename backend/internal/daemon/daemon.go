@@ -100,6 +100,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/githubpat"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/hookprocess"
 	importsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/importer"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladomergeverdict"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoselfwatch"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladowatch"
 	linkpreviewsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/linkpreview"
@@ -1626,6 +1627,9 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		ladoDBChangeReader = prReader
 	}
 	ladoDBChanges := wireLadoDBChanges(cfg, store, lado.blobs, ladoVerify, prActions, ladoDBChangeReader, log)
+	// LADO fork: a session whose LADO execution cannot merge yet stops looking mergeable (issue #267).
+	ladoMergeVerdicts := ladomergeverdict.New(store, ladoDBChanges)
+	sessionSvc.SetLadoMergeVerdicts(ladoMergeVerdicts)
 
 	// Codex switch recovery is best effort and never blocks unrelated daemon
 	// startup. Its own credential gate still protects any local mutation.

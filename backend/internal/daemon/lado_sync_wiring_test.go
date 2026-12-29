@@ -19,6 +19,9 @@ func TestDaemonKeepsLadoSyncWiring(t *testing.T) {
 	if line := "sessionSvc.SetLadoReadOnlySessions(ladoGate.ReadOnlySession)"; !strings.Contains(string(src), line) {
 		t.Errorf("daemon.go lost %q: a read-only LADO session could claim pull requests", line)
 	}
+	if line := "sessionSvc.SetLadoMergeVerdicts(ladoMergeVerdicts)"; !strings.Contains(string(src), line) {
+		t.Errorf("daemon.go lost %q: a LADO session that cannot merge yet would look mergeable", line)
+	}
 	// AO's app-wide Claude in Chrome choice, and the restarts it brings.
 	for _, call := range []string{"RefreshClaudeInChrome(", "SetClaudeInChrome(", "SetClaudeInChromeObserver(", "settingsSvc.ClaudeInChromeMode"} {
 		if strings.Contains(string(src), call) {

@@ -311,6 +311,9 @@ type Service struct {
 	// ladoReadOnlySession (LADO fork, lado_created_pr.go) reports the sessions
 	// whose printed PRs are never claimed.
 	ladoReadOnlySession func(context.Context, domain.SessionID) bool
+	// ladoMergeVerdicts (LADO fork, lado_merge_verdict.go) lowers sessions
+	// whose LADO execution cannot merge yet.
+	ladoMergeVerdicts atomic.Pointer[LadoMergeVerdicts]
 	// signalCapable reports whether a harness has a hook pipeline that can
 	// deliver activity signals at all. Only capable harnesses are eligible for
 	// the no_signal downgrade: a hook-less harness staying silent forever is
@@ -2275,10 +2278,11 @@ func (s *Service) sessionsFromRecords(ctx context.Context, filtered []domain.Ses
 	titles := s.storedTerminalTitles(ctx, ids)
 	turnErrors := s.failedLatestTurns(ctx, filtered)
 	subagents := s.subagentActivity(ctx)
+	ladoMerge := s.ladoMergeVerdictsOf(ctx, filtered, prsBySession)
 	out := make([]domain.Session, 0, len(filtered))
 	for _, rec := range filtered {
 		facts, found := cleanupBySession[rec.ID]
-		sess, err := s.toSessionWithFacts(ctx, rec, prsBySession[rec.ID], runsBySession[rec.ID], interrupted[rec.ID], artifactsBySession[rec.ID], currentWorkspaceCleanup(rec, facts, found), subagents)
+		sess, err := s.toSessionWithLadoMerge(ctx, rec, prsBySession[rec.ID], runsBySession[rec.ID], interrupted[rec.ID], artifactsBySession[rec.ID], currentWorkspaceCleanup(rec, facts, found), subagents, ladoMergeOf(ladoMerge, rec.ID))
 		if err != nil {
 			return nil, err
 		}
@@ -2408,6 +2412,10 @@ func (s *Service) Get(ctx context.Context, id domain.SessionID) (domain.Session,
 }
 
 func (s *Service) toSessionWithFacts(ctx context.Context, rec domain.SessionRecord, prs []domain.PRFacts, runs []domain.CurrentHeadReviewRun, interrupted bool, artifactRows []domain.SessionArtifactRecord, cleanup domain.SessionCleanupRecord, subagents map[domain.SessionID]domain.ActivityState) (domain.Session, error) { //nolint:unparam // Every read-model caller propagates this error.
+	return s.toSessionWithLadoMerge(ctx, rec, prs, runs, interrupted, artifactRows, cleanup, subagents, nil)
+}
+
+func (s *Service) toSessionWithLadoMerge(ctx context.Context, rec domain.SessionRecord, prs []domain.PRFacts, runs []domain.CurrentHeadReviewRun, interrupted bool, artifactRows []domain.SessionArtifactRecord, cleanup domain.SessionCleanupRecord, subagents map[domain.SessionID]domain.ActivityState, ladoMerge *domain.LadoMergeVerdict) (domain.Session, error) {
 	// A row created before artifact_dir existed carries it as '' (the
 	// migration's default) even though session_manager always prompts the
 	// agent to write into the deterministic dataDir/artifacts/<id> path.
@@ -2455,10 +2463,10 @@ func (s *Service) toSessionWithFacts(ctx context.Context, rec domain.SessionReco
 	}
 	runs = canonicalizeCurrentHeadReviewRuns(prs, runs)
 	prs = clearStaleChangesRequested(deduplicatePRFacts(prs), runs)
-	return s.buildSession(rec, prs, runs, interrupted, artifactFiles, cleanup, subagents), nil
+	return s.buildSession(rec, prs, runs, interrupted, artifactFiles, cleanup, subagents, ladoMerge), nil
 }
 
-func (s *Service) buildSession(rec domain.SessionRecord, prs []domain.PRFacts, runs []domain.CurrentHeadReviewRun, interrupted bool, artifactFiles []domain.SessionArtifactFile, cleanup domain.SessionCleanupRecord, subagents map[domain.SessionID]domain.ActivityState) domain.Session {
+func (s *Service) buildSession(rec domain.SessionRecord, prs []domain.PRFacts, runs []domain.CurrentHeadReviewRun, interrupted bool, artifactFiles []domain.SessionArtifactFile, cleanup domain.SessionCleanupRecord, subagents map[domain.SessionID]domain.ActivityState, ladoMerge *domain.LadoMergeVerdict) domain.Session {
 	workerIdle := rec.Activity.State == domain.ActivityIdle
 	rec = withSubagentActivity(rec, subagents)
 	onlySubagentsActive := workerIdle && rec.Activity.State == domain.ActivityActive
@@ -2484,7 +2492,8 @@ func (s *Service) buildSession(rec domain.SessionRecord, prs []domain.PRFacts, r
 	}); ok && readiness != "ready" {
 		readinessReason, readinessRetryAt = recovery.SessionStatusRecoveryDetail(rec)
 	}
-	status := deriveStatus(rec, prs, now, s.harnessSignals(rec.Harness))
+	held := ladoMergeHeld{verdict: ladoMerge}
+	status := held.status(deriveStatus(rec, prs, now, s.harnessSignals(rec.Harness)))
 	if s.statusObserver != nil {
 		s.statusObserver(rec, status, now)
 	}
@@ -2498,9 +2507,10 @@ func (s *Service) buildSession(rec domain.SessionRecord, prs []domain.PRFacts, r
 		ChatProviderPreserved: rec.Mode == domain.SessionModeChat && !rec.IsTerminated &&
 			s.chatProviderPreserved != nil && s.chatProviderPreserved(rec.ID),
 		Status:           status,
-		SCMStatus:        deriveSCMStatus(prs),
-		KanbanColumn:     presentation.Column,
-		DisplayStatus:    presentation.DisplayStatus,
+		SCMStatus:        held.status(deriveSCMStatus(prs)),
+		KanbanColumn:     held.column(presentation.Column),
+		DisplayStatus:    held.display(presentation.DisplayStatus),
+		LadoMerge:        ladoMerge,
 		TerminalHandleID: rec.Metadata.RuntimeHandleID,
 		ArtifactFiles:    artifactFiles,
 		PRs:              prs,
@@ -2514,7 +2524,7 @@ func (s *Service) toFreshSession(rec domain.SessionRecord) domain.Session {
 	if rec.Metadata.ArtifactDir == "" {
 		rec.Metadata.ArtifactDir = sessionartifacts.Dir(s.dataDir, rec.ID)
 	}
-	return s.buildSession(rec, nil, nil, false, nil, domain.SessionCleanupRecord{}, nil)
+	return s.buildSession(rec, nil, nil, false, nil, domain.SessionCleanupRecord{}, nil, nil)
 }
 
 // toAPIError maps the session engine's sentinel errors to their REST API
@@ -2976,7 +2986,8 @@ func (s *Service) toSession(ctx context.Context, rec domain.SessionRecord) (doma
 	if err != nil {
 		return domain.Session{}, errors.Errorf("list session artifacts %s: %w", rec.ID, err)
 	}
-	sess, err := s.toSessionWithFacts(ctx, rec, prs, runs, interrupted[rec.ID], artifacts[rec.ID], cleanup, s.subagentActivity(ctx))
+	ladoMerge := s.ladoMergeVerdictsOf(ctx, []domain.SessionRecord{rec}, map[domain.SessionID][]domain.PRFacts{rec.ID: prs})
+	sess, err := s.toSessionWithLadoMerge(ctx, rec, prs, runs, interrupted[rec.ID], artifacts[rec.ID], cleanup, s.subagentActivity(ctx), ladoMergeOf(ladoMerge, rec.ID))
 	if err != nil {
 		return domain.Session{}, err
 	}
