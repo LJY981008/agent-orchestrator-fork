@@ -576,10 +576,15 @@ func TestLadoHeavyWrapperSameDecision(t *testing.T) {
 		{"", `go test "$(cat <<'EOF'` + "\nx\nEOF\n)\"", ""},
 	} {
 		bare := Decide(d.input(d.expand(tc.before + tc.command + tc.after)))
-		for _, wrapper := range []string{"ao lado heavy -- ", "ao lado heavy "} {
+		for _, wrapper := range []string{
+			"ao lado heavy -- ", "ao lado heavy ",
+			// #263: a time limit is judged as the command it limits.
+			"timeout 600 ", "timeout -k 10s 5m ", "timeout --signal=KILL --foreground 1h ",
+			"ao lado heavy -- timeout 600 ",
+		} {
 			cmd := d.expand(tc.before + wrapper + tc.command + tc.after)
 			got := Decide(d.input(cmd))
-			if got.Allow != bare.Allow || got.Category != bare.Category {
+			if got != bare {
 				t.Errorf("Decide(%q) = %+v, want the bare command's %+v", cmd, got, bare)
 			}
 		}
@@ -587,6 +592,123 @@ func TestLadoHeavyWrapperSameDecision(t *testing.T) {
 	for _, cmd := range []string{`ao lado heavy`, `ao lado heavy --`} {
 		if got := Decide(d.input(cmd)); got.Allow {
 			t.Errorf("Decide(%q) allows a wrapper with no command", cmd)
+		}
+	}
+}
+
+// timeoutNote is a here-document substitution whose body looks like a time.
+const timeoutNote = "\"$(cat <<'EOF'\n5\nEOF\n)\""
+
+// TestLadoTimeoutWrapper checks the forms of `timeout` (#263) that do not
+// reduce to the bare command: what timeout itself takes, pipes, nesting and
+// the project's extra commands.
+func TestLadoTimeoutWrapper(t *testing.T) {
+	d := newTestDirs(t)
+	for _, tc := range []struct{ cmd, reason string }{
+		{`timeout`, "돌릴 명령"},
+		{`timeout 5`, "돌릴 명령"},
+		{`timeout --foo 5 ls`, "--foo"},
+		{`timeout --help`, "--help"},
+		{`timeout --sig=KILL 5 ls`, "--sig"},
+		{`timeout -k`, "값이 없음"},
+		{`timeout $AO_SESSION_ID ls`, "변수"},
+		{`timeout ` + timeoutNote + ` ls`, "치환"},
+		{`timeout -k ` + timeoutNote + ` 5 ls`, "치환"},
+		{`timeout -s ` + timeoutNote + ` 5 ls`, "치환"},
+		{`timeout -k$AO_SESSION_ID 5 ls`, "-k"},
+		{`timeout --kill-after=$AO_SESSION_ID 5 ls`, "변수"},
+		{`timeout -s 'KILL 9' 5 ls`, "-s"},
+		{`timeout inf ls`, "inf"},
+		{`timeout 1e3 ls`, "1e3"},
+		{`timeout 5x ls`, "5x"},
+		{`timeout -k 5y 5 ls`, "5y"},
+		{`timeout /t 5`, "/t"},
+		{`timeout 5 -- ls`, "--"},
+		{`timeout 5 bash -c 'ls'`, "셸"},
+		{`timeout 5 cd docs`, "cd"},
+		{`timeout 5 FOO=1 ls`, "FOO=1"},
+		{`timeout 5 rm -rf out`, "삭제"},
+		{`timeout 5 git push`, "git push"},
+		{`/usr/bin/timeout 5 ls`, "timeout"},
+	} {
+		got := Decide(d.input(tc.cmd))
+		if got.Allow || !strings.Contains(got.Reason, tc.reason) {
+			t.Errorf("Decide(%q) = %+v, want it to ask saying %q", tc.cmd, got, tc.reason)
+		}
+	}
+	for _, cmd := range []string{
+		`timeout 1.5m cat main.go`,
+		`timeout -s KILL -k 5 10 cat main.go`,
+		`timeout -v --preserve-status 5d ls`,
+		`timeout -vk5 5 ls`,
+		`timeout -- 5 ls`,
+		`CI=1 timeout 600 go test ./...`,
+		`cd docs && timeout 5 cat README.md`,
+	} {
+		if got := Decide(d.input(cmd)); !got.Allow {
+			t.Errorf("Decide(%q) asks: %s", cmd, got.Reason)
+		}
+	}
+
+	// The piece before a pipe reads a here-document only when the command
+	// it pipes to, out of its wrappers, is ao.
+	const body = "\n---\ntitle: x\n---\nbody\nEOF"
+	for _, tc := range []struct {
+		to    string
+		allow bool
+	}{
+		{`ao lado knowledge write --note x --base 1`, true},
+		{`timeout 60 ao lado knowledge write --note x --base 1`, true},
+		{`ao --dry-run lado knowledge write --note x --base 1`, true},
+		{`ao lado heavy -- timeout 60 ao lado knowledge write --note x --base 1`, true},
+		{`timeout 5 head -1`, false},
+		{`ao lado heavy -- head -1`, false},
+		{`ao lado heavy head -1`, false},
+		{`ao --dry-run lado heavy -- head -1`, false},
+		{`timeout $AO_SESSION_ID ao lado knowledge write --note x --base 1`, false},
+		{strings.Repeat("timeout 5 ", 5) + `ao lado knowledge write --note x --base 1`, false},
+	} {
+		cmd := "cat <<'EOF' | " + tc.to + body
+		if got := Decide(d.input(cmd)); got.Allow != tc.allow {
+			t.Errorf("Decide(%q) = %+v, want allow=%v", cmd, got, tc.allow)
+		}
+	}
+
+	// Each wrapper is read and judged again, so the nesting is bounded.
+	for _, tc := range []struct {
+		cmd   string
+		allow bool
+	}{
+		{strings.Repeat("timeout 5 ", 4) + "ls", true},
+		{strings.Repeat("timeout 5 ", 5) + "ls", false},
+		{strings.Repeat("ao lado heavy -- timeout 5 ", 4) + "ls", true},
+		{strings.Repeat("ao lado heavy -- timeout 5 ", 5) + "ls", false},
+		{strings.Repeat("timeout 5 ls && ", 8) + "ls", true},
+	} {
+		got := Decide(d.input(tc.cmd))
+		if got.Allow != tc.allow {
+			t.Errorf("Decide(%q) = %+v, want allow=%v", tc.cmd, got, tc.allow)
+		}
+		if !got.Allow && !strings.Contains(got.Reason, "겹") {
+			t.Errorf("Decide(%q) asks saying %q, want the nesting named", tc.cmd, got.Reason)
+		}
+	}
+
+	// The inner command is matched against the project's extra commands.
+	for cmd, want := range map[string]bool{
+		`timeout 600 ./gradlew test`:                  true,
+		`ao lado heavy -- timeout 600 ./gradlew test`: true,
+		`timeout 600 ./gradlew publish`:               false,
+		`timeout 600 ./gradlew test -i`:               false,
+	} {
+		in := d.input(cmd)
+		in.Settings = domain.LadoRoutineSettings{ExtraCommands: []string{"./gradlew test"}}
+		got := Decide(in)
+		if got.Allow != want {
+			t.Errorf("extra Decide(%q) = %+v, want allow=%v", cmd, got, want)
+		}
+		if got.Allow && got.Category != domain.LadoRoutineExtra {
+			t.Errorf("extra Decide(%q) category %s, want extra", cmd, got.Category)
 		}
 	}
 }

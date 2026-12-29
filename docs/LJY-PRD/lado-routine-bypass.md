@@ -166,3 +166,18 @@ sqlite3 "file:$HOME/.ao/data/ao.db?mode=ro" "
 
 - 66건의 실제 원인은 "bypass 가 안 먹음"이 아니라 "실행 워커가 accept-edits·auto 로 돈다"이다. accept-edits·auto 에서 Bash 명령은 묻는다. 그래서 자동 허용 판정기(`internal/ladoroutine`)가 맞는 해법이다.
 - 계획 설계자가 `permission_ceiling: accept-edits` 를 적는 일이 줄면 승인도 준다(#171 이후 양식은 "사람이 각 명령을 봐야 할 때만" 적게 한다). 이 문서의 8개 실행 계획이 상한을 적은 이유는 계획 파일이 지워져 확인하지 못했다.
+
+## timeout 판정 (#263)
+
+LADO 는 무거운 명령을 `ao lado heavy -- timeout 600 ./gradlew test` 처럼 시간 제한을 안쪽에 넣어 돌리라고 가르친다(#257). 자동 허용 판정기는 `timeout` 을 통째로 허용하지 않고, 언제나 안쪽 명령으로 판정한다(`backend/internal/ladoroutine/rules_timeout.go`).
+
+- `timeout [옵션]... <시간> <명령>` 은 `<명령>` 만 썼을 때와 허용·분류·이유가 같다. 단독이든 `ao lado heavy --` 안이든 같고, 프로젝트 추가 명령도 안쪽 명령에 맞춘다. 추가 명령 `./gradlew test` 가 있으면 `timeout 600 ./gradlew test` 는 허용, `timeout 600 ./gradlew publish` 는 묻는다.
+- 허용 옵션: `-s`/`--signal`, `-k`/`--kill-after`, `--foreground`, `--preserve-status`, `-v`/`--verbose`. 첫 위치 인자 뒤는 옵션으로 보지 않는다(GNU `timeout` 과 같다). 그 밖의 옵션(`--help`, 줄임 `--sig=` 포함)은 묻는다.
+- 시간 형식: 시간과 `-k` 값은 숫자와 선택 단위 `s`·`m`·`h`·`d` 만 받는다(`^\d+(\.\d+)?[smhd]?$`). `inf`·`1e3`·`5x` 는 묻는다. 신호 값은 영문자·숫자·`+`·`-` 만 받는다.
+- 시간·옵션 값에 변수(`$AO_SESSION_ID`)나 `$(cat <<'EOF' …)` 치환이 들어가면 묻는다. 치환의 본문은 글자 그대로 읽혀 `5` 처럼 보일 수 있기 때문이다.
+- 돌릴 명령이 없으면 묻는다. 안쪽이 셸(`bash -c …`)이거나 허용 목록 밖이면 안쪽 명령의 이유로 묻는다.
+- 맨 명령과 다른 꼴 두 가지: `timeout 5 cd docs` 는 묻는다(`cd` 는 셸 내장이라 `timeout` 이 실행할 수 없다). `timeout 5 FOO=1 go test` 도 묻는다(`timeout` 뒤의 `FOO=1` 은 변수 대입이 아니라 프로그램 이름이다). `CI=1 timeout 5 go test` 는 바깥 변수 검사를 그대로 받는다.
+- GNU coreutils 꼴만 읽는다. Windows 의 `timeout /t 5` 는 명령을 감싸지 않는 대기 명령이라, `/t` 가 시간 형식에 맞지 않아 묻는다.
+- 4겹까지만 벗긴다. `timeout` 을 다섯 번 겹치면 묻는다.
+- 파이프: here-document 를 읽는 조각은 파이프로 받는 명령이 `ao` 일 때만 허용되고, 이때 받는 명령은 `timeout` 과 `ao lado heavy [--]`(`ao --dry-run` 포함)를 벗긴 안쪽으로 본다. `cat <<'EOF' | timeout 60 ao lado knowledge write …` 는 허용, `cat <<'EOF' | ao lado heavy -- head -1` 은 맨 꼴 `cat <<'EOF' | head -1` 처럼 묻는다.
+- `timeout 600 ao lado heavy -- …` 처럼 차례 기다림까지 시간에 넣는 순서는 훅(`lado_heavy_guard.go`)이 거절한다. 판정기는 안쪽 명령만 본다.
