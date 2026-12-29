@@ -1043,7 +1043,7 @@ func (c *commandContext) runHook(ctx context.Context, agent, event string) error
 			return err
 		}
 	}
-	if domain.AgentHarness(agent) == domain.HarnessClaudeCode && ladoExecutionWorkerSession() { // LADO fork (#44): no push to a base branch
+	if domain.AgentHarness(agent) == domain.HarnessClaudeCode && ladoExecutionWorkerSession() { // LADO fork (#44, #257): no push to a base branch, heavy runs in a turn
 		if done, err := answerLadoPushGuard(c.deps.Out, event, payload); err != nil || done {
 			return err
 		}

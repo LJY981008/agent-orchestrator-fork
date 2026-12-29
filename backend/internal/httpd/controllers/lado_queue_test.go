@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -434,6 +435,71 @@ func TestLadoAPI_DispatchSettingsLowerWorkerPriority(t *testing.T) {
 	}
 	if got := put(`{"maxConcurrent":2,"maxRunMinutes":480,"holdOnMemoryTight":true,"holdOnDiskLow":false}`); !got.LowerWorkerPriority || got.HoldOnDiskLow {
 		t.Fatalf("a disk change without the field = %+v, want the priority kept on", got)
+	}
+}
+
+// Issue #257: the worker CPU cap and the heavy runs start automatic, the
+// response shows what automatic means on this computer, a change that leaves
+// them out keeps them, and a value out of range is
+// LADO_DISPATCH_SETTINGS_INVALID with nothing stored.
+func TestLadoAPI_DispatchSettingsCPULimitAndHeavyRuns(t *testing.T) {
+	store := sqlitetest.MustOpen(t)
+	srv := newLadoQueueServer(t, store)
+	auto := domain.LadoDispatchSettings{WorkerCPULimit: domain.LadoHeavyAuto, MaxHeavyRuns: domain.LadoHeavyAuto}
+	wantAutoCap, wantAutoRuns := auto.CPULimitFor(runtime.NumCPU()), auto.HeavyRunsFor(runtime.NumCPU())
+	get := func() controllers.LadoDispatchSettingsResponse {
+		t.Helper()
+		body, status, _ := doRequest(t, srv, "GET", "/api/v1/lado/dispatch-settings", "")
+		if status != http.StatusOK {
+			t.Fatalf("GET: status = %d, body %s", status, body)
+		}
+		return decodeLadoJSON[controllers.LadoDispatchSettingsResponse](t, body)
+	}
+	put := func(body string) controllers.LadoDispatchSettingsResponse {
+		t.Helper()
+		resp, status, _ := doRequest(t, srv, "PUT", "/api/v1/lado/dispatch-settings", body)
+		if status != http.StatusOK {
+			t.Fatalf("PUT %s: status = %d, body %s", body, status, resp)
+		}
+		return decodeLadoJSON[controllers.LadoDispatchSettingsResponse](t, resp)
+	}
+	check := func(what string, got controllers.LadoDispatchSettingsResponse, cpuLimit, heavyRuns int) {
+		t.Helper()
+		if got.WorkerCPULimit != cpuLimit || got.MaxHeavyRuns != heavyRuns ||
+			got.AutoWorkerCPULimit != wantAutoCap || got.AutoMaxHeavyRuns != wantAutoRuns {
+			t.Fatalf("%s = %+v, want workerCpuLimit %d, maxHeavyRuns %d, auto %d and %d",
+				what, got, cpuLimit, heavyRuns, wantAutoCap, wantAutoRuns)
+		}
+	}
+	// The raw response carries all four fields, the automatic ones too.
+	body, _, _ := doRequest(t, srv, "GET", "/api/v1/lado/dispatch-settings", "")
+	for _, field := range []string{`"workerCpuLimit":-1`, `"maxHeavyRuns":-1`, `"autoWorkerCpuLimit":`, `"autoMaxHeavyRuns":`} {
+		if !strings.Contains(string(body), field) {
+			t.Fatalf("GET body %s, want %s", body, field)
+		}
+	}
+	check("defaults", get(), -1, -1)
+
+	check("PUT 3 and 2", put(`{"maxConcurrent":2,"maxRunMinutes":480,"holdOnMemoryTight":true,"workerCpuLimit":3,"maxHeavyRuns":2}`), 3, 2)
+	check("a change without the fields", put(`{"maxConcurrent":3,"maxRunMinutes":480,"holdOnMemoryTight":true}`), 3, 2)
+	check("a change of the cap alone", put(`{"maxConcurrent":3,"maxRunMinutes":480,"holdOnMemoryTight":true,"workerCpuLimit":0}`), 0, 2)
+	check("a change of the runs alone", put(`{"maxConcurrent":3,"maxRunMinutes":480,"holdOnMemoryTight":true,"maxHeavyRuns":0}`), 0, 0)
+	check("a priority change", put(`{"maxConcurrent":3,"maxRunMinutes":480,"holdOnMemoryTight":true,"lowerWorkerPriority":false}`), 0, 0)
+	check("the ends of the ranges", put(`{"maxConcurrent":3,"maxRunMinutes":480,"holdOnMemoryTight":true,"workerCpuLimit":64,"maxHeavyRuns":8}`), 64, 8)
+	stored := put(`{"maxConcurrent":3,"maxRunMinutes":480,"holdOnMemoryTight":true,"workerCpuLimit":-1,"maxHeavyRuns":-1}`)
+	check("back to automatic", stored, -1, -1)
+
+	for _, bad := range []string{
+		`"workerCpuLimit":65`, `"workerCpuLimit":-2`, `"maxHeavyRuns":9`, `"maxHeavyRuns":-2`,
+	} {
+		req := `{"maxConcurrent":3,"maxRunMinutes":480,"holdOnMemoryTight":true,` + bad + `}`
+		body, status, _ := doRequest(t, srv, "PUT", "/api/v1/lado/dispatch-settings", req)
+		if status != http.StatusBadRequest || ladoErrorCode(t, body) != "LADO_DISPATCH_SETTINGS_INVALID" {
+			t.Fatalf("PUT %s: status = %d, body %s; want 400 LADO_DISPATCH_SETTINGS_INVALID", req, status, body)
+		}
+	}
+	if got := get(); got.WorkerCPULimit != -1 || got.MaxHeavyRuns != -1 || !sameLadoTime(got.UpdatedAt, stored.UpdatedAt) {
+		t.Fatalf("settings after refused changes = %+v, want %+v", got, stored)
 	}
 }
 

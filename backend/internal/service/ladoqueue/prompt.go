@@ -53,6 +53,7 @@ func workerPrompt(task domain.LadoTask, in ladotask.RunInput, base string, works
 	b.WriteString("\n\n" + evidenceForm(workspace, false))
 	b.WriteString(doneQuestionsParagraph)
 	b.WriteString("\n" + askFormParagraph())
+	b.WriteString(heavyParagraph(in, roleSingle))
 	b.WriteString(sharedFilesParagraph(in, roleSingle))
 	return b.String()
 }

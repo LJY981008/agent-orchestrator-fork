@@ -6,6 +6,7 @@ package cli
 // The LADO commands that answer with data use bindJSON instead.
 var ladoJSONRefused = map[string]string{
 	"ao lado browser":                 "it passes every argument to the Playwright CLI",
+	"ao lado heavy":                   "it passes every argument to the command it runs in a turn",
 	"ao lado plan submit":             ladoJSONRefusedSubmit,
 	"ao lado plan critique submit":    ladoJSONRefusedSubmit,
 	"ao lado part-review submit":      ladoJSONRefusedSubmit,

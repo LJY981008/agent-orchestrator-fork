@@ -45238,6 +45238,19 @@ components:
       type: object
     LadoDispatchSettingsResponse:
       properties:
+        autoMaxHeavyRuns:
+          description: 'The number of heavy runs at once that maxHeavyRuns -1 stands
+            for on this computer: the core count divided by 10, kept within 1 to 4.'
+          minimum: 1
+          readOnly: true
+          type: integer
+        autoWorkerCpuLimit:
+          description: 'The cap that workerCpuLimit -1 stands for on this computer:
+            the core count divided by 5, kept within 2 to 8 and never above the core
+            count.'
+          minimum: 1
+          readOnly: true
+          type: integer
         holdOnDiskLow:
           description: Keep new runs and parts waiting while the free disk space is
             under minFreeDiskGb.
@@ -45256,6 +45269,13 @@ components:
             parts counts once. Each project has its own cap too.
           maximum: 8
           minimum: 1
+          type: integer
+        maxHeavyRuns:
+          description: 'How many heavy builds and tests LADO workers run at once on
+            this computer, the rest waiting their turn: -1 lets LADO pick from the
+            core count (autoMaxHeavyRuns), 0 turns the waiting off.'
+          maximum: 8
+          minimum: -1
           type: integer
         maxPlanWorkers:
           description: How many plan requests run their plan workers at once across
@@ -45299,6 +45319,13 @@ components:
           type:
           - "null"
           - string
+        workerCpuLimit:
+          description: 'How many CPU cores one LADO worker, with the builds and tests
+            it runs, may use: -1 lets LADO pick from the core count (autoWorkerCpuLimit),
+            0 turns the cap off. Applies to workers started after the change.'
+          maximum: 64
+          minimum: -1
+          type: integer
       required:
       - maxConcurrent
       - maxRunMinutes
@@ -45309,6 +45336,10 @@ components:
       - holdOnDiskLow
       - minFreeDiskGb
       - lowerWorkerPriority
+      - workerCpuLimit
+      - maxHeavyRuns
+      - autoWorkerCpuLimit
+      - autoMaxHeavyRuns
       type: object
     LadoEffectiveAgentResponse:
       properties:
@@ -62862,6 +62893,12 @@ components:
           maximum: 8
           minimum: 1
           type: integer
+        maxHeavyRuns:
+          maximum: 8
+          minimum: -1
+          type:
+          - "null"
+          - integer
         maxPlanWorkers:
           maximum: 8
           minimum: 1
@@ -62892,6 +62929,12 @@ components:
           - integer
         planReview:
           $ref: '#/components/schemas/LadoPlanReviewSettings'
+        workerCpuLimit:
+          maximum: 64
+          minimum: -1
+          type:
+          - "null"
+          - integer
       required:
       - maxConcurrent
       - maxRunMinutes

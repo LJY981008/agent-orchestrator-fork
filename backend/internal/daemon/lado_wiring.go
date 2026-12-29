@@ -228,6 +228,9 @@ func wireLadoWork(ctx context.Context, cfg config.Config, store *sqlite.Store, p
 		FreeDisk: ladoqueue.FreeDiskBytes,
 		DataDir:  cfg.DataDir,
 		Log:      log,
+		// Issue #257: a run's deadline moves by the time its workers
+		// waited for a heavy run's turn.
+		HeavyRuns: ladoHeavyBoard(cfg),
 		// The worker watch's account limits and the agent check hold new
 		// workers without spending an attempt (issue #42).
 		AccountLimits: watch.watch,

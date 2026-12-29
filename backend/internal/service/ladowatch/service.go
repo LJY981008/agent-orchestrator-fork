@@ -156,7 +156,18 @@ type Deps struct {
 	// it waits.
 	Handoff       Handoff
 	LaunchTargets LaunchTargets
-	Log           *slog.Logger
+	// HeavyRuns tells whether a worker waits for or holds a heavy run turn
+	// (#257, ladoheavy.Board): such a worker is not stalled, and once its
+	// run ends its quiet time counts from then. Nil watches every worker as
+	// before.
+	HeavyRuns HeavyRuns
+	Log       *slog.Logger
+}
+
+// HeavyRuns tells whether a session waits for its turn to run a heavy build
+// or test across the computer, or runs one (#257).
+type HeavyRuns interface {
+	Active(session domain.SessionID) bool
 }
 
 // Handoff reads whether the usage limit account move is on
@@ -190,6 +201,11 @@ type Service struct {
 	picks map[launchKey]*launchPick
 	// skillUse is Deps.SkillUse, or what SetSkillUse set after.
 	skillUse SkillUse
+	// heavySeen is, by session, the last tick that found the worker waiting
+	// for or holding a heavy run turn (#257): its quiet time counts from
+	// then. It starts again empty when the daemon does, which counts a run
+	// that ended before from the worker's own activity.
+	heavySeen map[domain.SessionID]time.Time
 }
 
 // New returns a Service.
@@ -203,7 +219,8 @@ func New(deps Deps) *Service {
 	if deps.Log == nil {
 		deps.Log = slog.Default()
 	}
-	return &Service{deps: deps, checks: map[string]*identityCheck{}, picks: map[launchKey]*launchPick{}, skillUse: deps.SkillUse}
+	return &Service{deps: deps, checks: map[string]*identityCheck{}, picks: map[launchKey]*launchPick{}, skillUse: deps.SkillUse,
+		heavySeen: map[domain.SessionID]time.Time{}}
 }
 
 // SetSkillUse sets the skill use reader each tick runs (Deps.SkillUse). The
@@ -278,6 +295,7 @@ func (s *Service) Tick(ctx context.Context) error {
 			s.deps.Log.Warn("LADO could not watch a worker", "task", exec.TaskID, "session", exec.SessionID, "err", err)
 		}
 	}
+	s.forgetHeavy(execs)
 	return errors.Join(problems...)
 }
 

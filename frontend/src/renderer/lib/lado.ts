@@ -97,7 +97,22 @@ export type LadoPartRunRepo = components["schemas"]["LadoPartRunRepoResponse"];
 export type LadoTaskPartRepo = components["schemas"]["LadoTaskPartRepoResponse"];
 export type LadoExecutionResolve = components["schemas"]["LadoExecutionResolveResponse"];
 export type LadoDispatchSettings = components["schemas"]["LadoDispatchSettingsResponse"];
+/**
+ * What a save of the dispatch settings sends. `workerCpuLimit` and
+ * `maxHeavyRuns` (issue #257) take LADO_HEAVY_AUTO, 0 (off) or 1 to their
+ * maximum; the daemon keeps the stored value of one that is left out.
+ */
 export type LadoDispatchSettingsInput = components["schemas"]["UpdateLadoDispatchSettingsRequest"];
+/**
+ * The worker CPU cap and heavy runs at once that let LADO pick from the
+ * computer's core count; the response's `autoWorkerCpuLimit` and
+ * `autoMaxHeavyRuns` say what that is here. 0 turns either off.
+ */
+export const LADO_HEAVY_AUTO = -1;
+/** The highest worker CPU cap the daemon accepts, in cores. */
+export const LADO_MAX_WORKER_CPU_LIMIT = 64;
+/** The most heavy builds and tests at once the daemon accepts. */
+export const LADO_MAX_HEAVY_RUNS = 8;
 /** A maximum run time the daemon accepts, in minutes; 0 means no limit. */
 export type LadoRunMinutes = LadoDispatchSettings["maxRunMinutes"];
 type LadoProjectSettingsInput = components["schemas"]["UpdateLadoProjectSettingsRequest"];
@@ -993,7 +1008,11 @@ export async function mergeLadoPR(pr: { number: number; url: string; headSha: st
 	if (error) throw ladoError(error, "Could not merge the pull request");
 }
 
-/** The cap on running executions, their maximum run time and the memory hold. */
+/**
+ * The cap on running executions, their maximum run time and the memory hold,
+ * with the worker CPU cap and heavy runs at once and what automatic means for
+ * each on this computer.
+ */
 export async function fetchLadoDispatchSettings(): Promise<LadoDispatchSettings> {
 	const { data, error } = await apiClient.GET("/api/v1/lado/dispatch-settings");
 	if (error) throw ladoError(error, "Could not load the run settings");

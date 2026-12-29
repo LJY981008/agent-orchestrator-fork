@@ -1485,8 +1485,10 @@ func TestLadoDispatchSettingsDefaultsAndUpdate(t *testing.T) {
 	// replaces the one before.
 	plans, review := domain.LadoDefaultMaxPlanWorkers, domain.DefaultLadoPlanReviewSettings()
 	for i, settings := range []domain.LadoDispatchSettings{
-		{MaxConcurrent: 3, MaxRunMinutes: 60, HoldOnMemoryTight: false, MaxPlanWorkers: plans, PlanReview: review, MaxWorkers: 6, HoldOnDiskLow: true, MinFreeDiskGB: 10, LowerWorkerPriority: true},
-		{MaxConcurrent: 1, MaxRunMinutes: 0, HoldOnMemoryTight: true, MaxPlanWorkers: plans, PlanReview: review, MaxWorkers: 12, HoldOnDiskLow: false, MinFreeDiskGB: 50, LowerWorkerPriority: false},
+		{MaxConcurrent: 3, MaxRunMinutes: 60, HoldOnMemoryTight: false, MaxPlanWorkers: plans, PlanReview: review, MaxWorkers: 6, HoldOnDiskLow: true, MinFreeDiskGB: 10, LowerWorkerPriority: true,
+			WorkerCPULimit: 0, MaxHeavyRuns: domain.LadoHeavyAuto},
+		{MaxConcurrent: 1, MaxRunMinutes: 0, HoldOnMemoryTight: true, MaxPlanWorkers: plans, PlanReview: review, MaxWorkers: 12, HoldOnDiskLow: false, MinFreeDiskGB: 50, LowerWorkerPriority: false,
+			WorkerCPULimit: 64, MaxHeavyRuns: 0},
 	} {
 		changedAt := at.Add(time.Duration(i) * time.Hour)
 		stored, err := s.SetLadoDispatchSettings(ctx, settings, event("dispatch.settings_changed", changedAt))
@@ -1512,6 +1514,9 @@ func TestLadoDispatchSettingsDefaultsAndUpdate(t *testing.T) {
 	}{
 		"cap 9":         {domain.LadoDispatchSettings{MaxConcurrent: 9, MaxRunMinutes: 60}, at.Add(3 * time.Hour)},
 		"event no time": {domain.LadoDispatchSettings{MaxConcurrent: 4, MaxRunMinutes: 60}, time.Time{}},
+		// Issue #257: the table takes -1 (automatic), 0 (off) and the ranges only.
+		"cpu limit 65":  {domain.LadoDispatchSettings{MaxConcurrent: 4, MaxRunMinutes: 60, MaxPlanWorkers: plans, MaxWorkers: 6, MinFreeDiskGB: 10, WorkerCPULimit: 65}, at.Add(4 * time.Hour)},
+		"heavy runs -2": {domain.LadoDispatchSettings{MaxConcurrent: 4, MaxRunMinutes: 60, MaxPlanWorkers: plans, MaxWorkers: 6, MinFreeDiskGB: 10, MaxHeavyRuns: -2}, at.Add(5 * time.Hour)},
 	} {
 		if _, err := s.SetLadoDispatchSettings(ctx, change.settings, event("dispatch.settings_changed", change.at)); err == nil {
 			t.Fatalf("%s: SetLadoDispatchSettings succeeded", name)

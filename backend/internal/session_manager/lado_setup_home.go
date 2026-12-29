@@ -48,7 +48,9 @@ func (m *Manager) SetLadoSetupHome(home ports.LadoSetupHome) {
 // #196), before any return: only an execution worker's start sets it again,
 // from its project's routine settings (applyLadoWorkerEnv). The same goes for
 // an inherited AO_LADO_OWNER (issue #249): only an execution worker's start
-// sets it again, with this installation's key.
+// sets it again, with this installation's key. Every start of any agent, a
+// Codex start included, also gets its CPU priority mark (issue #248) and an
+// execution worker its CPU cap and build tool limits (issue #257) here.
 func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id domain.SessionID, env map[string]string) error {
 	if env == nil {
 		return nil
@@ -56,6 +58,8 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	deleteProtectedEnv(env, domain.LadoRoutineEnv, envKeysCaseInsensitive)
 	deleteProtectedEnv(env, domain.LadoOwnerEnv, envKeysCaseInsensitive)
 	m.applyLadoLowPriorityEnv(ctx, id, env) // issue #248: before every return, for every agent
+	m.applyLadoCPULimitEnv(ctx, id, env)    // issue #257: likewise
+	clearLadoHeavyEnv(env)                  // issue #257: applyLadoWorkerEnv puts AO_LADO_HEAVY back on a worker
 	if !m.isClaudeCodeAgent(agent) {
 		if m.isAgentFor(agent, domain.HarnessCodex) {
 			return m.applyLadoCodexSetup(ctx, id, env)
@@ -68,7 +72,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 	if err := m.markLadoAutomationEnvFor(ctx, id, env); err != nil {
 		return err
 	}
-	if m.ladoSetupHome == nil && m.ladoClaudeChrome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil && m.ladoOwnerKey == "" {
+	if m.ladoSetupHome == nil && m.ladoClaudeChrome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil && m.ladoOwnerKey == "" && m.ladoHeavy == nil {
 		return nil
 	}
 	// Issue #120: before the record is read, so a start whose record cannot
@@ -118,7 +122,7 @@ func (m *Manager) applyLadoSetupHome(ctx context.Context, agent ports.Agent, id 
 // rather than start a read-only session unmarked; launch values alone never
 // fail a launch.
 func (m *Manager) applyLadoCodexSetup(ctx context.Context, id domain.SessionID, env map[string]string) error {
-	if m.ladoSetupHome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil && m.ladoOwnerKey == "" {
+	if m.ladoSetupHome == nil && m.ladoLaunchValues == nil && m.ladoRoutineEnv == nil && m.ladoBrowserSettings == nil && m.ladoOwnerKey == "" && m.ladoHeavy == nil {
 		return nil
 	}
 	rec, err := m.getRecord(ctx, id)
@@ -131,7 +135,7 @@ func (m *Manager) applyLadoCodexSetup(ctx context.Context, id domain.SessionID, 
 	if m.ladoLaunchValues != nil {
 		m.applyLadoLaunchEnv(ctx, rec, domain.HarnessCodex, env)
 	}
-	m.applyLadoWorkerEnv(ctx, rec, env) // issues #196, #249: the routine settings and the owner mark
+	m.applyLadoWorkerEnv(ctx, rec, env) // issues #196, #249, #257: the routine settings, the owner mark and the plan's test commands
 	markLadoReadOnlyEnv(rec, env)
 	m.applyLadoBrowserEnv(ctx, rec, env) // issues #189, #193
 	return nil

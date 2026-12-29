@@ -15367,6 +15367,10 @@ export interface components {
             taskId: string;
         };
         LadoDispatchSettingsResponse: {
+            /** @description The number of heavy runs at once that maxHeavyRuns -1 stands for on this computer: the core count divided by 10, kept within 1 to 4. */
+            readonly autoMaxHeavyRuns: number;
+            /** @description The cap that workerCpuLimit -1 stands for on this computer: the core count divided by 5, kept within 2 to 8 and never above the core count. */
+            readonly autoWorkerCpuLimit: number;
             /** @description Keep new runs and parts waiting while the free disk space is under minFreeDiskGb. */
             holdOnDiskLow: boolean;
             /** @description Keep queued work and plan requests waiting while memory pressure is tight. */
@@ -15375,6 +15379,8 @@ export interface components {
             lowerWorkerPriority: boolean;
             /** @description How many tasks run at once across projects; a task split into parts counts once. Each project has its own cap too. */
             maxConcurrent: number;
+            /** @description How many heavy builds and tests LADO workers run at once on this computer, the rest waiting their turn: -1 lets LADO pick from the core count (autoMaxHeavyRuns), 0 turns the waiting off. */
+            maxHeavyRuns: number;
             /** @description How many plan requests run their plan workers at once across projects, apart from the executions' caps; a designer and its critic count as one. */
             maxPlanWorkers: number;
             /**
@@ -15393,6 +15399,8 @@ export interface components {
              * @description When the settings last changed; omitted while the defaults apply.
              */
             updatedAt?: null | string;
+            /** @description How many CPU cores one LADO worker, with the builds and tests it runs, may use: -1 lets LADO pick from the core count (autoWorkerCpuLimit), 0 turns the cap off. Applies to workers started after the change. */
+            workerCpuLimit: number;
         };
         LadoEffectiveAgentResponse: {
             /** @description The effort the execution workers pass; empty passes none, so AO picks one for the model. */
@@ -22355,12 +22363,14 @@ export interface components {
             holdOnMemoryTight: boolean;
             lowerWorkerPriority?: null | boolean;
             maxConcurrent: number;
+            maxHeavyRuns?: null | number;
             maxPlanWorkers?: null | number;
             /** @enum {integer} */
             maxRunMinutes: 0 | 60 | 120 | 240 | 480 | 720 | 1440;
             maxWorkers?: null | number;
             minFreeDiskGb?: null | number;
             planReview?: components["schemas"]["LadoPlanReviewSettings"];
+            workerCpuLimit?: null | number;
         };
         UpdateLadoKnowledgeGardenRequest: {
             cooldownHours?: number;

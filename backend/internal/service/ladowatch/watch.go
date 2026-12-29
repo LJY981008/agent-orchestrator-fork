@@ -178,7 +178,14 @@ func stallWatched(role string) bool {
 func (s *Service) watchStall(ctx context.Context, w *worker, now time.Time) error {
 	st := w.watch.LadoWatchStall
 	stalled := w.watch.LimitState != domain.LadoLimitLimited && stallWatched(w.exec.Role) &&
-		w.resting() && !w.answering() && now.Sub(quietSince(*w)) >= w.settings.Stall()
+		w.resting() && !w.answering()
+	// #257: a worker that waits for or holds a heavy run turn is not
+	// stalled, and its quiet time counts from the last tick that saw it.
+	if stalled && s.heavyActive(w.session.ID, now) {
+		stalled = false
+	}
+	quiet := s.quietSince(*w)
+	stalled = stalled && now.Sub(quiet) >= w.settings.Stall()
 	if stalled {
 		// The PR facts are read only for a worker that otherwise stalls.
 		exec, ok, err := s.deps.Store.LadoExecution(ctx, w.exec.SessionID)
@@ -199,7 +206,7 @@ func (s *Service) watchStall(ctx context.Context, w *worker, now time.Time) erro
 		_, err := s.deps.Store.SetLadoSessionWatchStall(ctx, w.session.ID, next, now)
 		return err
 	}
-	minutes := int64(now.Sub(quietSince(*w)) / time.Minute)
+	minutes := int64(now.Sub(quiet) / time.Minute)
 	fresh := st.StallState != domain.LadoStallStalled
 	if fresh {
 		next := st
@@ -250,6 +257,52 @@ func turnEnd(t domain.ConversationTurn) time.Time {
 		return t.StartedAt.UTC()
 	}
 	return t.RequestedAt.UTC()
+}
+
+// heavyActive reports whether the session waits for or holds a heavy run turn
+// now, and keeps now as the last time it did (#257). Without HeavyRuns no
+// session does.
+func (s *Service) heavyActive(session domain.SessionID, now time.Time) bool {
+	if s.deps.HeavyRuns == nil || !s.deps.HeavyRuns.Active(session) {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.heavySeen[session] = now
+	return true
+}
+
+// quietSince is when the worker last did something: quietSince of its
+// session and turn, or the last tick that found it in a heavy run (#257),
+// whichever is later.
+func (s *Service) quietSince(w worker) time.Time {
+	last := quietSince(w)
+	s.mu.Lock()
+	seen, ok := s.heavySeen[w.session.ID]
+	s.mu.Unlock()
+	if ok && seen.After(last) {
+		return seen
+	}
+	return last
+}
+
+// forgetHeavy drops the heavy run sightings of the sessions that no longer
+// run as LADO workers (#257).
+func (s *Service) forgetHeavy(execs []domain.LadoExecution) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.heavySeen) == 0 {
+		return
+	}
+	live := make(map[domain.SessionID]bool, len(execs))
+	for _, exec := range execs {
+		live[exec.SessionID] = true
+	}
+	for session := range s.heavySeen {
+		if !live[session] {
+			delete(s.heavySeen, session)
+		}
+	}
 }
 
 // quietSince is when the worker last did something: its last activity or

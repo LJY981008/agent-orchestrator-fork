@@ -11,14 +11,36 @@ import (
 	"time"
 )
 
-const fakeScopeCgroup = "/user.slice/user-1000.slice/user@1000.service/" + WorkerSlice + "/ao-lado-worker-1.scope"
+const fakeUserService = "/user.slice/user-1000.slice/user@1000.service"
+
+// fakeScopeCgroup is the cgroup the fakes move this process to: the scope
+// moveToScope names at the fake time 42, in WorkerSlice or in app.slice.
+func fakeScopeCgroup(inSlice bool) string {
+	slice := "app.slice"
+	if inSlice {
+		slice = WorkerSlice
+	}
+	return fakeUserService + "/" + slice + "/ao-lado-worker-" + itoa(os.Getpid()) + "-42.scope"
+}
 
 // stubSystemdForTest makes the move succeed without the user's systemd, so
 // the inheritance helper does not leave units on the machine running tests.
 func stubSystemdForTest() {
-	runBusctl = func(context.Context, []string, ...string) ([]byte, error) { return nil, nil }
-	readSelfCgroup = func() (string, error) { return "0::" + fakeScopeCgroup + "\n", nil }
-	readCgroupFile = func(string, string) (string, error) { return "1\n", nil }
+	now = func() time.Time { return time.Unix(0, 42) }
+	inSlice := true
+	runBusctl = func(_ context.Context, _ []string, args ...string) ([]byte, error) {
+		if slices.Contains(args, "PIDs") {
+			inSlice = slices.Contains(args, "Slice")
+		}
+		return nil, nil
+	}
+	readSelfCgroup = func() (string, error) { return "0::" + fakeScopeCgroup(inSlice) + "\n", nil }
+	readCgroupFile = func(_, name string) (string, error) {
+		if name == "cpu.max" {
+			return "200000 100000\n", nil
+		}
+		return "1\n", nil
+	}
 }
 
 type fakeSystemd struct {
@@ -29,6 +51,7 @@ type fakeSystemd struct {
 	scopeErr  error
 	cgroup    string
 	weight    string
+	cpuMax    string
 	readPaths []string
 }
 
@@ -51,15 +74,18 @@ func installFake(t *testing.T, f *fakeSystemd) {
 	readSelfCgroup = func() (string, error) { return "0::" + f.cgroup + "\n", nil }
 	readCgroupFile = func(cgroup, name string) (string, error) {
 		f.readPaths = append(f.readPaths, cgroup+"/"+name)
+		if name == "cpu.max" {
+			return f.cpuMax + "\n", nil
+		}
 		return f.weight + "\n", nil
 	}
 }
 
 func TestMoveCreatesTheSliceThenMovesThisProcess(t *testing.T) {
-	f := &fakeSystemd{cgroup: fakeScopeCgroup, weight: "1"}
+	f := &fakeSystemd{cgroup: fakeScopeCgroup(true), weight: "1"}
 	installFake(t, f)
-	note := moveToWorkerSlice(context.Background())
-	if note != "cgroup "+fakeScopeCgroup {
+	note := moveToScope(context.Background(), options{low: true})
+	if note != "cgroup "+fakeScopeCgroup(true) {
 		t.Fatalf("note = %q", note)
 	}
 	if len(f.calls) != 2 {
@@ -82,7 +108,7 @@ func TestMoveCreatesTheSliceThenMovesThisProcess(t *testing.T) {
 			t.Fatalf("scope call %q lacks %q", scope, want)
 		}
 	}
-	if want := strings.TrimSuffix(fakeScopeCgroup, "/ao-lado-worker-1.scope") + "/cpu.weight"; !slices.Equal(f.readPaths, []string{want}) {
+	if want := fakeUserService + "/" + WorkerSlice + "/cpu.weight"; !slices.Equal(f.readPaths, []string{want}) {
 		t.Fatalf("read %v, want the slice's weight %s", f.readPaths, want)
 	}
 }
@@ -90,17 +116,17 @@ func TestMoveCreatesTheSliceThenMovesThisProcess(t *testing.T) {
 func TestMoveReusesAnExistingSlice(t *testing.T) {
 	f := &fakeSystemd{
 		sliceOut: "Call failed: Unit " + WorkerSlice + " was already loaded or has a fragment file.",
-		sliceErr: errors.New("exit status 1"), cgroup: fakeScopeCgroup, weight: "1",
+		sliceErr: errors.New("exit status 1"), cgroup: fakeScopeCgroup(true), weight: "1",
 	}
 	installFake(t, f)
-	if note := moveToWorkerSlice(context.Background()); Failed(note) || len(f.calls) != 2 {
+	if note := moveToScope(context.Background(), options{low: true}); Failed(note) || len(f.calls) != 2 {
 		t.Fatalf("note %q after calls %v, want the scope started in the existing slice", note, f.calls)
 	}
 }
 
 func TestMoveSaysWhenTheSliceWeightIsNotOne(t *testing.T) {
-	installFake(t, &fakeSystemd{cgroup: fakeScopeCgroup, weight: "100"})
-	if note := moveToWorkerSlice(context.Background()); !strings.Contains(note, "cpu.weight is 100") {
+	installFake(t, &fakeSystemd{cgroup: fakeScopeCgroup(true), weight: "100"})
+	if note := moveToScope(context.Background(), options{low: true}); !strings.Contains(note, "cpu.weight is 100") {
 		t.Fatalf("note = %q, want the slice weight named", note)
 	}
 }
@@ -110,7 +136,7 @@ func TestMoveSaysWhenTheSliceWeightIsNotOne(t *testing.T) {
 func TestMoveStopsWhenTheSliceCannotStart(t *testing.T) {
 	f := &fakeSystemd{sliceOut: "Failed to connect to bus: No such file or directory", sliceErr: errors.New("exit status 1")}
 	installFake(t, f)
-	note := moveToWorkerSlice(context.Background())
+	note := moveToScope(context.Background(), options{low: true})
 	if !Failed(note) || !strings.Contains(note, "Failed to connect to bus") || len(f.calls) != 1 {
 		t.Fatalf("note %q after calls %v, want a failure and no scope call", note, f.calls)
 	}
@@ -118,7 +144,7 @@ func TestMoveStopsWhenTheSliceCannotStart(t *testing.T) {
 
 func TestMoveReportsAScopeFailure(t *testing.T) {
 	installFake(t, &fakeSystemd{scopeErr: errors.New("exit status 1")})
-	if note := moveToWorkerSlice(context.Background()); !Failed(note) || !strings.Contains(note, "Access denied") {
+	if note := moveToScope(context.Background(), options{low: true}); !Failed(note) || !strings.Contains(note, "Access denied") {
 		t.Fatalf("note = %q, want the scope failure", note)
 	}
 }
@@ -128,7 +154,7 @@ func TestMoveGivesUpWhenTheProcessDoesNotMove(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	started := time.Now()
-	if note := moveToWorkerSlice(ctx); !Failed(note) || !strings.Contains(note, "not moved") {
+	if note := moveToScope(ctx, options{low: true}); !Failed(note) || !strings.Contains(note, "not moved") {
 		t.Fatalf("note = %q, want a timeout failure", note)
 	}
 	if time.Since(started) > time.Second {
@@ -138,9 +164,9 @@ func TestMoveGivesUpWhenTheProcessDoesNotMove(t *testing.T) {
 
 func TestBusctlGetsARuntimeDirWhenTheHostHasNone(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	f := &fakeSystemd{cgroup: fakeScopeCgroup, weight: "1"}
+	f := &fakeSystemd{cgroup: fakeScopeCgroup(true), weight: "1"}
 	installFake(t, f)
-	moveToWorkerSlice(context.Background())
+	moveToScope(context.Background(), options{low: true})
 	if want := "XDG_RUNTIME_DIR=/run/user/" + itoa(os.Getuid()); len(f.envs) == 0 || !slices.Contains(f.envs[0], want) {
 		t.Fatalf("busctl env lacks %s", want)
 	}
