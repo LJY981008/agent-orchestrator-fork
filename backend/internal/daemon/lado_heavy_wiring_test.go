@@ -239,9 +239,12 @@ func TestLadoHeavyWatchKeepsThePolicyAndReadsTheBoard(t *testing.T) {
 // the queue reads the board; without these lines nothing else fails.
 func TestLadoDaemonWiresTheHeavyRuns(t *testing.T) {
 	for file, lines := range map[string][]string{
-		"daemon.go":            {"wireLadoHeavy(cfg, wiredSessMgr, store, log)"},
-		"lado_wiring.go":       {"HeavyRuns: ladoHeavyBoard(cfg)"},
-		"lado_watch_wiring.go": {"HeavyRuns: ladoHeavyBoard(cfg)", "heavy: newLadoHeavyPolicy(cfg, store, log)", "w.heavy.sync(ctx)"},
+		"daemon.go":      {"wireLadoHeavy(cfg, wiredSessMgr, store, log)"},
+		"lado_wiring.go": {"HeavyRuns: ladoHeavyBoard(cfg)"},
+		"lado_watch_wiring.go": {
+			"HeavyRuns: ladoHeavyBoard(cfg)", "newLadoHeavyPolicy(cfg, store, log)", "w.heavy.sync(ctx)",
+			"gradle: newLadoGradleSweep(cfg, hooks.sessions, store, log)", "w.gradle.sweep(ctx)",
+		},
 	} {
 		src, err := os.ReadFile(file)
 		if err != nil {
