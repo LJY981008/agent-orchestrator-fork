@@ -114,7 +114,7 @@ func TestLadoHeavyScriptsRepoScripts(t *testing.T) {
 		{root, "pnpm --dir packages/product-ui build", true},
 		{root, "yarn --cwd frontend make", true},
 		{root, "bun --cwd frontend run typecheck", false},
-		{root, "npm --prefix " + frontend + " run package", true},
+		{root, "npm --prefix " + filepath.ToSlash(frontend) + " run package", true},
 	} {
 		if got := ladoHeavyScriptsRefused(t, tc.cwd, tc.command); got != tc.heavy {
 			t.Errorf("%s in %s: heavy = %v, want %v", tc.command, tc.cwd, got, tc.heavy)
@@ -219,7 +219,7 @@ func TestLadoHeavyScriptsFallBack(t *testing.T) {
 		heavy        bool
 	}{
 		{missing, "npm run typecheck", true},
-		{missing, "npm --prefix " + missing + " run typecheck", false},
+		{missing, "npm --prefix " + filepath.ToSlash(missing) + " run typecheck", false},
 		{broken, "npm run typecheck", true},
 		{big, "npm run typecheck", true},
 		{folder, "npm run typecheck", true},
