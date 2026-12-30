@@ -11,6 +11,7 @@ import { LadoRuleProposals } from "./LadoRuleProposals";
 vi.mock("../../lib/lado", async (original) => ({
 	...(await original<typeof import("../../lib/lado")>()),
 	fetchLadoProjectSettings: vi.fn(),
+	fetchLadoProjectRepositories: vi.fn(),
 }));
 vi.mock("../../lib/lado-rule-proposals", async (original) => ({
 	...(await original<typeof import("../../lib/lado-rule-proposals")>()),
@@ -60,6 +61,9 @@ function proposal(fields: Partial<proposals.LadoRuleProposal> = {}): proposals.L
 		category: "code",
 		instruction: "Remove console.log calls before you push.",
 		enforcement: "prompt",
+		role: "",
+		ruledOut: [],
+		needsRejudge: false,
 		evidence: [
 			{
 				kind: "review_comment",
@@ -151,6 +155,8 @@ function run(fields: Partial<proposals.LadoRuleProposalRun> = {}): proposals.Lad
 		prs: 3,
 		candidates: 2,
 		proposed: 1,
+		skippedSignals: 0,
+		rejudged: 0,
 		refuted: [{ key: "small-prs", name: "Keep PRs small", lens: "checkable", reason: "Size is not a rule a diff can judge." }],
 		startedAt: "2026-12-10T01:00:00Z",
 		finishedAt: "2026-12-10T01:05:00Z",
@@ -192,6 +198,7 @@ describe("LadoRuleProposals", () => {
 	});
 
 	it("lists the waiting proposals with where they apply, their evidence, critiques, related rules and impact", async () => {
+		const user = userEvent.setup();
 		wrap(<LadoRuleProposals rules={rules} />);
 
 		const card = await findCard("rp-1");
@@ -199,6 +206,8 @@ describe("LadoRuleProposals", () => {
 		expect(within(card).getByText("New rule · Project Demo · code")).toBeInTheDocument();
 		expect(within(card).getByTestId("lado-rule-proposal-text")).toHaveTextContent("Remove console.log calls before you push.");
 		expect(within(card).getByText("An instruction to workers (advice; nothing checks it)")).toBeInTheDocument();
+		expect(within(card).queryByTestId("lado-rule-proposal-evidence")).not.toBeInTheDocument();
+		await user.click(within(card).getByTestId("lado-rule-proposal-details-toggle"));
 		const evidence = within(card).getAllByTestId("lado-rule-proposal-evidence");
 		expect(evidence).toHaveLength(2);
 		expect(within(evidence[0]).getByRole("link", { name: "Open acme/demo#3" })).toHaveAttribute(
@@ -314,6 +323,73 @@ describe("LadoRuleProposals", () => {
 		expect(screen.queryByText(/waiting$/)).not.toBeInTheDocument();
 	});
 
+	it("files an issue draft with the developer's edits in the project chosen, and blocks one that needs judging again", async () => {
+		const user = userEvent.setup();
+		const issue = proposal({
+			id: "rp-5",
+			kind: "issue",
+			name: "Gate pushes on tests",
+			means: "tool_gate",
+			role: "worker",
+			failureCase: { asked: "Run tests before push", did: "Pushed without tests", right: "Run the tests, then push" },
+			issueDraft: { title: "Add a push gate", body: "Block git push until tests ran.", links: ["https://github.com/acme/demo/pull/3"] },
+			evidence: [
+				{
+					kind: "correction",
+					signalKey: "correction:m-1",
+					taskId: "",
+					prUrl: "",
+					url: "",
+					file: "",
+					excerpt: "Run the tests first [redacted]",
+					occurredAt: "2026-12-05T00:00:00Z",
+				},
+			],
+		});
+		vi.mocked(proposals.fetchLadoRuleProposals).mockResolvedValue([issue, proposal({ id: "rp-6", name: "Old style", needsRejudge: true })]);
+		vi.mocked(lado.fetchLadoProjectRepositories).mockResolvedValue([
+			{ ref: "github:acme/api", name: "api" },
+			{ ref: "github:acme/web", name: "web" },
+		] as lado.LadoRepository[]);
+		wrap(<LadoRuleProposals rules={rules} />);
+
+		const old = await findCard("rp-6");
+		expect(within(old).getByRole("button", { name: "Approve" })).toBeDisabled();
+		expect(within(old).getByTestId("lado-rule-proposal-rejudge")).toBeInTheDocument();
+
+		const card = await findCard("rp-5");
+		expect(within(card).getByTestId("lado-rule-proposal-case")).toHaveTextContent("Pushed without tests");
+		await user.click(within(card).getByTestId("lado-rule-proposal-details-toggle"));
+		const correction = within(card).getByTestId("lado-rule-proposal-evidence");
+		expect(correction).toHaveAttribute("data-kind", "correction");
+		expect(correction).toHaveTextContent("Run the tests first [redacted]");
+		expect(within(correction).queryByRole("link")).not.toBeInTheDocument();
+
+		await user.click(within(card).getByRole("button", { name: "File issue" }));
+		const dialog = await screen.findByRole("dialog");
+		expect(within(dialog).getByTestId("lado-rule-proposal-issue-public")).toBeInTheDocument();
+		expect(within(dialog).getByTestId("lado-rule-proposal-issue-links")).toHaveTextContent("https://github.com/acme/demo/pull/3");
+		const confirm = within(dialog).getByRole("button", { name: "File issue" });
+		await waitFor(() => expect(within(dialog).getByRole("button", { name: "Repository" })).toBeInTheDocument());
+		expect(confirm).toBeDisabled();
+
+		await user.click(within(dialog).getByRole("button", { name: "Project" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Other" }));
+		expect(within(dialog).getByTestId("lado-rule-proposal-issue-links")).not.toHaveTextContent("https://github.com/acme/demo/pull/3");
+		await user.click(await within(dialog).findByRole("button", { name: "Repository" }));
+		await user.click(await screen.findByRole("menuitem", { name: "web" }));
+		const title = within(dialog).getByLabelText("Title");
+		await user.clear(title);
+		await user.type(title, "Gate git push");
+		await waitFor(() => expect(confirm).toBeEnabled());
+		await user.click(confirm);
+		await waitFor(() =>
+			expect(proposals.approveLadoRuleProposal).toHaveBeenCalledWith("rp-5", {
+				issue: { title: "Gate git push", body: "Block git push until tests ran.", projectId: "other", repository: "github:acme/web" },
+			}),
+		);
+	});
+
 	it("says when nothing is waiting", async () => {
 		vi.mocked(proposals.fetchLadoRuleProposals).mockResolvedValue([]);
 		wrap(<LadoRuleProposals rules={rules} />);
@@ -378,7 +454,7 @@ describe("LadoRuleProposalSettings", () => {
 		expect(runs[0]).toHaveTextContent("Demo");
 		expect(within(runs[0]).getByTestId("lado-rule-proposal-run-counts")).toHaveTextContent("Agent calls 4");
 		expect(within(runs[0]).getByTestId("lado-rule-proposal-refuted")).toHaveTextContent(
-			"Keep PRs small · Can a diff show it was kept — Size is not a rule a diff can judge.",
+			"Keep PRs small · Can it be decided from what it reads — Size is not a rule a diff can judge.",
 		);
 		expect(runs[1]).toHaveTextContent("Other");
 		expect(runs[1]).toHaveTextContent("Nothing to do — No comment or failure repeated in two different tasks.");

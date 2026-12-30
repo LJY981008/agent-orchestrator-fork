@@ -202,7 +202,6 @@
 		"src/renderer/components/lado/LadoReviewMetricsCardParts.tsx": 3,
 		"src/renderer/components/lado/LadoRuleEditorDialog.tsx": 2,
 		"src/renderer/components/lado/LadoRuleProposalSettings.tsx": 1,
-		"src/renderer/components/lado/LadoRuleProposals.tsx": 1,
 		"src/renderer/components/lado/LadoSelfWatchCard.tsx": 4,
 		"src/renderer/components/lado/LadoStageAgentsCard.tsx": 1,
 		"src/renderer/components/lado/LadoTaskDialog.tsx": 13,

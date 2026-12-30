@@ -382,6 +382,11 @@ func (p PromptSource) ReferencesSection(ctx context.Context, kind domain.Session
 				return ""
 			}
 			role = referenceImplementer
+			if found && domain.IsLadoAutomationWorker(rec) {
+				// An automation changes no file the experts guide: like the
+				// orchestrator, it reads them and sends changes to a LADO task.
+				role = referenceOrchestrator
+			}
 			if found && domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {
 				role = referencePartReviewer
 			}

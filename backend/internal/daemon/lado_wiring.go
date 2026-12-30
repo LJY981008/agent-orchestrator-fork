@@ -196,6 +196,9 @@ func wireLadoWork(ctx context.Context, cfg config.Config, store *sqlite.Store, p
 		if work.webhook != nil {
 			notices.Webhook = work.webhook
 		}
+		if work.features != nil {
+			notices.Waiting = ladoFeatureWaiting{features: work.features, projects: store}
+		}
 		deps.Notices = ladonotify.New(notices)
 	}
 	if work.sessions != nil && work.sender != nil {

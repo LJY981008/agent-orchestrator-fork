@@ -16,8 +16,8 @@ ON CONFLICT (id) DO UPDATE SET
 INSERT INTO lado_rule_proposals (
     id, project_id, kind, state, proposal_key, scope, scope_id, name, category, instruction,
     enforcement, target_rule_id, target_version, evidence_json, critiques_json, related_json,
-    run_id, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    run_id, created_at, role, case_json, means, change_text, check_json, ruled_out_json
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetLadoRuleProposal :one
 SELECT * FROM lado_rule_proposals
@@ -41,6 +41,61 @@ SET state = sqlc.arg(state),
     rule_id = sqlc.arg(rule_id)
 WHERE id = sqlc.arg(id) AND state = 'pending';
 
+-- An issue proposal still in from_state and from_filing moves; zero rows
+-- means it is in neither, or missing.
+-- name: DecideLadoRuleProposalFiling :execrows
+UPDATE lado_rule_proposals
+SET state = sqlc.arg(state),
+    filing_state = sqlc.arg(filing_state),
+    decided_at = sqlc.arg(decided_at),
+    decided_actor = sqlc.arg(decided_actor),
+    decision_reason = sqlc.arg(decision_reason)
+WHERE id = sqlc.arg(id)
+  AND kind = 'issue'
+  AND state = sqlc.arg(from_state)
+  AND filing_state = sqlc.arg(from_filing);
+
+-- Only an approved issue proposal in from_filing moves; zero rows means it is
+-- not.
+-- name: SetLadoRuleProposalFiling :execrows
+UPDATE lado_rule_proposals
+SET filing_state = sqlc.arg(filing_state),
+    task_id = sqlc.arg(task_id),
+    issue_ref = sqlc.arg(issue_ref)
+WHERE id = sqlc.arg(id)
+  AND kind = 'issue'
+  AND state = 'approved'
+  AND filing_state = sqlc.arg(from_filing);
+
+-- name: SetLadoRuleProposalPlan :execrows
+UPDATE lado_rule_proposals
+SET plan_requested_at = sqlc.arg(plan_requested_at),
+    plan_attempts = sqlc.arg(plan_attempts),
+    plan_error = sqlc.arg(plan_error)
+WHERE id = sqlc.arg(id);
+
+-- An approval the daemon stopped in the middle of: whether its issue exists
+-- is not known, so the developer retries or rejects it.
+-- name: InterruptLadoRuleProposalFilings :execrows
+UPDATE lado_rule_proposals
+SET filing_state = 'interrupted'
+WHERE kind = 'issue' AND state = 'approved' AND filing_state = 'filing';
+
+-- closed_at is written once; zero rows means it is closed already, not an
+-- approved issue proposal, or missing.
+-- name: CloseLadoRuleProposalIssue :execrows
+UPDATE lado_rule_proposals
+SET closed_at = sqlc.arg(closed_at)
+WHERE id = sqlc.arg(id)
+  AND kind = 'issue'
+  AND state = 'approved'
+  AND closed_at IS NULL;
+
+-- name: CountLadoRuleRejudgeAttempt :execrows
+UPDATE lado_rule_proposals
+SET rejudge_attempts = rejudge_attempts + 1
+WHERE id IN (sqlc.slice(ids)) AND state = 'pending';
+
 -- name: InsertLadoRuleProposalRun :exec
 INSERT INTO lado_rule_proposal_runs (id, project_id, run_trigger, state, started_at)
 VALUES (?, ?, ?, 'running', ?);
@@ -57,6 +112,9 @@ SET state = sqlc.arg(state),
     candidates = sqlc.arg(candidates),
     proposed = sqlc.arg(proposed),
     refuted_json = sqlc.arg(refuted_json),
+    skipped_signals = sqlc.arg(skipped_signals),
+    corrections = sqlc.arg(corrections),
+    rejudged = sqlc.arg(rejudged),
     error = sqlc.arg(error),
     finished_at = sqlc.arg(finished_at)
 WHERE id = sqlc.arg(id) AND state = 'running';
@@ -160,3 +218,25 @@ FROM lado_plan_requests r
 JOIN lado_tasks t ON t.id = r.task_id
 WHERE t.project_id = sqlc.arg(project_id) AND r.note <> ''
 ORDER BY r.requested_at;
+
+-- The messages the developer wrote in the project's chats since a time: user
+-- messages from a human, not sent by another session or host, not a
+-- continuation, and not an answer the Ask list sent (the caller passes its
+-- head lines as LIKE prefix patterns, as LatestLadoAskUserMessageAt does).
+-- task_id is empty for a chat that is no LADO execution's.
+-- name: ListLadoRuleConversationMessages :many
+SELECT m.id, m.conversation_id, CAST(COALESCE(c.session_id, '') AS TEXT) AS session_id,
+    CAST(COALESCE(e.task_id, '') AS TEXT) AS task_id, m.text, m.created_at
+FROM conversations AS c
+JOIN conversation_messages AS m ON m.conversation_id = c.id
+LEFT JOIN lado_executions AS e ON e.session_id = c.session_id
+WHERE c.project_id = sqlc.arg(project_id)
+  AND m.role = 'user'
+  AND m.origin = 'human'
+  AND m.sender_session_id = ''
+  AND m.sender_host_session_id = ''
+  AND m.continuation = 0
+  AND m.created_at >= sqlc.arg(since)
+  AND m.text NOT LIKE sqlc.arg(ask_answer_pattern)
+  AND m.text NOT LIKE sqlc.arg(ask_answer_pattern_en)
+ORDER BY m.created_at DESC, m.sequence DESC;

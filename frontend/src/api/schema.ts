@@ -3676,6 +3676,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/projects/{projectId}/features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read whether each LADO feature is on for a project, the results it has waiting for the developer and the material piled up while it is off; counts only */
+        get: operations["getLadoFeatures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/projects/{projectId}/issues": {
         parameters: {
             query?: never;
@@ -11356,7 +11373,11 @@ export interface components {
         ApproveLadoRuleProposalRequest: {
             category?: string;
             instruction?: string;
+            /** @description The issue an issue proposal files, as the developer saw it. */
+            issue?: components["schemas"]["LadoRuleIssueApprovalRequest"];
             name?: string;
+            /** @description Files an interrupted issue proposal's issue again. */
+            retry?: boolean;
             /**
              * @description project starts the rule in the proposal's project only; global everywhere.
              * @enum {string}
@@ -16118,6 +16139,43 @@ export interface components {
             /** @description What LADO verified about the PR's current head, in short; omitted until LADO computed it. */
             verification?: components["schemas"]["LadoTrackedPRVerificationResponse"];
         };
+        LadoFeatureResponse: {
+            /** @description What LADO could not read, in short, when state is unknown. */
+            error?: string;
+            /** @description The feature: rule_proposals, skill_proposals, skill_upkeep, knowledge_garden, self_watch, log_watch, db_changes, upstream_sync, completion_check, part_review, automations, asks, browser or orchestrator_auto_clear. */
+            id: string;
+            /** @description The material piled up while the feature is off. */
+            material: number;
+            /**
+             * @description The mode of a feature that has modes and is on.
+             * @enum {string}
+             */
+            mode?: "observe" | "enforce";
+            /** @description What the feature does, in one line. */
+            purpose: string;
+            /**
+             * @description global when one setting covers every project.
+             * @enum {string}
+             */
+            scope: "project" | "global";
+            /** @description Where the app changes the feature. */
+            settings: string;
+            /**
+             * @description unknown when LADO could not read the feature; error says what.
+             * @enum {string}
+             */
+            state: "on" | "off" | "unknown";
+            /** @description The feature's results waiting for the developer. */
+            waiting: number;
+        };
+        LadoFeaturesResponse: {
+            features: components["schemas"]["LadoFeatureResponse"][];
+            /** @description Whether the project is in LADO mode; without it the feature list is empty. */
+            ladoMode: boolean;
+            projectId: string;
+            /** Format: date-time */
+            readAt: string;
+        };
         LadoImpactProjectResponse: {
             id: string;
             name: string;
@@ -17365,12 +17423,18 @@ export interface components {
             /** @description The rule after the change, or as it would be after a dry run. */
             rule?: components["schemas"]["LadoRuleResponse"];
         };
+        LadoRuleCheckResponse: {
+            allows: string;
+            blocks: string;
+            decides: string;
+            input: string;
+        };
         LadoRuleCritiqueResponse: {
             /**
-             * @description prevents: would the rule have stopped the cited mistakes; false_positive: would it flag ordinary changes; checkable: does a diff show it was kept, and is it new.
+             * @description prevents: would the rule have stopped the cited mistakes; false_positive: would it flag ordinary changes; checkable: does a diff show it was kept, and is it new; strongest: is no stronger means able to stop the case.
              * @enum {string}
              */
-            lens: "prevents" | "false_positive" | "checkable";
+            lens: "prevents" | "false_positive" | "checkable" | "strongest";
             reason: string;
             /** @enum {string} */
             verdict: "hold" | "refute";
@@ -17385,11 +17449,18 @@ export interface components {
             /** @description The file an inline review comment sits on. */
             file?: string;
             /** @enum {string} */
-            kind: "review_comment" | "verify_failure";
+            kind: "review_comment" | "verify_failure" | "correction";
             line?: number;
+            /**
+             * Format: date-time
+             * @description When the developer wrote a correction; omitted for the other kinds.
+             */
+            occurredAt?: null | string;
+            /** @description Empty for a correction. */
             prUrl: string;
-            /** @description review:<prUrl>#<commentId> or verify:<prUrl>:<kind>:<name>. */
+            /** @description review:<prUrl>#<commentId>, verify:<prUrl>:<kind>:<name> or correction:<messageId>. */
             signalKey: string;
+            /** @description Empty for a correction in a chat that belongs to no task. */
             taskId: string;
             /** @description The review comment's link; omitted for a verification failure. */
             url?: string;
@@ -17398,10 +17469,49 @@ export interface components {
             /** @description A failure's check, command or code. */
             verifyName?: string;
         };
+        LadoRuleFailureCaseResponse: {
+            asked: string;
+            did: string;
+            right: string;
+        };
+        LadoRuleFilingResponse: {
+            /**
+             * Format: date-time
+             * @description When the task ended or was deleted, which frees the key.
+             */
+            closedAt?: null | string;
+            issueRef?: string;
+            /** @description Why the last plan request failed. */
+            planError?: string;
+            /**
+             * Format: date-time
+             * @description When LADO last asked for the task's plan; omitted when never.
+             */
+            planRequestedAt?: null | string;
+            /**
+             * @description filing: LADO is creating the issue; filed: the issue and its task exist; unconfirmed: whether the issue exists is not known; interrupted: the daemon stopped while filing, so the developer retries or rejects it.
+             * @enum {string}
+             */
+            state: "filing" | "filed" | "unconfirmed" | "interrupted";
+            taskId?: string;
+        };
         LadoRuleImpactResponse: {
             projects: components["schemas"]["LadoImpactProjectResponse"][];
             /** @description Tasks whose approval matches the rules now and would need a new one after the change. */
             tasks: components["schemas"]["LadoImpactTaskResponse"][];
+        };
+        LadoRuleIssueApprovalRequest: {
+            body: string;
+            /** @description The project the issue goes to; the proposal's without it. */
+            projectId?: string;
+            /** @description The canonical id of the repository the issue goes to; a project with several repositories needs it. */
+            repository?: string;
+            title: string;
+        };
+        LadoRuleIssueDraftResponse: {
+            body: string;
+            links: string[];
+            title: string;
         };
         LadoRuleListResponse: {
             rules: components["schemas"]["LadoRuleResponse"][];
@@ -17464,6 +17574,10 @@ export interface components {
         };
         LadoRuleProposalResponse: {
             category: string;
+            /** @description What the means changes; the instruction is the change of the instruction means. */
+            change?: string;
+            /** @description What the check reads and decides, for tool_gate, stop_check and workflow_check. */
+            check?: components["schemas"]["LadoRuleCheckResponse"];
             /** Format: date-time */
             createdAt: string;
             critiques: components["schemas"]["LadoRuleCritiqueResponse"][];
@@ -17472,12 +17586,13 @@ export interface components {
             decidedAt?: null | string;
             /** @description The developer's reason for a rejection. */
             decisionReason?: string;
-            /**
-             * @description A proposed rule is advice in the workers' instructions.
-             * @enum {string}
-             */
-            enforcement: "prompt";
+            /** @description prompt: a proposed rule is advice in the workers' instructions; empty for an issue proposal. */
+            enforcement: string;
             evidence: components["schemas"]["LadoRuleEvidenceResponse"][];
+            /** @description Omitted for a proposal made before cases. */
+            failureCase?: components["schemas"]["LadoRuleFailureCaseResponse"];
+            /** @description An approved issue proposal's issue; omitted otherwise. */
+            filing?: components["schemas"]["LadoRuleFilingResponse"];
             id: string;
             /** @description A pending add proposal approved in the global scope, or a pending retire proposal approved, would reach this. */
             impactGlobal?: components["schemas"]["LadoRuleImpactResponse"];
@@ -17485,20 +17600,35 @@ export interface components {
             impactProject?: components["schemas"]["LadoRuleImpactResponse"];
             /** @description The rule's text for workers; the target rule's text for a retire proposal. */
             instruction: string;
+            /** @description The issue a pending issue proposal would file. */
+            issueDraft?: components["schemas"]["LadoRuleIssueDraftResponse"];
             /** @description Names the rule the proposal is about; a rejected key is not proposed again. */
             key: string;
             /**
-             * @description add: approving creates a prompt rule; retire: approving archives the target rule.
+             * @description add: approving creates a prompt rule; retire: approving archives the target rule; issue: approving files an issue that changes the code.
              * @enum {string}
              */
-            kind: "add" | "retire";
+            kind: "add" | "retire" | "issue";
+            /**
+             * @description The means the proposal chose; omitted for a proposal made before means, which needs judging again.
+             * @enum {string}
+             */
+            means?: "tool_gate" | "stop_check" | "workflow_check" | "tool_change" | "skill" | "instruction";
             name: string;
+            /** @description A pending add proposal without a means, which the next run judges again. */
+            needsRejudge: boolean;
             /** @description The project the evidence came from; empty for a retire proposal, which is global. */
             projectId: string;
+            /** @description The latest closed issue proposal of the same key: the case came back after it was dealt with. */
+            recurrenceOf?: string;
             /** @description Existing rules the proposal relates to. */
             relatedRules: string[];
+            /** @description Whose failure the case is: worker, orchestrator, planner or other; empty for a proposal made before cases. */
+            role: string;
             /** @description The rule an approval created or archived. */
             ruleId?: string;
+            /** @description The stronger means left out, and why. */
+            ruledOut: components["schemas"]["LadoRuleRuledOutResponse"][];
             /** @description The run that made the proposal; omitted for a retire proposal. */
             runId?: string;
             /**
@@ -17508,10 +17638,10 @@ export interface components {
             scope: "project" | "global";
             scopeId: string;
             /**
-             * @description Only a pending proposal can be decided. stale: the target rule of a retire proposal changed.
+             * @description Only a pending proposal can be decided. stale: the target rule of a retire proposal changed; superseded: a later judgement replaced or refuted it.
              * @enum {string}
              */
-            state: "pending" | "approved" | "rejected" | "stale";
+            state: "pending" | "approved" | "rejected" | "stale" | "superseded";
             /** @description A retire proposal's target rule's version now; omitted when the rule is gone. */
             targetCurrentVersion?: number;
             targetInstruction?: string;
@@ -17530,9 +17660,11 @@ export interface components {
             runs: components["schemas"]["LadoRuleProposalRunResponse"][];
         };
         LadoRuleProposalRunResponse: {
-            /** @description Agent calls, at most 4. */
+            /** @description Agent calls, at most 5. */
             calls: number;
             candidates: number;
+            /** @description Corrections the developer wrote in chats that the run read; omitted when it read none, as when the conversation notice was not delivered yet. */
+            correctionSignals?: null | number;
             /** @description Why a failed run failed. */
             error?: string;
             /**
@@ -17547,8 +17679,12 @@ export interface components {
             /** @description too_few_prs: no signal repeats in two different tasks; no_new_signals: a scheduled run found the signals of the last judged run; agent_unsupported: the plan stage's agent is neither Claude Code nor Codex; interrupted: the daemon stopped during the run. */
             reason?: string;
             refuted: components["schemas"]["LadoRuleRefutedCandidateResponse"][];
+            /** @description Pending proposals made before means that the run judged again. */
+            rejudged: number;
             /** @description Signals read, without those earlier proposals cite. */
             signals: number;
+            /** @description Signals left out of the agent's input for its size. */
+            skippedSignals: number;
             /** Format: date-time */
             startedAt: string;
             /**
@@ -17581,7 +17717,7 @@ export interface components {
             maxCandidates: number;
             /** @description The most signals one run hands the agent, in KiB. */
             maxInputKiB: number;
-            /** @description The most runs that called the agent in 24 hours, scheduled and by hand together. Each run makes at most 4 calls. */
+            /** @description The most runs that called the agent in 24 hours, scheduled and by hand together. Each run makes at most 5 calls. */
             maxRunsPerDay: number;
             ranges: components["schemas"]["LadoRuleProposalSettingsRangesResponse"];
             /** @description A user rule becomes a retire candidate when its latest version, the last signals about it and the first enabling are all older than this. */
@@ -17595,9 +17731,9 @@ export interface components {
              * @description The critique that refuted it; omitted when the run refused it before the critiques.
              * @enum {string}
              */
-            lens?: "prevents" | "false_positive" | "checkable";
+            lens?: "prevents" | "false_positive" | "checkable" | "strongest";
             name: string;
-            /** @description The critique's reason, or without a lens one of duplicate_key, no_signals, unknown_signal, too_few_tasks, invalid_text, over_limit. */
+            /** @description The critique's reason, or without a lens one of duplicate_key, no_signals, unknown_signal, too_few_tasks, invalid_text, over_limit, invalid_case, means_unjustified, instruction_failed, quotes_correction. */
             reason: string;
         };
         LadoRuleResponse: {
@@ -17651,6 +17787,11 @@ export interface components {
             /** @description The active version's number; an edit sends it back as baseVersion. */
             version: number;
             versionId: string;
+        };
+        LadoRuleRuledOutResponse: {
+            /** @enum {string} */
+            means: "tool_gate" | "stop_check" | "workflow_check" | "tool_change" | "skill" | "instruction";
+            why: string;
         };
         LadoRuleSourceResponse: {
             /** @enum {string} */
@@ -37810,6 +37951,56 @@ export interface operations {
             };
         };
     };
+    getLadoFeatures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project whose LADO settings are read or changed. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoFeaturesResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     listLadoProjectIssues: {
         parameters: {
             query?: never;
@@ -40702,7 +40893,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Only proposals in this state; all states without it. */
-                state?: "pending" | "approved" | "rejected" | "stale";
+                state?: "pending" | "approved" | "rejected" | "stale" | "superseded";
                 /** @description Only the proposals of this project; retire proposals are global and have none. Every project without it. */
                 projectId?: string;
             };

@@ -95,8 +95,10 @@ func (s *Service) Kick() {
 	}
 }
 
-// Start ends as interrupted the runs a stopped daemon left running and
-// starts the loop, which looks every ten minutes: it closes the retire
+// Start ends as interrupted the runs a stopped daemon left running, marks
+// as interrupted the issue proposals it left filing, which the developer
+// retries or rejects, and starts the loop, which looks every ten minutes: it
+// follows the approved issue proposals (follow), closes the retire
 // proposals whose target changed and, while the runs are on, makes the
 // retire proposals that are due and runs each LADO mode project whose last
 // run is intervalHours old, one at a time. A second Start does nothing.
@@ -106,6 +108,11 @@ func (s *Service) Start(ctx context.Context) {
 			s.deps.Log.Warn("lado rule proposals: end the interrupted runs", "err", err)
 		} else if n > 0 {
 			s.deps.Log.Info("lado rule proposals: ended the interrupted runs", "runs", n)
+		}
+		if n, err := s.deps.Store.InterruptLadoRuleProposalFilings(ctx); err != nil {
+			s.deps.Log.Warn("lado rule proposals: interrupt the unfinished filings", "err", err)
+		} else if n > 0 {
+			s.deps.Log.Info("lado rule proposals: interrupted the unfinished filings", "proposals", n)
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -147,6 +154,7 @@ func (s *Service) loop(ctx context.Context) {
 
 // tick is one look of the loop.
 func (s *Service) tick(ctx context.Context) {
+	s.follow(ctx)
 	if _, err := s.settleRetires(ctx); err != nil && ctx.Err() == nil {
 		s.deps.Log.Warn("lado rule proposals: close the changed retire proposals", "err", err)
 	}

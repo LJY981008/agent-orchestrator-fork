@@ -9,7 +9,9 @@
 // notice per
 // event in an outbox, keyed so a fact read again adds nothing. LADO's
 // one-line watch alerts (issue #42: usage thresholds, usage limits, stalls)
-// go the same way, one notice per alert row. Events from
+// go the same way, one notice per alert row. Results waiting for the
+// developer's approval are told once an ISO week, and material piled up for
+// a feature that is off each time it doubles from 5 (#278). Events from
 // before the outbox existed are never told. Notices wait while the
 // orchestrator works, and go together in one message once it is idle; LADO
 // never starts an orchestrator for them, and a notice nobody takes within a
@@ -77,8 +79,14 @@ type Deps struct {
 	// Webhook gets each notice that is new since this process started, once,
 	// beside the orchestrator line (#140); nil sends none.
 	Webhook Webhook
+	// Waiting reads the waiting results and piled-up material of each
+	// project; nil collects none.
+	Waiting Waiting
 	// Clock stamps notices; nil uses time.Now.
 	Clock func() time.Time
+	// Local is the time zone the weekly waiting notice's week is read in
+	// (#285); nil uses time.Local. Notices are still stamped in UTC.
+	Local *time.Location
 	Log   *slog.Logger
 }
 
@@ -106,6 +114,8 @@ type Service struct {
 	// it is set.
 	forwarded   int64
 	forwardFrom bool
+	// counted is when each project's waiting facts were last read.
+	counted map[domain.ProjectID]time.Time
 }
 
 // New returns a Service.
@@ -113,10 +123,13 @@ func New(deps Deps) *Service {
 	if deps.Clock == nil {
 		deps.Clock = time.Now
 	}
+	if deps.Local == nil {
+		deps.Local = time.Local
+	}
 	if deps.Log == nil {
 		deps.Log = slog.Default()
 	}
-	return &Service{deps: deps, queued: map[string]bool{}}
+	return &Service{deps: deps, queued: map[string]bool{}, counted: map[domain.ProjectID]time.Time{}}
 }
 
 // Tick adds a notice for each event since notices started, gives the webhook
@@ -217,6 +230,9 @@ func (s *Service) collect(ctx context.Context, since, now time.Time) error {
 		problems = append(problems, err)
 	}
 	if err := s.collectAutomationFailures(ctx, lang, since, now); err != nil {
+		problems = append(problems, err)
+	}
+	if err := s.collectWaiting(ctx, lang, now); err != nil {
 		problems = append(problems, err)
 	}
 	return errors.Join(problems...)

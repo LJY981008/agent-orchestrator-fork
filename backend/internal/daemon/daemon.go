@@ -1143,11 +1143,18 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	})
 	go projectSvc.WarmCanonicalRepos(ctx)
 	sessionSvc.SetProjectIntake(projectSvc)
+	// LADO fork: the Ask list (issue #129) reads the workers' questions and
+	// turns their needs-input reports into one-line notices for the
+	// orchestrator. It is built before the report service, which stores a
+	// done report's non-blocking questions through it (#191), and before
+	// the feature status (#278), whose notices start with LADO's tasks.
+	ladoAsk := wireLadoAsk(store, sessMgr, chatSvc, ladoResponseLanguage(cfg, log), log)
+	ladoFeatures := wireLadoFeatures(store, ladoKnowledge, ladoAsk, log)
 	// LADO fork: repository connections clone through the project service;
 	// tasks track their issues until shutdown (docs/LJY-PRD/TDD.md §5.1).
 	lado := wireLadoWork(ctx, cfg, store, projectSvc, ladoWorkDeps{sender: sessMgr, artifacts: lcStack.ArtifactVersions, sessions: sessionSvc, branches: sessMgr, memory: memoryReader,
-		setup: ladoSetupDeps{folders: ladoFolders, sessions: sessMgr, agents: agents, knowledge: ladoKnowledge, keepHomePaths: ladoNativeHostKeepPaths(cfg)}, reviews: reviewSvc, ladoModes: ladoProjects,
-		accounts: agentAccountSvc, handoff: settingsSvc, preflight: agentSvc, claims: sessionSvc, knowledge: ladoKnowledge, webhook: webhooks}, log)
+		setup: ladoSetupDeps{folders: ladoFolders, sessions: sessMgr, agents: agents, knowledge: ladoKnowledge, keepHomePaths: ladoNativeHostKeepPaths(cfg), automations: ladoGate}, reviews: reviewSvc, ladoModes: ladoProjects,
+		accounts: agentAccountSvc, handoff: settingsSvc, preflight: agentSvc, claims: sessionSvc, knowledge: ladoKnowledge, webhook: webhooks, features: ladoFeatures}, log)
 	ladoConnections, ladoTasks, ladoRules, ladoQueue, ladoSetup, ladoVerify := lado.connections, lado.tasks, lado.rules, lado.queue, lado.setup, lado.verify
 	ladoReviewMetrics := wireLadoReviewMetrics(store, ladoVerify, log) // LADO fork: review and verification metrics (issue #126)
 	// LADO fork: the stage model settings (issue #103), checked against the
@@ -1176,11 +1183,6 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if !ok {
 		return errors.New("wire report delivery: session manager lacks semantic send support")
 	}
-	// LADO fork: the Ask list (issue #129) reads the workers' questions and
-	// turns their needs-input reports into one-line notices for the
-	// orchestrator. It is built before the report service, which stores a
-	// done report's non-blocking questions through it (#191).
-	ladoAsk := wireLadoAsk(store, sessMgr, chatSvc, ladoResponseLanguage(cfg, log), log)
 	reportCoordinator := reportsvc.NewCoordinator(reportsvc.CoordinatorDeps{
 		Store:    store,
 		Delivery: reportSemanticDelivery{chat: chatSvc, sessions: reportSessions, store: store, delivered: chatSvc},
@@ -1894,7 +1896,8 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		LadoChatRetention:  ladoChatRetention,
 		LadoRuleProposals:  ladoRuleProposals,
 		LadoUpstreamSync:   ladoUpstreamSync,
-		LadoAsk:            ladoAsk, // LADO fork: the Ask list (issue #129)
+		LadoAsk:            ladoAsk,      // LADO fork: the Ask list (issue #129)
+		LadoFeatures:       ladoFeatures, // LADO fork: the feature status (issue #278)
 		LadoBundles:        ladoBundles,
 		LadoSelfWatch:      ladoSelfWatch.service,
 		LadoReviewMetrics:  ladoReviewMetrics,

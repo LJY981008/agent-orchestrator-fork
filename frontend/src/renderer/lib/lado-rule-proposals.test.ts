@@ -7,8 +7,12 @@ import {
 	approveLadoRuleProposal,
 	fetchLadoRuleProposals,
 	ladoRuleCritiqueLensKeys,
+	ladoRuleFilingKeys,
+	ladoRuleIssueApproval,
+	ladoRuleMeansKeys,
 	ladoRuleProposalApproval,
 	ladoRuleProposalImpact,
+	ladoRuleProposalKindKeys,
 	ladoRuleProposalPRLabel,
 	ladoRuleProposalPRs,
 	ladoRuleProposalRunReasonKey,
@@ -64,6 +68,9 @@ function proposal(fields: Partial<LadoRuleProposal> = {}): LadoRuleProposal {
 		category: "code",
 		instruction: "Remove console.log calls before you push.",
 		enforcement: "prompt",
+		role: "",
+		ruledOut: [],
+		needsRejudge: false,
 		evidence: [
 			{ kind: "review_comment", signalKey: "review:a#1", taskId: "t1", prUrl: "https://github.com/acme/demo/pull/3", excerpt: "drop the log" },
 			{ kind: "review_comment", signalKey: "review:a#2", taskId: "t1", prUrl: "https://github.com/acme/demo/pull/3", excerpt: "and this one" },
@@ -127,6 +134,18 @@ describe("LADO rule proposal helpers (issue #125)", () => {
 		expect(ladoRuleProposalApproval(retire, { name: "x", category: "y", instruction: "z", scope: "global" })).toEqual({ scope: "global" });
 	});
 
+	it("files an issue with the shown text, names only another project, and retries an interrupted filing", () => {
+		const draft = { title: "Add a push gate", body: "Block git push.", links: [] };
+		const issue = proposal({ kind: "issue", issueDraft: draft });
+		const edit = { title: "Gate pushes", body: "Block git push.", projectId: "demo", repository: "" };
+		expect(ladoRuleIssueApproval(issue, edit)).toEqual({ issue: { title: "Gate pushes", body: "Block git push." } });
+		expect(ladoRuleIssueApproval(issue, { ...edit, projectId: "other", repository: "github:acme/web" })).toEqual({
+			issue: { title: "Gate pushes", body: "Block git push.", projectId: "other", repository: "github:acme/web" },
+		});
+		const interrupted = proposal({ kind: "issue", state: "approved", filing: { state: "interrupted" } });
+		expect(ladoRuleIssueApproval(interrupted, edit)).toEqual({ retry: true });
+	});
+
 	it("labels GitHub and GitLab pull requests and lists each cited one once", () => {
 		expect(ladoRuleProposalPRLabel("https://github.com/acme/demo/pull/3")).toBe("acme/demo#3");
 		expect(ladoRuleProposalPRLabel("https://gitlab.example.com/group/sub/project/-/merge_requests/12")).toBe("group/sub/project!12");
@@ -147,11 +166,14 @@ describe("LADO rule proposal helpers (issue #125)", () => {
 		const keys = [
 			...Object.values(ladoRuleProposalStateKeys),
 			...Object.values(ladoRuleCritiqueLensKeys),
+			...Object.values(ladoRuleProposalKindKeys),
+			...Object.values(ladoRuleMeansKeys),
+			...Object.values(ladoRuleFilingKeys),
 			...Object.values(ladoRuleProposalRunStateKeys),
 			...Object.values(ladoRuleProposalTriggerKeys),
 			...Object.values(ladoRuleProposalSettingKeys).flatMap((entry) => [entry.label, entry.hint]),
 			...["too_few_prs", "no_new_signals", "agent_unsupported", "interrupted"].map((reason) => ladoRuleProposalRunReasonKey(reason)!),
-			...["duplicate_key", "no_signals", "unknown_signal", "too_few_tasks", "invalid_text", "over_limit"].map(
+			...["duplicate_key", "no_signals", "unknown_signal", "too_few_tasks", "invalid_text", "over_limit", "invalid_case", "means_unjustified", "instruction_failed", "quotes_correction"].map(
 				(reason) => ladoRuleRefutedReasonKey({ key: "k", name: "n", reason })!,
 			),
 		];

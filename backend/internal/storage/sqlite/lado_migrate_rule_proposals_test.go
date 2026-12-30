@@ -58,7 +58,10 @@ func TestLadoMigrateRuleProposals(t *testing.T) {
 	}
 	wantProposal := []string{"id", "project_id", "kind", "state", "proposal_key", "scope", "scope_id", "name", "category",
 		"instruction", "enforcement", "target_rule_id", "target_version", "evidence_json", "critiques_json", "related_json",
-		"run_id", "created_at", "decided_at", "decided_actor", "decision_reason", "rule_id"}
+		"run_id", "created_at", "decided_at", "decided_actor", "decision_reason", "rule_id",
+		// The rule case migration (#278) adds the rest.
+		"role", "case_json", "means", "change_text", "check_json", "ruled_out_json", "filing_state", "task_id", "issue_ref",
+		"plan_requested_at", "plan_attempts", "plan_error", "closed_at", "rejudge_attempts"}
 	if got := tableColumns(t, db, "lado_rule_proposals"); !slices.Equal(got, wantProposal) {
 		t.Fatalf("lado_rule_proposals columns = %v", got)
 	}
@@ -66,7 +69,7 @@ func TestLadoMigrateRuleProposals(t *testing.T) {
 		t.Errorf("open key index columns = %v", got)
 	}
 	wantRun := []string{"id", "project_id", "run_trigger", "state", "reason", "calls", "signals", "signals_sha256", "prs",
-		"candidates", "proposed", "refuted_json", "error", "started_at", "finished_at"}
+		"candidates", "proposed", "refuted_json", "error", "started_at", "finished_at", "skipped_signals", "corrections", "rejudged"}
 	if got := tableColumns(t, db, "lado_rule_proposal_runs"); !slices.Equal(got, wantRun) {
 		t.Fatalf("lado_rule_proposal_runs columns = %v", got)
 	}

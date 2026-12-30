@@ -2,11 +2,13 @@
 // docs/LJY-PRD/HARNESS.md §8). A run reads what LADO holds for one project
 // (the first comment of each human review thread on the PRs it verified,
 // their failed verification items, the plan change notes and the knowledge
-// pitfalls), asks the plan stage's agent for rule drafts in one background
-// call, and lets three critiques, one call each, try to refute every draft.
-// Only a draft that cites evidence repeated in two different LADO tasks and
-// that all three critiques hold becomes a pending proposal. A rule exists
-// only once the developer approves one.
+// pitfalls, and the developer's corrections in chat), asks the plan stage's
+// agent in one background call to turn each failure into a case and pick the
+// strongest means that stops it, and lets four critiques, one call each, try
+// to refute every draft. Only a draft that cites repeated evidence and that
+// all four critiques hold becomes a pending proposal: a worker rule when the
+// means is an instruction for workers, an issue draft otherwise (issue #278).
+// Nothing changes until the developer approves one.
 //
 // The code, not the agent, decides what repeats: ValidateLadoRuleCandidate
 // counts the tasks of each kind of evidence, and a run whose signals cannot
@@ -22,6 +24,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 )
 
 // Store is what the service needs from the database. *store.Store
@@ -48,6 +51,29 @@ type Store interface {
 	LadoRuleProposalHits(ctx context.Context) (map[domain.LadoRuleID]domain.LadoRuleHit, error)
 
 	LadoRuleProposalMaterials(ctx context.Context, projectID domain.ProjectID, since time.Time) (domain.LadoRuleMaterials, error)
+	ListLadoRuleConversationMessages(ctx context.Context, projectID domain.ProjectID, since time.Time) ([]domain.LadoRuleConversationMessage, error)
+
+	DecideLadoRuleProposalFiling(ctx context.Context, d domain.LadoRuleProposalFilingDecision) (bool, error)
+	SetLadoRuleProposalFiling(ctx context.Context, id domain.LadoRuleProposalID, from, to string, task domain.LadoTaskID, issueRef string) (bool, error)
+	SetLadoRuleProposalPlan(ctx context.Context, id domain.LadoRuleProposalID, requestedAt time.Time, attempts int, planError string) error
+	InterruptLadoRuleProposalFilings(ctx context.Context) (int, error)
+	CloseLadoRuleProposalIssue(ctx context.Context, id domain.LadoRuleProposalID, at time.Time) (bool, error)
+	ReplaceLadoRuleProposal(ctx context.Context, oldID domain.LadoRuleProposalID, reason string, next *domain.LadoRuleProposal, audit domain.LadoAuditEvent) (domain.LadoRuleProposal, error)
+	CountLadoRuleRejudgeAttempt(ctx context.Context, ids []domain.LadoRuleProposalID) error
+}
+
+// Notices queues the orchestrator's notices. *store.Store implements it.
+type Notices interface {
+	AddLadoOrchestratorNotice(ctx context.Context, n domain.LadoOrchestratorNotice) (bool, error)
+	ListLadoOrchestratorNotices(ctx context.Context, projectID domain.ProjectID) ([]domain.LadoOrchestratorNotice, error)
+}
+
+// Tasks files an approved issue proposal's issue, asks for its plan and
+// reads its task. *ladotask.Service implements it.
+type Tasks interface {
+	CreateFromRuleProposal(ctx context.Context, in domain.LadoRuleIssueInput) (domain.LadoTask, error)
+	RequestPlan(ctx context.Context, in ladotask.PlanRequestInput) (domain.LadoPlanRequest, error)
+	Get(ctx context.Context, id domain.LadoTaskID) (domain.LadoTask, error)
 }
 
 // Rules is what the service needs from the rule service. *ladopolicy.Service
@@ -78,6 +104,10 @@ type Deps struct {
 	Rules  Rules
 	Runner Runner
 	Agent  StageAgents
+	// Notices and Tasks are nil when the daemon has none; a run then queues
+	// no notice and an issue proposal files no issue.
+	Notices Notices
+	Tasks   Tasks
 	// Projects lists the LADO mode projects the scheduled runs go over.
 	Projects func(ctx context.Context) ([]domain.ProjectID, error)
 	// Pitfalls returns the titles of a project's knowledge pitfalls, which a

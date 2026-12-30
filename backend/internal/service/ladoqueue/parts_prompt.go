@@ -310,12 +310,11 @@ func runKnowledgeParagraph(notes []domain.LadoKnowledgeEntry) string {
 		}
 		fmt.Fprintf(&b, "- [[%s]] — %s (rev %d)\n", note.Slug, title, note.Revision)
 	}
-	b.WriteString("\nBefore you open the pull request, fold each of them into the project's note on the same area, so the next sessions find one note per area " +
-		"instead of one per part. Look for that note in the folder's index.md. ")
-	b.WriteString("When it exists, merge the new note into it with `ao lado knowledge merge --into <area note> --base <its rev> --from <new note>@<rev>`, " +
-		"keeping every fact that still holds; or update the area note with `ao lado knowledge write --base` and then archive the new note with " +
-		"`ao lado knowledge archive --superseded-by <area note>`. When no note covers the area yet, keep the new note as the area's note, or merge several new notes " +
-		"on one area into one. Your knowledge section shows each command's exact form; if LADO answers LADO_KNOWLEDGE_CHANGED, read the note again and use the revision it returns. ")
-	b.WriteString("Only the notes listed here are yours to merge or archive: notes the run's workers only updated, and every other note, stay as they are.\n")
+	b.WriteString("\nBefore you open the pull request, fold each into the project's note on its area, which the folder's index.md lists. ")
+	b.WriteString("If it exists, merge the new note into it with `ao lado knowledge merge --into <area note> --base <its rev> --from <new note>@<rev>`, " +
+		"keeping every fact that still holds, or update it and archive the new note with " +
+		"`ao lado knowledge archive --superseded-by <area note>`. When none does, keep it as the area's note, merging new notes on one area into one. ")
+	b.WriteString("Only the notes listed here are yours to merge or archive; every other note stays as it is.\n")
+	b.WriteString("\n" + domain.LadoRecordPlaces() + " Report a new note on what belongs in a skill as a skill candidate.\n")
 	return b.String()
 }

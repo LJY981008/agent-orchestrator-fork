@@ -137,3 +137,37 @@ func snapshotWithValidators(t *testing.T, kinds ...ladopolicy.ValidatorKind) dom
 	snapshot.Content = data
 	return snapshot
 }
+
+// executionPromptMaxBytes is each execution worker's prompt on the fixed
+// input of executionPrompts, measured before #278 changed any wording. It is
+// never raised: new wording takes the same bytes out elsewhere.
+var executionPromptMaxBytes = map[string]int{
+	"single":      9777,
+	"part":        5886,
+	"integration": 12226,
+}
+
+// executionPrompts are the single, part and integration workers' prompts on
+// one fixed input; the integration worker has one new knowledge note to fold.
+func executionPrompts() map[string]string {
+	prompts := sharedFilesPrompts(sharedFilesInput())
+	task := domain.LadoTask{ID: "task-1", IssueRef: "github:acme/app#12", Repo: domain.TrackerRepo{Provider: domain.TrackerProviderGitHub, Native: "acme/app"}}
+	part := domain.LadoTaskPart{PartID: "store", Title: "Store", Steps: []int{1}, AffectedPaths: []string{"backend/**"}, Branch: "b/store", MergeTipSHA: "abc"}
+	run := domain.LadoPartRun{Branch: "b/root", HeadSHA: "def"}
+	notes := []domain.LadoKnowledgeEntry{{Slug: "store-map", Title: "Where the store lives", Revision: 1}}
+	prompts["integration"] = integrationPrompt(task, sharedFilesInput(), nil, run, []domain.LadoTaskPart{part}, nil, notes, verifySkills{}, nil)
+	return map[string]string{"single": prompts["single"], "part": prompts["part"], "integration": prompts["integration"]}
+}
+
+// #278: no execution worker's prompt grows past the bytes it had before the
+// record places wording came in.
+func TestExecutionPromptsStayWithinMeasuredBytes(t *testing.T) {
+	prompts := executionPrompts()
+	for role, limit := range executionPromptMaxBytes {
+		got := len(prompts[role])
+		t.Logf("%s: %d bytes (limit %d)", role, got, limit)
+		if got == 0 || got > limit {
+			t.Errorf("%s: %d bytes, want 1 to %d", role, got, limit)
+		}
+	}
+}

@@ -1347,28 +1347,42 @@ type LadoRuleOutcome struct {
 }
 
 type LadoRuleProposal struct {
-	ID             string
-	ProjectID      string
-	Kind           string
-	State          string
-	ProposalKey    string
-	Scope          string
-	ScopeID        string
-	Name           string
-	Category       string
-	Instruction    string
-	Enforcement    string
-	TargetRuleID   string
-	TargetVersion  int64
-	EvidenceJson   string
-	CritiquesJson  string
-	RelatedJson    string
-	RunID          string
-	CreatedAt      time.Time
-	DecidedAt      sql.NullTime
-	DecidedActor   string
-	DecisionReason string
-	RuleID         string
+	ID              string
+	ProjectID       string
+	Kind            string
+	State           string
+	ProposalKey     string
+	Scope           string
+	ScopeID         string
+	Name            string
+	Category        string
+	Instruction     string
+	Enforcement     string
+	TargetRuleID    string
+	TargetVersion   int64
+	EvidenceJson    string
+	CritiquesJson   string
+	RelatedJson     string
+	RunID           string
+	CreatedAt       time.Time
+	DecidedAt       sql.NullTime
+	DecidedActor    string
+	DecisionReason  string
+	RuleID          string
+	Role            string
+	CaseJson        string
+	Means           string
+	ChangeText      string
+	CheckJson       string
+	RuledOutJson    string
+	FilingState     string
+	TaskID          sql.NullString
+	IssueRef        string
+	PlanRequestedAt sql.NullTime
+	PlanAttempts    int64
+	PlanError       string
+	ClosedAt        sql.NullTime
+	RejudgeAttempts int64
 }
 
 type LadoRuleProposalHit struct {
@@ -1378,21 +1392,24 @@ type LadoRuleProposalHit struct {
 }
 
 type LadoRuleProposalRun struct {
-	ID            string
-	ProjectID     string
-	RunTrigger    string
-	State         string
-	Reason        string
-	Calls         int64
-	Signals       int64
-	SignalsSha256 string
-	Prs           int64
-	Candidates    int64
-	Proposed      int64
-	RefutedJson   string
-	Error         string
-	StartedAt     time.Time
-	FinishedAt    sql.NullTime
+	ID             string
+	ProjectID      string
+	RunTrigger     string
+	State          string
+	Reason         string
+	Calls          int64
+	Signals        int64
+	SignalsSha256  string
+	Prs            int64
+	Candidates     int64
+	Proposed       int64
+	RefutedJson    string
+	Error          string
+	StartedAt      time.Time
+	FinishedAt     sql.NullTime
+	SkippedSignals int64
+	Corrections    sql.NullInt64
+	Rejudged       int64
 }
 
 type LadoRuleProposalSetting struct {

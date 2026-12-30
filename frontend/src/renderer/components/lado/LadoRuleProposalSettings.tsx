@@ -296,6 +296,9 @@ function RunItem({ run, project }: { run: LadoRuleProposalRun; project: string }
 						candidates: run.candidates,
 						proposed: run.proposed,
 					})}
+					{" · "}
+					{t("lado.ruleProposals.run.countsMore", { skipped: run.skippedSignals, rejudged: run.rejudged })}
+					{run.correctionSignals != null ? ` · ${t("lado.ruleProposals.run.corrections", { corrections: run.correctionSignals })}` : null}
 				</span>
 			) : null}
 			{failed && run.error ? <span className="break-words">{run.error}</span> : null}
