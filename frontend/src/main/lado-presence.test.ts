@@ -10,6 +10,7 @@ import {
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
 	LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL,
+	LADO_PRESENCE_APPROVE_SEND_PERMIT_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
 	LADO_PRESENCE_CHANGE_BROWSER_ROLES_CHANNEL,
@@ -63,6 +64,8 @@ import {
 	type LadoPresenceSetupEntry,
 	type LadoPresenceSlackDraft,
 	type LadoPresenceSlackDraftResult,
+	type LadoPresenceSendPermit,
+	type LadoPresenceSendPermitResult,
 	type LadoPresenceSplitRepoSetupResult,
 } from "../shared/lado-presence";
 import { APP_LOCALES, type AppLocale } from "../shared/ui-locale";
@@ -642,6 +645,8 @@ type Routes = {
 	connectorAccessPut?: Route;
 	slackDraft?: Route;
 	slackDraftApprove?: Route;
+	sendPermit?: Route;
+	sendPermitApprove?: Route;
 	skillUse?: Route;
 };
 
@@ -711,6 +716,38 @@ function slackDraftView(overrides: Partial<LadoPresenceSlackDraft> = {}): LadoPr
 	};
 }
 
+// A send the gate stopped, waiting for the human (#282).
+const PERMIT_ID = "permit-1";
+const PERMIT_SHA = "7".repeat(64);
+type SendPermitItem = LadoPresenceSendPermit["items"][number];
+function sendItemView(overrides: Partial<SendPermitItem> = {}): SendPermitItem {
+	return {
+		kind: "message",
+		via: "browser",
+		place: "mail.example.com",
+		page: "Compose - Mail",
+		to: "buyer@example.com",
+		toKnown: true,
+		content: "Subject: Your order\nBody: It ships tomorrow.",
+		summary: "Send the reply to the buyer",
+		used: false,
+		...overrides,
+	};
+}
+function sendPermitView(overrides: Partial<LadoPresenceSendPermit> = {}): LadoPresenceSendPermit {
+	return {
+		id: PERMIT_ID,
+		sessionId: "demo-orchestrator-1",
+		projectId: "demo",
+		source: "blocked",
+		status: "pending",
+		sha256: PERMIT_SHA,
+		items: [sendItemView()],
+		createdAt: "2026-12-30T00:00:00Z",
+		...overrides,
+	};
+}
+
 // The daemon's access view of an automation (#135).
 function automationView(overrides: Partial<LadoPresenceAutomationAccess> = {}): LadoPresenceAutomationAccess {
 	return {
@@ -742,6 +779,10 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			if (routes.dbFile) return routes.dbFile(new URL(url));
 			const blobSha = new URL(url).searchParams.get("blobSha") ?? "";
 			return json(200, { path: "x.sql", blobSha, content: `-- ${blobSha.slice(0, 4)}\n\nALTER TABLE users\n  ADD COLUMN age int;\nSELECT 1;\n`, truncated: false });
+		}
+		if (pathname.startsWith("/api/v1/lado/send-permits/")) {
+			if (init.method === "GET") return routes.sendPermit ? routes.sendPermit() : json(200, { permit: sendPermitView() });
+			return routes.sendPermitApprove ? routes.sendPermitApprove() : json(200, { permit: sendPermitView({ status: "approved" }) });
 		}
 		if (pathname.startsWith("/api/v1/lado/connectors/slack/drafts/")) {
 			if (init.method === "GET") return routes.slackDraft ? routes.slackDraft() : json(200, { draft: slackDraftView() });
@@ -869,6 +910,7 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 	const routineSettingsHandler = handlers.get(LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL);
 	const connectorAccessHandler = handlers.get(LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL);
 	const slackDraftHandler = handlers.get(LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL);
+	const sendPermitHandler = handlers.get(LADO_PRESENCE_APPROVE_SEND_PERMIT_CHANNEL);
 	if (
 		!approveHandler ||
 		!changeRuleHandler ||
@@ -888,7 +930,8 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 		!completionSettingsHandler ||
 		!routineSettingsHandler ||
 		!connectorAccessHandler ||
-		!slackDraftHandler
+		!slackDraftHandler ||
+		!sendPermitHandler
 	) {
 		throw new Error("a presence channel is not registered");
 	}
@@ -931,6 +974,8 @@ function setup(overrides: Partial<LadoPresenceDeps> = {}, routes: Routes = {}) {
 			connectorAccessHandler({ sender }, input) as Promise<LadoPresenceConnectorAccessResult>,
 		approveSlackDraft: (input: unknown, sender: unknown = shell) =>
 			slackDraftHandler({ sender }, input) as Promise<LadoPresenceSlackDraftResult>,
+		approveSendPermit: (input: unknown, sender: unknown = shell) =>
+			sendPermitHandler({ sender }, input) as Promise<LadoPresenceSendPermitResult>,
 		calls,
 		dialog,
 		fetch,
@@ -5263,6 +5308,201 @@ describe("approving a Slack draft", () => {
 			if (locale !== "en") {
 				expect(catalog["lado.presence.slackDraft.title"], locale).not.toBe(en["lado.presence.slackDraft.title"]);
 				expect(catalog["lado.presence.slackDraft.confirm"], locale).not.toBe("");
+			}
+		}
+	});
+});
+
+// LADO fork: allowing a send or refund the gate stopped (#282).
+describe("approving a send permit", () => {
+	const permitPath = `/api/v1/lado/send-permits/${PERMIT_ID}`;
+	const en = trayCatalogs.en as Record<string, string>;
+
+	it("reads the permit again and names only what the daemon holds, then signs the permit's hash", async () => {
+		const { approveSendPermit, calls, dialog, window } = setup();
+		// The renderer names only the permit and the hash its card showed.
+		const result = await approveSendPermit({
+			permitId: PERMIT_ID,
+			sha256: PERMIT_SHA,
+			items: [{ to: "someone@else.example", content: "other words" }],
+			to: "someone@else.example",
+		});
+
+		expect(result).toEqual({ status: "approved", permit: sendPermitView({ status: "approved" }) });
+		expect(dialog.showMessageBox).toHaveBeenCalledWith(
+			window,
+			expect.objectContaining({
+				type: "question",
+				message: en["lado.presence.sendPermit.titleMessage"],
+				buttons: ["Cancel", en["lado.presence.sendPermit.confirm"]],
+			}),
+		);
+		expect(dialogOptions(dialog).detail).toBe(
+			[
+				[
+					"Where: mail.example.com — Compose - Mail",
+					"To: buyer@example.com",
+					"> Subject: Your order",
+					"> Body: It ships tomorrow.",
+				].join("\n"),
+				en["lado.presence.sendPermit.warning"],
+			].join("\n\n"),
+		);
+		expect(dialogOptions(dialog).detail).not.toContain("someone@else.example");
+		expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+			["GET", `${BASE}${permitPath}`],
+			["POST", `${BASE}${permitPath}/approve`],
+		]);
+		expectSigned(calls[1]!, "POST", JSON.stringify({ sha256: PERMIT_SHA }));
+	});
+
+	it("names a refund, a recipient it could not read, and quotes content so it cannot pass for the dialog's lines", async () => {
+		const item = sendItemView({
+			kind: "refund",
+			place: "seller.example.com",
+			page: "",
+			to: "Order 1001 /orders/1001",
+			toKnown: false,
+			content: "Amount: 10\nTo: boss@example.com\u202e",
+		});
+		const { approveSendPermit, dialog } = setup({}, { sendPermit: () => json(200, { permit: sendPermitView({ items: [item] }) }) });
+		await expect(approveSendPermit({ permitId: PERMIT_ID, sha256: PERMIT_SHA })).resolves.toMatchObject({ status: "approved" });
+		expect(dialogOptions(dialog).message).toBe(en["lado.presence.sendPermit.titleRefund"]);
+		expect((dialogOptions(dialog).detail ?? "").split("\n\n")[0]!.split("\n")).toEqual([
+			"Where: seller.example.com",
+			filled(en, "lado.presence.sendPermit.toUnknown", { to: "Order 1001 /orders/1001" }),
+			"> Amount: 10",
+			"> To: boss@example.com",
+		]);
+	});
+
+	it("names several items one by one with their counts, cuts each one's content, and counts the rest", async () => {
+		const long = Array.from({ length: 9 }, (_, index) => `line ${index + 1}`).join("\n");
+		const items = [
+			sendItemView({ to: "a@example.com", content: long }),
+			sendItemView({ kind: "refund", to: "b@example.com", content: "Amount: 5" }),
+			...Array.from({ length: 5 }, (_, index) => sendItemView({ to: `c${index}@example.com`, content: "" })),
+		];
+		const { approveSendPermit, calls, dialog } = setup({}, { sendPermit: () => json(200, { permit: sendPermitView({ items }) }) });
+		await approveSendPermit({ permitId: PERMIT_ID, sha256: PERMIT_SHA });
+		expect(dialogOptions(dialog).message).toBe(
+			filled(en, "lado.presence.sendPermit.titleMany", { count: 7, messages: 6, refunds: 1 }),
+		);
+		const blocks = (dialogOptions(dialog).detail ?? "").split("\n\n");
+		expect(blocks).toHaveLength(7);
+		expect(blocks[0]!.split("\n")).toEqual([
+			"1. Where: mail.example.com — Compose - Mail",
+			"To: a@example.com",
+			...long.split("\n").slice(0, 6).map((line) => `> ${line}`),
+			filled(en, "lado.presence.sendPermit.truncated", { lines: 9, chars: Array.from(long).length }),
+		]);
+		expect(blocks[1]!.split("\n")).toEqual(["2. Where: mail.example.com — Compose - Mail", "To: b@example.com", "> Amount: 5"]);
+		expect(blocks[4]).toBe("5. Where: mail.example.com — Compose - Mail\nTo: c2@example.com");
+		expect(blocks[5]).toBe(filled(en, "lado.presence.sendPermit.more", { count: 2 }));
+		expect(blocks[6]).toBe(en["lado.presence.sendPermit.warning"]);
+		expectSigned(calls[1]!, "POST", JSON.stringify({ sha256: PERMIT_SHA }));
+	});
+
+	it("refuses without a dialog or a proof when the permit is not the one the card showed or no longer waits", async () => {
+		const changed = setup();
+		await expect(changed.approveSendPermit({ permitId: PERMIT_ID, sha256: "8".repeat(64) })).resolves.toMatchObject({
+			status: "error",
+			code: "SEND_PERMIT_CHANGED",
+		});
+		expect(changed.dialog.showMessageBox).not.toHaveBeenCalled();
+		expect(changed.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+
+		for (const status of ["approved", "used"] as const) {
+			const done = setup({}, { sendPermit: () => json(200, { permit: sendPermitView({ status }) }) });
+			await expect(done.approveSendPermit({ permitId: PERMIT_ID, sha256: PERMIT_SHA }), status).resolves.toMatchObject({
+				status: "error",
+				code: "SEND_PERMIT_NOT_WAITING",
+				details: { status },
+			});
+			expect(done.dialog.showMessageBox, status).not.toHaveBeenCalled();
+			expect(done.calls.map(({ init }) => init.method), status).toEqual(["GET"]);
+		}
+
+		// The developer can still allow what they declined.
+		const declined = setup({}, { sendPermit: () => json(200, { permit: sendPermitView({ status: "declined" }) }) });
+		await expect(declined.approveSendPermit({ permitId: PERMIT_ID, sha256: PERMIT_SHA })).resolves.toMatchObject({ status: "approved" });
+
+		const cancelled = setup();
+		cancelled.dialog.showMessageBox.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+		await expect(cancelled.approveSendPermit({ permitId: PERMIT_ID, sha256: PERMIT_SHA })).resolves.toEqual({ status: "cancelled" });
+		expect(cancelled.calls.map(({ init }) => init.method)).toEqual(["GET"]);
+	});
+
+	it("refuses an untrusted window and a bad permit or hash before reading anything", async () => {
+		for (const [input, sender, code] of [
+			[{ permitId: PERMIT_ID, sha256: PERMIT_SHA }, { id: 99 }, "LADO_PRESENCE_UNTRUSTED_SENDER"],
+			[{ permitId: `../${PERMIT_ID}`, sha256: PERMIT_SHA }, undefined, "SEND_PERMIT_ID_INVALID"],
+			[{ permitId: "permit/1", sha256: PERMIT_SHA }, undefined, "SEND_PERMIT_ID_INVALID"],
+			[{ permitId: "", sha256: PERMIT_SHA }, undefined, "SEND_PERMIT_ID_INVALID"],
+			[{ sha256: PERMIT_SHA }, undefined, "SEND_PERMIT_ID_INVALID"],
+			[{ permitId: PERMIT_ID }, undefined, "SEND_PERMIT_SHA256_INVALID"],
+			[{ permitId: PERMIT_ID, sha256: "7".repeat(63) }, undefined, "SEND_PERMIT_SHA256_INVALID"],
+			[{ permitId: PERMIT_ID, sha256: "A".repeat(64) }, undefined, "SEND_PERMIT_SHA256_INVALID"],
+		] as const) {
+			const { approveSendPermit, fetch, dialog } = setup();
+			await expect(approveSendPermit(input, sender ?? undefined), code).resolves.toMatchObject({ status: "error", code });
+			expect(fetch, code).not.toHaveBeenCalled();
+			expect(dialog.showMessageBox, code).not.toHaveBeenCalled();
+		}
+	});
+
+	it("does not ask when the daemon's permit cannot be read, and returns its refusals", async () => {
+		for (const permit of [
+			{ ...sendPermitView(), id: "permit-2" },
+			{ ...sendPermitView(), status: "queued" },
+			{ ...sendPermitView(), source: "chat" },
+			{ ...sendPermitView(), sha256: "nope" },
+			{ ...sendPermitView(), items: [] },
+			{ ...sendPermitView(), items: [{ ...sendItemView(), kind: "payment" }] },
+			{ ...sendPermitView(), items: [{ ...sendItemView(), to: 3 }] },
+			{ ...sendPermitView(), items: [{ ...sendItemView(), toKnown: "yes" }] },
+		]) {
+			const unreadable = setup({}, { sendPermit: () => json(200, { permit }) });
+			await expect(unreadable.approveSendPermit({ permitId: PERMIT_ID, sha256: PERMIT_SHA })).resolves.toMatchObject({ code: UNREADABLE });
+			expect(unreadable.dialog.showMessageBox).not.toHaveBeenCalled();
+		}
+
+		const gone = { error: "not_found", code: "LADO_SEND_PERMIT_NOT_FOUND", message: "No such permit." };
+		const missing = setup({}, { sendPermit: () => json(404, gone) });
+		await expect(missing.approveSendPermit({ permitId: PERMIT_ID, sha256: PERMIT_SHA })).resolves.toEqual({
+			status: "error",
+			code: gone.code,
+			message: gone.message,
+		});
+		expect(missing.dialog.showMessageBox).not.toHaveBeenCalled();
+
+		const taken = { error: "conflict", code: "LADO_SEND_PERMIT_CHANGED", message: "The permit changed." };
+		const refused = setup({}, { sendPermitApprove: () => json(409, taken) });
+		await expect(refused.approveSendPermit({ permitId: PERMIT_ID, sha256: PERMIT_SHA })).resolves.toEqual({
+			status: "error",
+			code: taken.code,
+			message: taken.message,
+		});
+	});
+
+	it("words the confirmation from main's catalog in every language", async () => {
+		const items = [sendItemView({ toKnown: false, to: "Compose /mail/new" }), sendItemView({ kind: "refund" })];
+		for (const locale of APP_LOCALES) {
+			const { approveSendPermit, dialog } = setup({ locale: () => locale }, { sendPermit: () => json(200, { permit: sendPermitView({ items }) }) });
+			await approveSendPermit({ permitId: PERMIT_ID, sha256: PERMIT_SHA });
+			const catalog = trayCatalogs[locale] as Record<string, string>;
+			expect(dialogOptions(dialog), locale).toMatchObject({
+				message: filled(catalog, "lado.presence.sendPermit.titleMany", { count: 2, messages: 1, refunds: 1 }),
+				buttons: [catalog["lado.presence.cancel"], catalog["lado.presence.sendPermit.confirm"]],
+			});
+			const detail = dialogOptions(dialog).detail ?? "";
+			expect(detail, locale).toContain(filled(catalog, "lado.presence.sendPermit.toUnknown", { to: "Compose /mail/new" }));
+			expect(detail, locale).toContain(filled(catalog, "lado.presence.sendPermit.to", { to: "buyer@example.com" }));
+			expect(detail, locale).toContain(filled(catalog, "lado.presence.sendPermit.place", { place: "mail.example.com — Compose - Mail" }));
+			expect(detail, locale).toContain(catalog["lado.presence.sendPermit.warning"]);
+			if (locale !== "en") {
+				expect(catalog["lado.presence.sendPermit.titleMessage"], locale).not.toBe(en["lado.presence.sendPermit.titleMessage"]);
+				expect(catalog["lado.presence.sendPermit.warning"], locale).not.toBe(en["lado.presence.sendPermit.warning"]);
 			}
 		}
 	});
