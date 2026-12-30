@@ -9559,6 +9559,8 @@
 	"lado.presence.integration.runEvidenceNotApplicable": "실행 증거(워커 보고): 해당 없음",
 	"lado.presence.integration.runEvidenceNotApplicableReason": "실행 증거(워커 보고): 해당 없음 — {{reason}}",
 	"lado.reason.base_overlap": "base 이동",
+	"lado.reason.db_change_pending": "DB 변경 적용을 기다리는 중",
+	"lado.reason.merge_state_unreadable": "LADO 병합 상태를 읽지 못함",
 	"lado.reason.merge_conflict": "충돌",
 	"lado.reason.resolving": "해결 중",
 	"lado.reason.conflict_unresolved": "충돌 해결 필요",

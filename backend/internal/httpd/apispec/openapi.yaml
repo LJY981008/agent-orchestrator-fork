@@ -40274,6 +40274,7 @@ components:
           - Waiting on base PR
           - Mergeable
           - Approved
+          - Merge on hold
           - Merged
           - Closed without merge
           - Terminated
@@ -40305,6 +40306,8 @@ components:
           type: string
         kind:
           type: string
+        ladoMerge:
+          $ref: '#/components/schemas/LadoMergeVerdict'
         lastEventAt:
           format: date-time
           type: string
@@ -48358,6 +48361,34 @@ components:
       - autoPlanMinCount
       - disconnectAlertMinutes
       - sources
+      type: object
+    LadoMergeVerdict:
+      properties:
+        ready:
+          type: boolean
+        reason:
+          type: string
+        state:
+          enum:
+          - draft
+          - planned
+          - review_required
+          - blocked
+          - approved
+          - queued
+          - dispatching
+          - running
+          - validating
+          - integration_pending
+          - integrating
+          - failed
+          - completed
+          - cancelled
+          - closed_unmerged
+          type: string
+      required:
+      - ready
+      - state
       type: object
     LadoOrchestratorAutoClearBody:
       properties:
@@ -59951,6 +59982,7 @@ components:
           - Waiting on base PR
           - Mergeable
           - Approved
+          - Merge on hold
           - Merged
           - Closed without merge
           - Terminated
@@ -59980,6 +60012,8 @@ components:
           type: string
         kind:
           type: string
+        ladoMerge:
+          $ref: '#/components/schemas/LadoMergeVerdict'
         lastTurnError:
           description: 'Error of the session''s latest Chat turn when that turn failed;
             absent once a newer turn starts. Best effort: also absent when the turn

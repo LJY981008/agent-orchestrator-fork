@@ -9731,6 +9731,8 @@
 	"lado.presence.integration.runEvidenceNotApplicable": "Run evidence (the worker's report): not applicable",
 	"lado.presence.integration.runEvidenceNotApplicableReason": "Run evidence (the worker's report): not applicable — {{reason}}",
 	"lado.reason.base_overlap": "Base moved",
+	"lado.reason.db_change_pending": "Waiting for the database changes to be applied",
+	"lado.reason.merge_state_unreadable": "LADO could not read the merge state",
 	"lado.reason.merge_conflict": "Conflict",
 	"lado.reason.resolving": "Resolving",
 	"lado.reason.conflict_unresolved": "Conflict needs resolving",

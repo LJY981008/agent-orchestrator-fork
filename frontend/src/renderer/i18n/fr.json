@@ -9871,6 +9871,8 @@
 	"lado.presence.integration.runEvidenceNotApplicable": "Preuve d'exécution (rapport du worker) : sans objet",
 	"lado.presence.integration.runEvidenceNotApplicableReason": "Preuve d'exécution (rapport du worker) : sans objet — {{reason}}",
 	"lado.reason.base_overlap": "La base a bougé",
+	"lado.reason.db_change_pending": "En attente de l’application des changements de base",
+	"lado.reason.merge_state_unreadable": "LADO n’a pas pu lire l’état de fusion",
 	"lado.reason.merge_conflict": "Conflit",
 	"lado.reason.resolving": "Résolution en cours",
 	"lado.reason.conflict_unresolved": "Conflit à résoudre",

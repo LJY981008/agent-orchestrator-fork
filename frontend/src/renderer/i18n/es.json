@@ -9871,6 +9871,8 @@
 	"lado.presence.integration.runEvidenceNotApplicable": "Evidencia de ejecución (informe del worker): no aplica",
 	"lado.presence.integration.runEvidenceNotApplicableReason": "Evidencia de ejecución (informe del worker): no aplica — {{reason}}",
 	"lado.reason.base_overlap": "La base avanzó",
+	"lado.reason.db_change_pending": "Esperando a que se apliquen los cambios de base de datos",
+	"lado.reason.merge_state_unreadable": "LADO no pudo leer el estado de fusión",
 	"lado.reason.merge_conflict": "Conflicto",
 	"lado.reason.resolving": "Resolviendo",
 	"lado.reason.conflict_unresolved": "Hay que resolver el conflicto",

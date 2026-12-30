@@ -25,6 +25,8 @@ func init() {
 }
 
 var ladoSchemaNames = map[string]string{ //nolint:gosec // G101: schema names, not credentials.
+	// Merge verdict of a session's LADO execution (issue #267).
+	"DomainLadoMergeVerdict": "LadoMergeVerdict",
 	// Connector access and Slack drafts (issue #253).
 	"ControllersLadoConnectorIDParam":              "LadoConnectorIDParam",
 	"ControllersLadoSlackDraftIDParam":             "LadoSlackDraftIDParam",

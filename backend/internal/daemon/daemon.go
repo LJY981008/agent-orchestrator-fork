@@ -100,6 +100,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/githubpat"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/hookprocess"
 	importsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/importer"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladomergeverdict"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladoselfwatch"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladowatch"
 	linkpreviewsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/linkpreview"
@@ -1626,6 +1627,10 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		ladoDBChangeReader = prReader
 	}
 	ladoDBChanges := wireLadoDBChanges(cfg, store, lado.blobs, ladoVerify, prActions, ladoDBChangeReader, log)
+	// LADO fork: a session whose LADO execution cannot merge yet stops looking mergeable (issue #267).
+	ladoMergeVerdicts := ladomergeverdict.New(store, ladoDBChanges)
+	sessionSvc.SetLadoMergeVerdicts(ladoMergeVerdicts)
+	lcStack.LCM.SetLadoMergeVerdicts(ladoMergeVerdicts)
 
 	// Codex switch recovery is best effort and never blocks unrelated daemon
 	// startup. Its own credential gate still protects any local mutation.
@@ -1670,6 +1675,10 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	ladoBrowserDone := startLadoBrowser(ctx, cfg, store, log)
 	// LADO fork: leftover processes of ended workers (issue #249).
 	ladoReapDone := ladoReap.Start(ctx)
+	// LADO fork: ready-to-merge notices follow the LADO verdict when LADO facts change (issue #267).
+	ladoMergeNotices := newLadoMergeNotices(lcStack.LCM, store, ladoMergeNoticeRetry, log)
+	unsubscribeLadoMergeNotices := cdcPipe.Broadcaster.Subscribe(ladoMergeNotices.Observe)
+	ladoMergeNoticesDone := ladoMergeNotices.Start(ctx)
 	// LADO fork: old auto-approval records go once a day (issue #196).
 	ladoRoutineDone := startLadoRoutinePrune(ctx, store, ladoRoutinePruneInterval, time.Now, log)
 	// LADO fork: the production log watch (issue #87) may request plans,
@@ -2357,6 +2366,9 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	<-ladoBrowserDone
 	// LADO fork: a SIGTERM or SIGKILL in progress finishes (issue #249).
 	<-ladoReapDone
+	// LADO fork: a ready-to-merge re-judge in progress (issue #267).
+	unsubscribeLadoMergeNotices()
+	<-ladoMergeNoticesDone
 	// LADO fork: the repository harness split loop (#119).
 	<-ladoRepoSplitsDone
 	// LADO fork: the log watch has closed every log stream.

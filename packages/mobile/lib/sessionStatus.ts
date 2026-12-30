@@ -29,7 +29,7 @@ export function attentionOf(s: DashboardSession): AttentionLevel {
 	if (s.attentionLevel) return s.attentionLevel as AttentionLevel;
 	const pr = s.pr ?? s.prs?.[0];
 	if (s.status === "merged" || s.status === "done" || isTerminalStatus(s.status)) return "done";
-	if (pr?.mergeability?.mergeable || s.status === "mergeable" || s.status === "approved") return "merge";
+	if (s.ladoMerge?.ready !== false && (pr?.mergeability?.mergeable || s.status === "mergeable" || s.status === "approved")) return "merge";
 	if (s.status === "needs_input" || s.status === "stuck" || s.status === "errored") return "respond";
 	if (
 		pr?.ciStatus === "failing" ||
