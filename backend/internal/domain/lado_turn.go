@@ -91,18 +91,26 @@ type LadoMyTurnHandled struct {
 	SessionID SessionID
 }
 
+// Audit subject kinds of the decision records a handled event names.
+const (
+	LadoMyTurnSubjectPlanApproval        = "plan_approval"
+	LadoMyTurnSubjectIntegrationApproval = "integration_approval"
+	LadoMyTurnSubjectAskAnswer           = "ask_answer"
+	LadoMyTurnSubjectDBChangeRun         = "db_change_run"
+)
+
 // LadoMyTurnSubjectKind is the audit subject kind of the decision record a
 // handled kind names; false for a kind that has none.
 func LadoMyTurnSubjectKind(kind LadoMyTurnKind) (string, bool) {
 	switch kind {
 	case LadoMyTurnPlanApproval, LadoMyTurnPlanBundle:
-		return "plan_approval", true
+		return LadoMyTurnSubjectPlanApproval, true
 	case LadoMyTurnIntegrationApproval:
-		return "integration_approval", true
+		return LadoMyTurnSubjectIntegrationApproval, true
 	case LadoMyTurnAsk:
-		return "ask_answer", true
+		return LadoMyTurnSubjectAskAnswer, true
 	case LadoMyTurnDBChange:
-		return "db_change_run", true
+		return LadoMyTurnSubjectDBChangeRun, true
 	}
 	return "", false
 }

@@ -24,10 +24,10 @@ const (
 )
 
 const (
-	handledPlanApproval        = "plan_approval"
-	handledIntegrationApproval = "integration_approval"
-	handledAskAnswer           = "ask_answer"
-	handledDBChangeRun         = "db_change_run"
+	handledPlanApproval        = domain.LadoMyTurnSubjectPlanApproval
+	handledIntegrationApproval = domain.LadoMyTurnSubjectIntegrationApproval
+	handledAskAnswer           = domain.LadoMyTurnSubjectAskAnswer
+	handledDBChangeRun         = domain.LadoMyTurnSubjectDBChangeRun
 )
 
 // StatusWords are the phrases that mark a message as asking how work stands.
