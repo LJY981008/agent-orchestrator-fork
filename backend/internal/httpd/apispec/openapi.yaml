@@ -10982,6 +10982,47 @@ paths:
         ~/.ao only
       tags:
       - lado
+  /api/v1/lado/projects/{projectId}/features:
+    get:
+      operationId: getLadoFeatures
+      parameters:
+      - description: Project whose LADO settings are read or changed.
+        in: path
+        name: projectId
+        required: true
+        schema:
+          description: Project whose LADO settings are read or changed.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoFeaturesResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Read whether each LADO feature is on for a project, the results it
+        has waiting for the developer and the material piled up while it is off; counts
+        only
+      tags:
+      - lado
   /api/v1/lado/projects/{projectId}/issues:
     get:
       operationId: listLadoProjectIssues
@@ -13402,6 +13443,7 @@ paths:
           - approved
           - rejected
           - stale
+          - superseded
           type: string
       - description: Only the proposals of this project; retire proposals are global
           and have none. Every project without it.
@@ -35880,9 +35922,15 @@ components:
         instruction:
           maxLength: 2000
           type: string
+        issue:
+          $ref: '#/components/schemas/LadoRuleIssueApprovalRequest'
+          description: The issue an issue proposal files, as the developer saw it.
         name:
           maxLength: 120
           type: string
+        retry:
+          description: Files an interrupted issue proposal's issue again.
+          type: boolean
         scope:
           description: project starts the rule in the proposal's project only; global
             everywhere.
@@ -47572,6 +47620,77 @@ components:
       - settled
       - integration
       type: object
+    LadoFeatureResponse:
+      properties:
+        error:
+          description: What LADO could not read, in short, when state is unknown.
+          type: string
+        id:
+          description: 'The feature: rule_proposals, skill_proposals, skill_upkeep,
+            knowledge_garden, self_watch, log_watch, db_changes, upstream_sync, completion_check,
+            part_review, automations, asks, browser or orchestrator_auto_clear.'
+          type: string
+        material:
+          description: The material piled up while the feature is off.
+          type: integer
+        mode:
+          description: The mode of a feature that has modes and is on.
+          enum:
+          - observe
+          - enforce
+          type: string
+        purpose:
+          description: What the feature does, in one line.
+          type: string
+        scope:
+          description: global when one setting covers every project.
+          enum:
+          - project
+          - global
+          type: string
+        settings:
+          description: Where the app changes the feature.
+          type: string
+        state:
+          description: unknown when LADO could not read the feature; error says what.
+          enum:
+          - "on"
+          - "off"
+          - unknown
+          type: string
+        waiting:
+          description: The feature's results waiting for the developer.
+          type: integer
+      required:
+      - id
+      - purpose
+      - state
+      - scope
+      - waiting
+      - material
+      - settings
+      type: object
+    LadoFeaturesResponse:
+      properties:
+        features:
+          items:
+            $ref: '#/components/schemas/LadoFeatureResponse'
+          type: array
+        ladoMode:
+          description: Whether the project is in LADO mode; without it the feature
+            list is empty.
+          type: boolean
+        projectId:
+          type: string
+        readAt:
+          format: date-time
+          type: string
+      required:
+      - projectId
+      - ladoMode
+      - features
+      - readAt
+      type: object
     LadoImpactProjectResponse:
       properties:
         id:
@@ -50573,16 +50692,34 @@ components:
       - applied
       - impact
       type: object
+    LadoRuleCheckResponse:
+      properties:
+        allows:
+          type: string
+        blocks:
+          type: string
+        decides:
+          type: string
+        input:
+          type: string
+      required:
+      - input
+      - decides
+      - blocks
+      - allows
+      type: object
     LadoRuleCritiqueResponse:
       properties:
         lens:
           description: 'prevents: would the rule have stopped the cited mistakes;
             false_positive: would it flag ordinary changes; checkable: does a diff
-            show it was kept, and is it new.'
+            show it was kept, and is it new; strongest: is no stronger means able
+            to stop the case.'
           enum:
           - prevents
           - false_positive
           - checkable
+          - strongest
           type: string
         reason:
           type: string
@@ -50620,15 +50757,26 @@ components:
           enum:
           - review_comment
           - verify_failure
+          - correction
           type: string
         line:
           type: integer
+        occurredAt:
+          description: When the developer wrote a correction; omitted for the other
+            kinds.
+          format: date-time
+          type:
+          - "null"
+          - string
         prUrl:
+          description: Empty for a correction.
           type: string
         signalKey:
-          description: review:<prUrl>#<commentId> or verify:<prUrl>:<kind>:<name>.
+          description: review:<prUrl>#<commentId>, verify:<prUrl>:<kind>:<name> or
+            correction:<messageId>.
           type: string
         taskId:
+          description: Empty for a correction in a chat that belongs to no task.
           type: string
         url:
           description: The review comment's link; omitted for a verification failure.
@@ -50646,6 +50794,53 @@ components:
       - prUrl
       - excerpt
       type: object
+    LadoRuleFailureCaseResponse:
+      properties:
+        asked:
+          type: string
+        did:
+          type: string
+        right:
+          type: string
+      required:
+      - asked
+      - did
+      - right
+      type: object
+    LadoRuleFilingResponse:
+      properties:
+        closedAt:
+          description: When the task ended or was deleted, which frees the key.
+          format: date-time
+          type:
+          - "null"
+          - string
+        issueRef:
+          type: string
+        planError:
+          description: Why the last plan request failed.
+          type: string
+        planRequestedAt:
+          description: When LADO last asked for the task's plan; omitted when never.
+          format: date-time
+          type:
+          - "null"
+          - string
+        state:
+          description: 'filing: LADO is creating the issue; filed: the issue and its
+            task exist; unconfirmed: whether the issue exists is not known; interrupted:
+            the daemon stopped while filing, so the developer retries or rejects it.'
+          enum:
+          - filing
+          - filed
+          - unconfirmed
+          - interrupted
+          type: string
+        taskId:
+          type: string
+      required:
+      - state
+      type: object
     LadoRuleImpactResponse:
       properties:
         projects:
@@ -50661,6 +50856,38 @@ components:
       required:
       - projects
       - tasks
+      type: object
+    LadoRuleIssueApprovalRequest:
+      properties:
+        body:
+          type: string
+        projectId:
+          description: The project the issue goes to; the proposal's without it.
+          type: string
+        repository:
+          description: The canonical id of the repository the issue goes to; a project
+            with several repositories needs it.
+          type: string
+        title:
+          type: string
+      required:
+      - title
+      - body
+      type: object
+    LadoRuleIssueDraftResponse:
+      properties:
+        body:
+          type: string
+        links:
+          items:
+            type: string
+          type: array
+        title:
+          type: string
+      required:
+      - title
+      - body
+      - links
       type: object
     LadoRuleListResponse:
       properties:
@@ -50806,6 +51033,14 @@ components:
       properties:
         category:
           type: string
+        change:
+          description: What the means changes; the instruction is the change of the
+            instruction means.
+          type: string
+        check:
+          $ref: '#/components/schemas/LadoRuleCheckResponse'
+          description: What the check reads and decides, for tool_gate, stop_check
+            and workflow_check.
         createdAt:
           format: date-time
           type: string
@@ -50824,14 +51059,19 @@ components:
           description: The developer's reason for a rejection.
           type: string
         enforcement:
-          description: A proposed rule is advice in the workers' instructions.
-          enum:
-          - prompt
+          description: 'prompt: a proposed rule is advice in the workers'' instructions;
+            empty for an issue proposal.'
           type: string
         evidence:
           items:
             $ref: '#/components/schemas/LadoRuleEvidenceResponse'
           type: array
+        failureCase:
+          $ref: '#/components/schemas/LadoRuleFailureCaseResponse'
+          description: Omitted for a proposal made before cases.
+        filing:
+          $ref: '#/components/schemas/LadoRuleFilingResponse'
+          description: An approved issue proposal's issue; omitted otherwise.
         id:
           type: string
         impactGlobal:
@@ -50846,31 +51086,63 @@ components:
           description: The rule's text for workers; the target rule's text for a retire
             proposal.
           type: string
+        issueDraft:
+          $ref: '#/components/schemas/LadoRuleIssueDraftResponse'
+          description: The issue a pending issue proposal would file.
         key:
           description: Names the rule the proposal is about; a rejected key is not
             proposed again.
           type: string
         kind:
           description: 'add: approving creates a prompt rule; retire: approving archives
-            the target rule.'
+            the target rule; issue: approving files an issue that changes the code.'
           enum:
           - add
           - retire
+          - issue
+          type: string
+        means:
+          description: The means the proposal chose; omitted for a proposal made before
+            means, which needs judging again.
+          enum:
+          - tool_gate
+          - stop_check
+          - workflow_check
+          - tool_change
+          - skill
+          - instruction
           type: string
         name:
           type: string
+        needsRejudge:
+          description: A pending add proposal without a means, which the next run
+            judges again.
+          type: boolean
         projectId:
           description: The project the evidence came from; empty for a retire proposal,
             which is global.
+          type: string
+        recurrenceOf:
+          description: 'The latest closed issue proposal of the same key: the case
+            came back after it was dealt with.'
           type: string
         relatedRules:
           description: Existing rules the proposal relates to.
           items:
             type: string
           type: array
+        role:
+          description: 'Whose failure the case is: worker, orchestrator, planner or
+            other; empty for a proposal made before cases.'
+          type: string
         ruleId:
           description: The rule an approval created or archived.
           type: string
+        ruledOut:
+          description: The stronger means left out, and why.
+          items:
+            $ref: '#/components/schemas/LadoRuleRuledOutResponse'
+          type: array
         runId:
           description: The run that made the proposal; omitted for a retire proposal.
           type: string
@@ -50886,12 +51158,14 @@ components:
           type: string
         state:
           description: 'Only a pending proposal can be decided. stale: the target
-            rule of a retire proposal changed.'
+            rule of a retire proposal changed; superseded: a later judgement replaced
+            or refuted it.'
           enum:
           - pending
           - approved
           - rejected
           - stale
+          - superseded
           type: string
         targetCurrentVersion:
           description: A retire proposal's target rule's version now; omitted when
@@ -50930,6 +51204,9 @@ components:
       - critiques
       - relatedRules
       - createdAt
+      - role
+      - ruledOut
+      - needsRejudge
       type: object
     LadoRuleProposalRunListResponse:
       properties:
@@ -50943,10 +51220,17 @@ components:
     LadoRuleProposalRunResponse:
       properties:
         calls:
-          description: Agent calls, at most 4.
+          description: Agent calls, at most 5.
           type: integer
         candidates:
           type: integer
+        correctionSignals:
+          description: Corrections the developer wrote in chats that the run read;
+            omitted when it read none, as when the conversation notice was not delivered
+            yet.
+          type:
+          - "null"
+          - integer
         error:
           description: Why a failed run failed.
           type: string
@@ -50974,8 +51258,14 @@ components:
           items:
             $ref: '#/components/schemas/LadoRuleRefutedCandidateResponse'
           type: array
+        rejudged:
+          description: Pending proposals made before means that the run judged again.
+          type: integer
         signals:
           description: Signals read, without those earlier proposals cite.
+          type: integer
+        skippedSignals:
+          description: Signals left out of the agent's input for its size.
           type: integer
         startedAt:
           format: date-time
@@ -51000,6 +51290,8 @@ components:
       - state
       - calls
       - signals
+      - skippedSignals
+      - rejudged
       - prs
       - candidates
       - proposed
@@ -51052,7 +51344,7 @@ components:
           type: integer
         maxRunsPerDay:
           description: The most runs that called the agent in 24 hours, scheduled
-            and by hand together. Each run makes at most 4 calls.
+            and by hand together. Each run makes at most 5 calls.
           type: integer
         ranges:
           $ref: '#/components/schemas/LadoRuleProposalSettingsRangesResponse'
@@ -51085,12 +51377,14 @@ components:
           - prevents
           - false_positive
           - checkable
+          - strongest
           type: string
         name:
           type: string
         reason:
           description: The critique's reason, or without a lens one of duplicate_key,
-            no_signals, unknown_signal, too_few_tasks, invalid_text, over_limit.
+            no_signals, unknown_signal, too_few_tasks, invalid_text, over_limit, invalid_case,
+            means_unjustified, instruction_failed, quotes_correction.
           type: string
       required:
       - key
@@ -51208,6 +51502,23 @@ components:
       - overrides
       - createdAt
       - updatedAt
+      type: object
+    LadoRuleRuledOutResponse:
+      properties:
+        means:
+          enum:
+          - tool_gate
+          - stop_check
+          - workflow_check
+          - tool_change
+          - skill
+          - instruction
+          type: string
+        why:
+          type: string
+      required:
+      - means
+      - why
       type: object
     LadoRuleSourceResponse:
       properties:

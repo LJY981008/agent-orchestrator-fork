@@ -10,7 +10,33 @@ import (
 	"database/sql"
 	"strings"
 	"time"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 )
+
+const closeLadoRuleProposalIssue = `-- name: CloseLadoRuleProposalIssue :execrows
+UPDATE lado_rule_proposals
+SET closed_at = ?1
+WHERE id = ?2
+  AND kind = 'issue'
+  AND state = 'approved'
+  AND closed_at IS NULL
+`
+
+type CloseLadoRuleProposalIssueParams struct {
+	ClosedAt sql.NullTime
+	ID       string
+}
+
+// closed_at is written once; zero rows means it is closed already, not an
+// approved issue proposal, or missing.
+func (q *Queries) CloseLadoRuleProposalIssue(ctx context.Context, arg CloseLadoRuleProposalIssueParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, closeLadoRuleProposalIssue, arg.ClosedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
 
 const countLadoRuleProposalRunsSince = `-- name: CountLadoRuleProposalRunsSince :one
 SELECT COUNT(*) FROM lado_rule_proposal_runs
@@ -23,6 +49,73 @@ func (q *Queries) CountLadoRuleProposalRunsSince(ctx context.Context, since time
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countLadoRuleRejudgeAttempt = `-- name: CountLadoRuleRejudgeAttempt :execrows
+UPDATE lado_rule_proposals
+SET rejudge_attempts = rejudge_attempts + 1
+WHERE id IN (/*SLICE:ids*/?) AND state = 'pending'
+`
+
+func (q *Queries) CountLadoRuleRejudgeAttempt(ctx context.Context, ids []string) (int64, error) {
+	query := countLadoRuleRejudgeAttempt
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	result, err := q.db.ExecContext(ctx, query, queryParams...)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const decideLadoRuleProposalFiling = `-- name: DecideLadoRuleProposalFiling :execrows
+UPDATE lado_rule_proposals
+SET state = ?1,
+    filing_state = ?2,
+    decided_at = ?3,
+    decided_actor = ?4,
+    decision_reason = ?5
+WHERE id = ?6
+  AND kind = 'issue'
+  AND state = ?7
+  AND filing_state = ?8
+`
+
+type DecideLadoRuleProposalFilingParams struct {
+	State          string
+	FilingState    string
+	DecidedAt      sql.NullTime
+	DecidedActor   string
+	DecisionReason string
+	ID             string
+	FromState      string
+	FromFiling     string
+}
+
+// An issue proposal still in from_state and from_filing moves; zero rows
+// means it is in neither, or missing.
+func (q *Queries) DecideLadoRuleProposalFiling(ctx context.Context, arg DecideLadoRuleProposalFilingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, decideLadoRuleProposalFiling,
+		arg.State,
+		arg.FilingState,
+		arg.DecidedAt,
+		arg.DecidedActor,
+		arg.DecisionReason,
+		arg.ID,
+		arg.FromState,
+		arg.FromFiling,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const failRunningLadoRuleProposalRuns = `-- name: FailRunningLadoRuleProposalRuns :execrows
@@ -57,24 +150,30 @@ SET state = ?1,
     candidates = ?7,
     proposed = ?8,
     refuted_json = ?9,
-    error = ?10,
-    finished_at = ?11
-WHERE id = ?12 AND state = 'running'
+    skipped_signals = ?10,
+    corrections = ?11,
+    rejudged = ?12,
+    error = ?13,
+    finished_at = ?14
+WHERE id = ?15 AND state = 'running'
 `
 
 type FinishLadoRuleProposalRunParams struct {
-	State         string
-	Reason        string
-	Calls         int64
-	Signals       int64
-	SignalsSha256 string
-	Prs           int64
-	Candidates    int64
-	Proposed      int64
-	RefutedJson   string
-	Error         string
-	FinishedAt    sql.NullTime
-	ID            string
+	State          string
+	Reason         string
+	Calls          int64
+	Signals        int64
+	SignalsSha256  string
+	Prs            int64
+	Candidates     int64
+	Proposed       int64
+	RefutedJson    string
+	SkippedSignals int64
+	Corrections    sql.NullInt64
+	Rejudged       int64
+	Error          string
+	FinishedAt     sql.NullTime
+	ID             string
 }
 
 // Only a running run finishes; zero rows means it is not running.
@@ -89,6 +188,9 @@ func (q *Queries) FinishLadoRuleProposalRun(ctx context.Context, arg FinishLadoR
 		arg.Candidates,
 		arg.Proposed,
 		arg.RefutedJson,
+		arg.SkippedSignals,
+		arg.Corrections,
+		arg.Rejudged,
 		arg.Error,
 		arg.FinishedAt,
 		arg.ID,
@@ -100,7 +202,7 @@ func (q *Queries) FinishLadoRuleProposalRun(ctx context.Context, arg FinishLadoR
 }
 
 const getLadoRuleProposal = `-- name: GetLadoRuleProposal :one
-SELECT id, project_id, kind, state, proposal_key, scope, scope_id, name, category, instruction, enforcement, target_rule_id, target_version, evidence_json, critiques_json, related_json, run_id, created_at, decided_at, decided_actor, decision_reason, rule_id FROM lado_rule_proposals
+SELECT id, project_id, kind, state, proposal_key, scope, scope_id, name, category, instruction, enforcement, target_rule_id, target_version, evidence_json, critiques_json, related_json, run_id, created_at, decided_at, decided_actor, decision_reason, rule_id, role, case_json, means, change_text, check_json, ruled_out_json, filing_state, task_id, issue_ref, plan_requested_at, plan_attempts, plan_error, closed_at, rejudge_attempts FROM lado_rule_proposals
 WHERE id = ?
 `
 
@@ -130,12 +232,26 @@ func (q *Queries) GetLadoRuleProposal(ctx context.Context, id string) (LadoRuleP
 		&i.DecidedActor,
 		&i.DecisionReason,
 		&i.RuleID,
+		&i.Role,
+		&i.CaseJson,
+		&i.Means,
+		&i.ChangeText,
+		&i.CheckJson,
+		&i.RuledOutJson,
+		&i.FilingState,
+		&i.TaskID,
+		&i.IssueRef,
+		&i.PlanRequestedAt,
+		&i.PlanAttempts,
+		&i.PlanError,
+		&i.ClosedAt,
+		&i.RejudgeAttempts,
 	)
 	return i, err
 }
 
 const getLadoRuleProposalRun = `-- name: GetLadoRuleProposalRun :one
-SELECT id, project_id, run_trigger, state, reason, calls, signals, signals_sha256, prs, candidates, proposed, refuted_json, error, started_at, finished_at FROM lado_rule_proposal_runs
+SELECT id, project_id, run_trigger, state, reason, calls, signals, signals_sha256, prs, candidates, proposed, refuted_json, error, started_at, finished_at, skipped_signals, corrections, rejudged FROM lado_rule_proposal_runs
 WHERE id = ?
 `
 
@@ -158,6 +274,9 @@ func (q *Queries) GetLadoRuleProposalRun(ctx context.Context, id string) (LadoRu
 		&i.Error,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.SkippedSignals,
+		&i.Corrections,
+		&i.Rejudged,
 	)
 	return i, err
 }
@@ -178,7 +297,7 @@ func (q *Queries) GetLadoRuleProposalSettings(ctx context.Context) (string, erro
 }
 
 const getLastJudgedLadoRuleProposalRun = `-- name: GetLastJudgedLadoRuleProposalRun :one
-SELECT id, project_id, run_trigger, state, reason, calls, signals, signals_sha256, prs, candidates, proposed, refuted_json, error, started_at, finished_at FROM lado_rule_proposal_runs
+SELECT id, project_id, run_trigger, state, reason, calls, signals, signals_sha256, prs, candidates, proposed, refuted_json, error, started_at, finished_at, skipped_signals, corrections, rejudged FROM lado_rule_proposal_runs
 WHERE project_id = ?
   AND state IN ('done', 'nothing_to_do')
   AND signals_sha256 <> ''
@@ -207,12 +326,15 @@ func (q *Queries) GetLastJudgedLadoRuleProposalRun(ctx context.Context, projectI
 		&i.Error,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.SkippedSignals,
+		&i.Corrections,
+		&i.Rejudged,
 	)
 	return i, err
 }
 
 const getRunningLadoRuleProposalRun = `-- name: GetRunningLadoRuleProposalRun :one
-SELECT id, project_id, run_trigger, state, reason, calls, signals, signals_sha256, prs, candidates, proposed, refuted_json, error, started_at, finished_at FROM lado_rule_proposal_runs
+SELECT id, project_id, run_trigger, state, reason, calls, signals, signals_sha256, prs, candidates, proposed, refuted_json, error, started_at, finished_at, skipped_signals, corrections, rejudged FROM lado_rule_proposal_runs
 WHERE state = 'running'
 ORDER BY started_at DESC, rowid DESC
 LIMIT 1
@@ -237,6 +359,9 @@ func (q *Queries) GetRunningLadoRuleProposalRun(ctx context.Context) (LadoRulePr
 		&i.Error,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.SkippedSignals,
+		&i.Corrections,
+		&i.Rejudged,
 	)
 	return i, err
 }
@@ -245,8 +370,8 @@ const insertLadoRuleProposal = `-- name: InsertLadoRuleProposal :exec
 INSERT INTO lado_rule_proposals (
     id, project_id, kind, state, proposal_key, scope, scope_id, name, category, instruction,
     enforcement, target_rule_id, target_version, evidence_json, critiques_json, related_json,
-    run_id, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    run_id, created_at, role, case_json, means, change_text, check_json, ruled_out_json
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertLadoRuleProposalParams struct {
@@ -268,6 +393,12 @@ type InsertLadoRuleProposalParams struct {
 	RelatedJson   string
 	RunID         string
 	CreatedAt     time.Time
+	Role          string
+	CaseJson      string
+	Means         string
+	ChangeText    string
+	CheckJson     string
+	RuledOutJson  string
 }
 
 func (q *Queries) InsertLadoRuleProposal(ctx context.Context, arg InsertLadoRuleProposalParams) error {
@@ -290,6 +421,12 @@ func (q *Queries) InsertLadoRuleProposal(ctx context.Context, arg InsertLadoRule
 		arg.RelatedJson,
 		arg.RunID,
 		arg.CreatedAt,
+		arg.Role,
+		arg.CaseJson,
+		arg.Means,
+		arg.ChangeText,
+		arg.CheckJson,
+		arg.RuledOutJson,
 	)
 	return err
 }
@@ -314,6 +451,96 @@ func (q *Queries) InsertLadoRuleProposalRun(ctx context.Context, arg InsertLadoR
 		arg.StartedAt,
 	)
 	return err
+}
+
+const interruptLadoRuleProposalFilings = `-- name: InterruptLadoRuleProposalFilings :execrows
+UPDATE lado_rule_proposals
+SET filing_state = 'interrupted'
+WHERE kind = 'issue' AND state = 'approved' AND filing_state = 'filing'
+`
+
+// An approval the daemon stopped in the middle of: whether its issue exists
+// is not known, so the developer retries or rejects it.
+func (q *Queries) InterruptLadoRuleProposalFilings(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, interruptLadoRuleProposalFilings)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const listLadoRuleConversationMessages = `-- name: ListLadoRuleConversationMessages :many
+SELECT m.id, m.conversation_id, CAST(COALESCE(c.session_id, '') AS TEXT) AS session_id,
+    CAST(COALESCE(e.task_id, '') AS TEXT) AS task_id, m.text, m.created_at
+FROM conversations AS c
+JOIN conversation_messages AS m ON m.conversation_id = c.id
+LEFT JOIN lado_executions AS e ON e.session_id = c.session_id
+WHERE c.project_id = ?1
+  AND m.role = 'user'
+  AND m.origin = 'human'
+  AND m.sender_session_id = ''
+  AND m.sender_host_session_id = ''
+  AND m.continuation = 0
+  AND m.created_at >= ?2
+  AND m.text NOT LIKE ?3
+  AND m.text NOT LIKE ?4
+ORDER BY m.created_at DESC, m.sequence DESC
+`
+
+type ListLadoRuleConversationMessagesParams struct {
+	ProjectID          *domain.ProjectID
+	Since              time.Time
+	AskAnswerPattern   string
+	AskAnswerPatternEn string
+}
+
+type ListLadoRuleConversationMessagesRow struct {
+	ID             string
+	ConversationID string
+	SessionID      string
+	TaskID         string
+	Text           string
+	CreatedAt      time.Time
+}
+
+// The messages the developer wrote in the project's chats since a time: user
+// messages from a human, not sent by another session or host, not a
+// continuation, and not an answer the Ask list sent (the caller passes its
+// head lines as LIKE prefix patterns, as LatestLadoAskUserMessageAt does).
+// task_id is empty for a chat that is no LADO execution's.
+func (q *Queries) ListLadoRuleConversationMessages(ctx context.Context, arg ListLadoRuleConversationMessagesParams) ([]ListLadoRuleConversationMessagesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLadoRuleConversationMessages,
+		arg.ProjectID,
+		arg.Since,
+		arg.AskAnswerPattern,
+		arg.AskAnswerPatternEn,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLadoRuleConversationMessagesRow{}
+	for rows.Next() {
+		var i ListLadoRuleConversationMessagesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConversationID,
+			&i.SessionID,
+			&i.TaskID,
+			&i.Text,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listLadoRuleProposalComments = `-- name: ListLadoRuleProposalComments :many
@@ -511,7 +738,7 @@ func (q *Queries) ListLadoRuleProposalPlanNotes(ctx context.Context, projectID s
 }
 
 const listLadoRuleProposalRuns = `-- name: ListLadoRuleProposalRuns :many
-SELECT id, project_id, run_trigger, state, reason, calls, signals, signals_sha256, prs, candidates, proposed, refuted_json, error, started_at, finished_at FROM lado_rule_proposal_runs
+SELECT id, project_id, run_trigger, state, reason, calls, signals, signals_sha256, prs, candidates, proposed, refuted_json, error, started_at, finished_at, skipped_signals, corrections, rejudged FROM lado_rule_proposal_runs
 WHERE CAST(?1 AS TEXT) = '' OR project_id = CAST(?1 AS TEXT)
 ORDER BY started_at DESC, rowid DESC
 LIMIT ?2
@@ -548,6 +775,9 @@ func (q *Queries) ListLadoRuleProposalRuns(ctx context.Context, arg ListLadoRule
 			&i.Error,
 			&i.StartedAt,
 			&i.FinishedAt,
+			&i.SkippedSignals,
+			&i.Corrections,
+			&i.Rejudged,
 		); err != nil {
 			return nil, err
 		}
@@ -610,7 +840,7 @@ func (q *Queries) ListLadoRuleProposalVerifiedPRs(ctx context.Context, projectID
 }
 
 const listLadoRuleProposals = `-- name: ListLadoRuleProposals :many
-SELECT id, project_id, kind, state, proposal_key, scope, scope_id, name, category, instruction, enforcement, target_rule_id, target_version, evidence_json, critiques_json, related_json, run_id, created_at, decided_at, decided_actor, decision_reason, rule_id FROM lado_rule_proposals
+SELECT id, project_id, kind, state, proposal_key, scope, scope_id, name, category, instruction, enforcement, target_rule_id, target_version, evidence_json, critiques_json, related_json, run_id, created_at, decided_at, decided_actor, decision_reason, rule_id, role, case_json, means, change_text, check_json, ruled_out_json, filing_state, task_id, issue_ref, plan_requested_at, plan_attempts, plan_error, closed_at, rejudge_attempts FROM lado_rule_proposals
 WHERE (CAST(?1 AS TEXT) = '' OR state = CAST(?1 AS TEXT))
   AND (CAST(?2 AS TEXT) = '' OR project_id = CAST(?2 AS TEXT))
 ORDER BY created_at DESC, rowid DESC
@@ -656,6 +886,20 @@ func (q *Queries) ListLadoRuleProposals(ctx context.Context, arg ListLadoRulePro
 			&i.DecidedActor,
 			&i.DecisionReason,
 			&i.RuleID,
+			&i.Role,
+			&i.CaseJson,
+			&i.Means,
+			&i.ChangeText,
+			&i.CheckJson,
+			&i.RuledOutJson,
+			&i.FilingState,
+			&i.TaskID,
+			&i.IssueRef,
+			&i.PlanRequestedAt,
+			&i.PlanAttempts,
+			&i.PlanError,
+			&i.ClosedAt,
+			&i.RejudgeAttempts,
 		); err != nil {
 			return nil, err
 		}
@@ -668,6 +912,69 @@ func (q *Queries) ListLadoRuleProposals(ctx context.Context, arg ListLadoRulePro
 		return nil, err
 	}
 	return items, nil
+}
+
+const setLadoRuleProposalFiling = `-- name: SetLadoRuleProposalFiling :execrows
+UPDATE lado_rule_proposals
+SET filing_state = ?1,
+    task_id = ?2,
+    issue_ref = ?3
+WHERE id = ?4
+  AND kind = 'issue'
+  AND state = 'approved'
+  AND filing_state = ?5
+`
+
+type SetLadoRuleProposalFilingParams struct {
+	FilingState string
+	TaskID      sql.NullString
+	IssueRef    string
+	ID          string
+	FromFiling  string
+}
+
+// Only an approved issue proposal in from_filing moves; zero rows means it is
+// not.
+func (q *Queries) SetLadoRuleProposalFiling(ctx context.Context, arg SetLadoRuleProposalFilingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setLadoRuleProposalFiling,
+		arg.FilingState,
+		arg.TaskID,
+		arg.IssueRef,
+		arg.ID,
+		arg.FromFiling,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setLadoRuleProposalPlan = `-- name: SetLadoRuleProposalPlan :execrows
+UPDATE lado_rule_proposals
+SET plan_requested_at = ?1,
+    plan_attempts = ?2,
+    plan_error = ?3
+WHERE id = ?4
+`
+
+type SetLadoRuleProposalPlanParams struct {
+	PlanRequestedAt sql.NullTime
+	PlanAttempts    int64
+	PlanError       string
+	ID              string
+}
+
+func (q *Queries) SetLadoRuleProposalPlan(ctx context.Context, arg SetLadoRuleProposalPlanParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setLadoRuleProposalPlan,
+		arg.PlanRequestedAt,
+		arg.PlanAttempts,
+		arg.PlanError,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const transitionLadoRuleProposal = `-- name: TransitionLadoRuleProposal :execrows
