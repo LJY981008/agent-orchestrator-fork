@@ -187,6 +187,12 @@ func (c *LadoController) approveRuleProposal(w http.ResponseWriter, r *http.Requ
 	}
 	approval := domain.LadoRuleProposalApproval{
 		Name: req.Name, Category: req.Category, Instruction: req.Instruction, Scope: domain.LadoRuleScope(req.Scope),
+		Retry: req.Retry,
+	}
+	if in := req.Issue; in != nil {
+		approval.Issue = &domain.LadoRuleIssueApproval{
+			Title: in.Title, Body: in.Body, ProjectID: domain.ProjectID(in.ProjectID), Repository: in.Repository,
+		}
 	}
 	if err := approval.Validate(); err != nil {
 		writeLadoRuleProposalInvalid(w, r, "scope", "scope is project or global")

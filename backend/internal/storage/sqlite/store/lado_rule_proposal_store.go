@@ -95,89 +95,125 @@ func (s *Store) SetLadoRuleProposalSettings(ctx context.Context, settings domain
 
 // InsertLadoRuleProposal stores a pending proposal with its audit event in
 // one transaction and returns it as stored. An empty ID gets a new one, an
-// empty enforcement prompt, and a zero CreatedAt the event's time. The event
-// is filled in: subject the proposal, action rule_proposal.created unless
-// set, actor "lado" unless set, and a payload of the project, kind, key and
-// run unless set. A pending or rejected proposal of the project with the same
-// key refuses it with domain.ErrLadoRuleProposalDuplicateKey; an invalid one
-// with domain.ErrLadoRuleProposalInvalid.
+// empty enforcement prompt (none for an issue proposal), and a zero
+// CreatedAt the event's time. The event is filled in: subject the proposal,
+// action rule_proposal.created unless set, actor "lado" unless set, and a
+// payload of the project, kind, key and run unless set. A proposal of the
+// project that holds the same key (domain.LadoRuleProposal.HoldsKey) refuses
+// it with domain.ErrLadoRuleProposalDuplicateKey; an invalid one with
+// domain.ErrLadoRuleProposalInvalid.
 func (s *Store) InsertLadoRuleProposal(ctx context.Context, p domain.LadoRuleProposal, audit domain.LadoAuditEvent) (domain.LadoRuleProposal, error) {
+	params, audit, err := ladoRuleProposalInsert(p, audit)
+	if err != nil {
+		return domain.LadoRuleProposal{}, err
+	}
+	var stored domain.LadoRuleProposal
+	err = s.ladoRuleProposalTx(ctx, "insert LADO rule proposal", func(q *gen.Queries) error {
+		stored, err = insertLadoRuleProposalTx(ctx, q, params, audit)
+		return err
+	})
+	if err != nil {
+		return domain.LadoRuleProposal{}, err
+	}
+	return stored, nil
+}
+
+// ladoRuleProposalInsert checks a new proposal and returns its row and its
+// filled-in audit event.
+func ladoRuleProposalInsert(p domain.LadoRuleProposal, audit domain.LadoAuditEvent) (gen.InsertLadoRuleProposalParams, domain.LadoAuditEvent, error) {
 	if p.ID == "" {
 		p.ID = domain.LadoRuleProposalID("lado-rprop-" + uuid.NewString())
 	}
 	if p.State == "" {
 		p.State = domain.LadoRuleProposalPending
 	}
-	if p.Enforcement == "" {
+	if p.Enforcement == "" && p.Kind != domain.LadoRuleProposalIssue {
 		p.Enforcement = domain.LadoEnforcementPrompt
 	}
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = audit.At
 	}
 	if p.CreatedAt.IsZero() {
-		return domain.LadoRuleProposal{}, errors.New("insert LADO rule proposal: time is required")
+		return gen.InsertLadoRuleProposalParams{}, audit, errors.New("insert LADO rule proposal: time is required")
 	}
 	p.CreatedAt = p.CreatedAt.UTC()
 	if p.State != domain.LadoRuleProposalPending {
-		return domain.LadoRuleProposal{}, errors.Errorf("%w: a new proposal is pending, not %s", domain.ErrLadoRuleProposalInvalid, p.State)
+		return gen.InsertLadoRuleProposalParams{}, audit, errors.Errorf("%w: a new proposal is pending, not %s", domain.ErrLadoRuleProposalInvalid, p.State)
 	}
 	if err := p.Validate(); err != nil {
-		return domain.LadoRuleProposal{}, err
+		return gen.InsertLadoRuleProposalParams{}, audit, err
 	}
-	p.DecidedAt, p.DecidedActor, p.DecisionReason, p.RuleID = nil, "", "", ""
 	evidence, err := ladoRuleJSON(p.Evidence)
 	if err != nil {
-		return domain.LadoRuleProposal{}, err
+		return gen.InsertLadoRuleProposalParams{}, audit, err
 	}
 	critiques, err := ladoRuleJSON(p.Critiques)
 	if err != nil {
-		return domain.LadoRuleProposal{}, err
+		return gen.InsertLadoRuleProposalParams{}, audit, err
 	}
 	related, err := ladoRuleJSON(p.RelatedRules)
 	if err != nil {
-		return domain.LadoRuleProposal{}, err
+		return gen.InsertLadoRuleProposalParams{}, audit, err
+	}
+	ruledOut, err := ladoRuleJSON(p.RuledOut)
+	if err != nil {
+		return gen.InsertLadoRuleProposalParams{}, audit, err
+	}
+	failureCase, err := json.Marshal(p.Case)
+	if err != nil {
+		return gen.InsertLadoRuleProposalParams{}, audit, errors.Errorf("encode LADO rule proposal case: %w", err)
+	}
+	check, err := json.Marshal(p.Check)
+	if err != nil {
+		return gen.InsertLadoRuleProposalParams{}, audit, errors.Errorf("encode LADO rule proposal check: %w", err)
 	}
 	audit = ladoRuleProposalAudit(audit, p.ID, domain.LadoAuditRuleProposalCreated, p.CreatedAt, map[string]any{
 		"projectId": p.ProjectID, "kind": p.Kind, "key": p.Key, "runId": p.RunID,
 	})
-	var stored domain.LadoRuleProposal
-	err = s.ladoRuleProposalTx(ctx, "insert LADO rule proposal", func(q *gen.Queries) error {
-		if err := q.InsertLadoRuleProposal(ctx, gen.InsertLadoRuleProposalParams{
-			ID:            string(p.ID),
-			ProjectID:     string(p.ProjectID),
-			Kind:          string(p.Kind),
-			State:         string(p.State),
-			ProposalKey:   p.Key,
-			Scope:         string(p.Scope),
-			ScopeID:       p.ScopeID,
-			Name:          p.Name,
-			Category:      p.Category,
-			Instruction:   p.Instruction,
-			Enforcement:   string(p.Enforcement),
-			TargetRuleID:  string(p.TargetRuleID),
-			TargetVersion: int64(p.TargetVersion),
-			EvidenceJson:  evidence,
-			CritiquesJson: critiques,
-			RelatedJson:   related,
-			RunID:         string(p.RunID),
-			CreatedAt:     p.CreatedAt,
-		}); err != nil {
-			if isSQLiteUnique(err) {
-				return errors.Errorf("%w: project %q key %q", domain.ErrLadoRuleProposalDuplicateKey, p.ProjectID, p.Key)
-			}
-			return err
+	return gen.InsertLadoRuleProposalParams{
+		ID:            string(p.ID),
+		ProjectID:     string(p.ProjectID),
+		Kind:          string(p.Kind),
+		State:         string(p.State),
+		ProposalKey:   p.Key,
+		Scope:         string(p.Scope),
+		ScopeID:       p.ScopeID,
+		Name:          p.Name,
+		Category:      p.Category,
+		Instruction:   p.Instruction,
+		Enforcement:   string(p.Enforcement),
+		TargetRuleID:  string(p.TargetRuleID),
+		TargetVersion: int64(p.TargetVersion),
+		EvidenceJson:  evidence,
+		CritiquesJson: critiques,
+		RelatedJson:   related,
+		RunID:         string(p.RunID),
+		CreatedAt:     p.CreatedAt,
+		Role:          p.Role,
+		CaseJson:      string(failureCase),
+		Means:         string(p.Means),
+		ChangeText:    p.Change,
+		CheckJson:     string(check),
+		RuledOutJson:  ruledOut,
+	}, audit, nil
+}
+
+func insertLadoRuleProposalTx(ctx context.Context, q *gen.Queries, params gen.InsertLadoRuleProposalParams, audit domain.LadoAuditEvent) (domain.LadoRuleProposal, error) {
+	if err := q.InsertLadoRuleProposal(ctx, params); err != nil {
+		if isSQLiteUnique(err) {
+			return domain.LadoRuleProposal{}, errors.Errorf("%w: project %q key %q", domain.ErrLadoRuleProposalDuplicateKey, params.ProjectID, params.ProposalKey)
 		}
-		row, err := q.GetLadoRuleProposal(ctx, string(p.ID))
-		if err != nil {
-			return err
-		}
-		if stored, err = ladoRuleProposalFromGen(row); err != nil {
-			return err
-		}
-		_, err = appendLadoAuditEventTx(ctx, q, audit)
-		return err
-	})
+		return domain.LadoRuleProposal{}, err
+	}
+	row, err := q.GetLadoRuleProposal(ctx, params.ID)
 	if err != nil {
+		return domain.LadoRuleProposal{}, err
+	}
+	stored, err := ladoRuleProposalFromGen(row)
+	if err != nil {
+		return domain.LadoRuleProposal{}, err
+	}
+	if _, err := appendLadoAuditEventTx(ctx, q, audit); err != nil {
 		return domain.LadoRuleProposal{}, err
 	}
 	return stored, nil
@@ -335,18 +371,21 @@ func (s *Store) FinishLadoRuleProposalRun(ctx context.Context, run domain.LadoRu
 	var stored domain.LadoRuleProposalRun
 	err = s.ladoRuleProposalTx(ctx, "finish LADO rule proposal run", func(q *gen.Queries) error {
 		n, err := q.FinishLadoRuleProposalRun(ctx, gen.FinishLadoRuleProposalRunParams{
-			State:         string(run.State),
-			Reason:        run.Reason,
-			Calls:         int64(run.Calls),
-			Signals:       int64(run.Signals),
-			SignalsSha256: run.SignalsSHA256,
-			Prs:           int64(run.PRs),
-			Candidates:    int64(run.Candidates),
-			Proposed:      int64(run.Proposed),
-			RefutedJson:   refuted,
-			Error:         run.Error,
-			FinishedAt:    ladoNullTime(*run.FinishedAt),
-			ID:            string(run.ID),
+			State:          string(run.State),
+			Reason:         run.Reason,
+			Calls:          int64(run.Calls),
+			Signals:        int64(run.Signals),
+			SignalsSha256:  run.SignalsSHA256,
+			Prs:            int64(run.PRs),
+			Candidates:     int64(run.Candidates),
+			Proposed:       int64(run.Proposed),
+			RefutedJson:    refuted,
+			SkippedSignals: int64(run.SkippedSignals),
+			Corrections:    ladoRuleNullCount(run.Corrections),
+			Rejudged:       int64(run.Rejudged),
+			Error:          run.Error,
+			FinishedAt:     ladoNullTime(*run.FinishedAt),
+			ID:             string(run.ID),
 		})
 		if err != nil {
 			return err
@@ -729,33 +768,58 @@ func ladoRuleProposalFromGen(row gen.LadoRuleProposal) (domain.LadoRuleProposal,
 	if err != nil {
 		return domain.LadoRuleProposal{}, err
 	}
+	ruledOut, err := ladoRuleJSONList[domain.LadoRuleRuledOut](row.RuledOutJson, "ruled out means")
+	if err != nil {
+		return domain.LadoRuleProposal{}, err
+	}
+	var (
+		failureCase domain.LadoRuleFailureCase
+		check       domain.LadoRuleCheck
+	)
+	if err := ladoRuleJSONObject(row.CaseJson, &failureCase); err != nil {
+		return domain.LadoRuleProposal{}, errors.Errorf("decode LADO rule proposal case: %w", err)
+	}
+	if err := ladoRuleJSONObject(row.CheckJson, &check); err != nil {
+		return domain.LadoRuleProposal{}, errors.Errorf("decode LADO rule proposal check: %w", err)
+	}
 	p := domain.LadoRuleProposal{
-		ID:             domain.LadoRuleProposalID(row.ID),
-		ProjectID:      domain.ProjectID(row.ProjectID),
-		Kind:           domain.LadoRuleProposalKind(row.Kind),
-		State:          domain.LadoRuleProposalState(row.State),
-		Key:            row.ProposalKey,
-		Scope:          domain.LadoRuleScope(row.Scope),
-		ScopeID:        row.ScopeID,
-		Name:           row.Name,
-		Category:       row.Category,
-		Instruction:    row.Instruction,
-		Enforcement:    domain.LadoEnforcement(row.Enforcement),
-		TargetRuleID:   domain.LadoRuleID(row.TargetRuleID),
-		TargetVersion:  int(row.TargetVersion),
-		Evidence:       evidence,
-		Critiques:      critiques,
-		RelatedRules:   related,
-		RunID:          domain.LadoRuleProposalRunID(row.RunID),
-		CreatedAt:      row.CreatedAt.UTC(),
-		DecidedActor:   row.DecidedActor,
-		DecisionReason: row.DecisionReason,
-		RuleID:         domain.LadoRuleID(row.RuleID),
+		ID:              domain.LadoRuleProposalID(row.ID),
+		ProjectID:       domain.ProjectID(row.ProjectID),
+		Kind:            domain.LadoRuleProposalKind(row.Kind),
+		State:           domain.LadoRuleProposalState(row.State),
+		Key:             row.ProposalKey,
+		Scope:           domain.LadoRuleScope(row.Scope),
+		ScopeID:         row.ScopeID,
+		Name:            row.Name,
+		Category:        row.Category,
+		Instruction:     row.Instruction,
+		Enforcement:     domain.LadoEnforcement(row.Enforcement),
+		TargetRuleID:    domain.LadoRuleID(row.TargetRuleID),
+		TargetVersion:   int(row.TargetVersion),
+		Evidence:        evidence,
+		Critiques:       critiques,
+		RelatedRules:    related,
+		RunID:           domain.LadoRuleProposalRunID(row.RunID),
+		CreatedAt:       row.CreatedAt.UTC(),
+		DecidedActor:    row.DecidedActor,
+		DecisionReason:  row.DecisionReason,
+		RuleID:          domain.LadoRuleID(row.RuleID),
+		Role:            row.Role,
+		Case:            failureCase,
+		Means:           domain.LadoRuleMeans(row.Means),
+		Change:          row.ChangeText,
+		Check:           check,
+		RuledOut:        ruledOut,
+		FilingState:     row.FilingState,
+		TaskID:          domain.LadoTaskID(row.TaskID.String),
+		IssueRef:        row.IssueRef,
+		PlanAttempts:    int(row.PlanAttempts),
+		PlanError:       row.PlanError,
+		RejudgeAttempts: int(row.RejudgeAttempts),
 	}
-	if row.DecidedAt.Valid {
-		at := row.DecidedAt.Time.UTC()
-		p.DecidedAt = &at
-	}
+	p.DecidedAt = ladoRuleTimePtr(row.DecidedAt)
+	p.PlanRequestedAt = ladoRuleTimePtr(row.PlanRequestedAt)
+	p.ClosedAt = ladoRuleTimePtr(row.ClosedAt)
 	return p, nil
 }
 
@@ -765,26 +829,54 @@ func ladoRuleProposalRunFromGen(row gen.LadoRuleProposalRun) (domain.LadoRulePro
 		return domain.LadoRuleProposalRun{}, err
 	}
 	run := domain.LadoRuleProposalRun{
-		ID:            domain.LadoRuleProposalRunID(row.ID),
-		ProjectID:     domain.ProjectID(row.ProjectID),
-		Trigger:       domain.LadoRuleProposalRunTrigger(row.RunTrigger),
-		State:         domain.LadoRuleProposalRunState(row.State),
-		Reason:        row.Reason,
-		Calls:         int(row.Calls),
-		Signals:       int(row.Signals),
-		SignalsSHA256: row.SignalsSha256,
-		PRs:           int(row.Prs),
-		Candidates:    int(row.Candidates),
-		Proposed:      int(row.Proposed),
-		Refuted:       refuted,
-		Error:         row.Error,
-		StartedAt:     row.StartedAt.UTC(),
+		ID:             domain.LadoRuleProposalRunID(row.ID),
+		ProjectID:      domain.ProjectID(row.ProjectID),
+		Trigger:        domain.LadoRuleProposalRunTrigger(row.RunTrigger),
+		State:          domain.LadoRuleProposalRunState(row.State),
+		Reason:         row.Reason,
+		Calls:          int(row.Calls),
+		Signals:        int(row.Signals),
+		SignalsSHA256:  row.SignalsSha256,
+		PRs:            int(row.Prs),
+		Candidates:     int(row.Candidates),
+		Proposed:       int(row.Proposed),
+		Refuted:        refuted,
+		SkippedSignals: int(row.SkippedSignals),
+		Rejudged:       int(row.Rejudged),
+		Error:          row.Error,
+		StartedAt:      row.StartedAt.UTC(),
+	}
+	if row.Corrections.Valid {
+		n := int(row.Corrections.Int64)
+		run.Corrections = &n
 	}
 	if row.FinishedAt.Valid {
 		at := row.FinishedAt.Time.UTC()
 		run.FinishedAt = &at
 	}
 	return run, nil
+}
+
+func ladoRuleJSONObject(raw string, v any) error {
+	if raw == "" {
+		return nil
+	}
+	return json.Unmarshal([]byte(raw), v)
+}
+
+func ladoRuleTimePtr(t sql.NullTime) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	at := t.Time.UTC()
+	return &at
+}
+
+func ladoRuleNullCount(n *int) sql.NullInt64 {
+	if n == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: int64(*n), Valid: true}
 }
 
 // ladoRuleHumanComment reports whether neither a bot nor AO's reviewer wrote

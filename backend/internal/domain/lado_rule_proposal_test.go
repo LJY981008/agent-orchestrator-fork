@@ -3,8 +3,10 @@ package domain
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors/errorstest"
 )
@@ -121,6 +123,102 @@ func TestLadoRuleSignalsRepeat(t *testing.T) {
 	case !LadoRuleSignalsRepeat([]LadoRuleEvidence{a, b, c}):
 		t.Error("comments of two tasks do not repeat")
 	}
+	day := time.Date(2026, 3, 1, 12, 0, 0, 0, time.Local)
+	next := day.Add(24 * time.Hour)
+	correction := func(id string, task LadoTaskID, at time.Time) LadoRuleEvidence {
+		return LadoRuleEvidence{Kind: LadoRuleEvidenceCorrection, SignalKey: LadoRuleCorrectionSignalKey(id), TaskID: task, OccurredAt: &at}
+	}
+	switch {
+	case LadoRuleSignalsRepeat([]LadoRuleEvidence{correction("m1", "", day), correction("m2", "", day.Add(time.Hour))}):
+		t.Error("corrections of one day without tasks repeat")
+	case !LadoRuleSignalsRepeat([]LadoRuleEvidence{correction("m1", "", day), correction("m2", "", next)}):
+		t.Error("corrections of two days do not repeat")
+	case !LadoRuleSignalsRepeat([]LadoRuleEvidence{correction("m1", "t1", day), correction("m2", "t2", day)}):
+		t.Error("corrections of two tasks do not repeat")
+	case LadoRuleSignalsRepeat([]LadoRuleEvidence{correction("m1", "t1", day), a, f}):
+		t.Error("a correction, a comment and a failure repeat")
+	}
+}
+
+func TestValidateLadoRuleCase(t *testing.T) {
+	ruledOut := func(means ...LadoRuleMeans) []LadoRuleRuledOut {
+		var out []LadoRuleRuledOut
+		for _, m := range means {
+			out = append(out, LadoRuleRuledOut{Means: m, Why: "cannot see it"})
+		}
+		return out
+	}
+	gate := LadoRuleCandidate{Role: LadoRuleRoleWorker, Means: LadoRuleMeansToolGate, Change: "refuse the push",
+		Case:  LadoRuleFailureCase{Asked: "a", Did: "b", Right: "c"},
+		Check: LadoRuleCheck{Input: "command", Decides: "refuse", Blocks: "git push origin main", Allows: "git push origin feat"}}
+	instruction := LadoRuleCandidate{Role: LadoRuleRoleWorker, Means: LadoRuleMeansInstruction, Case: gate.Case,
+		RuledOut: ruledOut(LadoRuleMeansToolGate, LadoRuleMeansStopCheck, LadoRuleMeansWorkflowCheck, LadoRuleMeansToolChange, LadoRuleMeansSkill)}
+	skill := LadoRuleCandidate{Role: LadoRuleRoleOrchestrator, Means: LadoRuleMeansSkill, Case: gate.Case, Change: "skill",
+		RuledOut: ruledOut(LadoRuleMeansToolGate, LadoRuleMeansStopCheck, LadoRuleMeansWorkflowCheck, LadoRuleMeansToolChange)}
+	for name, c := range map[string]LadoRuleCandidate{"gate": gate, "instruction": instruction, "skill": skill} {
+		if err := ValidateLadoRuleCase(c); err != nil {
+			t.Errorf("%s refused: %v", name, err)
+		}
+	}
+	if LadoRuleCaseKind(instruction) != LadoRuleProposalAdd || LadoRuleCaseKind(gate) != LadoRuleProposalIssue {
+		t.Error("an instruction for workers is not an add proposal, or a gate is")
+	}
+	planner := instruction
+	planner.Role = LadoRuleRolePlanner
+	if LadoRuleCaseKind(planner) != LadoRuleProposalIssue {
+		t.Error("an instruction for planners is an add proposal")
+	}
+	for name, tc := range map[string]struct {
+		base   LadoRuleCandidate
+		edit   func(*LadoRuleCandidate)
+		reason string
+	}{
+		"unknown role":         {gate, func(c *LadoRuleCandidate) { c.Role = "reviewer" }, LadoRuleRefusedInvalidCase},
+		"unknown means":        {gate, func(c *LadoRuleCandidate) { c.Means = "" }, LadoRuleRefusedInvalidCase},
+		"case without right":   {gate, func(c *LadoRuleCandidate) { c.Case.Right = " " }, LadoRuleRefusedInvalidCase},
+		"gate without change":  {gate, func(c *LadoRuleCandidate) { c.Change = "" }, LadoRuleRefusedInvalidCase},
+		"gate without allows":  {gate, func(c *LadoRuleCandidate) { c.Check.Allows = "" }, LadoRuleRefusedInvalidCase},
+		"skill without change": {skill, func(c *LadoRuleCandidate) { c.Change = "" }, LadoRuleRefusedInvalidCase},
+		"instruction without a skill reason": {instruction, func(c *LadoRuleCandidate) {
+			c.RuledOut = ruledOut(LadoRuleMeansToolGate, LadoRuleMeansStopCheck, LadoRuleMeansWorkflowCheck, LadoRuleMeansToolChange)
+		}, LadoRuleRefusedMeansUnjustified},
+		"instruction with an empty reason": {instruction, func(c *LadoRuleCandidate) {
+			c.RuledOut = append(ruledOut(LadoRuleMeansToolGate, LadoRuleMeansStopCheck, LadoRuleMeansWorkflowCheck, LadoRuleMeansToolChange),
+				LadoRuleRuledOut{Means: LadoRuleMeansSkill, Why: " "})
+		}, LadoRuleRefusedMeansUnjustified},
+	} {
+		c := tc.base
+		c.RuledOut = slices.Clone(c.RuledOut)
+		tc.edit(&c)
+		if reason := LadoRuleCandidateRefusal(ValidateLadoRuleCase(c)); reason != tc.reason {
+			t.Errorf("%s: refusal = %q, want %q", name, reason, tc.reason)
+		}
+	}
+}
+
+func TestValidateLadoRuleCandidateWithoutInstruction(t *testing.T) {
+	work := []LadoRuleEvidence{
+		ruleReview("https://h/o/r/pull/1", "c1", "t1", "a.go"),
+		ruleReview("https://h/o/r/pull/2", "c2", "t2", "a.go"),
+	}
+	c := LadoRuleCandidate{Key: "k", Name: "n", Means: LadoRuleMeansToolGate, Signals: []string{work[0].SignalKey, work[1].SignalKey}}
+	if _, _, err := ValidateLadoRuleCandidate(c, work); err != nil {
+		t.Fatalf("a gate without an instruction refused: %v", err)
+	}
+	c.Means = LadoRuleMeansInstruction
+	if _, _, err := ValidateLadoRuleCandidate(c, work); LadoRuleCandidateRefusal(err) != LadoRuleRefusedInvalidText {
+		t.Fatalf("an instruction without its text: err = %v", err)
+	}
+}
+
+func TestLadoRuleQuotesCorrection(t *testing.T) {
+	correction := "그거 말고 마이그레이션 번호를   먼저 예약한 다음에 파일을 만들어 주세요"
+	switch {
+	case !LadoRuleQuotesCorrection("워커가 마이그레이션 번호를 먼저 예약한 다음에 만든다", []string{correction}):
+		t.Error("a 20-character quote across folded spaces is not found")
+	case LadoRuleQuotesCorrection("워커가 번호를 먼저 예약한다", []string{correction}):
+		t.Error("a short overlap counts as a quote")
+	}
 }
 
 func TestNormalizeLadoRuleProposalKey(t *testing.T) {
@@ -223,7 +321,12 @@ func TestLadoRuleProposalValidate(t *testing.T) {
 	retire := LadoRuleProposal{ID: "r", Kind: LadoRuleProposalRetire, State: LadoRuleProposalPending,
 		Key: LadoRuleRetireKey("x", 2), Scope: LadoScopeGlobal, Name: "x", Enforcement: LadoEnforcementPrompt,
 		TargetRuleID: "x", TargetVersion: 2}
-	for name, p := range map[string]LadoRuleProposal{"add": add, "retire": retire} {
+	issue := LadoRuleProposal{ID: "i", ProjectID: "proj", Kind: LadoRuleProposalIssue, State: LadoRuleProposalApproved,
+		Key: "k", Scope: LadoScopeProject, ScopeID: "proj", Name: "n", Means: LadoRuleMeansToolGate, Role: LadoRuleRoleWorker,
+		FilingState: LadoRuleFilingFiled}
+	caseAdd := add
+	caseAdd.Means, caseAdd.Role = LadoRuleMeansInstruction, LadoRuleRoleWorker
+	for name, p := range map[string]LadoRuleProposal{"add": add, "retire": retire, "issue": issue, "case add": caseAdd} {
 		if err := p.Validate(); err != nil {
 			t.Errorf("%s refused: %v", name, err)
 		}
@@ -245,6 +348,37 @@ func TestLadoRuleProposalValidate(t *testing.T) {
 		if err := p.Validate(); !errors.Is(err, ErrLadoRuleProposalInvalid) {
 			t.Errorf("%s: err = %v", name, err)
 		}
+	}
+	closed := time.Now()
+	for name, edit := range map[string]func(*LadoRuleProposal){
+		"prompt enforcement":     func(p *LadoRuleProposal) { p.Enforcement = LadoEnforcementPrompt },
+		"no means":               func(p *LadoRuleProposal) { p.Means = "" },
+		"instruction for worker": func(p *LadoRuleProposal) { p.Means = LadoRuleMeansInstruction },
+		"unknown filing":         func(p *LadoRuleProposal) { p.FilingState = "sent" },
+		"closed while pending":   func(p *LadoRuleProposal) { p.State, p.ClosedAt = LadoRuleProposalPending, &closed },
+	} {
+		p := issue
+		edit(&p)
+		if err := p.Validate(); !errors.Is(err, ErrLadoRuleProposalInvalid) {
+			t.Errorf("issue %s: err = %v", name, err)
+		}
+	}
+	for name, edit := range map[string]func(*LadoRuleProposal){
+		"gate means":   func(p *LadoRuleProposal) { p.Means = LadoRuleMeansToolGate },
+		"planner role": func(p *LadoRuleProposal) { p.Role = LadoRuleRolePlanner },
+		"filing state": func(p *LadoRuleProposal) { p.FilingState = LadoRuleFilingFiled },
+	} {
+		p := caseAdd
+		edit(&p)
+		if err := p.Validate(); !errors.Is(err, ErrLadoRuleProposalInvalid) {
+			t.Errorf("add %s: err = %v", name, err)
+		}
+	}
+	if !issue.HoldsKey() || (func() bool { p := issue; p.ClosedAt = &closed; return p.HoldsKey() })() {
+		t.Error("an approved issue holds its key after closing, or not before")
+	}
+	if !add.NeedsRejudge() || caseAdd.NeedsRejudge() {
+		t.Error("NeedsRejudge is wrong for an add proposal with or without a means")
 	}
 	r := retire
 	r.TargetVersion = 0

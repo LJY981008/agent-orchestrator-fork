@@ -34,6 +34,12 @@ var ladoRuleProposalSchemaNames = map[string]string{
 	"ControllersLadoRuleRefutedCandidateResponse":       "LadoRuleRefutedCandidateResponse",
 	"ControllersLadoRuleProposalRunResponse":            "LadoRuleProposalRunResponse",
 	"ControllersLadoRuleProposalRunListResponse":        "LadoRuleProposalRunListResponse",
+	"ControllersLadoRuleFailureCaseResponse":            "LadoRuleFailureCaseResponse",
+	"ControllersLadoRuleCheckResponse":                  "LadoRuleCheckResponse",
+	"ControllersLadoRuleRuledOutResponse":               "LadoRuleRuledOutResponse",
+	"ControllersLadoRuleIssueDraftResponse":             "LadoRuleIssueDraftResponse",
+	"ControllersLadoRuleFilingResponse":                 "LadoRuleFilingResponse",
+	"ControllersLadoRuleIssueApprovalRequest":           "LadoRuleIssueApprovalRequest",
 }
 
 // ladoRuleProposalOperations are the rule change proposal routes.

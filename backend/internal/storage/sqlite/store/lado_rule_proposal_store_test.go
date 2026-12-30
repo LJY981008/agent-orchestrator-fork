@@ -554,3 +554,215 @@ func TestListLadoRuleProposalsAllPastTheLimit(t *testing.T) {
 		t.Fatalf("all: %d proposals, %v; want %d with the oldest last", len(all), err, n)
 	}
 }
+
+func ladoRuleIssueProposal(project, key string) domain.LadoRuleProposal {
+	p := ladoRuleAddProposal(project, key)
+	p.Kind = domain.LadoRuleProposalIssue
+	p.Instruction = ""
+	p.Role = domain.LadoRuleRoleWorker
+	p.Means = domain.LadoRuleMeansToolGate
+	p.Case = domain.LadoRuleFailureCase{Asked: "answer in Korean", Did: "answered in English", Right: "answer in Korean"}
+	p.Change = "check the language of the answer"
+	p.Check = domain.LadoRuleCheck{Input: "the answer", Decides: "its language", Blocks: "English", Allows: "Korean"}
+	p.RuledOut = []domain.LadoRuleRuledOut{{Means: domain.LadoRuleMeansInstruction, Why: "the instruction is there and failed"}}
+	return p
+}
+
+// An approved issue proposal holds its key until closed_at; the filing moves
+// are conditional, and a reopened one goes back to pending without a
+// decision. A replacement closes the old proposal as superseded and may take
+// its key in the same transaction.
+func TestLadoRuleProposalIssueFilingAndReplace(t *testing.T) {
+	f := newLadoRuleFixture(t)
+	ctx := context.Background()
+	f.task(t, "task-issue", "rp")
+
+	issue, err := f.s.InsertLadoRuleProposal(ctx, ladoRuleIssueProposal("rp", "answer-language"), domain.LadoAuditEvent{})
+	if err != nil {
+		t.Fatalf("insert issue: %v", err)
+	}
+	if issue.Enforcement != "" || issue.Means != domain.LadoRuleMeansToolGate || issue.Case.Did != "answered in English" ||
+		issue.Check.Blocks != "English" || len(issue.RuledOut) != 1 || issue.Role != domain.LadoRuleRoleWorker {
+		t.Fatalf("stored issue = %+v", issue)
+	}
+	approve := domain.LadoRuleProposalFilingDecision{ID: issue.ID, From: domain.LadoRuleProposalPending,
+		To: domain.LadoRuleProposalApproved, Filing: domain.LadoRuleFilingFiling, Actor: "human", At: ladoProposalAt}
+	if ok, err := f.s.DecideLadoRuleProposalFiling(ctx, approve); err != nil || !ok {
+		t.Fatalf("approve = %v, %v", ok, err)
+	}
+	if ok, err := f.s.DecideLadoRuleProposalFiling(ctx, approve); err != nil || ok {
+		t.Fatalf("approve again = %v, %v; want no move", ok, err)
+	}
+	if _, err := f.s.InsertLadoRuleProposal(ctx, ladoRuleIssueProposal("rp", "answer-language"), domain.LadoAuditEvent{}); !errors.Is(err, domain.ErrLadoRuleProposalDuplicateKey) {
+		t.Fatalf("the key of an open approved issue: err = %v", err)
+	}
+	if n, err := f.s.InterruptLadoRuleProposalFilings(ctx); err != nil || n != 1 {
+		t.Fatalf("interrupt = %d, %v", n, err)
+	}
+	if ok, err := f.s.SetLadoRuleProposalFiling(ctx, issue.ID, domain.LadoRuleFilingFiling, domain.LadoRuleFilingFiled, "task-issue", "#9"); err != nil || ok {
+		t.Fatalf("filed from filing after the interruption = %v, %v; want no move", ok, err)
+	}
+	if ok, err := f.s.SetLadoRuleProposalFiling(ctx, issue.ID, domain.LadoRuleFilingInterrupted, domain.LadoRuleFilingFiled, "task-issue", "#9"); err != nil || !ok {
+		t.Fatalf("filed = %v, %v", ok, err)
+	}
+	if err := f.s.SetLadoRuleProposalPlan(ctx, issue.ID, ladoProposalAt.Add(time.Minute), 1, "busy"); err != nil {
+		t.Fatalf("set plan: %v", err)
+	}
+	if err := f.s.SetLadoRuleProposalPlan(ctx, "missing", ladoProposalAt, 1, ""); !errors.Is(err, domain.ErrLadoRuleProposalNotFound) {
+		t.Fatalf("set plan of a missing proposal: err = %v", err)
+	}
+	got, err := f.s.LadoRuleProposal(ctx, issue.ID)
+	if err != nil || got.State != domain.LadoRuleProposalApproved || got.FilingState != domain.LadoRuleFilingFiled ||
+		got.TaskID != "task-issue" || got.IssueRef != "#9" || got.PlanAttempts != 1 || got.PlanError != "busy" ||
+		got.PlanRequestedAt == nil || !got.PlanRequestedAt.Equal(ladoProposalAt.Add(time.Minute)) || got.ClosedAt != nil {
+		t.Fatalf("filed issue = %+v, %v", got, err)
+	}
+	closeAt := ladoProposalAt.Add(time.Hour)
+	if ok, err := f.s.CloseLadoRuleProposalIssue(ctx, issue.ID, closeAt); err != nil || !ok {
+		t.Fatalf("close = %v, %v", ok, err)
+	}
+	if ok, err := f.s.CloseLadoRuleProposalIssue(ctx, issue.ID, closeAt.Add(time.Hour)); err != nil || ok {
+		t.Fatalf("close again = %v, %v; want no move", ok, err)
+	}
+	if got, _ := f.s.LadoRuleProposal(ctx, issue.ID); got.ClosedAt == nil || !got.ClosedAt.Equal(closeAt) {
+		t.Fatalf("closed_at = %v, want %v", got.ClosedAt, closeAt)
+	}
+	again, err := f.s.InsertLadoRuleProposal(ctx, ladoRuleIssueProposal("rp", "answer-language"), domain.LadoAuditEvent{})
+	if err != nil {
+		t.Fatalf("the key after closing: %v", err)
+	}
+	reopen := domain.LadoRuleProposalFilingDecision{ID: again.ID, From: domain.LadoRuleProposalPending,
+		To: domain.LadoRuleProposalApproved, Filing: domain.LadoRuleFilingFiling, Actor: "human", At: ladoProposalAt}
+	if ok, err := f.s.DecideLadoRuleProposalFiling(ctx, reopen); err != nil || !ok {
+		t.Fatalf("approve the second = %v, %v", ok, err)
+	}
+	reopen.From, reopen.FromFiling, reopen.To, reopen.Filing = domain.LadoRuleProposalApproved, domain.LadoRuleFilingFiling, domain.LadoRuleProposalPending, ""
+	if ok, err := f.s.DecideLadoRuleProposalFiling(ctx, reopen); err != nil || !ok {
+		t.Fatalf("reopen = %v, %v", ok, err)
+	}
+	if got, _ := f.s.LadoRuleProposal(ctx, again.ID); got.State != domain.LadoRuleProposalPending || got.DecidedAt != nil || got.FilingState != "" {
+		t.Fatalf("reopened = %+v", got)
+	}
+	for action, want := range map[string]int{
+		domain.LadoAuditRuleProposalApproved: 2, domain.LadoAuditRuleProposalReopened: 1, domain.LadoAuditRuleProposalClosed: 1,
+	} {
+		if got := f.count(t, `SELECT COUNT(*) FROM lado_audit_events WHERE action = ?`, action); got != want {
+			t.Errorf("%s audit events = %d, want %d", action, got, want)
+		}
+	}
+
+	old, err := f.s.InsertLadoRuleProposal(ctx, ladoRuleAddProposal("rp", "wrap-errors"), domain.LadoAuditEvent{})
+	if err != nil {
+		t.Fatalf("insert add: %v", err)
+	}
+	if err := f.s.CountLadoRuleRejudgeAttempt(ctx, []domain.LadoRuleProposalID{old.ID, issue.ID}); err != nil {
+		t.Fatalf("count rejudge: %v", err)
+	}
+	if got, _ := f.s.LadoRuleProposal(ctx, old.ID); got.RejudgeAttempts != 1 {
+		t.Fatalf("rejudge attempts = %d, want 1", got.RejudgeAttempts)
+	}
+	if got, _ := f.s.LadoRuleProposal(ctx, issue.ID); got.RejudgeAttempts != 0 {
+		t.Fatalf("an approved proposal counted a rejudge attempt: %d", got.RejudgeAttempts)
+	}
+	next := ladoRuleIssueProposal("rp", "wrap-errors")
+	at := domain.LadoAuditEvent{At: ladoProposalAt.Add(2 * time.Hour)}
+	if _, err := f.s.ReplaceLadoRuleProposal(ctx, old.ID, "unknown", &next, at); !errors.Is(err, domain.ErrLadoRuleProposalInvalid) {
+		t.Fatalf("an unknown reason: err = %v", err)
+	}
+	replaced, err := f.s.ReplaceLadoRuleProposal(ctx, old.ID, domain.LadoRuleSupersededReplaced, &next, at)
+	if err != nil || replaced.Key != "wrap-errors" || replaced.Kind != domain.LadoRuleProposalIssue || replaced.ID == old.ID {
+		t.Fatalf("replace = %+v, %v", replaced, err)
+	}
+	if got, _ := f.s.LadoRuleProposal(ctx, old.ID); got.State != domain.LadoRuleProposalSuperseded || got.DecisionReason != domain.LadoRuleSupersededReplaced || got.DecidedAt == nil {
+		t.Fatalf("the old proposal = %+v", got)
+	}
+	if got := f.count(t, `SELECT COUNT(*) FROM lado_audit_events WHERE action = ? AND subject_id = ?
+		AND json_extract(payload_json, '$.supersededBy') = ?`, domain.LadoAuditRuleProposalSuperseded, old.ID, replaced.ID); got != 1 {
+		t.Errorf("superseded audit events = %d, want 1", got)
+	}
+	if _, err := f.s.ReplaceLadoRuleProposal(ctx, old.ID, domain.LadoRuleSupersededRefuted, nil, at); !errors.Is(err, domain.ErrLadoRuleProposalDecided) {
+		t.Fatalf("replace a superseded proposal: err = %v", err)
+	}
+	dup := ladoRuleIssueProposal("rp", "wrap-errors")
+	pending, err := f.s.InsertLadoRuleProposal(ctx, ladoRuleAddProposal("rp", "other-key"), domain.LadoAuditEvent{})
+	if err != nil {
+		t.Fatalf("insert another add: %v", err)
+	}
+	if _, err := f.s.ReplaceLadoRuleProposal(ctx, pending.ID, domain.LadoRuleSupersededReplaced, &dup, at); !errors.Is(err, domain.ErrLadoRuleProposalDuplicateKey) {
+		t.Fatalf("a replacement with another proposal's key: err = %v", err)
+	}
+	if got, _ := f.s.LadoRuleProposal(ctx, pending.ID); got.State != domain.LadoRuleProposalPending {
+		t.Fatalf("a refused replacement closed the old proposal: %+v", got)
+	}
+	closed, err := f.s.ReplaceLadoRuleProposal(ctx, pending.ID, domain.LadoRuleSupersededRejudgeUnanswered, nil, at)
+	if err != nil || closed.ID != pending.ID || closed.State != domain.LadoRuleProposalSuperseded {
+		t.Fatalf("close only = %+v, %v", closed, err)
+	}
+}
+
+// The developer's messages are the user messages a human wrote in the
+// project's chats, worker and orchestrator, since a time given in any zone,
+// with the task of a LADO execution's chat.
+func TestListLadoRuleConversationMessages(t *testing.T) {
+	f := newLadoRuleFixture(t)
+	ctx := context.Background()
+	f.task(t, "task-a", "rp")
+	f.execution(t, string(f.session), "task-a")
+	worker, err := f.s.CreateConversation(ctx, "conversation-worker", domain.ConversationScopeSession, "rp", f.session, ladoProposalAt)
+	if err != nil {
+		t.Fatalf("create conversation: %v", err)
+	}
+	f.exec(t, `INSERT INTO conversations (id, scope, project_id, created_at, updated_at) VALUES ('conversation-orch', 'project', 'rp', ?, ?)`,
+		ladoProposalAt, ladoProposalAt)
+	f.exec(t, `INSERT INTO conversations (id, scope, project_id, created_at, updated_at) VALUES ('conversation-other', 'project', 'other', ?, ?)`,
+		ladoProposalAt, ladoProposalAt)
+	seq := 0
+	message := func(id, conversation, role, origin, text, sender string, continuation int, at time.Time) {
+		t.Helper()
+		seq++
+		f.exec(t, `INSERT INTO conversation_messages (id, conversation_id, sequence, revision, role, origin, text, created_at, updated_at,
+			sender_session_id, continuation) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+			id, conversation, seq, role, origin, text, at, at, sender, continuation)
+	}
+	seoul := time.FixedZone("KST", 9*60*60)
+	since := ladoProposalAt
+	message("m-worker", worker.ID, "user", "human", "no, answer in Korean", "", 0, since.Add(time.Minute))
+	message("m-orch", "conversation-orch", "user", "human", "that is wrong", "", 0, since.Add(2*time.Minute))
+	message("m-old", worker.ID, "user", "human", "before", "", 0, since.Add(-time.Minute))
+	message("m-assistant", worker.ID, "assistant", "provider", "reply", "", 0, since.Add(3*time.Minute))
+	message("m-daemon", worker.ID, "user", "daemon", "nudge", "", 0, since.Add(3*time.Minute))
+	message("m-sender", worker.ID, "user", "human", "relayed", "other-session", 0, since.Add(3*time.Minute))
+	message("m-continuation", worker.ID, "user", "human", "go on", "", 1, since.Add(3*time.Minute))
+	message("m-ask", worker.ID, "user", "human", domain.LadoAskAnswerHeads()[0]+"\n\nyes", "", 0, since.Add(3*time.Minute))
+	message("m-other", "conversation-other", "user", "human", "elsewhere", "", 0, since.Add(3*time.Minute))
+	got, err := f.s.ListLadoRuleConversationMessages(ctx, "rp", since.In(seoul))
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(got) != 2 || got[0].ID != "m-orch" || got[0].SessionID != "" || got[0].TaskID != "" ||
+		got[1].ID != "m-worker" || got[1].SessionID != f.session || got[1].TaskID != "task-a" ||
+		got[1].Text != "no, answer in Korean" || !got[1].CreatedAt.Equal(since.Add(time.Minute)) {
+		t.Fatalf("messages = %+v", got)
+	}
+	rows, err := f.raw.Query(`EXPLAIN QUERY PLAN SELECT m.id, e.task_id FROM conversations AS c
+		JOIN conversation_messages AS m ON m.conversation_id = c.id
+		LEFT JOIN lado_executions AS e ON e.session_id = c.session_id
+		WHERE c.project_id = 'rp' AND m.role = 'user' AND m.created_at >= ? ORDER BY m.created_at DESC, m.sequence DESC`, since)
+	if err != nil {
+		t.Fatalf("query plan: %v", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatalf("query plan: %v", err)
+		}
+		if strings.HasPrefix(detail, "SCAN m") || strings.HasPrefix(detail, "SCAN e") {
+			t.Errorf("the query reads every row: %s", detail)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("query plan: %v", err)
+	}
+}
