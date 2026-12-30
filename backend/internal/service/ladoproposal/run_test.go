@@ -25,7 +25,7 @@ func repeatedComments(f *fixture) {
 	}
 }
 
-var errorsRule = domain.LadoRuleCandidate{
+var errorsRule = workerCase(domain.LadoRuleCandidate{
 	Key:          "Use Internal Errors",
 	Name:         "internal/errors 를 쓴다",
 	Category:     "code",
@@ -33,6 +33,19 @@ var errorsRule = domain.LadoRuleCandidate{
 	Rationale:    "두 작업에서 같은 지적",
 	Signals:      []string{reviewKey(1, "c1"), reviewKey(2, "c2")},
 	RelatedRules: []domain.LadoRuleID{"lado-rule-known", "lado-rule-missing"},
+})
+
+// workerCase makes c an instruction for workers, with its case and a reason
+// for every stronger means.
+func workerCase(c domain.LadoRuleCandidate) domain.LadoRuleCandidate {
+	c.Role = domain.LadoRuleRoleWorker
+	c.Means = domain.LadoRuleMeansInstruction
+	c.Case = domain.LadoRuleFailureCase{Asked: "기능 하나를 고친다", Did: "다른 방식으로 고쳤다", Right: "정한 방식으로 고친다"}
+	c.RuledOut = nil
+	for _, m := range domain.LadoRuleMeansInstruction.Stronger() {
+		c.RuledOut = append(c.RuledOut, domain.LadoRuleRuledOut{Means: m, Why: "이 사례는 " + string(m) + " 로 가릴 수 없다"})
+	}
+	return c
 }
 
 func userRule(id domain.LadoRuleID, name string) domain.LadoRule {
@@ -57,11 +70,11 @@ func TestRunProposesRepeatedReviewComment(t *testing.T) {
 
 	run := runOnce(t, f, domain.LadoRuleRunManual)
 
-	if run.State != domain.LadoRuleRunDone || run.Proposed != 1 || run.Candidates != 1 || run.Calls != 4 {
-		t.Fatalf("run = %+v, want done with 1 proposal of 1 candidate in 4 calls", run)
+	if run.State != domain.LadoRuleRunDone || run.Proposed != 1 || run.Candidates != 1 || run.Calls != 5 {
+		t.Fatalf("run = %+v, want done with 1 proposal of 1 candidate in 5 calls", run)
 	}
-	if got := f.runner.calls(); got != 4 {
-		t.Fatalf("runner calls = %d, want 4 (1 draft + 3 critiques)", got)
+	if got := f.runner.calls(); got != 5 {
+		t.Fatalf("runner calls = %d, want 5 (1 draft + 4 critiques)", got)
 	}
 	if run.PRs != 2 || run.Signals != 2 || run.SignalsSHA256 == "" || run.FinishedAt == nil {
 		t.Fatalf("run counts = %+v", run)
@@ -83,7 +96,7 @@ func TestRunProposesRepeatedReviewComment(t *testing.T) {
 	if !slices.Contains(urls, prURL(1)) || !slices.Contains(urls, prURL(2)) {
 		t.Fatalf("evidence PRs = %v, want both PRs", urls)
 	}
-	if len(p.Critiques) != 3 {
+	if len(p.Critiques) != 4 {
 		t.Fatalf("critiques = %+v, want one per lens", p.Critiques)
 	}
 	for i, lens := range domain.LadoRuleCritiqueLenses() {
@@ -94,7 +107,7 @@ func TestRunProposesRepeatedReviewComment(t *testing.T) {
 	if !slices.Equal(p.RelatedRules, []domain.LadoRuleID{"lado-rule-known"}) {
 		t.Fatalf("related rules = %v, want only the active one", p.RelatedRules)
 	}
-	for i := 1; i <= 4; i++ {
+	for i := 1; i <= 5; i++ {
 		if f.runner.systems[i-1] != systemPrompt || f.runner.models[i-1] != "plan-model" {
 			t.Fatalf("call %d: system or model not the plan stage's", i)
 		}
@@ -102,7 +115,7 @@ func TestRunProposesRepeatedReviewComment(t *testing.T) {
 	if draft := f.runner.prompt(1); !strings.Contains(draft, reviewKey(1, "c1")) || !strings.Contains(draft, "Korean") {
 		t.Fatalf("draft prompt lacks the signals or the language:\n%s", draft)
 	}
-	if lensOf(f.runner.prompt(2)) != domain.LadoRuleLensPrevents || lensOf(f.runner.prompt(4)) != domain.LadoRuleLensCheckable {
+	if lensOf(f.runner.prompt(2)) != domain.LadoRuleLensStrongest || lensOf(f.runner.prompt(5)) != domain.LadoRuleLensCheckable {
 		t.Fatal("critiques did not run in lens order")
 	}
 }
@@ -248,8 +261,8 @@ func TestRunRefusesMixedCitation(t *testing.T) {
 func TestRunDropsRefutedCandidate(t *testing.T) {
 	f := newFixture(t)
 	repeatedComments(f)
-	second := domain.LadoRuleCandidate{Key: "small-functions", Name: "작은 함수", Instruction: "함수를 작게 둔다.",
-		Signals: []string{reviewKey(1, "c1"), reviewKey(2, "c2")}}
+	second := workerCase(domain.LadoRuleCandidate{Key: "small-functions", Name: "작은 함수", Instruction: "함수를 작게 둔다.",
+		Signals: []string{reviewKey(1, "c1"), reviewKey(2, "c2")}})
 	f.runner.reply = script(draftReply(t, errorsRule, second), func(prompt string) string {
 		switch lensOf(prompt) {
 		case domain.LadoRuleLensFalsePositive:
@@ -268,7 +281,7 @@ func TestRunDropsRefutedCandidate(t *testing.T) {
 
 	run := runOnce(t, f, domain.LadoRuleRunManual)
 
-	if run.State != domain.LadoRuleRunDone || run.Proposed != 0 || run.Candidates != 2 || run.Calls != 4 {
+	if run.State != domain.LadoRuleRunDone || run.Proposed != 0 || run.Candidates != 2 || run.Calls != 5 {
 		t.Fatalf("run = %+v", run)
 	}
 	if got := len(f.store.stored()); got != 0 {
@@ -293,8 +306,8 @@ func TestRunDoesNotReproposeRejected(t *testing.T) {
 		Enforcement: domain.LadoEnforcementPrompt, DecisionReason: "린트가 이미 잡는다",
 		Evidence: []domain.LadoRuleEvidence{{Kind: domain.LadoRuleEvidenceReviewComment, SignalKey: reviewKey(9, "old")}}}
 	f.store.proposals = append(f.store.proposals, rejected)
-	other := domain.LadoRuleCandidate{Key: "wrap-errors", Name: "오류를 감싼다", Instruction: "오류에 맥락을 붙인다.",
-		Signals: []string{reviewKey(1, "c1"), reviewKey(2, "c2")}}
+	other := workerCase(domain.LadoRuleCandidate{Key: "wrap-errors", Name: "오류를 감싼다", Instruction: "오류에 맥락을 붙인다.",
+		Signals: []string{reviewKey(1, "c1"), reviewKey(2, "c2")}})
 	f.runner.reply = script(draftReply(t, errorsRule, other), func(prompt string) string {
 		if lensOf(prompt) == domain.LadoRuleLensCheckable {
 			return verdictsReply(t, critiqueVerdict{Key: "wrap-errors", Verdict: domain.LadoRuleVerdictRefute, Reason: "거절된 규칙과 같다"})
@@ -304,8 +317,8 @@ func TestRunDoesNotReproposeRejected(t *testing.T) {
 
 	run := runOnce(t, f, domain.LadoRuleRunManual)
 
-	assertRefused(t, f, run, "use-internal-errors", domain.LadoRuleRefusedDuplicateKey, 4)
-	for _, call := range []int{1, 4} {
+	assertRefused(t, f, run, "use-internal-errors", domain.LadoRuleRefusedDuplicateKey, 5)
+	for _, call := range []int{1, 5} {
 		prompt := f.runner.prompt(call)
 		for _, want := range []string{"use-internal-errors", "오류 패키지 규칙", "린트가 이미 잡는다", "DATA REJECTED"} {
 			if !strings.Contains(prompt, want) {
@@ -313,7 +326,7 @@ func TestRunDoesNotReproposeRejected(t *testing.T) {
 			}
 		}
 	}
-	if strings.Contains(f.runner.prompt(2), "DATA REJECTED") {
+	if strings.Contains(f.runner.prompt(3), "DATA REJECTED") {
 		t.Fatal("the prevents lens read the rejected proposals")
 	}
 }
@@ -321,8 +334,8 @@ func TestRunDoesNotReproposeRejected(t *testing.T) {
 func TestRunKeepsGoingOnDuplicateKey(t *testing.T) {
 	f := newFixture(t)
 	repeatedComments(f)
-	other := domain.LadoRuleCandidate{Key: "wrap-errors", Name: "오류를 감싼다", Instruction: "오류에 맥락을 붙인다.",
-		Signals: []string{reviewKey(1, "c1"), reviewKey(2, "c2")}}
+	other := workerCase(domain.LadoRuleCandidate{Key: "wrap-errors", Name: "오류를 감싼다", Instruction: "오류에 맥락을 붙인다.",
+		Signals: []string{reviewKey(1, "c1"), reviewKey(2, "c2")}})
 	// Another writer takes the first key between the check and the insert.
 	f.store.insertErr = func(p domain.LadoRuleProposal) error {
 		if p.Key == "use-internal-errors" {
@@ -334,7 +347,7 @@ func TestRunKeepsGoingOnDuplicateKey(t *testing.T) {
 
 	run := runOnce(t, f, domain.LadoRuleRunManual)
 
-	if run.State != domain.LadoRuleRunDone || run.Proposed != 1 || run.Calls != 4 {
+	if run.State != domain.LadoRuleRunDone || run.Proposed != 1 || run.Calls != 5 {
 		t.Fatalf("run = %+v, want done with 1 proposal", run)
 	}
 	want := []domain.LadoRuleRefutedCandidate{{Key: "use-internal-errors", Name: errorsRule.Name, Reason: domain.LadoRuleRefusedDuplicateKey}}
@@ -402,7 +415,7 @@ func TestRunRetriesAfterFailedRun(t *testing.T) {
 	f.runner.prompts = nil
 	f.runner.reply = script(draftReply(t, errorsRule), holdAll(t, "use-internal-errors"))
 	retry := runOnce(t, f, domain.LadoRuleRunSchedule)
-	if retry.State != domain.LadoRuleRunDone || retry.Proposed != 1 || f.runner.calls() != 4 {
+	if retry.State != domain.LadoRuleRunDone || retry.Proposed != 1 || f.runner.calls() != 5 {
 		t.Fatalf("retry = %+v after %d calls, want a proposal from the same signals", retry, f.runner.calls())
 	}
 
@@ -575,5 +588,358 @@ func TestRunExcludesSignalsOfOldProposals(t *testing.T) {
 
 	if run.State != domain.LadoRuleRunNothingToDo || run.Reason != domain.LadoRuleRunReasonTooFewPRs || f.runner.calls() != 0 {
 		t.Fatalf("run = %+v, runner calls %d; want too_few_prs and none", run, f.runner.calls())
+	}
+}
+
+func draftJSON(t *testing.T, out draftOutput) string {
+	t.Helper()
+	if out.Hits == nil {
+		out.Hits = []draftHit{}
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func everyRun(draft string, critique func(prompt string) string) func(int, string) (string, error) {
+	return func(_ int, prompt string) (string, error) {
+		if lensOf(prompt) == "" {
+			return draft, nil
+		}
+		return critique(prompt), nil
+	}
+}
+
+func noticesWithPrefix(f *fixture, prefix string) []domain.LadoOrchestratorNotice {
+	var out []domain.LadoOrchestratorNotice
+	for _, n := range f.notices.notices {
+		if strings.HasPrefix(n.Key, prefix) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func correctionMessage(id string, task domain.LadoTaskID, at time.Time, text string) domain.LadoRuleConversationMessage {
+	return domain.LadoRuleConversationMessage{ID: id, ConversationID: "conv-" + id, TaskID: task, Text: text, CreatedAt: at}
+}
+
+func TestRunRefusesWeakCase(t *testing.T) {
+	noCase := errorsRule
+	noCase.Case = domain.LadoRuleFailureCase{Asked: "고친다"}
+	unjustified := errorsRule
+	unjustified.Means, unjustified.Change = domain.LadoRuleMeansToolChange, "린트 규칙을 더한다"
+	unjustified.RuledOut = []domain.LadoRuleRuledOut{{Means: domain.LadoRuleMeansToolGate, Why: "도구 호출로는 알 수 없다"}}
+	cases := map[string]struct {
+		reply  draftOutput
+		reason string
+	}{
+		"a case without what was done": {draftOutput{Candidates: []domain.LadoRuleCandidate{noCase}}, domain.LadoRuleRefusedInvalidCase},
+		"a stronger means without a reason": {
+			draftOutput{Candidates: []domain.LadoRuleCandidate{unjustified}}, domain.LadoRuleRefusedMeansUnjustified,
+		},
+		"an instruction for signals of a broken rule": {draftOutput{
+			Candidates: []domain.LadoRuleCandidate{errorsRule},
+			Hits:       []draftHit{{RuleID: "lado-rule-known", Signals: []string{reviewKey(1, "c1")}}},
+		}, domain.LadoRuleRefusedInstructionFailed},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, userRule("lado-rule-known", "Known"))
+			repeatedComments(f)
+			f.runner.reply = script(draftJSON(t, tc.reply), holdAll(t, "use-internal-errors"))
+
+			run := runOnce(t, f, domain.LadoRuleRunManual)
+			assertRefused(t, f, run, "use-internal-errors", tc.reason, 1)
+		})
+	}
+}
+
+func TestRunStrongestLensRefuses(t *testing.T) {
+	f := newFixture(t)
+	repeatedComments(f)
+	f.runner.reply = script(draftReply(t, errorsRule), func(prompt string) string {
+		if lensOf(prompt) == domain.LadoRuleLensStrongest {
+			if !strings.Contains(prompt, "DATA MEANS") {
+				t.Error("the strongest lens got no means guide")
+			}
+			return verdictsReply(t, critiqueVerdict{Key: "use-internal-errors", Verdict: domain.LadoRuleVerdictRefute, Reason: "린트로 막는다"})
+		}
+		return holdAll(t, "use-internal-errors")(prompt)
+	})
+
+	run := runOnce(t, f, domain.LadoRuleRunManual)
+
+	assertRefused(t, f, run, "use-internal-errors", "린트로 막는다", 2)
+	if got := noticesWithPrefix(f, proposedNoticeKey); len(got) != 0 {
+		t.Fatalf("proposal notices = %+v, want none for a run without proposals", got)
+	}
+}
+
+func TestRunProposalKinds(t *testing.T) {
+	f := newFixture(t)
+	repeatedComments(f)
+	orchestrator := workerCase(domain.LadoRuleCandidate{Key: "orchestrator-waits", Name: "오케스트레이터가 기다린다",
+		Instruction: "검증이 끝난 뒤 보고한다.", Signals: errorsRule.Signals})
+	orchestrator.Role = domain.LadoRuleRoleOrchestrator
+	gate := domain.LadoRuleCandidate{Key: "gate-errors", Name: "오류 패키지 검사", Signals: errorsRule.Signals,
+		Role: domain.LadoRuleRoleWorker, Means: domain.LadoRuleMeansToolGate, Change: "편집 도구 훅에 검사를 더한다",
+		Case: errorsRule.Case,
+		Check: domain.LadoRuleCheck{Input: "편집할 Go 파일", Decides: "fmt.Errorf 를 쓰는가",
+			Blocks: "return fmt.Errorf(\"x\")", Allows: "return errors.Errorf(\"x\")"}}
+	f.runner.reply = script(draftReply(t, errorsRule, orchestrator, gate),
+		holdAll(t, "use-internal-errors", "orchestrator-waits", "gate-errors"))
+
+	run := runOnce(t, f, domain.LadoRuleRunManual)
+
+	if run.State != domain.LadoRuleRunDone || run.Proposed != 3 {
+		t.Fatalf("run = %+v, want 3 proposals", run)
+	}
+	byKey := map[string]domain.LadoRuleProposal{}
+	for _, p := range f.store.stored() {
+		byKey[p.Key] = p
+	}
+	if p := byKey["use-internal-errors"]; p.Kind != domain.LadoRuleProposalAdd || p.Enforcement != domain.LadoEnforcementPrompt ||
+		p.Means != domain.LadoRuleMeansInstruction || p.Role != domain.LadoRuleRoleWorker || p.Case.Did == "" || len(p.RuledOut) != 5 {
+		t.Fatalf("worker instruction = %+v, want an add proposal with its case", p)
+	}
+	if p := byKey["orchestrator-waits"]; p.Kind != domain.LadoRuleProposalIssue || p.Enforcement != "" {
+		t.Fatalf("orchestrator instruction = %+v, want an issue proposal", p)
+	}
+	if p := byKey["gate-errors"]; p.Kind != domain.LadoRuleProposalIssue || p.Means != domain.LadoRuleMeansToolGate ||
+		p.Check.Blocks == "" || p.Change == "" {
+		t.Fatalf("tool gate = %+v, want an issue proposal with its check", p)
+	}
+	notices := noticesWithPrefix(f, proposedNoticeKey)
+	if len(notices) != 1 || notices[0].Key != proposedNoticeKey+string(run.ID) ||
+		!strings.HasPrefix(notices[0].Text, domain.LadoNoticePrefix) || !strings.Contains(notices[0].Text, "3") ||
+		!strings.Contains(notices[0].Text, "오류 패키지 검사") {
+		t.Fatalf("proposal notices = %+v, want one naming the proposals", notices)
+	}
+}
+
+func TestRunReadsCorrections(t *testing.T) {
+	f := newFixture(t)
+	repeatedComments(f)
+	first := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	f.store.messages[testProject] = []domain.LadoRuleConversationMessage{
+		correctionMessage("m1", "task-a", first,
+			"그 파일 말고 설정 파일을 고치라고 했잖아요. dev@example.com 에는 알리지 마세요.\n> 인용한 이전 답\n```\ncode in a fence\n```"),
+		correctionMessage("m2", "task-a", first.Add(48*time.Hour), "이미 말했듯 설정 파일만 고쳐야 합니다. password: notreal"),
+		correctionMessage("m3", "task-b", first.Add(time.Hour), domain.LadoNoticePrefix+"규칙 제안 1건이 승인을 기다립니다"),
+		correctionMessage("m4", "task-b", first.Add(2*time.Hour), "/clear the whole chat now"),
+		correctionMessage("m5", "task-b", first.Add(3*time.Hour), "네"),
+	}
+	corrections := []string{domain.LadoRuleCorrectionSignalKey("m1"), domain.LadoRuleCorrectionSignalKey("m2")}
+	fromCorrections := workerCase(domain.LadoRuleCandidate{Key: "edit-the-asked-file", Name: "요청한 파일을 고친다",
+		Instruction: "요청에 적힌 파일만 고친다.", Signals: corrections})
+	quoting := workerCase(domain.LadoRuleCandidate{Key: "quoting", Name: "옮긴 초안",
+		Instruction: "그 파일 말고 설정 파일을 고치라고 했잖아요.", Signals: corrections})
+	oneDay := workerCase(domain.LadoRuleCandidate{Key: "one-day", Name: "하루 교정",
+		Instruction: "한 번 지적된 것을 고친다.", Signals: corrections[:1]})
+	f.runner.reply = script(draftReply(t, fromCorrections, quoting, oneDay), holdAll(t, "edit-the-asked-file"))
+
+	run := runOnce(t, f, domain.LadoRuleRunManual)
+
+	if run.State != domain.LadoRuleRunDone || run.Proposed != 1 || run.Corrections == nil || *run.Corrections != 2 || run.Signals != 4 {
+		t.Fatalf("run = %+v, want 1 proposal from 2 corrections among 4 signals", run)
+	}
+	draft := f.runner.prompt(1)
+	for _, want := range append([]string{"[EMAIL]", "[REDACTED]", "2026-12-1"}, corrections...) {
+		if !strings.Contains(draft, want) {
+			t.Fatalf("draft prompt lacks %q:\n%s", want, draft)
+		}
+	}
+	for _, leak := range []string{"dev@example.com", "notreal", "인용한 이전 답", "code in a fence", "승인을 기다립니다", "/clear", `"text": "네"`} {
+		if strings.Contains(draft, leak) {
+			t.Fatalf("draft prompt holds %q:\n%s", leak, draft)
+		}
+	}
+	reasons := map[string]string{}
+	for _, r := range run.Refuted {
+		reasons[r.Key] = r.Reason
+	}
+	if reasons["quoting"] != domain.LadoRuleRefusedQuotesCorrection || reasons["one-day"] != domain.LadoRuleRefusedTooFewTasks {
+		t.Fatalf("refuted = %+v, want quoting refused for the quote and one-day for one day", run.Refuted)
+	}
+	if p := f.store.stored(); len(p) != 1 || p[0].Key != "edit-the-asked-file" || len(p[0].Evidence) != 2 {
+		t.Fatalf("proposals = %+v", p)
+	}
+}
+
+// legacyProposal is a pending add proposal made before cases and means,
+// citing review comments of two tasks.
+func legacyProposal(i int) domain.LadoRuleProposal {
+	id := fmt.Sprintf("legacy-%02d", i)
+	evidence := func(pr int, task domain.LadoTaskID) domain.LadoRuleEvidence {
+		return domain.LadoRuleEvidence{Kind: domain.LadoRuleEvidenceReviewComment, SignalKey: reviewKey(pr, id),
+			TaskID: task, PRURL: prURL(pr), File: "old.go", Line: 1, Excerpt: "예전 지적 " + id}
+	}
+	return domain.LadoRuleProposal{ID: domain.LadoRuleProposalID(id), ProjectID: testProject, Kind: domain.LadoRuleProposalAdd,
+		State: domain.LadoRuleProposalPending, Key: id, Scope: domain.LadoScopeProject, ScopeID: string(testProject),
+		Name: "예전 초안 " + id, Instruction: "예전 지시 " + id, Enforcement: domain.LadoEnforcementPrompt,
+		Evidence:  []domain.LadoRuleEvidence{evidence(100+2*i, domain.LadoTaskID(id+"-a")), evidence(101+2*i, domain.LadoTaskID(id+"-b"))},
+		CreatedAt: time.Date(2026, 11, 1, i, 0, 0, 0, time.UTC)}
+}
+
+func TestRunRejudgesLegacyProposals(t *testing.T) {
+	f := newFixture(t)
+	repeatedComments(f)
+	var legacy []domain.LadoRuleProposal
+	for i := range 14 {
+		legacy = append(legacy, legacyProposal(i))
+	}
+	f.store.proposals = append(f.store.proposals, legacy...)
+	out := draftOutput{}
+	keys := []string{}
+	for i := range 4 {
+		key := fmt.Sprintf("new-%d", i)
+		keys = append(keys, key)
+		out.Candidates = append(out.Candidates, workerCase(domain.LadoRuleCandidate{Key: key, Name: "새 초안 " + key,
+			Instruction: "새 지시 " + key, Signals: errorsRule.Signals}))
+	}
+	for i, p := range legacy {
+		if i%2 == 1 {
+			out.Dismissals = append(out.Dismissals, draftDismissal{Proposal: p.ID, Reason: "같은 실패가 아니다"})
+			continue
+		}
+		key := p.Key
+		if i == 0 {
+			key = "renamed-legacy"
+		}
+		keys = append(keys, key)
+		out.Candidates = append(out.Candidates, workerCase(domain.LadoRuleCandidate{Key: key, Name: "다시 쓴 " + p.Key,
+			Instruction: "다시 쓴 지시 " + p.Key, Signals: []string{p.Evidence[0].SignalKey, p.Evidence[1].SignalKey}, Rejudges: p.ID}))
+	}
+	f.runner.reply = script(draftJSON(t, out), holdAll(t, keys...))
+
+	run := runOnce(t, f, domain.LadoRuleRunSchedule)
+
+	settings := domain.DefaultLadoRuleProposalSettings()
+	if run.State != domain.LadoRuleRunDone || run.Rejudged != 14 || run.Proposed != settings.MaxCandidates+7 || run.Calls != 5 {
+		t.Fatalf("run = %+v, want 14 judged again and %d new plus 7 replaced", run, settings.MaxCandidates)
+	}
+	if !strings.Contains(f.runner.prompt(1), "DATA REJUDGE") || !strings.Contains(f.runner.prompt(1), "legacy-13") {
+		t.Fatal("the draft prompt lacks the proposals to judge again")
+	}
+	reasons := map[string]int{}
+	pending := 0
+	for _, p := range f.store.stored() {
+		switch {
+		case strings.HasPrefix(string(p.ID), "legacy-"):
+			if p.State != domain.LadoRuleProposalSuperseded {
+				t.Fatalf("legacy proposal %s is %s, want superseded", p.ID, p.State)
+			}
+			reasons[p.DecisionReason]++
+		case p.State == domain.LadoRuleProposalPending:
+			if p.NeedsRejudge() {
+				t.Fatalf("proposal %+v still needs judging again", p)
+			}
+			pending++
+		}
+	}
+	if reasons[domain.LadoRuleSupersededReplaced] != 7 || reasons[domain.LadoRuleSupersededRefuted] != 7 || pending != settings.MaxCandidates+7 {
+		t.Fatalf("reasons = %v, pending = %d", reasons, pending)
+	}
+	over := 0
+	for _, r := range run.Refuted {
+		if r.Reason == domain.LadoRuleRefusedOverLimit {
+			over++
+		}
+	}
+	if over != 1 {
+		t.Fatalf("refuted = %+v, want only the fourth new candidate over the limit", run.Refuted)
+	}
+	if got := noticesWithPrefix(f, proposedNoticeKey); len(got) != 1 {
+		t.Fatalf("proposal notices = %+v, want one", got)
+	}
+}
+
+func TestRunClosesUnansweredRejudge(t *testing.T) {
+	f := newFixture(t)
+	repeatedComments(f)
+	old := legacyProposal(0)
+	old.Evidence = collectSignals(f.store.materials[testProject])
+	f.store.proposals = append(f.store.proposals, old)
+	attempts := func() (domain.LadoRuleProposal, int) {
+		for _, p := range f.store.stored() {
+			if p.ID == old.ID {
+				return p, p.RejudgeAttempts
+			}
+		}
+		t.Fatal("the legacy proposal is gone")
+		return domain.LadoRuleProposal{}, 0
+	}
+
+	f.runner.reply = func(int, string) (string, error) { return "", context.DeadlineExceeded }
+	if run := runOnce(t, f, domain.LadoRuleRunManual); run.State != domain.LadoRuleRunFailed || run.Signals != 0 {
+		t.Fatalf("failed run = %+v, want a failed run that judged the legacy proposal", run)
+	}
+	if _, n := attempts(); n != 0 {
+		t.Fatalf("attempts after a failed call = %d, want 0", n)
+	}
+	f.runner.reply = everyRun(draftReply(t), holdAll(t))
+	if run := runOnce(t, f, domain.LadoRuleRunManual); run.State != domain.LadoRuleRunDone || run.Rejudged != 1 {
+		t.Fatalf("first unanswered run = %+v", run)
+	}
+	if p, n := attempts(); n != 1 || p.State != domain.LadoRuleProposalPending {
+		t.Fatalf("after one unanswered run = %+v, want pending with one attempt", p)
+	}
+	runOnce(t, f, domain.LadoRuleRunManual)
+	if p, _ := attempts(); p.State != domain.LadoRuleProposalSuperseded || p.DecisionReason != domain.LadoRuleSupersededRejudgeUnanswered {
+		t.Fatalf("after two unanswered runs = %+v, want superseded rejudge_unanswered", p)
+	}
+
+	f.runner.reply = everyRun(draftReply(t, errorsRule), holdAll(t, "use-internal-errors"))
+	if run := runOnce(t, f, domain.LadoRuleRunManual); run.Signals != 2 || run.Proposed != 1 || run.Rejudged != 0 {
+		t.Fatalf("next run = %+v, want the closed proposal's signals back as material", run)
+	}
+}
+
+func TestRunReadsChatsAfterNoticeSent(t *testing.T) {
+	f := newFixture(t)
+	repeatedComments(f)
+	first := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	f.store.messages[testProject] = []domain.LadoRuleConversationMessage{
+		correctionMessage("m1", "task-a", first, "그 파일 말고 설정 파일을 고치세요."),
+		correctionMessage("m2", "task-b", first.Add(48*time.Hour), "이미 말했듯 설정 파일만 고칩니다."),
+	}
+	f.runner.reply = everyRun(draftReply(t), holdAll(t))
+	prefix := conversationsNoticePrefix(testProject)
+	lastDraft := func() string { return f.runner.prompt(f.runner.calls()) }
+
+	run := runOnce(t, f, domain.LadoRuleRunSchedule)
+	if run.Corrections != nil || run.Calls != 1 || strings.Contains(lastDraft(), "설정 파일") {
+		t.Fatalf("run before the notice = %+v, want no chats read", run)
+	}
+	notices := noticesWithPrefix(f, prefix)
+	if len(notices) != 1 || notices[0].Key != prefix+string(run.ID) || !strings.HasPrefix(notices[0].Text, domain.LadoNoticePrefix) {
+		t.Fatalf("conversation notices = %+v, want one for the run", notices)
+	}
+
+	if run := runOnce(t, f, domain.LadoRuleRunSchedule); run.Corrections != nil || len(noticesWithPrefix(f, prefix)) != 1 {
+		t.Fatalf("run while the notice waits = %+v, want no chats and no second notice", run)
+	}
+
+	f.notices.notices[0].DroppedAt = f.now
+	if run := runOnce(t, f, domain.LadoRuleRunSchedule); run.Corrections != nil || len(noticesWithPrefix(f, prefix)) != 2 {
+		t.Fatalf("run after the notice was dropped = %+v, want no chats and a new notice", run)
+	}
+
+	f.notices.notices[len(f.notices.notices)-1].SentAt = f.now
+	run = runOnce(t, f, domain.LadoRuleRunSchedule)
+	if run.Corrections == nil || *run.Corrections != 2 || !strings.Contains(lastDraft(), "설정 파일") {
+		t.Fatalf("run after the notice was sent = %+v, want the chats read", run)
+	}
+
+	manual := newFixture(t)
+	repeatedComments(manual)
+	manual.store.messages = f.store.messages
+	manual.runner.reply = everyRun(draftReply(t), holdAll(t))
+	if run := runOnce(t, manual, domain.LadoRuleRunManual); run.Corrections == nil || *run.Corrections != 2 ||
+		len(noticesWithPrefix(manual, prefix)) != 0 {
+		t.Fatalf("manual run = %+v, want the chats read at once without a notice", run)
 	}
 }
