@@ -35,7 +35,7 @@ const (
 	LadoUnblockRestartTask        LadoTurnUnblock = "restart_task"
 	LadoUnblockResolveConflict    LadoTurnUnblock = "resolve_conflict"
 	LadoUnblockCheckCompletion    LadoTurnUnblock = "check_completion"
-	LadoUnblockAddDBSecret        LadoTurnUnblock = "add_db_secret"
+	LadoUnblockAddDBSecret        LadoTurnUnblock = "add_db_secret" //nolint:gosec // G101: an unblock code, not a credential.
 	LadoUnblockApplyDBChange      LadoTurnUnblock = "apply_db_change"
 	LadoUnblockCheckDBChange      LadoTurnUnblock = "check_db_change"
 	LadoUnblockFreeDisk           LadoTurnUnblock = "free_disk"
@@ -305,7 +305,7 @@ func LadoTaskTurnOf(facts LadoTurnFacts) (LadoTaskTurn, bool) {
 		}
 	}
 	state, reason := task.stateAt(now)
-	if ladoTurnNoTurnStates[state] && !(state == LadoTaskDraft && task.Plan.Request.ID != "") {
+	if ladoTurnNoTurnStates[state] && (state != LadoTaskDraft || task.Plan.Request.ID == "") {
 		return LadoTaskTurn{}, false
 	}
 	if state == LadoTaskDraft || state == LadoTaskPlanned {
