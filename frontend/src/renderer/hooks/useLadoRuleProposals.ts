@@ -11,6 +11,7 @@ import {
 	ladoRuleProposalRunsQueryKey,
 	ladoRuleProposalSettingsQueryKey,
 	ladoRuleProposalsQueryKey,
+	ladoRuleProposalsFiling,
 	ladoRuleProposalsQueryRoot,
 	rejectLadoRuleProposal,
 	requestLadoRuleProposalRun,
@@ -70,8 +71,9 @@ export function useLadoRuleProposalRuns(projectId?: string) {
 
 /**
  * The proposals. While a run runs they are read again with the runs, so a
- * proposal the run adds shows without a reload; a pending one's impact is
- * read again on every look.
+ * proposal the run adds shows without a reload, and while an issue is being
+ * created, so its state shows; a pending one's impact is read again on every
+ * look.
  */
 export function useLadoRuleProposals(filter: LadoRuleProposalFilter = {}) {
 	const runs = useLadoRuleProposalRuns();
@@ -79,7 +81,7 @@ export function useLadoRuleProposals(filter: LadoRuleProposalFilter = {}) {
 	return useQuery({
 		queryKey: ladoRuleProposalsQueryKey(filter),
 		queryFn: ({ signal }) => fetchLadoRuleProposals(filter, signal),
-		refetchInterval: running ? LADO_RULE_PROPOSAL_RUN_REFRESH_MS : false,
+		refetchInterval: (query) => (running || ladoRuleProposalsFiling(query.state.data) ? LADO_RULE_PROPOSAL_RUN_REFRESH_MS : false),
 		staleTime: 0,
 		retry: false,
 	});
