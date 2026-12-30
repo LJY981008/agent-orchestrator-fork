@@ -92,6 +92,8 @@ type LadoController struct {
 	// #106). Nil leaves the parts without their reviews.
 	PartReviews LadoPartReviewReader
 	Turns       LadoMyTurnService
+	// DecisionMetrics measures the developer's decisions (issue #280).
+	DecisionMetrics LadoDecisionMetricsService
 }
 
 const (
@@ -169,6 +171,7 @@ func (c *LadoController) Register(r chi.Router) {
 	// LADO fork: self-watch (issue #170).
 	c.registerSelfWatch(r)
 	c.registerMyTurn(r)
+	c.registerDecisionMetrics(r)
 }
 
 func (c *LadoController) getProjectSettings(w http.ResponseWriter, r *http.Request) {
