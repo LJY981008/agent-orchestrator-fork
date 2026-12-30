@@ -24,7 +24,7 @@ var (
 
 func judgeTool(call Call) Verdict {
 	server, tool := splitToolName(call.ToolName)
-	if server == "" || server == "ao" || ladoSlackTools[tool] {
+	if server == "" || server == "ao" || ladoSlackTools[tool] && !strings.HasPrefix(server, "claude_ai_") {
 		return Verdict{Outcome: OutcomePass}
 	}
 	toolWords := nameWords(tool)

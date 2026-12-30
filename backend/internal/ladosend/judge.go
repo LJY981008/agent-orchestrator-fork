@@ -255,8 +255,8 @@ var passRoles = map[string]bool{
 var textRoles = map[string]bool{"textbox": true, "generic": true, "": true, "combobox": true}
 
 var (
-	excludedWords = []string{"옵션", "더보기", "내역", "보낸편지함", "보낸 편지함", "정책", "취소"}
-	excludedEn    = []string{"history", "details", "detail", "policy", "options", "option", "more", "cancel", "undo"}
+	excludedWords = []string{"옵션", "더보기", "내역", "보낸편지함", "보낸 편지함", "정책"}
+	excludedEn    = []string{"history", "details", "detail", "policy", "options", "option"}
 	ambiguousSet  = map[string]bool{"전송": true, "전송하기": true, "확인": true, "제출": true, "제출하기": true, "ok": true, "confirm": true, "submit": true}
 )
 

@@ -247,8 +247,11 @@ func TestParseToolEventsSubagent(t *testing.T) {
 	if got := parseToolEvents(data, ""); len(got) != 1 || got[0].id != "m1" || got[0].result != "main" {
 		t.Fatalf("main events = %+v", got)
 	}
-	if got := parseToolEvents(data, "a1b2"); len(got) != 1 || got[0].id != "s1" {
+	if got := parseToolEvents([]byte(sub.text()+other.text()), "a1b2"); len(got) != 1 || got[0].id != "s1" {
 		t.Fatalf("subagent events = %+v", got)
+	}
+	if got := parseToolEvents([]byte(main.text()), "a1b2"); len(got) != 1 || got[0].id != "m1" {
+		t.Fatalf("subagent events without agentId = %+v", got)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"time"
@@ -53,7 +54,7 @@ type transcriptBlock struct {
 func loadToolEvents(ctx context.Context, call Call) ([]toolEvent, error) {
 	deadline := time.Now().Add(resultWait)
 	for {
-		events, err := readToolEvents(ctx, call.TranscriptPath, call.AgentID)
+		events, err := readToolEvents(ctx, call)
 		if err != nil {
 			return nil, err
 		}
@@ -71,15 +72,34 @@ func loadToolEvents(ctx context.Context, call Call) ([]toolEvent, error) {
 	}
 }
 
-func readToolEvents(ctx context.Context, path, agentID string) ([]toolEvent, error) {
-	if strings.TrimSpace(path) == "" {
-		return nil, errors.New("the hook gave no transcript path")
+func readToolEvents(ctx context.Context, call Call) ([]toolEvent, error) {
+	path, err := transcriptFile(call)
+	if err != nil {
+		return nil, err
 	}
 	data, err := readTail(ctx, path, transcriptTailBytes)
 	if err != nil {
 		return nil, err
 	}
-	return parseToolEvents(data, agentID), nil
+	return parseToolEvents(data, call.AgentID), nil
+}
+
+func transcriptFile(call Call) (string, error) {
+	path := call.TranscriptPath
+	if strings.TrimSpace(path) == "" {
+		return "", errors.New("the hook gave no transcript path")
+	}
+	if call.AgentID == "" {
+		return path, nil
+	}
+	if strings.ContainsAny(call.AgentID, `/\`) || strings.Contains(call.AgentID, "..") {
+		return "", fmt.Errorf("the hook gave an unusable agent id %q", call.AgentID)
+	}
+	own := "agent-" + call.AgentID + ".jsonl"
+	if filepath.Base(path) == own {
+		return path, nil
+	}
+	return filepath.Join(strings.TrimSuffix(path, ".jsonl"), "subagents", own), nil
 }
 
 func readTail(ctx context.Context, path string, limit int64) ([]byte, error) {
@@ -136,7 +156,7 @@ func parseToolEvents(data []byte, agentID string) []toolEvent {
 		if json.Unmarshal(line, &rec) != nil {
 			continue
 		}
-		if agentID == "" && rec.IsSidechain || agentID != "" && rec.AgentID != agentID {
+		if agentID == "" && rec.IsSidechain || agentID != "" && rec.AgentID != "" && rec.AgentID != agentID {
 			continue
 		}
 		var blocks []transcriptBlock

@@ -3,6 +3,7 @@ package ladosend
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,6 +48,7 @@ func composePage(l *fakeLog) {
 		`menuitem "보내기" [ref_18]`,
 		`button "전송" [ref_19]`,
 		`button "Send history" [ref_20]`,
+		`button "취소" [ref_29]`,
 	}, "\n")+ctx)
 }
 
@@ -93,6 +95,8 @@ func refundPage(l *fakeLog) {
 		`ref_36 button "Refund details"`,
 		`ref_37 button "Refund"`,
 		`ref_38 button "환불"`,
+		`ref_39 button "Cancel and refund"`,
+		`ref_40 button "취소 및 환불"`,
 	}, "\n")+ctx)
 }
 
@@ -175,6 +179,8 @@ func judgeRows() []judgeRow {
 		{ruleDefinite, "Issue refund", refundPage, computer, click(9, "ref_32"), OutcomeFinal},
 		{ruleDefinite, "Refund", refundPage, computer, click(9, "ref_37"), OutcomeFinal},
 		{ruleDefinite, "환불", refundPage, computer, click(9, "ref_38"), OutcomeFinal},
+		{ruleDefinite, "Cancel and refund", refundPage, computer, click(9, "ref_39"), OutcomeFinal},
+		{ruleDefinite, "취소 및 환불", refundPage, computer, click(9, "ref_40"), OutcomeFinal},
 		{ruleDefinite, "app Send", appCompose, appBrowser, map[string]any{"action": "click", "args": []string{"e9"}}, OutcomeFinal},
 		{ruleDefinite, "app act 답장 보내기", appCompose, appBrowser, map[string]any{"action": "act", "args": []string{"답장 보내기 버튼"}}, OutcomeFinal},
 		{ruleDefinite, "double click", composeTyped, computer, map[string]any{"action": "double_click", "ref": "ref_9", "tabId": 7}, OutcomeFinal},
@@ -197,6 +203,7 @@ func judgeRows() []judgeRow {
 
 		{ruleOther, "보관 on compose", composeTyped, computer, click(7, "ref_17"), OutcomePass},
 		{ruleOther, "공유", plainTyped, computer, click(8, "ref_23"), OutcomePass},
+		{ruleOther, "취소 on compose", composeTyped, computer, click(7, "ref_29"), OutcomePass},
 		{ruleOther, "app 첨부", appCompose, appBrowser, map[string]any{"action": "click", "args": []string{"e10"}}, OutcomePass},
 
 		{ruleUnnamed, "unnamed on compose", composeTyped, computer, click(7, "ref_14"), OutcomeFinal},
@@ -243,6 +250,7 @@ func judgeRows() []judgeRow {
 		{ruleSession, "session_send", nil, "mcp__ao__session_send", map[string]any{"message": "send mail"}, OutcomePass},
 		{ruleSession, "report", nil, "mcp__ao__report", map[string]any{}, OutcomePass},
 		{ruleSession, "LADO slack send", nil, "mcp__team-slack__slack_send_message", map[string]any{"channel": "C1"}, OutcomePass},
+		{ruleSession, "claude.ai slack send is not the LADO connector", nil, "mcp__claude_ai_Slack__slack_send_message", map[string]any{"channel_id": "C1", "message": "안녕"}, OutcomeFinal},
 		{ruleSession, "LADO slack read", nil, "mcp__team-slack__slack_read_channel", map[string]any{"channel": "C1"}, OutcomePass},
 		{ruleSession, "ao browser follows browser rules", appCompose, appBrowser, map[string]any{"action": "click", "args": []string{"e9"}}, OutcomeFinal},
 
@@ -414,6 +422,44 @@ func TestJudgeToolAndCommandActions(t *testing.T) {
 	}
 	if a := v.Actions[0]; a.Kind != KindRefund || a.Place != "stripe" || a.ToKnown {
 		t.Fatalf("stripe action = %+v", a)
+	}
+}
+
+func TestJudgeReadsSubagentTranscript(t *testing.T) {
+	dir := t.TempDir()
+	mainPath := filepath.Join(dir, "session-1.jsonl")
+	var mainLog fakeLog
+	mainLog.call("m1", "Read", map[string]any{"file_path": "/tmp/a"}, "main")
+	if err := os.WriteFile(mainPath, []byte(mainLog.text()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sub := fakeLog{agent: "a1b2"}
+	composeTyped(&sub)
+	sub.use("now", chromeTool+"computer", click(7, "ref_9"))
+	subPath := filepath.Join(dir, "session-1", "subagents", "agent-a1b2.jsonl")
+	if err := os.MkdirAll(filepath.Dir(subPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(subPath, []byte(sub.text()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	input := json.RawMessage(`{"action":"left_click","ref":"ref_9","tabId":7}`)
+	judge := func(path, agentID string) (Verdict, error) {
+		return Judge(context.Background(), Call{ToolName: chromeTool + "computer", ToolInput: input, TranscriptPath: path, AgentID: agentID, ToolUseID: "now"})
+	}
+	for _, path := range []string{mainPath, subPath} {
+		v, err := judge(path, "a1b2")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Outcome != OutcomeFinal || v.Actions[0].To != "buyer@example.com" {
+			t.Fatalf("%s: verdict = %+v", path, v)
+		}
+	}
+	for _, agentID := range []string{"c3d4", "../a1b2"} {
+		if _, err := judge(mainPath, agentID); err == nil {
+			t.Errorf("agent %q with no transcript of its own gave no error", agentID)
+		}
 	}
 }
 
