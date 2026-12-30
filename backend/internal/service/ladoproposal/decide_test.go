@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
 )
 
@@ -22,6 +23,8 @@ func addProposal(t *testing.T, f *fixture, key string) domain.LadoRuleProposal {
 		Key: key, Scope: domain.LadoScopeProject, ScopeID: string(testProject),
 		Name: "Proposed " + key, Category: "code", Instruction: "Do " + key + ".",
 		Enforcement: domain.LadoEnforcementPrompt, CreatedAt: f.now,
+		Role: domain.LadoRuleRoleWorker, Means: domain.LadoRuleMeansInstruction,
+		Case: domain.LadoRuleFailureCase{Asked: "do " + key, Did: "did not", Right: "do " + key},
 	}, domain.LadoAuditEvent{At: f.now, Actor: actorLADO})
 	if err != nil {
 		t.Fatal(err)
@@ -336,5 +339,134 @@ func TestApproveAndRejectDoNotOverlap(t *testing.T) {
 	got := proposalOf(t, f, p.ID)
 	if (got.State == domain.LadoRuleProposalApproved) != (len(f.rules.creates) == 1) {
 		t.Fatalf("proposal %s with %d creates", got.State, len(f.rules.creates))
+	}
+}
+
+// issueProposal stores a pending issue proposal of the test project.
+func issueProposal(t *testing.T, f *fixture, key string) domain.LadoRuleProposal {
+	t.Helper()
+	p, err := f.store.InsertLadoRuleProposal(context.Background(), domain.LadoRuleProposal{
+		ProjectID: testProject, Kind: domain.LadoRuleProposalIssue, State: domain.LadoRuleProposalPending,
+		Key: key, Scope: domain.LadoScopeProject, ScopeID: string(testProject), Name: "Gate " + key,
+		Role: domain.LadoRuleRoleWorker, Means: domain.LadoRuleMeansToolGate, Change: "block " + key,
+		Case:      domain.LadoRuleFailureCase{Asked: "keep " + key, Did: "broke " + key, Right: "keep " + key},
+		Evidence:  []domain.LadoRuleEvidence{{Kind: domain.LadoRuleEvidenceReviewComment, SignalKey: "review:" + key, PRURL: prURL(1)}},
+		CreatedAt: f.now,
+	}, domain.LadoAuditEvent{At: f.now, Actor: actorLADO})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestApproveIssueFilesOnceAndRequestsThePlan(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	p := issueProposal(t, f, "push-guard")
+
+	got, err := f.svc.Approve(ctx, p.ID, domain.LadoRuleProposalApproval{
+		Issue: &domain.LadoRuleIssueApproval{Title: "고친 제목", Body: "고친 본문", Repository: "github:acme/app"},
+	})
+	if err != nil {
+		t.Fatalf("Approve: %v", err)
+	}
+	if got.State != domain.LadoRuleProposalApproved || got.FilingState != domain.LadoRuleFilingFiled ||
+		got.TaskID != "task-1" || got.IssueRef != "github:acme/app#1" || got.PlanRequestedAt == nil || got.PlanAttempts != 1 {
+		t.Fatalf("approved = %+v", got)
+	}
+	in := f.tasks.creates[0]
+	if in.ProjectID != testProject || in.Title != "고친 제목" || in.Body != "고친 본문" || in.Repository != "github:acme/app" || in.Proposal.ID != p.ID {
+		t.Fatalf("create input = %+v", in)
+	}
+	if _, err := f.svc.Approve(ctx, p.ID, domain.LadoRuleProposalApproval{}); !errors.Is(err, domain.ErrLadoRuleProposalDecided) {
+		t.Fatalf("second Approve = %v, want decided", err)
+	}
+	f.svc.follow(ctx)
+	if len(f.tasks.creates) != 1 || len(f.tasks.plans) != 1 {
+		t.Fatalf("creates = %d, plans = %d, want one each", len(f.tasks.creates), len(f.tasks.plans))
+	}
+	if _, err := f.store.InsertLadoRuleProposal(ctx, domain.LadoRuleProposal{
+		ProjectID: testProject, Kind: domain.LadoRuleProposalIssue, Key: "push-guard", Scope: domain.LadoScopeGlobal,
+		Name: "again", Means: domain.LadoRuleMeansToolGate,
+	}, domain.LadoAuditEvent{At: f.now, Actor: actorLADO}); !errors.Is(err, domain.ErrLadoRuleProposalDuplicateKey) {
+		t.Fatalf("same key while the approved issue's task is open = %v, want duplicate key", err)
+	}
+}
+
+func TestApproveIssueAfterAStoppedDaemon(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	p := issueProposal(t, f, "push-guard")
+	refuse := errors.New("tracker refused")
+	f.tasks.createErr = func(domain.LadoRuleIssueInput) error { return refuse }
+	if _, err := f.svc.Approve(ctx, p.ID, domain.LadoRuleProposalApproval{}); !errors.Is(err, refuse) {
+		t.Fatalf("Approve = %v, want the tracker's refusal", err)
+	}
+	if got := proposalOf(t, f, p.ID); got.State != domain.LadoRuleProposalPending || got.FilingState != domain.LadoRuleFilingNone {
+		t.Fatalf("after a refusal = %s/%s, want pending again", got.State, got.FilingState)
+	}
+
+	if ok, err := f.store.DecideLadoRuleProposalFiling(ctx, domain.LadoRuleProposalFilingDecision{
+		ID: p.ID, From: domain.LadoRuleProposalPending, To: domain.LadoRuleProposalApproved,
+		Filing: domain.LadoRuleFilingFiling, Actor: actorDeveloper, At: f.now,
+	}); err != nil || !ok {
+		t.Fatalf("leave it filing: %v %v", ok, err)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	f.svc.Start(runCtx)
+	cancel()
+	f.svc.Wait()
+	if got := proposalOf(t, f, p.ID); got.FilingState != domain.LadoRuleFilingInterrupted {
+		t.Fatalf("after Start = %s, want interrupted", got.FilingState)
+	}
+	f.svc.follow(ctx)
+	if _, err := f.svc.Approve(ctx, p.ID, domain.LadoRuleProposalApproval{}); !errors.Is(err, domain.ErrLadoRuleProposalDecided) {
+		t.Fatalf("Approve without retry = %v, want decided", err)
+	}
+	if _, err := f.svc.Approve(ctx, p.ID, domain.LadoRuleProposalApproval{Retry: true}); !errors.Is(err, refuse) {
+		t.Fatalf("retry = %v, want the refusal", err)
+	}
+	if got := proposalOf(t, f, p.ID); got.FilingState != domain.LadoRuleFilingInterrupted {
+		t.Fatalf("after a failed retry = %s, want interrupted", got.FilingState)
+	}
+	f.tasks.createErr = nil
+	got, err := f.svc.Approve(ctx, p.ID, domain.LadoRuleProposalApproval{Retry: true})
+	if err != nil || got.FilingState != domain.LadoRuleFilingFiled || len(f.tasks.plans) != 1 {
+		t.Fatalf("retry = %+v, %v, plans %d", got, err, len(f.tasks.plans))
+	}
+	if len(f.tasks.creates) != 3 {
+		t.Fatalf("creates = %d, want one per approval the developer sent", len(f.tasks.creates))
+	}
+
+	q := issueProposal(t, f, "other-guard")
+	f.store.mu.Lock()
+	f.store.proposals[f.store.index(q.ID)].State = domain.LadoRuleProposalApproved
+	f.store.proposals[f.store.index(q.ID)].FilingState = domain.LadoRuleFilingInterrupted
+	f.store.mu.Unlock()
+	rejected, err := f.svc.Reject(ctx, q.ID, "아니다")
+	if err != nil || rejected.State != domain.LadoRuleProposalRejected || rejected.FilingState != domain.LadoRuleFilingNone || rejected.DecisionReason != "아니다" {
+		t.Fatalf("Reject interrupted = %+v, %v", rejected, err)
+	}
+}
+
+func TestApproveRefusesAProposalWithoutACase(t *testing.T) {
+	f := newFixture(t)
+	p, err := f.store.InsertLadoRuleProposal(context.Background(), domain.LadoRuleProposal{
+		ProjectID: testProject, Kind: domain.LadoRuleProposalAdd, Key: "old", Scope: domain.LadoScopeGlobal,
+		Name: "Old", Instruction: "Do old.", CreatedAt: f.now,
+	}, domain.LadoAuditEvent{At: f.now, Actor: actorLADO})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.Approve(context.Background(), p.ID, domain.LadoRuleProposalApproval{})
+	var apiErr *apierr.Error
+	if !errors.As(err, &apiErr) || apiErr.Kind != apierr.KindConflict || apiErr.Code != needsRejudgeCode {
+		t.Fatalf("Approve = %v, want the 409 %s", err, needsRejudgeCode)
+	}
+	if len(f.rules.creates) != 0 {
+		t.Fatal("a rule was made for a proposal without a case")
+	}
+	if got, err := f.svc.Reject(context.Background(), p.ID, ""); err != nil || got.State != domain.LadoRuleProposalRejected {
+		t.Fatalf("Reject = %+v, %v", got, err)
 	}
 }

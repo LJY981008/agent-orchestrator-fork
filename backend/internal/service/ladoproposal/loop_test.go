@@ -3,6 +3,7 @@ package ladoproposal
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -320,4 +321,117 @@ func TestStartEndsInterruptedRunsAndKickRuns(t *testing.T) {
 	}
 	cancel()
 	f.svc.Wait()
+}
+
+func TestFollowFreesTheKeyWhenTheIssueTaskEnds(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	cancelled := issueProposal(t, f, "push-guard")
+	removed := issueProposal(t, f, "test-gate")
+	for _, p := range []domain.LadoRuleProposal{cancelled, removed} {
+		if _, err := f.svc.Approve(ctx, p.ID, domain.LadoRuleProposalApproval{}); err != nil {
+			t.Fatalf("Approve %s: %v", p.Key, err)
+		}
+	}
+	f.svc.follow(ctx)
+	for _, p := range f.store.stored() {
+		if p.ClosedAt != nil {
+			t.Fatalf("%s closed while its task is open", p.Key)
+		}
+	}
+
+	f.tasks.mu.Lock()
+	task := f.tasks.tasks["task-1"]
+	task.CancelledAt = f.now
+	f.tasks.tasks["task-1"] = task
+	delete(f.tasks.tasks, "task-2")
+	f.tasks.mu.Unlock()
+	f.now = f.now.Add(time.Hour)
+	f.svc.tick(ctx)
+	for _, p := range f.store.stored() {
+		if p.ClosedAt == nil || !p.ClosedAt.Equal(f.now) {
+			t.Fatalf("%s closed at %v, want %v", p.Key, p.ClosedAt, f.now)
+		}
+	}
+	if len(f.tasks.plans) != 2 {
+		t.Fatalf("plans = %d, want one per approval", len(f.tasks.plans))
+	}
+
+	f.now = f.now.Add(time.Hour)
+	again := issueProposal(t, f, "push-guard")
+	views, err := f.svc.List(ctx, domain.LadoRuleProposalFilter{ProjectID: testProject})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range views {
+		if v.ID != again.ID {
+			continue
+		}
+		if v.RecurrenceOf != cancelled.ID || v.IssueDraft == nil || !strings.Contains(v.IssueDraft.Body, "keep push-guard") {
+			t.Fatalf("recurrence view = %+v", v)
+		}
+		return
+	}
+	t.Fatalf("the new proposal is not listed: %+v", views)
+}
+
+func TestFollowWaitsForAnUnconfirmedIssue(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	p := issueProposal(t, f, "push-guard")
+	if ok, err := f.store.DecideLadoRuleProposalFiling(ctx, domain.LadoRuleProposalFilingDecision{
+		ID: p.ID, From: domain.LadoRuleProposalPending, To: domain.LadoRuleProposalApproved,
+		Filing: domain.LadoRuleFilingFiling, Actor: actorDeveloper, At: f.now,
+	}); err != nil || !ok {
+		t.Fatalf("approve: %v %v", ok, err)
+	}
+	if ok, err := f.store.SetLadoRuleProposalFiling(ctx, p.ID, domain.LadoRuleFilingFiling, domain.LadoRuleFilingUnconfirmed, "task-1", ""); err != nil || !ok {
+		t.Fatalf("leave it unconfirmed: %v %v", ok, err)
+	}
+	filing := func() domain.LadoRuleProposal {
+		got, err := f.store.LadoRuleProposal(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	f.now = f.now.Add(time.Hour)
+	f.svc.follow(ctx)
+	if got := filing(); got.FilingState != domain.LadoRuleFilingUnconfirmed {
+		t.Fatalf("filing = %q before its task shows, want unconfirmed", got.FilingState)
+	}
+
+	f.tasks.mu.Lock()
+	f.tasks.tasks["task-1"] = domain.LadoTask{ID: "task-1", ProjectID: testProject, IssueRef: "github:acme/app#7"}
+	f.tasks.mu.Unlock()
+	f.svc.follow(ctx)
+	f.svc.follow(ctx)
+	if got := filing(); got.FilingState != domain.LadoRuleFilingFiled || got.IssueRef != "github:acme/app#7" || got.PlanRequestedAt == nil {
+		t.Fatalf("after the task linked its issue = %+v", got)
+	}
+	if len(f.tasks.plans) != 1 || len(f.tasks.creates) != 0 {
+		t.Fatalf("plans = %d, creates = %d, want one plan and no new issue", len(f.tasks.plans), len(f.tasks.creates))
+	}
+
+	lost := issueProposal(t, f, "test-gate")
+	if ok, err := f.store.DecideLadoRuleProposalFiling(ctx, domain.LadoRuleProposalFilingDecision{
+		ID: lost.ID, From: domain.LadoRuleProposalPending, To: domain.LadoRuleProposalApproved,
+		Filing: domain.LadoRuleFilingFiling, Actor: actorDeveloper, At: f.now,
+	}); err != nil || !ok {
+		t.Fatalf("approve: %v %v", ok, err)
+	}
+	if ok, err := f.store.SetLadoRuleProposalFiling(ctx, lost.ID, domain.LadoRuleFilingFiling, domain.LadoRuleFilingUnconfirmed, "task-9", ""); err != nil || !ok {
+		t.Fatalf("leave it unconfirmed: %v %v", ok, err)
+	}
+	f.now = f.now.Add(unconfirmedWait - time.Minute)
+	f.svc.follow(ctx)
+	if got, _ := f.store.LadoRuleProposal(ctx, lost.ID); got.FilingState != domain.LadoRuleFilingUnconfirmed {
+		t.Fatalf("filing = %q before the wait ends, want unconfirmed", got.FilingState)
+	}
+	f.now = f.now.Add(time.Minute)
+	f.svc.follow(ctx)
+	if got, _ := f.store.LadoRuleProposal(ctx, lost.ID); got.FilingState != domain.LadoRuleFilingInterrupted || got.ClosedAt != nil {
+		t.Fatalf("after the wait = %+v, want interrupted and still holding its key", got)
+	}
 }

@@ -2,10 +2,12 @@ package ladoproposal
 
 import (
 	"context"
+	"slices"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 )
 
 // List returns the proposals the filter matches, newest first, as the app
@@ -17,7 +19,9 @@ import (
 // service refuses, such as for a project that was archived, leaves its
 // impact out and does not fail the list. All dry runs of one list share an
 // impact memo, so the rule service reads the projects and the tasks once
-// per list rather than once per dry run (issue #173).
+// per list rather than once per dry run (issue #173). A pending or
+// interrupted issue proposal carries the issue it would file, and any
+// proposal carries the closed issue proposal of its key it recurs.
 func (s *Service) List(ctx context.Context, filter domain.LadoRuleProposalFilter) ([]domain.LadoRuleProposalView, error) {
 	proposals, err := s.deps.Store.ListLadoRuleProposals(ctx, filter)
 	if err != nil {
@@ -37,11 +41,27 @@ func (s *Service) List(ctx context.Context, filter domain.LadoRuleProposalFilter
 			}
 		}
 	}
+	closed, err := s.closedIssues(ctx, proposals)
+	if err != nil {
+		return nil, err
+	}
+	var lang domain.LadoResponseLanguage
+	for _, p := range proposals {
+		if p.Kind == domain.LadoRuleProposalIssue {
+			lang = s.language(ctx)
+			break
+		}
+	}
 	memo := ladopolicy.NewImpactMemo()
 	views := make([]domain.LadoRuleProposalView, 0, len(proposals))
 	for _, p := range proposals {
-		view := domain.LadoRuleProposalView{LadoRuleProposal: p}
+		view := domain.LadoRuleProposalView{LadoRuleProposal: p, RecurrenceOf: recurrenceOf(p, closed)}
 		switch p.Kind {
+		case domain.LadoRuleProposalIssue:
+			if p.State == domain.LadoRuleProposalPending || p.FilingState == domain.LadoRuleFilingInterrupted {
+				draft := ladotask.RuleProposalIssueDraft(lang, p)
+				view.IssueDraft = &draft
+			}
 		case domain.LadoRuleProposalAdd:
 			if p.State == domain.LadoRuleProposalPending {
 				view.ImpactProject = s.addImpact(ctx, p, domain.LadoScopeProject, memo)
@@ -64,6 +84,44 @@ func (s *Service) List(ctx context.Context, filter domain.LadoRuleProposalFilter
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// closedIssues are the approved issue proposals whose task ended, when one
+// of proposals may recur one of them.
+func (s *Service) closedIssues(ctx context.Context, proposals []domain.LadoRuleProposal) ([]domain.LadoRuleProposal, error) {
+	if !slices.ContainsFunc(proposals, func(p domain.LadoRuleProposal) bool { return p.ClosedAt == nil }) {
+		return nil, nil
+	}
+	approved, err := s.deps.Store.ListLadoRuleProposals(ctx, domain.LadoRuleProposalFilter{State: domain.LadoRuleProposalApproved, All: true})
+	if err != nil {
+		return nil, errors.Errorf("list the approved rule proposals: %w", err)
+	}
+	var out []domain.LadoRuleProposal
+	for _, p := range approved {
+		if p.Kind == domain.LadoRuleProposalIssue && p.ClosedAt != nil {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// recurrenceOf is the issue proposal of the same project and key whose task
+// ended last before p was made: the failure came back after it was stopped.
+func recurrenceOf(p domain.LadoRuleProposal, closed []domain.LadoRuleProposal) domain.LadoRuleProposalID {
+	var last *domain.LadoRuleProposal
+	for i := range closed {
+		c := &closed[i]
+		if c.ID == p.ID || c.ProjectID != p.ProjectID || c.Key != p.Key || c.Key == "" || c.ClosedAt.After(p.CreatedAt) {
+			continue
+		}
+		if last == nil || c.ClosedAt.After(*last.ClosedAt) {
+			last = c
+		}
+	}
+	if last == nil {
+		return ""
+	}
+	return last.ID
 }
 
 // addImpact is what approving an add proposal unchanged in scope would reach,
