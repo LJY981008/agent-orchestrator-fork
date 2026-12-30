@@ -172,22 +172,32 @@ func ladoAskResponses(asks []domain.LadoAsk) []LadoAskResponse {
 	out := make([]LadoAskResponse, 0, len(asks))
 	for _, a := range asks {
 		out = append(out, LadoAskResponse{
-			Key:          a.Key,
-			Kind:         string(a.Kind),
-			ProjectID:    string(a.ProjectID),
-			SessionID:    string(a.SessionID),
-			TaskID:       string(a.TaskID),
-			Issue:        a.Issue,
-			Question:     a.Question,
-			RepeatCount:  a.RepeatCount,
-			FirstAskedAt: a.FirstAskedAt.UTC(),
-			LastAskedAt:  a.LastAskedAt.UTC(),
-			RequestID:    a.RequestID,
-			Activity:     ladoAskActivityResponse(a.Activity),
-			Gone:         a.Gone,
+			Key:            a.Key,
+			Kind:           string(a.Kind),
+			ProjectID:      string(a.ProjectID),
+			SessionID:      string(a.SessionID),
+			TaskID:         string(a.TaskID),
+			Issue:          a.Issue,
+			Question:       a.Question,
+			Recommendation: ladoAskRecommendation(a),
+			RepeatCount:    a.RepeatCount,
+			FirstAskedAt:   a.FirstAskedAt.UTC(),
+			LastAskedAt:    a.LastAskedAt.UTC(),
+			RequestID:      a.RequestID,
+			Activity:       ladoAskActivityResponse(a.Activity),
+			Gone:           a.Gone,
 		})
 	}
 	return out
+}
+
+// ladoAskRecommendation is the recommendation of a question the worker wrote;
+// a chat request has none.
+func ladoAskRecommendation(a domain.LadoAsk) string {
+	if a.Kind != domain.LadoAskNeedsInput && a.Kind != domain.LadoAskReportQuestion {
+		return ""
+	}
+	return domain.LadoAskRecommendation(a.Question)
 }
 
 // ladoAskActivityResponse carries a chat request's activity with the fields
