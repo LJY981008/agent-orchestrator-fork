@@ -1994,6 +1994,10 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		LadoPartReviews:         store,
 		// LADO fork: the developer's permits for sends and refunds (issue #282).
 		LadoSendPermits: wireLadoSendPermits(store, sessMgr, log),
+		// LADO fork: task turns and the "my turn" list (issue #280).
+		LadoTurns: wireLadoMyTurn(store, ladoTasks, ladoAsk, ladoDBChanges, ladoMergeVerdicts, log),
+		// LADO fork: the developer's decision metrics (issue #280).
+		LadoDecisionMetrics: wireLadoDecisionMetrics(store),
 	})
 	if err != nil {
 		stop()

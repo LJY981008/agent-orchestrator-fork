@@ -181,6 +181,10 @@ type APIDeps struct {
 	// LadoSendPermits keeps the developer's permits for message sends and
 	// refunds (issue #282).
 	LadoSendPermits controllers.LadoSendPermitService
+	// LadoTurns works out task turns and the "my turn" list (issue #280).
+	LadoTurns controllers.LadoMyTurnService
+	// LadoDecisionMetrics measures the developer's decisions (issue #280).
+	LadoDecisionMetrics controllers.LadoDecisionMetricsService
 	// ProjectMemos serves the orchestrator's project memo (issue #50). Nil
 	// builds the default over Projects and the config's data dir.
 	ProjectMemos controllers.ProjectMemoService
@@ -441,7 +445,7 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		shellTerms:    &controllers.ShellTerminalsController{Svc: deps.ShellTerminals},
 		repoSetup:     &controllers.RepoSetupController{Svc: deps.RepoSetup},
 		connectors:    &controllers.ConnectorsController{Svc: deps.Connectors},
-		lado:          &controllers.LadoController{Projects: deps.LadoProjects, Connections: deps.LadoConnections, Tasks: deps.LadoTasks, Rules: deps.LadoRules, Queue: deps.LadoQueue, Setup: deps.LadoSetup, Verify: deps.LadoVerify, Chrome: deps.LadoClaudeChrome, Usage: deps.LadoUsage, Watch: deps.LadoWatch, Compact: deps.LadoCompact, Knowledge: deps.LadoKnowledge, Presence: deps.LadoPresence, Relay: deps.LadoRelay, LogWatch: deps.LadoLogWatch, AccountLimits: deps.LadoAccountLimits, DBChanges: deps.LadoDBChanges, StageAgents: deps.LadoStageAgents, ChatRetention: deps.LadoChatRetention, RuleProposals: deps.LadoRuleProposals, UpstreamSync: deps.LadoUpstreamSync, WorkspaceAssets: deps.LadoWorkspaceAssets, Asks: deps.LadoAsk, Bundles: deps.LadoBundles, ReviewMetrics: deps.LadoReviewMetrics, SelfWatch: deps.LadoSelfWatch, Sessions: ladoSessionRecords(deps.Sessions), PartReviewSubmitter: deps.LadoPartReviewSubmitter, PartReviews: deps.LadoPartReviews},
+		lado:          &controllers.LadoController{Projects: deps.LadoProjects, Connections: deps.LadoConnections, Tasks: deps.LadoTasks, Rules: deps.LadoRules, Queue: deps.LadoQueue, Setup: deps.LadoSetup, Verify: deps.LadoVerify, Chrome: deps.LadoClaudeChrome, Usage: deps.LadoUsage, Watch: deps.LadoWatch, Compact: deps.LadoCompact, Knowledge: deps.LadoKnowledge, Presence: deps.LadoPresence, Relay: deps.LadoRelay, LogWatch: deps.LadoLogWatch, AccountLimits: deps.LadoAccountLimits, DBChanges: deps.LadoDBChanges, StageAgents: deps.LadoStageAgents, ChatRetention: deps.LadoChatRetention, RuleProposals: deps.LadoRuleProposals, UpstreamSync: deps.LadoUpstreamSync, WorkspaceAssets: deps.LadoWorkspaceAssets, Asks: deps.LadoAsk, Bundles: deps.LadoBundles, ReviewMetrics: deps.LadoReviewMetrics, SelfWatch: deps.LadoSelfWatch, Sessions: ladoSessionRecords(deps.Sessions), PartReviewSubmitter: deps.LadoPartReviewSubmitter, PartReviews: deps.LadoPartReviews, Turns: deps.LadoTurns, DecisionMetrics: deps.LadoDecisionMetrics},
 		ladoAutos:     &controllers.LadoAutomationsController{Svc: deps.LadoAutomations, Presence: deps.LadoPresence},     // LADO fork (issue #135)
 		ladoRoutine:   &controllers.LadoRoutineController{Store: deps.LadoRoutine, Presence: deps.LadoPresence, Log: log}, // LADO fork (issue #196)
 		ladoSkills:    &controllers.LadoSkillsController{Service: deps.LadoSkills, Log: log},                              // LADO fork (issue #236)
