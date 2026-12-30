@@ -5,7 +5,9 @@
 // the questions of done reports waiting for an answer that goes to the
 // orchestrator (#191), upstream's Workers list fed with the project's LADO workers, each asking
 // worker under Needs you with its questions under its row, and the closed
-// questions, folded.
+// questions, folded. Above them, the sends and refunds any session of the
+// project was stopped from (#282), so a terminal session, a worker or an
+// automation can be let through from here.
 import { InspectorSection } from "@aoagents/product-ui";
 import type { TFunction } from "i18next";
 import { useMemo } from "react";
@@ -23,6 +25,7 @@ import {
 } from "../../lib/lado-asks";
 import { ladoErrorText } from "../../lib/lado-errors";
 import type { WorkspaceSession } from "../../types/workspace";
+import { LadoSendPermitDock } from "../chat/LadoSendPermitCard";
 import { OrchestratorChildrenSection, type OrchestratorChildrenSource } from "../OrchestratorChildrenSection";
 import { Button } from "../ui/button";
 import { LadoAskItems, LadoAskMeta, LadoAskQuestion } from "./LadoAskItems";
@@ -52,9 +55,11 @@ export function LadoAskPanel({ session, active = true }: { session: WorkspaceSes
 		},
 	};
 	const workerName = (sessionId: string) => children.find((child) => child.id === sessionId)?.title ?? sessionId;
+	const sessionName = (sessionId: string) => children.find((child) => child.id === sessionId)?.title || sessions.find((item) => item.id === sessionId)?.title || sessionId;
 	const nonBlocking = ladoAskNonBlocking(list);
 	return (
 		<div className="flex flex-col gap-3" data-testid="lado-ask-panel">
+			<LadoSendPermitDock enabled={active} scope={{ projectId }} sessionName={sessionName} surface="inspector" />
 			{list && list.gone.length > 0 ? <LadoAskGone asks={list.gone} projectId={projectId} workerName={workerName} /> : null}
 			{nonBlocking.length > 0 ? <LadoAskNonBlocking asks={nonBlocking} projectId={projectId} workerName={workerName} /> : null}
 			<OrchestratorChildrenSection session={session} source={source} />
