@@ -35,21 +35,18 @@ const knowledgeSameArea = "Before you write a new note, look in the index below 
 	"for a note on the same area, flow or rule. If there is one, read it and update it with --base instead of writing another note; " +
 	"write a new note only for what no note covers."
 
-// knowledgeNotesHold is what notes are for (#236): the section says it to
-// every role that writes, in projects with skills and without, since the
-// references section is left out where the project lists none.
-const knowledgeNotesHold = "Notes hold what the developer told you to keep and facts of the environment or operations that fit no skill, besides maps and investigations. "
-
 // knowledgeCandidate is where a role that writes reports a feature no skill
 // covers.
 func knowledgeCandidate(role knowledgeRole) string {
 	switch role {
 	case knowledgeDesigner:
-		return "When no skill covers one, write a " + skillCandidateLabel + " in the plan's prose instead of a note."
+		return "When no skill covers one, write a " + skillCandidateLabel + " in the plan's prose."
 	case knowledgeGardener:
-		return "When no skill covers one, name it as a " + skillCandidateLabel + " in your report (see your role above)."
+		return "When no skill covers one, name it as a " + skillCandidateLabel + " in your report."
+	case knowledgeOrchestrator:
+		return "When no skill covers a feature, tell the developer, and when they agree, create an issue that adds or changes the skill."
 	}
-	return "When no skill covers one, report a " + skillCandidateLabel + " instead of a note: in your evidence file's skills section if you have one, " +
+	return "When no skill covers one, report a " + skillCandidateLabel + ": in your evidence file's skills section if you have one, " +
 		"else as `스킬 후보: <name> — <covers>` in your done report or pull request description."
 }
 
@@ -57,7 +54,7 @@ func knowledgeCandidate(role knowledgeRole) string {
 type knowledgeRole int
 
 const (
-	// knowledgeWriter reads, writes and tidies: an orchestrator or a worker.
+	// knowledgeWriter reads, writes and tidies: a worker.
 	knowledgeWriter knowledgeRole = iota
 	// knowledgeDesigner reads and writes before its final plan submission.
 	// Its hook takes only write, so it gets no other command.
@@ -70,6 +67,9 @@ const (
 	// knowledgeGardener tidies the notes with every knowledge command, its
 	// report included (#113, plan_text_garden.go).
 	knowledgeGardener
+	// knowledgeOrchestrator reads, writes and tidies like a writer, and has
+	// no evidence file or pull request to report a skill candidate in.
+	knowledgeOrchestrator
 )
 
 // knowledgeCommands are the commands a role is shown, write first.
@@ -127,10 +127,10 @@ func renderKnowledgeSection(role knowledgeRole, idx ladoknowledge.Index) string 
 		b.WriteString("- You only read knowledge: do not write notes.\n")
 	} else {
 		b.WriteString("\nWriting notes:\n\n")
-		b.WriteString("- Add or update a note with `ao lado knowledge write` for each fact the next session would otherwise have to find again: " +
-			"where things are in the code (map), a decision and its reasons (decision), a trap or a fact of the environment (pitfall), " +
-			"a rule the project follows (convention), or an investigation with file:line evidence (research). Keep project facts here rather than in your agent's own memory.\n")
-		b.WriteString("- " + knowledgeNotesHold + skillsHoldFeatures + knowledgeCandidate(role) + "\n")
+		b.WriteString("- Add or update a note with `ao lado knowledge write` for each fact no skill holds that the next session would otherwise have to find again: " +
+			"where things are in the code (map), a decision or project rule the developer told you to keep, with its reasons (decision, convention), " +
+			"a trap or a fact of the environment or operations (pitfall), or an investigation with file:line evidence (research). Keep them here, not in your agent's own memory.\n")
+		b.WriteString("- " + domain.LadoRecordPlaces() + " " + knowledgeCandidate(role) + "\n")
 		b.WriteString("- " + knowledgeSameArea + "\n")
 		if role == knowledgeDesigner {
 			b.WriteString("- " + knowledgeBeforeFinalSubmit + "\n")
@@ -143,12 +143,12 @@ func renderKnowledgeSection(role knowledgeRole, idx ladoknowledge.Index) string 
 		b.WriteString("```text\n" + strings.Join(forms, "\n") + "\n```\n\n")
 		b.WriteString("- " + knowledgeExampleLead[domain.LadoKnowledgeCommandWrite] + "\n\n")
 		b.WriteString(commandBlock(domain.LadoKnowledgeCommandExample(domain.LadoKnowledgeCommandWrite)) + "\n\n")
-		b.WriteString("- A slug is 1 to 64 of a-z, 0-9 and '-', starting with a letter or digit. Leave --base out for a new note. " +
+		b.WriteString("- A slug is 1 to 64 of a-z, 0-9 and '-', starting with a letter or digit. " +
 			"To update a note, read it and pass --base with the rev the index below shows for it.\n")
-		b.WriteString("- If LADO answers LADO_KNOWLEDGE_CHANGED, the note changed since you read it: read it again, redo your change on it, " +
-			"and send it again with the revision LADO returned as --base.\n")
+		b.WriteString("- If LADO answers LADO_KNOWLEDGE_CHANGED, the note changed since you read it: read it again, redo your change " +
+			"and send it with the revision LADO returned as --base.\n")
 		b.WriteString("- Under sources, list the files the note relies on, as paths relative to the repository root. " +
-			"LADO records their content and marks the note for checking when they change. LADO fills in commit, revision, updated and author.\n")
+			"LADO marks the note for checking when they change. LADO fills in commit, revision, updated and author.\n")
 		if len(cmds) > 1 {
 			b.WriteString("\nTidying notes, so the index stays short and current (every command checks --base like write):\n\n")
 			for _, cmd := range cmds[1:] {
@@ -191,8 +191,9 @@ func (p PromptSource) KnowledgeSection(ctx context.Context, kind domain.SessionK
 	if !settings.LadoMode {
 		return ""
 	}
-	role := knowledgeWriter
+	role := knowledgeOrchestrator
 	if kind == domain.KindWorker {
+		role = knowledgeWriter
 		rec, found, err := p.Sessions.GetSession(ctx, sessionID)
 		if err != nil {
 			log.Warn("LADO left the project knowledge out of a session's instructions", "project", projectID, "session", sessionID, "err", err)
@@ -212,6 +213,10 @@ func (p PromptSource) KnowledgeSection(ctx context.Context, kind domain.SessionK
 		}
 		if found && domain.IsLadoSelfAnalystClientRequestID(rec.ClientRequestID) {
 			// A self-watch analyst reads notes and writes none (#170).
+			role = knowledgeReader
+		}
+		if found && domain.IsLadoAutomationWorker(rec) {
+			// Both automation hooks refuse `ao lado knowledge` (#135, #164).
 			role = knowledgeReader
 		}
 	}

@@ -164,8 +164,8 @@ func (p PromptSource) DBChangeSection(ctx context.Context, kind domain.SessionKi
 		if err != nil {
 			return warn(err)
 		}
-		if found && domain.IsLadoGardenerClientRequestID(rec.ClientRequestID) {
-			// The knowledge gardener changes no code and plans no SQL.
+		if found && (domain.IsLadoGardenerClientRequestID(rec.ClientRequestID) || domain.IsLadoAutomationWorker(rec)) {
+			// The knowledge gardener and an automation change no code and plan no SQL.
 			return ""
 		}
 		if found && domain.IsLadoPartReviewerClientRequestID(rec.ClientRequestID) {

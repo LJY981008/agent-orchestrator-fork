@@ -138,8 +138,8 @@ func ladoIssueWriteDenyReason(write ladoIssueWrite, decision ladoIssueWriteCheck
 	}
 	return "LADO orchestrator: " + issue + " belongs to a LADO task with a plan revision or a pending plan request. " +
 		"A comment or an edit of the issue now marks the plan issue_edited and blocks its approval. " +
-		"Ask for a plan change with POST /api/v1/lado/tasks/" + task + "/plan-requests and a note instead, " +
-		"and keep decisions in the project memo or a LADO knowledge note."
+		"Ask for a plan change with POST /api/v1/lado/tasks/" + task + "/plan-requests and a note instead. " +
+		domain.LadoIssueWriteAlternative()
 }
 
 // ladoWriteHookDeny writes a Claude Code deny answer for event with reason.

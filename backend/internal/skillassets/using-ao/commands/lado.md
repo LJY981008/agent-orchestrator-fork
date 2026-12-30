@@ -1,19 +1,56 @@
 # ao lado
 
-LADO commands for a project in LADO mode. This page covers the four a session
-uses with the developer: `ao lado limits`, `ao lado relay`,
-`ao lado bundle propose` and `ao lado permit request`.
-Run `ao lado --help` for the others (`plan`, `knowledge`, `timings`).
+LADO commands for a project in LADO mode. This page covers the five a session
+uses with the developer: `ao lado features`, `ao lado limits`,
+`ao lado relay`, `ao lado bundle propose` and `ao lado permit request`.
+Run `ao lado --help` for the others, which LADO's workers and LADO itself use
+(`plan`, `critique`, `part-review`, `completion`, `knowledge`, `context`,
+`heavy`, `browser`, `selfwatch`, `timings`).
 
 ## Syntax
 
 ```text
+ao lado features [--project <id>] [--json]
 ao lado limits [--json]
 ao lado limits release <account-key> --reason <text> [--json]
-ao lado relay --task <task id or issue number> --message '<instruction>' --evidence-file - [--session <id>] [--outside-plan] [--json]
+ao lado relay --task <task id or issue number> (--message '<instruction>' | --message-file <path>) --evidence-file - [--session <id>] [--outside-plan] [--json]
 ao lado bundle propose --stage '<task,task>' [--stage '<task,...>'] [--after '<task,...>'] [--note <text> | --note-file -] [--json]
 ao lado permit request [--json] < items.json
 ```
+
+---
+
+### ao lado features
+
+Read which LADO features are on in a project and what waits for the developer
+in each. Read it before you suggest a change to the harness or to how work
+runs, and when the developer asks what LADO does or what waits for them.
+
+```text
+ao lado features --project <project id> --json
+```
+
+The answer is `{projectId, ladoMode, features[], readAt}`; `ladoMode` false
+comes with an empty list. Each feature is
+`{id, purpose, state, scope, mode?, waiting, material, settings, error?}`:
+
+- `id`: `rule_proposals`, `skill_proposals`, `skill_upkeep`,
+  `knowledge_garden`, `self_watch`, `log_watch`, `db_changes`,
+  `upstream_sync`, `completion_check`, `part_review`, `automations`, `asks`,
+  `browser` or `orchestrator_auto_clear`. `purpose` says what it is for.
+- `state` is `on`, `off` or `unknown`; `scope` is `project` or `global`;
+  `mode` (`observe` or `enforce`) shows only for a feature that has one.
+- `waiting` is the number of results waiting for the developer, such as drafts
+  to approve. For `completion_check` it is the incomplete verdicts the
+  developer has not yet rated right or wrong.
+- `material` is what piled up while the feature was off, which it would work
+  on once turned on.
+- `settings` is where in the AO desktop app the developer changes it. Turning
+  a feature on or off is the developer's; tell them where.
+- When LADO cannot read one feature, only that item is `unknown`, with a short
+  `error`; the others are still right.
+
+The answer holds counts only, never a conversation or a draft's text.
 
 ---
 
@@ -68,14 +105,26 @@ LADO_EVIDENCE
 ```
 
 - The evidence is the developer's sentence to you, word for word, from the
-  last 24 hours. Keep the heredoc delimiter quoted so the shell changes
-  nothing in it.
-- `--task` is the task id or the issue number (`49`, or `'#49'` quoted).
-- `--session` picks the worker when several of the task's workers run.
+  last 24 hours, not a summary, and never an issue, a worker's report or a
+  LADO notice. Keep the heredoc delimiter quoted so the shell changes
+  nothing in it. Never pass the developer's words as a double-quoted argument
+  such as `--evidence "..."`: the shell changes `$`, backticks and `!` in it.
+- `--message` is the instruction, best in the developer's own words. Inside
+  its single quotes write each `'` as `'\''`. For a long instruction, or one
+  with quotes, write it to a file and pass `--message-file <path>` instead.
+- An instruction that is not in the developer's message reaches the worker
+  marked as different from what the developer said, with the developer's
+  words quoted.
+- `--task` is the task id or the issue number (`49`, or `'#49'` quoted). An
+  unquoted `#` starts a shell comment and drops the rest of the command.
+- `--session <worker session id>` picks the worker when several of the
+  task's workers run; LADO lists them. Ask the developer when it is not
+  clear which one they mean.
 - `--outside-plan` marks an instruction that adds a step or a path the
   approved plan does not have.
 - `AO_SESSION_ID` names you. When LADO refuses, tell the developer its reason
-  as it gave it.
+  as it gave it. When no worker of the task runs, the work needs a new task or
+  a plan request.
 
 ---
 
@@ -95,11 +144,12 @@ ao lado bundle propose --stage '#141,#142' --stage '#150' --after '#139' --note 
 - `--after` names tasks outside the bundle, such as running ones, that every
   task waits for.
 - Each task's latest plan must be one the developer may approve now.
-- An approval card shows in your chat. The developer approves there with the
+- Proposing approves nothing. An approval card shows in your chat. The developer approves there with the
   AO desktop app's confirmation, and may leave tasks out, change stages or
   release waits. A new proposal replaces your open one.
-- Never say a plan or the bundle is approved unless the card shows it
-  approved. `AO_SESSION_ID` names you; a terminal orchestrator has no card,
+- Tell the developer the card is waiting for them. Never say a plan or the
+  bundle is approved unless the card shows it approved. When LADO refuses the
+  proposal, tell the developer its reason. `AO_SESSION_ID` names you; a terminal orchestrator has no card,
   so LADO refuses its proposal.
 
 ---

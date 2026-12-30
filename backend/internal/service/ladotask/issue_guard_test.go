@@ -76,7 +76,7 @@ func TestCheckIssueWriteBlocksATaskWithAPlan(t *testing.T) {
 	if !got.Blocked || got.TaskID != pf.task.ID || got.Issue != pf.task.IssueRef || got.Revision != rev.Number || rev.Number != 1 {
 		t.Fatalf("decision = %+v, want the task's revision %d blocked", got, rev.Number)
 	}
-	for _, want := range []string{"issue_edited", "/api/v1/lado/tasks/" + string(pf.task.ID) + "/plan-requests", "note", "project memo", "plan revision 1"} {
+	for _, want := range []string{"issue_edited", "/api/v1/lado/tasks/" + string(pf.task.ID) + "/plan-requests", "note", domain.LadoIssueWriteAlternative(), "plan revision 1"} {
 		if !strings.Contains(got.Message, want) {
 			t.Errorf("message %q lacks %q", got.Message, want)
 		}

@@ -67,6 +67,7 @@ const (
 	recheckOrchNoEdit     = "Do not edit, commit or push the repository's source, even when asked: offer to request a plan instead."
 	recheckOrchNoSpawn    = "Do not run `ao spawn` or use `ao send` to message workers; reach a running worker only through `ao lado relay`."
 	recheckOrchNoApprove  = "Do not start work from a plan the developer has not approved, or approve a plan yourself; to suggest an order, run `ao lado bundle propose` and the developer approves from the chat's card."
+	recheckOrchFeatures   = "Before you suggest a change to the harness or to how work runs, read `" + domain.LadoFeaturesCommand + " --project <id> --json`."
 	recheckPlanWorkerRole = "You are the plan %s for LADO plan request %s."
 	recheckPlanReadOnly   = "You are read-only: do not edit or write files, commit, push, open pull requests, or start or message sessions."
 	recheckDesignerSubmit = "The only thing you send is `ao lado plan submit --request %s` in the exact form your instructions show (and, before the final submit, a knowledge note in the form they show)."
@@ -369,6 +370,7 @@ func orchestratorRecheck() []recheckItem {
 		{line: recheckOrchNoEdit},
 		{line: recheckOrchNoSpawn},
 		{line: recheckOrchNoApprove},
+		{line: recheckOrchFeatures},
 	}
 }
 
