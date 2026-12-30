@@ -27,6 +27,7 @@ import { subscribeLadoTaskOpenRequests, takeLadoTaskOpenRequest } from "../../li
 import { ladoErrorText } from "../../lib/lado-errors";
 import type { LadoDBChangeSummary } from "../../lib/lado-db-changes";
 import { ladoLogIncidentShown, type LadoLogFingerprint } from "../../lib/lado-log-watch";
+import { ladoTaskTurn, ladoTurnLine, ladoTurnShown } from "../../lib/lado-turn";
 import { cn } from "../../lib/utils";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { ProductExternalLink } from "../ProductExternalLink";
@@ -276,6 +277,8 @@ function LadoTaskCard({
 	const { t, i18n } = useTranslation();
 	const status = ladoTaskStatus(task, t);
 	const reason = ladoTaskReason(task, t, i18n.language);
+	const turn = ladoTaskTurn(task);
+	const turnLine = ladoTurnShown(turn) ? ladoTurnLine(t, turn, [status.label, reason]) : "";
 	const worker = ladoOpenPlanWorker(task);
 	const parts = runningParts(task);
 	const issueLabel = ladoIssueLabel(task.issue.number, task.repository, repositories);
@@ -362,6 +365,16 @@ function LadoTaskCard({
 				) : reason ? (
 					<p className="mt-1 truncate pl-3.5 text-caption text-muted-foreground" title={reason} data-testid="lado-task-reason">
 						{reason}
+					</p>
+				) : null}
+				{ladoTurnShown(turn) ? (
+					<p
+						className="mt-1 truncate pl-3.5 text-caption text-muted-foreground"
+						title={turnLine}
+						data-testid="lado-task-turn"
+						data-turn-owner={turn.owner}
+					>
+						{turnLine}
 					</p>
 				) : null}
 				{/* Its label lines up with the reason above. */}

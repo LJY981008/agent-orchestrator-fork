@@ -12,15 +12,17 @@ import (
 // it shows in the tests.
 const wantAskForm = "## Questions for the developer\n\n" +
 	"An `ao report --needs-input` note is a question the developer answers in LADO's Ask list, which shows its first line as the title. " +
-	"Write the note in this form; LADO refuses a note whose first line breaks it, and says why:\n\n" +
+	"Write the note in this form; LADO refuses a note whose first line breaks it or that has no `Recommendation:` line above `Background:`, and says why:\n\n" +
 	"- First line: one question in one sentence, at most 140 characters, ending in `?`. " +
 	"When the question asks to allow something risky, such as writing to a production database, sending data outside or anything that cannot be undone, start the line with `[risk]`.\n" +
-	"- Then, each on its own line: `Options:` the choices and what happens with each; `Recommendation:` the choice you recommend and why; `If no answer:` what happens while nobody answers.\n" +
+	"- Then, each on its own line: `Options:` the choices and what happens with each; " +
+	"`Recommendation:` the choice you recommend and why, in one line that makes sense as the answer when the developer takes it with one press and it is sent back to you as written, " +
+	"or `Recommendation: none` when you recommend none; `If no answer:` what happens while nobody answers.\n" +
 	"- Last, `Background:` the evidence and details, which the Ask list folds away.\n" +
 	"- Keep the whole note within 1000 characters.\n\n" +
 	"For example: `ao report --needs-input --note \"Should the cache key include the locale?\n" +
 	"Options: yes (one entry per locale) / no (one shared entry)\n" +
-	"Recommendation: yes, the pages differ by locale.\n" +
+	"Recommendation: include the locale, the pages differ by locale.\n" +
 	"If no answer: the work waits.\n" +
 	"Background: <what you found>\"`\n\n" +
 	"A tool, permission or precondition error is not a question for the developer: report it with `ao report --stuck`. " +
@@ -64,17 +66,18 @@ func TestNeedsInputNoteExamplesPassTheQuestionCheck(t *testing.T) {
 
 	seen := map[string]bool{}
 	for role, prompt := range prompts {
-		var notes []string
-		for _, m := range needsInputNote.FindAllStringSubmatch(prompt, -1) {
-			notes = append(notes, m[1])
-		}
-		for _, m := range needsInputFirstLine.FindAllStringSubmatch(prompt, -1) {
-			notes = append(notes, m[1])
+		type shown struct{ note, after string }
+		var notes []shown
+		for _, re := range []*regexp.Regexp{needsInputNote, needsInputFirstLine} {
+			for _, m := range re.FindAllStringSubmatchIndex(prompt, -1) {
+				notes = append(notes, shown{prompt[m[2]:m[3]], sentenceAfter(prompt[m[1]:])})
+			}
 		}
 		if len(notes) == 0 {
 			t.Errorf("%s prompt shows no needs-input note", role)
 		}
-		for _, note := range notes {
+		for _, n := range notes {
+			note := n.note
 			if role == "resolve" && note == "<the decision>" {
 				// A resolve worker is no Ask worker (domain.IsLadoAskWorkerClientRequestID):
 				// its decision goes to needs_human unchecked, so the plan keeps it.
@@ -84,6 +87,11 @@ func TestNeedsInputNoteExamplesPassTheQuestionCheck(t *testing.T) {
 			seen[first] = true
 			if err := domain.CheckLadoAskQuestion(note); err != nil {
 				t.Errorf("%s prompt: note %q: %v", role, first, err)
+			}
+			// #280: a note written out in full carries its recommendation line;
+			// one shown only in part asks for the line in the words after it.
+			if err := domain.CheckLadoAskRecommendation(note); err != nil && !strings.Contains(n.after, "`Recommendation:") {
+				t.Errorf("%s prompt: note %q has no Recommendation: line and the words after it ask for none (%q): %v", role, first, n.after, err)
 			}
 		}
 	}
@@ -98,6 +106,13 @@ func TestNeedsInputNoteExamplesPassTheQuestionCheck(t *testing.T) {
 			t.Errorf("no prompt shows the note %q; saw %v", want, seen)
 		}
 	}
+}
+
+func sentenceAfter(rest string) string {
+	if end := strings.IndexAny(rest, ".\n"); end >= 0 {
+		return rest[:end]
+	}
+	return rest
 }
 
 // #192: the workers whose questions reach the Ask list (single run, part,
@@ -116,13 +131,14 @@ func TestAskWorkerPromptsCarryTheQuestionForm(t *testing.T) {
 }
 
 // #192: the decision questions of the part, merge, integration and contract
-// lines ask for a one-sentence question, with the choices below it.
+// lines ask for a one-sentence question, with the choices and a
+// Recommendation: line below it (#280).
 func TestDecisionPlaceholdersAreQuestions(t *testing.T) {
 	prompts := sharedFilesPrompts(sharedFilesInput())
 	for role, line := range map[string]string{
-		"part":        "- If you cannot go on without a decision, run `ao report --needs-input --note \"<one-sentence question>?\"` with the choices on the lines below, and wait.\n",
-		"merge":       "- If resolving needs a decision the plan does not make, run `ao report --needs-input --note \"<one-sentence question>?\"` with the choices on the lines below, and wait.\n",
-		"integration": "run `ao report --needs-input --note \"<one-sentence question>?\"` that names the contradiction, with the choices on the lines below, and wait for the developer.",
+		"part":        "- If you cannot go on without a decision, run `ao report --needs-input --note \"<one-sentence question>?\"` with the choices and a `Recommendation:` line on the lines below, and wait.\n",
+		"merge":       "- If resolving needs a decision the plan does not make, run `ao report --needs-input --note \"<one-sentence question>?\"` with the choices and a `Recommendation:` line on the lines below, and wait.\n",
+		"integration": "run `ao report --needs-input --note \"<one-sentence question>?\"` that names the contradiction, with the choices and a `Recommendation:` line on the lines below, and wait for the developer.",
 	} {
 		if !strings.Contains(prompts[role], line) {
 			t.Errorf("%s prompt lacks %q", role, line)

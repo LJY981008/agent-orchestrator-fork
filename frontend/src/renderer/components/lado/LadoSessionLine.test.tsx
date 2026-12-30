@@ -183,6 +183,31 @@ test("adds where LADO's verification and integration of the PR stand, only while
 	}
 });
 
+test("a stopped run says whose turn it is, why, and what moves it on (issue #280)", async () => {
+	vi.mocked(lado.fetchLadoTasks).mockResolvedValue([
+		{ ...task, turn: { owner: "developer", reason: "completion_escalated", unblock: "check_completion", detail: "" } } as lado.LadoTask,
+	]);
+	renderWith(<LadoSessionLine session={session("demo-7")} />);
+	const line = await screen.findByTestId("lado-session-line");
+	expect(line).toHaveTextContent("LADO · plan r3 · rules 1a2b3c4 · Your turn · The completion check stopped for you · Check the completion report");
+	cleanup();
+
+	vi.mocked(lado.fetchLadoTasks).mockResolvedValue([
+		{ ...task, state: "integration_pending", turn: { owner: "developer", reason: "integration_pending", unblock: "approve_integration", detail: "" } } as lado.LadoTask,
+	]);
+	renderWith(<LadoSessionLine session={session("demo-7")} />);
+	expect(await screen.findByTestId("lado-session-line")).toHaveTextContent(/^LADO · plan r3 · rules 1a2b3c4 · Integration pending · Your turn · Approve the integration$/);
+	cleanup();
+
+	vi.mocked(lado.fetchLadoTasks).mockResolvedValue([
+		{ ...task, turn: { owner: "worker", reason: "running", unblock: "worker_finishes", detail: "" } } as lado.LadoTask,
+	]);
+	renderWith(<LadoSessionLine session={session("demo-7")} />);
+	const running = await screen.findByTestId("lado-session-line");
+	expect(running).toHaveTextContent(/^LADO · plan r3 · rules 1a2b3c4$/);
+	expect(within(running).queryByTestId("lado-session-line-turn")).not.toBeInTheDocument();
+});
+
 // A running task has no lane card, so its alerts badge on the run's card is
 // the way to them: a click asks the board to open the task on its Usage tab,
 // and does not open the session too.

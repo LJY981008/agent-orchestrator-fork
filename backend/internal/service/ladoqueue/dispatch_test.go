@@ -26,7 +26,7 @@ func wantPrompt() string {
 		"Do not make a new branch or switch to another one, even where AO's general instructions suggest a sibling branch for a pull request: in a LADO run these instructions come first. " +
 		"LADO tracks only a pull request opened from the session branch; one opened from another branch stays untracked, and the task stays running.\n" +
 		"If `gh` is not installed or not logged in, push the branch you work on and run " +
-		"`ao report --needs-input --note \"gh is unavailable here and <branch> is pushed: can you open the pull request from it?\"`: " +
+		"`ao report --needs-input --note \"gh is unavailable here and <branch> is pushed: can you open the pull request from it?\nRecommendation: none\"`: " +
 		"a pull request the developer opens from that branch is tracked as this session's.\n" +
 		reviewThreadsParagraph(domain.LadoTask{IssueRef: testIssueRef}) + "\n" +
 		"## Approved plan (revision 2, sha256 a1b2c3d4e5f6)\n\n" + testPlanText +

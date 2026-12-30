@@ -12,6 +12,7 @@ import { useLadoModeState, useLadoTasks } from "../../hooks/useLado";
 import { type LadoTask, ladoTaskForSession } from "../../lib/lado";
 import { requestLadoTaskOpen } from "../../lib/lado-alert-notifications";
 import { ladoReasonText } from "../../lib/lado-errors";
+import { ladoTaskTurn, ladoTurnLine, ladoTurnShown } from "../../lib/lado-turn";
 import { cn } from "../../lib/utils";
 import { isOrchestratorSession, STANDALONE_WORKSPACE_ID, type WorkspaceSession } from "../../types/workspace";
 import { ladoEffortText, ladoModelEffortText } from "./lado-stage-agents";
@@ -66,6 +67,8 @@ export function LadoSessionLine({ session }: { session: WorkspaceSession }) {
 	const revision = execution.planRevisionNumber;
 	const rules = execution.policySha256?.slice(0, 7);
 	const word = runWord(task, t);
+	const turn = ladoTaskTurn(task);
+	const turnLine = ladoTurnShown(turn) ? ladoTurnLine(t, turn, [word]) : "";
 	// Only what AO recorded: a session on the agent's default model shows none.
 	const model = execution.sessionModel
 		? ladoModelEffortText(t, execution.sessionModel, execution.sessionEffort)
@@ -104,6 +107,14 @@ export function LadoSessionLine({ session }: { session: WorkspaceSession }) {
 							/>
 						) : null}
 						{word}
+					</>
+				) : null}
+				{turnLine ? (
+					<>
+						{" · "}
+						<span data-testid="lado-session-line-turn" title={turnLine}>
+							{turnLine}
+						</span>
 					</>
 				) : null}
 			</span>

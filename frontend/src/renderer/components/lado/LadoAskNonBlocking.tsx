@@ -8,12 +8,12 @@ import { InspectorSection } from "@aoagents/product-ui";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { requestLadoTaskOpen, showProjectBoard } from "../../lib/lado-alert-notifications";
-import { type LadoAsk, useAnswerLadoAsk, useResolveLadoAsk } from "../../lib/lado-asks";
+import { type LadoAsk, ladoAskRecommendation, useAnswerLadoAsk, useResolveLadoAsk } from "../../lib/lado-asks";
 import { ladoErrorText } from "../../lib/lado-errors";
 import { useNavigateToSession } from "../../lib/navigate-to-session";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
-import { LADO_ASK_ANSWER_MAX, LadoAskMeta, LadoAskQuestion } from "./LadoAskItems";
+import { LADO_ASK_ANSWER_MAX, LadoAskMeta, LadoAskQuestion, LadoAskRecommendation } from "./LadoAskItems";
 
 /** The questions of done reports waiting for an answer, oldest first. */
 export function LadoAskNonBlocking({ asks, projectId, workerName }: { asks: readonly LadoAsk[]; projectId: string; workerName: (sessionId: string) => string }) {
@@ -44,6 +44,7 @@ function LadoAskNonBlockingItem({ ask, name, projectId }: { ask: LadoAsk; name: 
 		answer.mutate({ projectId, sessionId: ask.sessionId, key: ask.key, text: answerText }, { onSuccess: () => setText("") });
 	};
 	const taskId = ask.taskId;
+	const recommendation = ladoAskRecommendation(ask);
 	return (
 		<li className="flex min-w-0 flex-col gap-1.5 rounded-(--radius-control) bg-settings-row px-2.5 py-2" data-lado-ask-non-blocking="">
 			<LadoAskMeta ask={ask} name={name} />
@@ -65,6 +66,17 @@ function LadoAskNonBlockingItem({ ask, name, projectId }: { ask: LadoAsk; name: 
 					</Button>
 				) : null}
 			</div>
+			{recommendation && recommendation.length <= LADO_ASK_ANSWER_MAX ? (
+				<LadoAskRecommendation
+					busy={busy}
+					onAccept={() => {
+						resolve.reset();
+						answer.mutate({ projectId, sessionId: ask.sessionId, key: ask.key, text: recommendation }, { onSuccess: () => setText("") });
+					}}
+				>
+					<p className="select-text whitespace-pre-wrap break-words text-sm text-foreground">{recommendation}</p>
+				</LadoAskRecommendation>
+			) : null}
 			<Textarea
 				aria-label={t("lado.ask.answerOrchestratorLabel", { name })}
 				className="min-h-16 text-sm"

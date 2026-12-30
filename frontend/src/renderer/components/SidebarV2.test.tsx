@@ -1286,8 +1286,9 @@ describe("Sessions and orchestrators", () => {
 		expect(document.querySelector("[data-sidebar-brand]")).toBeNull();
 		const toolbar = document.querySelector<HTMLElement>('[data-slot="sidebar-header"] [data-sidebar-nav-strip]')!;
 		const buttons = within(toolbar).getAllByRole("button");
-		expect(buttons[0]).toHaveAccessibleName("Automations");
-		expect(buttons[1]).toHaveAccessibleName("Artifacts");
+		expect(buttons[0]).toHaveAccessibleName("My turn");
+		expect(buttons[1]).toHaveAccessibleName("Automations");
+		expect(buttons[2]).toHaveAccessibleName("Artifacts");
 		expect(within(toolbar).queryByRole("button", { name: /^Devices/ })).toBeNull();
 		expect(buttons.at(-2)).toHaveAccessibleName("Usage");
 		expect(buttons.at(-1)).toHaveAccessibleName("Search");
@@ -1304,4 +1305,30 @@ describe("Sessions and orchestrators", () => {
 		await user.click(within(toolbar).getByRole("button", { name: "Search" }));
 		expect(useUiStore.getState().isCommandPaletteOpen).toBe(true);
 	});
+});
+
+function mockLadoMyTurn(count: number) {
+	const fallback = getMock.getMockImplementation();
+	const items = Array.from({ length: count }, (_, index) => ({ id: `ask:proj-1:k${index}`, kind: "ask", projectId: "proj-1", projectName: "Project One", ref: `k${index}`, issue: 1, title: `Question ${index}`, blocking: true, waitingSince: "2026-12-30T00:00:00Z" }));
+	getMock.mockImplementation((path: string) =>
+		path === "/api/v1/lado/my-turn" ? Promise.resolve({ data: { items, failedProjects: [] }, error: undefined }) : fallback?.(path),
+	);
+}
+
+it("shows My turn with the count of items its page lists and opens the page", async () => {
+	mockLadoMyTurn(3);
+	renderSidebar();
+
+	const myTurn = await screen.findByRole("button", { name: "My turn, Waiting for you: 3" });
+	expect(myTurn.querySelector("[data-lado-my-turn-badge]")).toHaveTextContent("3");
+	await userEvent.setup().click(myTurn);
+	expect(navigateMock).toHaveBeenCalledWith({ to: "/my-turn" });
+});
+
+it("shows the My turn count as a badge on the collapsed rail", async () => {
+	mockLadoMyTurn(2);
+	renderSidebar({ initialOpen: false });
+
+	const myTurn = await screen.findByRole("button", { name: "My turn, Waiting for you: 2" });
+	expect(myTurn.querySelector("[data-lado-my-turn-badge]")).toHaveTextContent("2");
 });

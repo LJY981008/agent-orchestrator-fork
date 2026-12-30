@@ -5983,3 +5983,29 @@ describe("Sidebar pins in their home group", () => {
 		expect(screen.queryByRole("button", { name: "Open pinned note" })).not.toBeInTheDocument();
 	});
 });
+
+function mockLadoMyTurn(count: number) {
+	const fallback = getMock.getMockImplementation();
+	const items = Array.from({ length: count }, (_, index) => ({ id: `ask:proj-1:k${index}`, kind: "ask", projectId: "proj-1", projectName: "Project One", ref: `k${index}`, issue: 1, title: `Question ${index}`, blocking: true, waitingSince: "2026-12-30T00:00:00Z" }));
+	getMock.mockImplementation((path: string) =>
+		path === "/api/v1/lado/my-turn" ? Promise.resolve({ data: { items, failedProjects: [] }, error: undefined }) : fallback?.(path),
+	);
+}
+
+it("shows My turn with the count of items its page lists and opens the page", async () => {
+	mockLadoMyTurn(3);
+	renderSidebar();
+
+	const myTurn = await screen.findByRole("button", { name: "My turn, Waiting for you: 3" });
+	expect(myTurn).toHaveTextContent("3");
+	fireEvent.click(myTurn);
+	expect(navigateMock).toHaveBeenCalledWith({ to: "/my-turn" });
+});
+
+it("shows the My turn count as a badge on the collapsed rail", async () => {
+	mockLadoMyTurn(2);
+	renderSidebar({ initialOpen: false });
+
+	const myTurn = await screen.findByRole("button", { name: "My turn, Waiting for you: 2" });
+	expect(myTurn.querySelector("[data-lado-my-turn-badge]")).toHaveTextContent("2");
+});

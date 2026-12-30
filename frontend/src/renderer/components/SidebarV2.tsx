@@ -120,6 +120,8 @@ import { hostReconnecting, useHostRetry } from "./HostOfflineStatus";
 import { cn } from "../lib/utils";
 import { sessionPRLine } from "../lib/session-pr-line";
 import { ladoMergeHold } from "./lado/lado-merge-hold";
+import { LadoMyTurnIcon } from "./lado/LadoMyTurnNav";
+import { useLadoMyTurnCount } from "../hooks/useLadoMyTurn";
 import { isSessionTitleNaming, sessionBranchPresentation } from "../lib/session-branch";
 import { recordManualWorkerOpen } from "../lib/session-management-telemetry";
 import { FooterDevicesMenu } from "./FooterDevicesMenu";
@@ -561,6 +563,7 @@ function useSelection() {
 		select: (state) => state.location.pathname,
 	});
 	const goHome = useCallback(() => void navigate({ to: "/" }), [navigate]);
+	const goMyTurn = useCallback(() => void navigate({ to: "/my-turn" }), [navigate]);
 	const goAutomations = useCallback(() => void navigate({ to: "/automations" }), [navigate]);
 	const goArtifacts = useCallback(() => void navigate({ to: "/artifacts" }), [navigate]);
 	const goWrapped = useCallback(() => void navigate({ to: "/wrapped" }), [navigate]);
@@ -589,6 +592,7 @@ function useSelection() {
 	);
 	return useMemo(() => ({
 		isHome: pathname === "/",
+		isMyTurn: pathname === "/my-turn",
 		isAutomations: pathname === "/automations",
 		isArtifacts: pathname === "/artifacts",
 		isWrapped: pathname === "/wrapped",
@@ -600,6 +604,7 @@ function useSelection() {
 		activeProjectId: params.hostId ? undefined : params.projectId,
 		activeSessionId: params.hostId ? undefined : params.sessionId,
 		goHome,
+		goMyTurn,
 		goAutomations,
 		goArtifacts,
 		goWrapped,
@@ -612,7 +617,7 @@ function useSelection() {
 		goSettings,
 		goProject,
 		goSession,
-	}), [goArtifacts, goWrapped, goAutomations, goThreads, goUsage, goMobileDevices, goGlobalSettings, goHome, goProject, goSession, goSettings, params.hostId, params.projectId, params.sessionId, pathname]);
+	}), [goArtifacts, goWrapped, goAutomations, goMyTurn, goThreads, goUsage, goMobileDevices, goGlobalSettings, goHome, goProject, goSession, goSettings, params.hostId, params.projectId, params.sessionId, pathname]);
 }
 
 // The sidebar's resize line traces the center panel's left border, wherever its inset puts it.
@@ -680,6 +685,9 @@ export const SidebarV2 = memo(function SidebarV2({
 	const kept = useKeptArtifacts().data;
 	// The Threads item and its unread count, once the control plane has the threads view.
 	const threads = useUnreadCommentThreads();
+	// LADO fork: what waits for the developer across the LADO projects (issue #280).
+	const myTurnCount = useLadoMyTurnCount();
+	const myTurnLabel = myTurnCount > 0 ? `${t("lado.myTurn.title")}, ${t("lado.myTurn.count", { n: myTurnCount })}` : t("lado.myTurn.title");
 	const artifactTotal = useMemo(
 		() => artifactCount(withKeptArtifacts(groupArtifactsByProject(cloudArtifacts ? workspaces : workspaces.filter((workspace) => workspace.kind !== "cloud")), kept, workspaces, "")),
 		[cloudArtifacts, workspaces, kept],
@@ -1122,6 +1130,9 @@ export const SidebarV2 = memo(function SidebarV2({
 					<div className="flex w-full shrink-0 items-center gap-0.5 pb-2" data-sidebar-nav-strip="">
 						{!settingsPage ? (
 							<>
+								<SidebarStripButton active={selection.isMyTurn} label={myTurnLabel} onClick={selection.goMyTurn}>
+									<LadoMyTurnIcon count={myTurnCount} />
+								</SidebarStripButton>
 								<SidebarStripButton active={selection.isAutomations} label={t("automations.title")} onClick={selection.goAutomations}>
 									<CalendarClock aria-hidden="true" />
 								</SidebarStripButton>
@@ -1205,6 +1216,18 @@ export const SidebarV2 = memo(function SidebarV2({
 					</SidebarGroupContent>
 				</SidebarGroup>
 				<SidebarMenu className="mb-4 gap-1 group-data-[collapsible=icon]:gap-1">
+					<SidebarMenuItem>
+						<SidebarTopNavRow
+							active={selection.isMyTurn}
+							icon={<LadoMyTurnIcon count={isCollapsed ? myTurnCount : 0} />}
+							label={t("lado.myTurn.title")}
+							onClick={selection.goMyTurn}
+							tooltip={isCollapsed ? myTurnLabel : undefined}
+							trailing={!isCollapsed && myTurnCount > 0 ? String(myTurnCount) : undefined}
+							trailingLabel={myTurnCount > 0 ? t("lado.myTurn.count", { n: myTurnCount }) : undefined}
+							trailingTone="unread"
+						/>
+					</SidebarMenuItem>
 					<SidebarMenuItem>
 						<SidebarTopNavRow
 							active={selection.isAutomations}
