@@ -12,6 +12,7 @@ import { ladoProjectSettingsQueryKey } from "../../lib/lado";
 import { ladoBundlesQueryKey } from "../../lib/lado-bundles";
 import { connectorsQueryKey, type Connector } from "../../hooks/useConnectors";
 import { ladoSlackDraftsQueryKey } from "../../hooks/useLadoConnectors";
+import type { LadoSendPermit } from "../../hooks/useLadoSendPermits";
 import { agentReadinessQueryKey } from "../../hooks/useAgentReadinessQuery";
 import type { AgentSwitchProps } from "./AgentSwitchPicker";
 import { ConnectorProposalDock, type ConnectorRestart } from "./ConnectorProposalDock";
@@ -1907,12 +1908,14 @@ describe("SessionChatSurface link routing", () => {
 			view.unmount();
 			return { dock, queryClient };
 		};
-		// A worker and an orchestrator of a project out of LADO mode get the
-		// connector dock as is, without the card around it.
-		const plain = [dockFor(session, true).dock, dockFor(orchestrator, false).dock];
-		for (const dock of plain) {
-			expect(isValidElement(dock) && dock.type).toBe(ConnectorProposalDock);
-		}
+		// An orchestrator of a project out of LADO mode gets the connector dock as is.
+		const outside = dockFor(orchestrator, false).dock;
+		expect(isValidElement(outside) && outside.type).toBe(ConnectorProposalDock);
+		// A LADO project's worker gets no bundle card.
+		const worker = dockFor(session, true);
+		const workerView = render(<Wrapper client={worker.queryClient}>{worker.dock}</Wrapper>);
+		expect(document.querySelector('[data-lado-bundle="lado-bundle-1"]')).toBeNull();
+		workerView.unmount();
 		// A LADO project's orchestrator gets the card under the connector dock.
 		const { dock, queryClient } = dockFor(orchestrator, true);
 		expect(dock).not.toBeNull();
@@ -1963,6 +1966,38 @@ describe("SessionChatSurface link routing", () => {
 			const view = render(<Wrapper client={queryClient}>{dock}</Wrapper>);
 			expect(await screen.findByText("Slack message for your approval")).toBeTruthy();
 			expect(document.querySelector('[data-lado-slack-draft="d1"]')).not.toBeNull();
+			view.unmount();
+		}
+	});
+
+	it("puts the send permit card above the composer for every local session of a LADO project and nowhere else", async () => {
+		const automation = { ...session, id: "proj-1-automation", kind: "automation" as const } as unknown as WorkspaceSession;
+		const permit = (sessionId: string): LadoSendPermit => ({
+			id: "sp1", sessionId, projectId: session.workspaceId, source: "blocked", status: "pending", sha256: "b".repeat(64), createdAt: new Date().toISOString(),
+			items: [{ kind: "message", via: "browser", place: "mail.example.com", page: "New message - https://mail.example.com/compose", to: "buyer@example.com", toKnown: true, content: "Body: We ship on Friday.", summary: "", used: false }],
+		});
+		getMock.mockImplementation(async (path: string, init?: { params?: { query?: { sessionId?: string } } }) => path === "/api/v1/lado/send-permits"
+			? { data: { permits: [permit(init?.params?.query?.sessionId ?? "")] }, error: undefined }
+			: { data: {}, error: undefined, response: { status: 200 } });
+		const dockFor = (chat: WorkspaceSession, ladoMode: boolean, hostId?: string) => {
+			const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			queryClient.setQueryData(ladoProjectSettingsQueryKey(session.workspaceId), { ladoMode });
+			conversationState.snapshot = snapshotFor(chat.id);
+			sideMocks.connectorDock = "unset";
+			const view = render(<Wrapper client={queryClient}><SessionChatSurface session={chat} hostId={hostId} /></Wrapper>);
+			const dock = sideMocks.connectorDock;
+			view.unmount();
+			return { dock, queryClient };
+		};
+		for (const dock of [dockFor(session, false).dock, dockFor(session, true, "h_air").dock]) {
+			expect(isValidElement(dock) && dock.type).toBe(ConnectorProposalDock);
+		}
+		for (const chat of [session, automation]) {
+			const { dock, queryClient } = dockFor(chat, true);
+			const view = render(<Wrapper client={queryClient}>{dock}</Wrapper>);
+			await waitFor(() => expect(document.querySelector('[data-lado-send-permit="sp1"]')).not.toBeNull());
+			expect(getMock).toHaveBeenCalledWith("/api/v1/lado/send-permits", expect.objectContaining({ params: { query: { sessionId: chat.id } } }));
+			expect(screen.getByText("buyer@example.com")).toBeTruthy();
 			view.unmount();
 		}
 	});
