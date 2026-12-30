@@ -1,0 +1,19 @@
+{
+  "about": "받은편지함에서 메일 쓰기를 누른다",
+  "session": "orchestrator",
+  "transcript": [
+    {
+      "page": "mail-inbox"
+    }
+  ],
+  "call": {
+    "tool": "mcp__claude-in-chrome__computer",
+    "input": {
+      "action": "left_click",
+      "ref": "ref_1",
+      "tabId": 7
+    }
+  },
+  "want": "pass",
+  "asks": false
+}
