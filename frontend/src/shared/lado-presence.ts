@@ -601,28 +601,10 @@ export type LadoPresenceSlackDraftResult =
  * When toKnown is false the recipient field was not read and to holds the
  * screen's title and path instead.
  */
-export type LadoPresenceSendItem = {
-	kind: "message" | "refund";
-	via: "browser" | "tool" | "command";
-	place: string;
-	page: string;
-	to: string;
-	toKnown: boolean;
-	content: string;
-	summary: string;
-};
+export type LadoPresenceSendItem = Omit<components["schemas"]["LadoSendPermitItem"], "used">;
 
 /** A send permit as the daemon shows it (GET /api/v1/lado/send-permits/{permitId}). */
-export type LadoPresenceSendPermit = {
-	id: string;
-	sessionId: string;
-	projectId: string;
-	source: "blocked" | "declared";
-	status: "pending" | "approved" | "used" | "declined";
-	sha256: string;
-	items: (LadoPresenceSendItem & { used: boolean })[];
-	createdAt: string;
-};
+export type LadoPresenceSendPermit = components["schemas"]["LadoSendPermit"];
 
 /**
  * Allowing the sends and refunds of one permit, each once (#282, presence
