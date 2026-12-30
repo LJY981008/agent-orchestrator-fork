@@ -200,7 +200,6 @@ func issueWriteBlockedMessage(task domain.LadoTask, action string) string {
 	return fmt.Sprintf("LADO refused to %s issue %s: LADO task %s %s. LADO pins the issue together with each plan, "+
 		"so a new comment or an edited title or body changes the pinned issue (issue_edited): the plan revision can no "+
 		"longer be approved and has to be written again. To change the plan, ask for a new revision with "+
-		"POST /api/v1/lado/tasks/%s/plan-requests and a note. Record decisions in the project memo or a LADO knowledge "+
-		"note instead of the issue.",
-		what, task.IssueRef, task.ID, plan, task.ID)
+		"POST /api/v1/lado/tasks/%s/plan-requests and a note. %s",
+		what, task.IssueRef, task.ID, plan, task.ID, domain.LadoIssueWriteAlternative())
 }

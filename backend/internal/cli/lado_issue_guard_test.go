@@ -337,3 +337,12 @@ func TestLadoIssueGuardReadsTheRepositoryFromTheFolder(t *testing.T) {
 		t.Fatalf("checks = %+v", checks)
 	}
 }
+
+// #278: the plain refusal, given when the daemon sends no message, points to
+// the shared record places and never to the project memo as a place to write.
+func TestLadoIssueWriteDenyReasonUsesTheRecordPlaces(t *testing.T) {
+	reason := ladoIssueWriteDenyReason(ladoIssueWrite{Repo: "o/r", Number: 134}, ladoIssueWriteCheckResponse{Blocked: true})
+	if !strings.HasSuffix(reason, domain.LadoIssueWriteAlternative()) || strings.Contains(reason, "project memo or a LADO knowledge note") {
+		t.Fatalf("reason = %q", reason)
+	}
+}

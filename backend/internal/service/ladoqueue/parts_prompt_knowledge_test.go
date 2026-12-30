@@ -57,6 +57,7 @@ func TestIntegrationPromptListsTheRunsNewNotes(t *testing.T) {
 		"`ao lado knowledge merge --into <area note> --base <its rev> --from <new note>@<rev>`",
 		"`ao lado knowledge archive --superseded-by <area note>`",
 		"Only the notes listed here are yours to merge or archive",
+		domain.LadoRecordPlaces() + " Report a new note on what belongs in a skill as a skill candidate.",
 	}, nil)
 	// It comes after the steps and the pull request guidance, before the plan.
 	if k, plan := strings.Index(prompt, runKnowledgeHeading), strings.Index(prompt, "## 2. Finish the plan"); k < plan {
