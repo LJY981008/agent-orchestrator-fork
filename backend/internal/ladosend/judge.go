@@ -160,9 +160,13 @@ func finalDecision(t *tab, s step, refund bool, what string) decision {
 	if refund {
 		verb = "환불하는"
 	}
+	particle := "는"
+	if strings.HasSuffix(what, "버튼") {
+		particle = "은"
+	}
 	return decision{
 		outcome: OutcomeFinal,
-		reason:  DenyPrefix + " " + what + "는 " + verb + " 마지막 동작이라 개발자의 허락이 필요합니다.",
+		reason:  DenyPrefix + " " + what + particle + " " + verb + " 마지막 동작이라 개발자의 허락이 필요합니다.",
 		action:  &a,
 	}
 }
