@@ -55,4 +55,19 @@ describe("LADO presence wiring in main", () => {
 			expect(source, file).toContain("approveSlackDraft: async () => null,");
 		}
 	});
+
+	// LADO fork (#282): allowing a send reaches main through preload with only
+	// the permit and its sha256, and every bridge fallback names the method.
+	it("wires the send permit channel through preload and the bridge fallbacks", () => {
+		const preload = readFileSync(path.join(__dirname, "..", "preload.ts"), "utf8");
+		const permit = preload.indexOf("approveSendPermit: (request: LadoPresenceSendPermitRequest) =>");
+		expect(permit).toBeGreaterThan(-1);
+		const block = preload.slice(permit, preload.indexOf("satisfies LadoPresenceSendPermitRequest", permit));
+		expect(block).toContain("ipcRenderer.invoke(LADO_PRESENCE_APPROVE_SEND_PERMIT_CHANNEL, {");
+		expect(block.match(/^\s+(\w+):/gm)?.map((field) => field.trim())).toEqual(["permitId:", "sha256:"]);
+		for (const file of ["renderer/lib/bridge.ts", "renderer/test/setup.ts", "../e2e/support/fake-bridge.ts"]) {
+			const source = readFileSync(path.join(__dirname, "..", file), "utf8");
+			expect(source, file).toContain("approveSendPermit: async () => null,");
+		}
+	});
 });

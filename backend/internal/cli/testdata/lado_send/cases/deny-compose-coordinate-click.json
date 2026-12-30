@@ -1,0 +1,22 @@
+{
+  "about": "작성 화면을 좌표로 누르면 번호로 다시 하라고 막고 데몬에는 묻지 않는다",
+  "session": "orchestrator",
+  "transcript": [
+    {
+      "page": "mail-typed"
+    }
+  ],
+  "call": {
+    "tool": "mcp__claude-in-chrome__computer",
+    "input": {
+      "action": "left_click",
+      "coordinate": [
+        640,
+        512
+      ],
+      "tabId": 7
+    }
+  },
+  "want": "deny",
+  "asks": false
+}

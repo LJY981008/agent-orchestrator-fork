@@ -14063,6 +14063,346 @@ paths:
         is not the incident's running analysis
       tags:
       - lado
+  /api/v1/lado/send-checks:
+    post:
+      operationId: checkLadoSend
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LadoSendCheckRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSendCheckResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Service Unavailable
+      summary: Ask whether the message sends and refunds of one tool call may run.
+        allow uses the developer's permits once, all items together or none; ask makes
+        a pending permit, or returns the pending one with the same items; declined
+        means the developer declined one of them in this session. The same toolUseId
+        gets the same answer again. Permits live in memory and are gone after a daemon
+        restart
+      tags:
+      - lado
+  /api/v1/lado/send-permits:
+    get:
+      operationId: listLadoSendPermits
+      parameters:
+      - description: Project whose sessions' permits to list.
+        in: query
+        name: projectId
+        schema:
+          description: Project whose sessions' permits to list.
+          type: string
+      - description: Session whose permits to list.
+        in: query
+        name: sessionId
+        schema:
+          description: Session whose permits to list.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListLadoSendPermitsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: List the send permits of a project, a session or both, oldest first;
+        400 INVALID_QUERY without either
+      tags:
+      - lado
+    post:
+      operationId: createLadoSendPermit
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLadoSendPermitRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSendPermitEnvelope'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "429":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Too Many Requests
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Service Unavailable
+      summary: Declare sends and refunds a session asks the developer to allow ahead,
+        each with its recipient; a pending declaration with the same items is returned
+        instead of a new one
+      tags:
+      - lado
+  /api/v1/lado/send-permits/{permitId}:
+    get:
+      operationId: getLadoSendPermit
+      parameters:
+      - description: Send permit ID.
+        in: path
+        name: permitId
+        required: true
+        schema:
+          description: Send permit ID.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSendPermitEnvelope'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Get one send permit with its items as they bind; 404 LADO_SEND_PERMIT_NOT_FOUND
+      tags:
+      - lado
+  /api/v1/lado/send-permits/{permitId}/approve:
+    post:
+      operationId: approveLadoSendPermit
+      parameters:
+      - description: Send permit ID.
+        in: path
+        name: permitId
+        required: true
+        schema:
+          description: Send permit ID.
+          type: string
+      - description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the
+          AO desktop app over the method, path and body.
+        in: header
+        name: X-LADO-Presence
+        schema:
+          description: Human-presence proof v1.<nonce>.<expires>.<mac>, signed by
+            the AO desktop app over the method, path and body.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideLadoSendPermitRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSendPermitEnvelope'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "403":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Forbidden
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Service Unavailable
+      summary: Allow a pending or declined send permit; each item then passes once.
+        Needs a human-presence proof for send.permit on <permitId>:<sha256>; 403 LADO_PRESENCE_REQUIRED
+        or LADO_PRESENCE_REPLAYED without a fresh one, 409 LADO_SEND_PERMIT_CHANGED
+        when sha256 differs and LADO_SEND_PERMIT_NOT_OPEN for an approved or used
+        one. The session is told to do it again
+      tags:
+      - lado
+  /api/v1/lado/send-permits/{permitId}/decline:
+    post:
+      operationId: declineLadoSendPermit
+      parameters:
+      - description: Send permit ID.
+        in: path
+        name: permitId
+        required: true
+        schema:
+          description: Send permit ID.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideLadoSendPermitRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoSendPermitEnvelope'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Decline a pending send permit, or an approved one not used up; the
+        session is told not to do it again. 409 LADO_SEND_PERMIT_CHANGED when sha256
+        differs and LADO_SEND_PERMIT_NOT_OPEN for a used or declined one
+      tags:
+      - lado
   /api/v1/lado/sessions/{sessionId}/claude-chrome:
     get:
       operationId: getLadoSessionClaudeChrome
@@ -42186,6 +42526,20 @@ components:
       - instruction
       - scope
       type: object
+    CreateLadoSendPermitRequest:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/LadoSendItem'
+          maxItems: 20
+          minItems: 1
+          type: array
+        sessionId:
+          type: string
+      required:
+      - sessionId
+      - items
+      type: object
     CreateLadoSetupItemRequest:
       properties:
         content:
@@ -42312,6 +42666,15 @@ components:
       required:
       - folder
       - created
+      type: object
+    DecideLadoSendPermitRequest:
+      properties:
+        sha256:
+          description: sha256 of the permit as shown; 409 LADO_SEND_PERMIT_CHANGED
+            when it differs.
+          type: string
+      required:
+      - sha256
       type: object
     DegradedProject:
       properties:
@@ -51278,6 +51641,172 @@ components:
       - plans
       - analyses
       type: object
+    LadoSendCheckRequest:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/LadoSendItem'
+          maxItems: 20
+          minItems: 1
+          type: array
+        sessionId:
+          type: string
+        toolUseId:
+          description: Tool call ID; the same one gets the same answer again.
+          type: string
+      required:
+      - sessionId
+      - toolUseId
+      - items
+      type: object
+    LadoSendCheckResponse:
+      properties:
+        decision:
+          enum:
+          - allow
+          - ask
+          - declined
+          type: string
+        permitId:
+          type: string
+        reason:
+          description: What the agent is told.
+          type: string
+      required:
+      - decision
+      - permitId
+      - reason
+      type: object
+    LadoSendItem:
+      properties:
+        content:
+          description: 'Everything that goes out: the message or the refund''s amount
+            and reason.'
+          type: string
+        kind:
+          enum:
+          - message
+          - refund
+          type: string
+        page:
+          description: Title and address of the page it is done on; shown only.
+          maxLength: 4096
+          type: string
+        place:
+          description: Site host, tool name or command it goes through.
+          maxLength: 4096
+          type: string
+        summary:
+          description: One line for the card; shown only.
+          maxLength: 4096
+          type: string
+        to:
+          description: Recipient, or for a refund the order or person it goes to.
+          maxLength: 4096
+          type: string
+        toKnown:
+          description: The gate read to from the recipient field itself.
+          type: boolean
+        via:
+          description: 'How it is done: a browser step, an MCP tool or a shell command.'
+          enum:
+          - browser
+          - tool
+          - command
+          type: string
+      required:
+      - kind
+      - via
+      - place
+      - content
+      type: object
+    LadoSendPermit:
+      properties:
+        createdAt:
+          format: date-time
+          type: string
+        id:
+          type: string
+        items:
+          items:
+            $ref: '#/components/schemas/LadoSendPermitItem'
+          type: array
+        projectId:
+          type: string
+        sessionId:
+          type: string
+        sha256:
+          description: Hash of the session and the items an approval binds to.
+          type: string
+        source:
+          description: 'blocked: the gate stopped a step; declared: the session asked
+            ahead.'
+          enum:
+          - blocked
+          - declared
+          type: string
+        status:
+          enum:
+          - pending
+          - approved
+          - used
+          - declined
+          type: string
+      required:
+      - id
+      - sessionId
+      - projectId
+      - source
+      - status
+      - sha256
+      - items
+      - createdAt
+      type: object
+    LadoSendPermitEnvelope:
+      properties:
+        permit:
+          $ref: '#/components/schemas/LadoSendPermit'
+      required:
+      - permit
+      type: object
+    LadoSendPermitItem:
+      properties:
+        content:
+          type: string
+        kind:
+          enum:
+          - message
+          - refund
+          type: string
+        page:
+          type: string
+        place:
+          type: string
+        summary:
+          type: string
+        to:
+          type: string
+        toKnown:
+          type: boolean
+        used:
+          type: boolean
+        via:
+          enum:
+          - browser
+          - tool
+          - command
+          type: string
+      required:
+      - kind
+      - via
+      - place
+      - page
+      - to
+      - toKnown
+      - content
+      - summary
+      - used
+      type: object
     LadoSessionClaudeChromeResponse:
       properties:
         basis:
@@ -56159,6 +56688,15 @@ components:
           type: array
       required:
       - followUps
+      type: object
+    ListLadoSendPermitsResponse:
+      properties:
+        permits:
+          items:
+            $ref: '#/components/schemas/LadoSendPermit'
+          type: array
+      required:
+      - permits
       type: object
     ListLadoSlackDraftsResponse:
       properties:

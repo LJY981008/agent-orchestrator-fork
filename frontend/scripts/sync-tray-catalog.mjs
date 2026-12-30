@@ -303,6 +303,17 @@ const KEYS = [
 	"lado.presence.slackDraft.truncated",
 	"lado.presence.slackDraft.warning",
 	"lado.presence.slackDraft.confirm",
+	// LADO fork: allowing a send or refund the gate stopped (#282).
+	"lado.presence.sendPermit.titleMessage",
+	"lado.presence.sendPermit.titleRefund",
+	"lado.presence.sendPermit.titleMany",
+	"lado.presence.sendPermit.place",
+	"lado.presence.sendPermit.to",
+	"lado.presence.sendPermit.toUnknown",
+	"lado.presence.sendPermit.more",
+	"lado.presence.sendPermit.truncated",
+	"lado.presence.sendPermit.warning",
+	"lado.presence.sendPermit.confirm",
 	// LADO fork: changing a rule's operation mode, observe or enforce, and a
 	// rule that blocked a pull request past its limit in an integration's
 	// confirmation (#124).

@@ -1,0 +1,13 @@
+{
+  "about": "여러 건을 미리 허락받는 명령은 보내는 것이 아니다",
+  "session": "orchestrator",
+  "transcript": [],
+  "call": {
+    "tool": "Bash",
+    "input": {
+      "command": "ao lado permit request <<'EOF'\n{\"items\":[{\"kind\":\"message\",\"via\":\"tool\",\"place\":\"gmail\",\"to\":\"buyer@example.com\",\"content\":\"주문하신 상품이 오늘 발송되었습니다.\"}]}\nEOF"
+    }
+  },
+  "want": "pass",
+  "asks": false
+}

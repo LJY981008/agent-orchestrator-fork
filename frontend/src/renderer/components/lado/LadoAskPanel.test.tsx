@@ -362,6 +362,33 @@ describe("LadoAskPanel", () => {
 		writeText.mockRestore();
 	});
 
+	it("shows the sends and refunds every session of the project was stopped from, named, and allows one in place", async () => {
+		const user = userEvent.setup();
+		const item = { kind: "refund" as const, via: "browser" as const, place: "shop.example.com", page: "Order 1042", to: "Order 1042 - /orders/1042", toKnown: false, content: "Amount: 12.00", summary: "", used: false };
+		const permit = (id: string, sessionId: string) => ({ id, sessionId, projectId: "p-1", source: "blocked", status: "pending", sha256: "d".repeat(64), items: [item], createdAt: recent });
+		get.mockImplementation(async (path: string) => path === "/api/v1/lado/send-permits"
+			? { data: { permits: [permit("sp-worker", "w-ask"), permit("sp-term", "term-7")] }, error: undefined }
+			: { data: list(), error: undefined });
+		const approve = vi.spyOn(aoBridge.lado.presence, "approveSendPermit").mockResolvedValue({ status: "cancelled" });
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+		render(
+			<QueryClientProvider client={client}>
+				<TooltipProvider>
+					<LadoAskPanel session={session} />
+				</TooltipProvider>
+			</QueryClientProvider>,
+		);
+		const permits = await screen.findByTestId("lado-send-permits");
+		expect(get).toHaveBeenCalledWith("/api/v1/lado/send-permits", expect.objectContaining({ params: { query: { projectId: "p-1" } } }));
+		const cards = within(permits).getAllByRole("group", { name: "A refund is waiting for you" });
+		expect(cards).toHaveLength(2);
+		expect(within(cards[0]!).getByText("lado-frontend")).toBeInTheDocument();
+		expect(within(cards[1]!).getByText("term-7")).toBeInTheDocument();
+		await user.click(within(cards[1]!).getByRole("button", { name: "Allow" }));
+		await waitFor(() => expect(approve).toHaveBeenCalledWith({ permitId: "sp-term", sha256: "d".repeat(64) }));
+		approve.mockRestore();
+	});
+
 	it("titles an ended worker's chat approval with its headline and folds the command", async () => {
 		renderPanel(
 			list({

@@ -664,6 +664,7 @@ export const aoBridge: AoBridge =
 				changeRoutineSettings: async () => null,
 				changeConnectorAccess: async () => null,
 				approveSlackDraft: async () => null,
+				approveSendPermit: async () => null,
 			},
 		},
 	} satisfies AoBridge);
