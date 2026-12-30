@@ -77,6 +77,9 @@ type ladoWatchServices struct {
 	// heavy keeps the heavy run turn's policy file in step with the setting
 	// (issue #257); nil in tests of other parts.
 	heavy *ladoHeavyPolicy
+	// gradle deletes ended workers' Gradle registries (issue #264); nil in
+	// tests of other parts.
+	gradle *ladoGradleSweep
 }
 
 // ladoWatchHooks are where the watch's launch hooks go. A nil field installs
@@ -145,7 +148,11 @@ func wireLadoWatch(cfg config.Config, store *sqlite.Store, hooks ladoWatchHooks,
 			}
 		}
 	}
-	return ladoWatchServices{launch: launch, usage: usage, watch: watch, alerts: alerts, heavy: newLadoHeavyPolicy(cfg, store, log)}
+	return ladoWatchServices{
+		launch: launch, usage: usage, watch: watch, alerts: alerts,
+		heavy:  newLadoHeavyPolicy(cfg, store, log),
+		gradle: newLadoGradleSweep(cfg, hooks.sessions, store, log),
+	}
 }
 
 // ladoWatchIdentities is the accounts service as the watch's reader of which
@@ -180,6 +187,7 @@ func startLadoWatch(ctx context.Context, w ladoWatchServices, interval time.Dura
 	go func() {
 		defer close(done)
 		w.heavy.sync(ctx) // issue #257: the turn's policy from the start
+		w.gradle.sweep(ctx)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -198,6 +206,7 @@ func startLadoWatch(ctx context.Context, w ladoWatchServices, interval time.Dura
 func runLadoWatchPass(ctx context.Context, w ladoWatchServices, log *slog.Logger) {
 	if ctx.Err() == nil {
 		w.heavy.sync(ctx) // issue #257: a removed file or a changed setting
+		w.gradle.sweep(ctx)
 	}
 	if w.watch != nil {
 		if err := w.watch.Tick(ctx); err != nil && ctx.Err() == nil {

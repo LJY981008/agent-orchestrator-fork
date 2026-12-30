@@ -66,7 +66,11 @@ func fullRunLine(role sharedRole) string {
 func heavyTurnText(maxRuns int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "- Heavy runs take turns across this computer: at most %d run at once, for the workers of every task. "+
-		"A heavy run is a full build, a full test run, container or integration tests, and a command of the plan's `test_commands` that is not a narrow run of one package or test. "+
+		"A heavy run is a full build, a full test run, container or integration tests that no filter such as `--tests` narrows, "+
+		"and a command of the plan's `test_commands` unless it is a narrow run of one package or test or one light tool such as `tsc`. "+
+		"Container or integration tests narrowed by a filter, as in `./gradlew containerTest --tests X`, are not heavy runs. "+
+		"A `package.json` script is judged by the commands it actually runs, not by its name or by the plan's `test_commands`: "+
+		"`npm run typecheck` that runs only `tsc` is light, and `npm run package` that packages the whole app is heavy. "+
 		"Start each one through `ao lado heavy -- <command>`: it waits for a turn, runs the command with its input, output and exit code unchanged, and gives the turn back when the command ends. "+
 		"Narrow runs need no turn.\n", maxRuns)
 	b.WriteString("  - Wrap only the heavy command: `cd app && ao lado heavy -- ./gradlew build`, not `ao lado heavy -- cd app && ./gradlew build`.\n")

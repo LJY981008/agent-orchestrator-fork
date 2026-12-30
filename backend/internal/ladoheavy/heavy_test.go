@@ -14,6 +14,9 @@ func TestLadoHeavy(t *testing.T) {
 		{"make", "e2e"},
 		{"git", "diff", "--check"},
 		{"npx", "vitest", "run", "src/a.test.ts"},
+		{"tsc", "--noEmit"},
+		{"node", "--test"},
+		{"node", "scripts/gen.mjs"},
 	}
 	cases := []struct {
 		cmd  string
@@ -23,10 +26,18 @@ func TestLadoHeavy(t *testing.T) {
 		{"./gradlew clean build", true},
 		{"./gradlew containerTest", true},
 		{"./gradlew test", true},
-		{"./gradlew :app:integrationTest --tests X", true},
+		{"./gradlew containerTest build --tests X", true},
+		{"./gradlew containerTest test --tests X", true},
+		{"./gradlew --tests X containerTest", true},
+		{"./gradlew :app:integrationTest", true},
 		{"./gradlew -I init.gradle --no-daemon check", true},
 		{"gradlew.bat assemble", true},
 		{"./gradlew test --tests X", false},
+		{"./gradlew :app:integrationTest --tests X", false},
+		{"./gradlew containerTest --tests X", false},
+		{"./gradlew containerTest --tests=X", false},
+		{"./gradlew containerTest --tests X integrationTest --tests Y", false},
+		{"./gradlew containerTest --tests X integrationTest", true},
 		{"./gradlew test --tests=X", false},
 		{"./gradlew clean", false},
 		{"./gradlew --stop", false},
@@ -89,6 +100,27 @@ func TestLadoHeavy(t *testing.T) {
 		{"dotnet test --filter Name~Foo", false},
 		{"bazel test //...", true},
 		{"bazel test //pkg:target", false},
+		// Type checkers, node's runner, bundlers and packagers
+		{"tsc --noEmit", false},
+		{"tsgo -p tsconfig.json", false},
+		{"node --test", false},
+		{"node --test src/a.test.mjs", false},
+		{"node scripts/gen.mjs", true},
+		{"node scripts/other.mjs", false},
+		{"vite build --config vite.build.config.ts", true},
+		{"npx vite build", true},
+		{"vite", false},
+		{"next build", true},
+		{"next dev", false},
+		{"electron-forge package", true},
+		{"electron-forge make", true},
+		{"electron-forge publish", true},
+		{"electron-forge start", false},
+		{"webpack --mode production", true},
+		{"webpack serve", false},
+		{"webpack --watch", false},
+		{"electron-builder --linux", true},
+		{"npx tsgo --noEmit", false},
 		// The plan's test_commands decide what no rule knows.
 		{"npm run lint", true},
 		{"npm run frontend:typecheck", true},
@@ -107,6 +139,30 @@ func TestLadoHeavy(t *testing.T) {
 	for _, c := range cases {
 		if got := Heavy(strings.Fields(strings.ReplaceAll(c.cmd, "'", "")), plan); got != c.want {
 			t.Errorf("Heavy(%q) = %v, want %v", c.cmd, got, c.want)
+		}
+	}
+}
+
+func TestLadoHeavyJudge(t *testing.T) {
+	cases := []struct {
+		cmd  string
+		want Verdict
+	}{
+		{"tsgo --noEmit", VerdictLight},
+		{"cd frontend", VerdictLight},
+		{"FOO=1 tsc", VerdictLight},
+		{"", VerdictLight},
+		{"electron-forge make", VerdictHeavy},
+		{"vitest run --config vite.renderer.config.ts", VerdictHeavy},
+		{"vitest run --config vite.renderer.config.ts a.test.ts", VerdictLight},
+		{"eslint .", VerdictUnknown},
+		{"node ./scripts/build-daemon.mjs", VerdictUnknown},
+		{"turbo run build", VerdictUnknown},
+		{"make", VerdictUnknown},
+	}
+	for _, c := range cases {
+		if got := Judge(strings.Fields(c.cmd)); got != c.want {
+			t.Errorf("Judge(%q) = %v, want %v", c.cmd, got, c.want)
 		}
 	}
 }

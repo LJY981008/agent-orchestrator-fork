@@ -11,27 +11,23 @@ import (
 // test_commands, split the same way.
 //
 // A known tool decides by its own rule: a whole build, a whole test run, or a
-// test whose name says container or integration is heavy, and a run narrowed
-// to some packages, files or tests is not, even when the plan lists it, so
-// the tests a worker runs often do not wait behind a long build. A command no
-// rule knows is heavy when the plan lists the same words. Commands that only
-// look around or move about (cd, git, grep and the like) are never heavy.
+// container or integration test that no filter narrows is heavy, and a run
+// narrowed to some packages, files or tests is not, even when the plan lists
+// it, so the tests a worker runs often do not wait behind a long build. A
+// command no rule knows is heavy when the plan lists the same words. Commands
+// that only look around or move about (cd, git, grep and the like) are never
+// heavy. A package.json script is read by its name here; the hook reads its
+// content first (Judge, PackageScript) and comes here when that decides
+// nothing.
 func Heavy(argv []string, planCommands [][]string) bool {
-	argv = withoutAssignments(argv)
-	if len(argv) == 0 {
-		return false
-	}
-	program := programName(argv[0])
-	if neverHeavy[program] {
-		return false
-	}
-	switch toolVerdict(program, argv[1:]) {
-	case verdictHeavy:
+	switch Judge(argv) {
+	case VerdictHeavy:
 		return true
-	case verdictLight:
+	case VerdictLight:
 		return false
-	case verdictUnknown:
+	case VerdictUnknown:
 	}
+	argv = withoutAssignments(argv)
 	for _, planned := range planCommands {
 		if sameCommand(argv, planned) {
 			return true
@@ -40,19 +36,37 @@ func Heavy(argv []string, planCommands [][]string) bool {
 	return false
 }
 
-type verdict int
+// Judge is what the tool rules alone say about one command, with no plan:
+// heavy, light, or unknown when no rule knows it. A command that only looks
+// around or moves about is light. The hook judges a package.json script's
+// commands by it (#264).
+func Judge(argv []string) Verdict {
+	argv = withoutAssignments(argv)
+	if len(argv) == 0 {
+		return VerdictLight
+	}
+	program := programName(argv[0])
+	if neverHeavy[program] {
+		return VerdictLight
+	}
+	return toolVerdict(program, argv[1:])
+}
 
+// Verdict is what a rule says about a command.
+type Verdict int
+
+// The verdicts a rule gives.
 const (
-	verdictUnknown verdict = iota
-	verdictLight
-	verdictHeavy
+	VerdictUnknown Verdict = iota
+	VerdictLight
+	VerdictHeavy
 )
 
-func heavyIf(heavy bool) verdict {
+func heavyIf(heavy bool) Verdict {
 	if heavy {
-		return verdictHeavy
+		return VerdictHeavy
 	}
-	return verdictLight
+	return VerdictLight
 }
 
 // neverHeavy are programs that are not builds or tests, even when a plan's
@@ -121,7 +135,7 @@ func sameCommand(argv, planned []string) bool {
 	return slices.Equal(argv[1:], planned[1:])
 }
 
-func toolVerdict(program string, args []string) verdict {
+func toolVerdict(program string, args []string) Verdict {
 	switch program {
 	case "go":
 		return goVerdict(args)
@@ -147,8 +161,20 @@ func toolVerdict(program string, args []string) verdict {
 		return dotnetVerdict(args)
 	case "bazel", "bazelisk":
 		return bazelVerdict(args)
+	case "tsc", "tsgo":
+		return VerdictLight
+	case "node":
+		return nodeVerdict(args)
+	case "vite", "next":
+		return heavyIfFirst(args, "build")
+	case "electron-forge":
+		return heavyIfFirst(args, "package", "make", "publish")
+	case "webpack", "webpack-cli":
+		return webpackVerdict(args)
+	case "electron-builder":
+		return VerdictHeavy
 	}
-	return verdictUnknown
+	return VerdictUnknown
 }
 
 // parsed is a command line split by a tool's options.
@@ -203,14 +229,14 @@ var goValued = setOf(
 
 // goVerdict: build, test, vet and install are heavy over a `...` or `all`
 // pattern and narrow over named packages.
-func goVerdict(args []string) verdict {
+func goVerdict(args []string) Verdict {
 	if len(args) == 0 {
-		return verdictUnknown
+		return VerdictUnknown
 	}
 	switch args[0] {
 	case "build", "test", "vet", "install":
 	default:
-		return verdictUnknown
+		return VerdictUnknown
 	}
 	rest := args[1:]
 	if i := slices.Index(rest, "-args"); i >= 0 {
@@ -218,10 +244,10 @@ func goVerdict(args []string) verdict {
 	}
 	for _, pkg := range parseArgs(rest, goValued).positional {
 		if strings.Contains(pkg, "...") || pkg == "all" {
-			return verdictHeavy
+			return VerdictHeavy
 		}
 	}
-	return verdictLight
+	return VerdictLight
 }
 
 var gradleValued = setOf(
@@ -230,42 +256,78 @@ var gradleValued = setOf(
 	"-b", "--build-file", "--include-build", "--priority", "-D", "-P", "--system-prop", "--project-prop",
 )
 
-// gradleVerdict: build, assemble and check are heavy, a test task is heavy
-// unless --tests narrows it, and a task whose name says container or
-// integration is always heavy.
-func gradleVerdict(args []string) verdict {
-	p := parseArgs(args, gradleValued)
-	filtered := p.has("--tests")
-	for _, task := range p.positional {
-		name := strings.ToLower(task[strings.LastIndex(task, ":")+1:])
+// gradleVerdict: build, assemble and check are heavy, and a test task is
+// heavy unless --tests narrows it. A task whose name says container or
+// integration is heavy unless --tests comes right after it, before the next
+// task: Gradle applies --tests to the task before it only, so
+// `containerTest test --tests X` still runs every container test.
+func gradleVerdict(args []string) Verdict {
+	filtered := parseArgs(args, gradleValued).has("--tests")
+	for _, task := range gradleTasks(args) {
+		name := strings.ToLower(task.name[strings.LastIndex(task.name, ":")+1:])
 		switch {
 		case strings.Contains(name, "container") || strings.Contains(name, "integration"):
-			return verdictHeavy
+			if !task.filtered {
+				return VerdictHeavy
+			}
 		case name == "build" || name == "assemble" || name == "check" || name == "buildneeded" || name == "builddependents":
-			return verdictHeavy
+			return VerdictHeavy
 		case !filtered && (strings.HasSuffix(name, "test") || strings.HasSuffix(name, "tests")):
-			return verdictHeavy
+			return VerdictHeavy
 		}
 	}
-	return verdictLight
+	return VerdictLight
+}
+
+// gradleTask is a task a Gradle command line names, and whether a --tests
+// follows it before the next task.
+type gradleTask struct {
+	name     string
+	filtered bool
+}
+
+// gradleTasks reads the tasks of a Gradle command line in order.
+func gradleTasks(args []string) []gradleTask {
+	var tasks []gradleTask
+	for i := 0; i < len(args); i++ {
+		word := args[i]
+		switch {
+		case word == "--":
+			return tasks
+		case word == "--tests" || strings.HasPrefix(word, "--tests="):
+			if len(tasks) > 0 {
+				tasks[len(tasks)-1].filtered = true
+			}
+			if word == "--tests" {
+				i++
+			}
+		case strings.HasPrefix(word, "-") && len(word) > 1:
+			if gradleValued[word] {
+				i++
+			}
+		default:
+			tasks = append(tasks, gradleTask{name: word})
+		}
+	}
+	return tasks
 }
 
 var mavenValued = setOf("-pl", "--projects", "-f", "--file", "-s", "--settings", "-T", "--threads", "-rf", "--resume-from", "-P", "--activate-profiles")
 
 // mavenVerdict: a phase that runs the tests or packages is heavy unless
 // -Dtest or -pl narrows it.
-func mavenVerdict(args []string) verdict {
+func mavenVerdict(args []string) Verdict {
 	p := parseArgs(args, mavenValued)
 	if p.has("-Dtest", "-Dit.test", "-pl", "--projects") {
-		return verdictLight
+		return VerdictLight
 	}
 	for _, goal := range p.positional {
 		switch goal {
 		case "test", "package", "verify", "install", "deploy", "integration-test":
-			return verdictHeavy
+			return VerdictHeavy
 		}
 	}
-	return verdictLight
+	return VerdictLight
 }
 
 // heavyScripts are package.json scripts heavy by name.
@@ -279,10 +341,10 @@ var packageManagerValued = setOf("-w", "--workspace", "--filter", "-F", "--prefi
 // packageManagerVerdict reads `npm test`, `npm run <script>`, `yarn <script>`
 // and the exec forms. A heavy script is heavy unless more words narrow it;
 // another script is for the plan to say.
-func packageManagerVerdict(manager string, args []string) verdict {
+func packageManagerVerdict(manager string, args []string) Verdict {
 	p := parseArgs(args, packageManagerValued)
 	if len(p.positional) == 0 {
-		return verdictUnknown
+		return VerdictUnknown
 	}
 	sub, rest := p.positional[0], p.positional[1:]
 	var script string
@@ -291,7 +353,7 @@ func packageManagerVerdict(manager string, args []string) verdict {
 		script = "test"
 	case "run", "run-script":
 		if len(rest) == 0 {
-			return verdictUnknown
+			return VerdictUnknown
 		}
 		script, rest = rest[0], rest[1:]
 	case "exec", "dlx", "x":
@@ -301,17 +363,17 @@ func packageManagerVerdict(manager string, args []string) verdict {
 			return runnerVerdict(sub, afterWord(args, sub))
 		}
 		if manager == "npm" {
-			return verdictUnknown
+			return VerdictUnknown
 		}
 		script = sub
 	}
 	if !heavyScript(script) {
-		return verdictUnknown
+		return VerdictUnknown
 	}
 	if len(rest) > 0 || len(parseArgs(p.afterDashes, nil).positional) > 0 {
-		return verdictLight
+		return VerdictLight
 	}
-	return verdictHeavy
+	return VerdictHeavy
 }
 
 func heavyScript(script string) bool {
@@ -335,7 +397,7 @@ func afterWord(args []string, word string) []string {
 }
 
 // npxVerdict skips npx's own options and reads the program it starts.
-func npxVerdict(args []string) verdict {
+func npxVerdict(args []string) Verdict {
 	for i := 0; i < len(args); i++ {
 		word := args[i]
 		switch {
@@ -352,7 +414,7 @@ func npxVerdict(args []string) verdict {
 			return toolVerdict(program, args[i+1:])
 		}
 	}
-	return verdictUnknown
+	return VerdictUnknown
 }
 
 var runnerValued = setOf(
@@ -364,7 +426,7 @@ var runnerValued = setOf(
 
 // runnerVerdict: a test runner over the whole suite is heavy; files, a
 // name filter or a shard narrow it.
-func runnerVerdict(runner string, args []string) verdict {
+func runnerVerdict(runner string, args []string) Verdict {
 	p := parseArgs(args, runnerValued)
 	positional := p.positional
 	switch runner {
@@ -374,26 +436,26 @@ func runnerVerdict(runner string, args []string) verdict {
 			case "run", "watch", "dev":
 				positional = positional[1:]
 			case "related", "list", "bench", "init":
-				return verdictLight
+				return VerdictLight
 			}
 		}
 	case "playwright":
 		if len(positional) == 0 || positional[0] != "test" {
-			return verdictLight
+			return VerdictLight
 		}
 		positional = positional[1:]
 	}
 	if len(positional) > 0 || p.has("-t", "--testNamePattern", "-g", "--grep", "--shard",
 		"--testPathPattern", "--listTests", "--list", "--last-failed", "--help", "-h", "--version", "-v") {
-		return verdictLight
+		return VerdictLight
 	}
-	return verdictHeavy
+	return VerdictHeavy
 }
 
 var pytestValued = setOf("-k", "-m", "-c", "--rootdir", "-p", "-n", "--numprocesses", "--maxfail", "--tb", "-o", "--junitxml", "--basetemp")
 
 // pytestVerdict: pytest with no paths and no -k runs everything.
-func pytestVerdict(args []string) verdict {
+func pytestVerdict(args []string) Verdict {
 	p := parseArgs(args, pytestValued)
 	return heavyIf(len(p.positional) == 0 && !p.has("-k", "--lf", "--last-failed", "--co", "--collect-only"))
 }
@@ -405,14 +467,14 @@ var cargoValued = setOf(
 
 // cargoVerdict: build, test, check, clippy and bench are heavy unless a
 // package, a target or a test filter narrows them.
-func cargoVerdict(args []string) verdict {
+func cargoVerdict(args []string) Verdict {
 	if len(args) == 0 {
-		return verdictUnknown
+		return VerdictUnknown
 	}
 	switch args[0] {
 	case "build", "b", "test", "t", "check", "c", "clippy", "bench":
 	default:
-		return verdictUnknown
+		return VerdictUnknown
 	}
 	p := parseArgs(args[1:], cargoValued)
 	narrowed := len(p.positional) > 0 || len(parseArgs(p.afterDashes, nil).positional) > 0 ||
@@ -422,32 +484,66 @@ func cargoVerdict(args []string) verdict {
 
 // dotnetVerdict: build, test and publish are heavy unless --filter narrows
 // the tests.
-func dotnetVerdict(args []string) verdict {
+func dotnetVerdict(args []string) Verdict {
 	if len(args) == 0 {
-		return verdictUnknown
+		return VerdictUnknown
 	}
 	switch args[0] {
 	case "build", "test", "publish":
 	default:
-		return verdictUnknown
+		return VerdictUnknown
 	}
 	return heavyIf(!parseArgs(args[1:], setOf("--filter")).has("--filter"))
 }
 
 // bazelVerdict: build and test over a `...` or `:all` target are heavy.
-func bazelVerdict(args []string) verdict {
+func bazelVerdict(args []string) Verdict {
 	if len(args) == 0 {
-		return verdictUnknown
+		return VerdictUnknown
 	}
 	switch args[0] {
 	case "build", "test":
 	default:
-		return verdictUnknown
+		return VerdictUnknown
 	}
 	for _, target := range parseArgs(args[1:], nil).positional {
 		if strings.Contains(target, "...") || strings.HasSuffix(target, ":all") || strings.HasSuffix(target, ":*") {
-			return verdictHeavy
+			return VerdictHeavy
 		}
 	}
-	return verdictLight
+	return VerdictLight
+}
+
+// nodeVerdict: `node --test` runs the built-in test runner, light as tsc is;
+// node running a file may be any build script, for the plan to say.
+func nodeVerdict(args []string) Verdict {
+	for _, word := range args {
+		if word == "--test" {
+			return VerdictLight
+		}
+		if !strings.HasPrefix(word, "-") {
+			break
+		}
+	}
+	return VerdictUnknown
+}
+
+// heavyIfFirst: a bundler or packager is heavy when its first word is one of
+// commands; its dev server and anything else are for the plan to say.
+func heavyIfFirst(args []string, commands ...string) Verdict {
+	p := parseArgs(args, nil)
+	if len(p.positional) > 0 && slices.Contains(commands, p.positional[0]) {
+		return VerdictHeavy
+	}
+	return VerdictUnknown
+}
+
+// webpackVerdict: webpack bundles the whole app unless it serves or watches.
+func webpackVerdict(args []string) Verdict {
+	p := parseArgs(args, nil)
+	if len(p.positional) > 0 && (p.positional[0] == "serve" || p.positional[0] == "watch") ||
+		p.has("--watch", "-w", "--help", "-h", "--version", "-v") {
+		return VerdictUnknown
+	}
+	return VerdictHeavy
 }
