@@ -801,7 +801,7 @@ git -c diff.renameLimit=20000 diff --name-status --no-renames $B $U
 | `backend/internal/storage/sqlite/store/conversation_query_plan_norace_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | storage | 포크 파일 그대로; #251: 포크 파일 그대로 |
 | `backend/internal/storage/sqlite/store/conversation_query_plan_race_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | storage | 포크 파일 그대로; #251: 포크 파일 그대로 |
 | `backend/internal/storage/sqlite/store/conversation_query_plan_test.go` | #111 | 포크 버그 수정 (테스트) | 없음(포크만) | storage | 포크 파일 그대로; #251: 포크 파일 그대로, 병합 뒤 보정(4단계) |
-| `docs/work-history/2026-1*-lado-*.md` (86개, 묶음) | #11, #13, #14, #31, #37, #38, #47, #56, #81, #117, #209, #259, #266, #273 | 문서(체인·작업 기록) | 없음(포크만, upstream 같은 경로 0개) | merge(R1 에 준해 포크 쪽) | 포크 파일 그대로(upstream 에 같은 경로 없음) |
+| `docs/work-history/2026-1*-lado-*.md` (87개, 묶음) | #11, #13, #14, #31, #37, #38, #47, #56, #81, #117, #209, #259, #266, #273, #288 | 문서(체인·작업 기록) | 없음(포크만, upstream 같은 경로 0개) | merge(R1 에 준해 포크 쪽) | 포크 파일 그대로(upstream 에 같은 경로 없음) |
 | `docs/work-history/2026-12-08-claude-2-1-339-account-dialog.md` | #149 | 문서 | 없음(포크만) | 통합 | #214: 표에 빠져 있던 행을 더함; #251: 포크 파일 그대로 |
 | `frontend/src/renderer/components/SessionInspector.lado-ask.test.tsx` | #167 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | 통합 | #214: 표에 빠져 있던 행을 더함; #251: 포크 파일 그대로, 병합 뒤 보정(8단계) |
 | `frontend/src/renderer/components/WorkspaceAssetsSettings.test.tsx` | #81 | 포크 기능(§1.2 밖) (테스트) | 없음(포크만) | feboard | 포크 파일 그대로; #251: 포크 파일 그대로 |

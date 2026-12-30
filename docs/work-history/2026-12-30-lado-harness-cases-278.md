@@ -46,3 +46,12 @@
 - **화면.** Settings › Rules 의 규칙 초안 카드를 같은 데이터로 main 의 화면 파일과 이 브랜치의 것으로 찍었다. main 은 이슈 초안을 "New rule · An instruction to workers" 와 Approve 로 보이고, 대화 교정을 "Verification failed" 로, `strongest` 비평을 이름 없이 보인다. 이 브랜치는 "Issue · Check before an answer ends · Worker", 실패 사례, 바꿀 것, 검사가 보는 것(막을 예·통과할 예), 뺀 수단, "Your chat message" 근거, 비평 넷과 "File issue" 대화창을 보인다. 이 확인에서 렌즈 이름 어긋남(검수 8행)을 찾았다.
 - **승인.** "File issue" 는 누르지 않았다. 빈 제목으로 보낸 approve 요청은 설계대로 초안 제목을 쓰고 자리표시자 저장소 `example/ao-demo` 에 이슈를 만들려다 GitHub 404 로 409 `LADO_ISSUE_NOT_CREATED` 를 받았고, 초안은 `pending` 으로 남았다. 아무것도 만들어지지 않았다.
 - 콘솔 오류는 mock 데이터의 `docs-site` 404, 막힌 클라우드 API, 클라우드 로그인 없는 `cloud-billing` 쿼리뿐이다.
+
+### 전체 검사
+
+`umask 022`, `env -i HOME PATH LC_ALL=C.UTF-8 TZ=UTC TMPDIR=<755 폴더>` 로 돌렸다(기계의 umask 0002·워커 셸 env 탓 실패를 피하는 기존 방법).
+
+- `npm run lint` 의 `go test ./...`: 356개 패키지 ok. 실패는 `internal/agentlaunch` `TestLoginShellEnvKeepsThePinFirst` 와 `pkg/agentcreds` 두 건뿐이고, `origin/main` 의 임시 워크트리에서도 같게 실패한다(이 브랜치와 무관). 그래서 lint 스크립트가 건너뛴 golangci-lint v2.14.0 을 따로 돌려 `0 issues`.
+- 계획의 test_commands 1~3 의 패키지(domain, ladotask, ladoqueue, cli, ladofeatures, ladonotify, ladoproposal, storage/sqlite/..., httpd/..., daemon)는 위 실행에서 모두 ok.
+- 프런트엔드 `npm run typecheck` 통과, `npm test` 1381 파일·26630 테스트 통과(6 skip), `npm run lint:design` 통과.
+- `npm run sqlc`, `npm run api` 를 다시 돌려도 차이 없음. `node scripts/check-doc-links.mjs` 통과. `node scripts/lado-upstream-sync-check.mjs --pr 288` 통과.
