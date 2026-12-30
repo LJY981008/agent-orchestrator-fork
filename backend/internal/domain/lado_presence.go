@@ -63,6 +63,8 @@ type LadoPresenceProof struct {
 // which Slack channels each project may read, its subject
 // LadoConnectorAccessSubject of the new setting, and LadoPresenceSlackSend
 // approves one Slack message draft, its subject "<draftId>:<sha256>" (#253).
+// LadoPresenceSendPermit allows a blocked or declared message send or
+// refund, its subject "<permitId>:<sha256>" (LadoSendPermitSubject, #282).
 const (
 	LadoPresencePlanApprove          = "plan.approve"
 	LadoPresenceModeOff              = "project.lado_mode_off"
@@ -86,6 +88,7 @@ const (
 	LadoPresenceBrowserRoles         = "project.browser_roles"
 	LadoPresenceConnectorAccess      = "connector.access"
 	LadoPresenceSlackSend            = "slack.send"
+	LadoPresenceSendPermit           = "send.permit"
 )
 
 // LadoConnectorAccessSubject is the subject of a LadoPresenceConnectorAccess
@@ -98,6 +101,12 @@ func LadoConnectorAccessSubject(connectorID, sha256 string) string {
 // draft and the sha256 of the message it sends (#253).
 func LadoSlackSendSubject(draftID, sha256 string) string {
 	return draftID + ":" + sha256
+}
+
+// LadoSendPermitSubject is the subject of a LadoPresenceSendPermit proof:
+// the permit and the sha256 of the items it allows (#282).
+func LadoSendPermitSubject(permitID, sha256 string) string {
+	return permitID + ":" + sha256
 }
 
 // ErrLadoPresenceReplayed means the proof's nonce was already used.

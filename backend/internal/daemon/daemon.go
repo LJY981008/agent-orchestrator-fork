@@ -1992,6 +1992,8 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		// LADO fork: part reviewers' verdicts and the parts' reviews (issue #106).
 		LadoPartReviewSubmitter: ladoQueue,
 		LadoPartReviews:         store,
+		// LADO fork: the developer's permits for sends and refunds (issue #282).
+		LadoSendPermits: wireLadoSendPermits(store, sessMgr, log),
 	})
 	if err != nil {
 		stop()
