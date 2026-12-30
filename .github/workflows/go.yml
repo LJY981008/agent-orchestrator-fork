@@ -141,9 +141,10 @@ jobs:
 
       # Pre-build the immutable SQLite test snapshots once without -race into an
       # ephemeral directory shared across all parallel test processes below, then
-      # run the 73 single-threaded historical migration test files (//go:build
-      # !race, enforced by TestNonRaceSQLiteTestsAreSingleThreaded) in ~30-45s
-      # instead of spending ~15 worker-minutes under modernc.org/sqlite -race.
+      # run the tests of the 123 single-threaded historical migration test files
+      # (//go:build !race, enforced by TestNonRaceSQLiteTestsAreSingleThreaded)
+      # one test per process, four at a time, so -test.timeout=5m bounds a single
+      # test, in ~3.5m instead of spending ~15 worker-minutes under -race.
       # When ./internal/storage/sqlite is unaffected on a PR, only the lightweight
       # sqlitetest template (~3s) is pre-warmed.
       - name: Pre-warm SQLite snapshots and run historical migrations
@@ -175,19 +176,15 @@ jobs:
             echo "no !race migration tests found" >&2
             exit 1
           fi
-          groups=()
-          for ((p = 0; p < 4; p++)); do
-            group=()
-            for ((i = p; i < ${#tests[@]}; i += 4)); do
-              group+=("${tests[i]}")
-            done
-            [ "${#group[@]}" -gt 0 ] || continue
-            groups+=("sqlite-migrations.$p $bindir/sqlite.test ^($(IFS='|'; echo "${group[*]}"))\$")
+          echo "running ${#tests[@]} !race migration tests"
+          runs=()
+          for name in "${tests[@]}"; do
+            runs+=("$name $bindir/sqlite.test ^$name\$")
           done
-          printf '%s\n' "${groups[@]}" | xargs -P 4 -L 1 bash -c '
+          printf '%s\n' "${runs[@]}" | xargs -P 4 -L 1 bash -c '
             set -o pipefail
             label=$1 bin=$2 run=$3
-            cd internal/storage/sqlite && AO_TEST_SQLITE_CACHE_DIR="'"$cache_dir"'" "$bin" -test.timeout=5m -test.run "$run" 2>&1 | sed -u "s/^/[$label] /" && exit
+            cd internal/storage/sqlite && AO_TEST_SQLITE_CACHE_DIR="'"$cache_dir"'" "$bin" -test.v -test.timeout=5m -test.run "$run" 2>&1 | sed -u "s/^/[$label] /" && exit
             echo "FAIL [$label]"
             exit 1
           ' _

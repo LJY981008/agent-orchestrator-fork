@@ -191,6 +191,88 @@ if (args[0] === 'list') {
   }
 });
 
+test('historical migrations run each !race test once in its own timed process', t => {
+  const script = runStep(job(go, 'storage-race'), 'Pre-warm SQLite snapshots and run historical migrations');
+  const raceOnly = ['TestMigrationSnapshotsMatchTheRequestedVersion', 'TestRaceStore', 'ExampleRaceStore'];
+  const migrations = [...Array.from({ length: 9 }, (_, i) => `TestMigration${i}`), 'TestMigration1Suffix', 'ExampleMigration'];
+  const list = { sqlite: [...raceOnly, ...migrations], 'sqlite-race': raceOnly, sqlitetest: ['TestOpenReturnsCurrentIsolatedStores'] };
+  const runScenario = failing => {
+    const dir = mkdtempSync(join(tmpdir(), 'ao-ci-migrations-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const capture = join(dir, 'runs.jsonl');
+    const backend = join(dir, 'backend');
+    writeFileSync(capture, '');
+    spawnSync('mkdir', ['-p', join(backend, 'internal/storage/sqlite/sqlitetest')]);
+    const fakeTest = join(dir, 'fake-test');
+    writeFileSync(fakeTest, `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const name = path.basename(process.argv[1], '.test');
+const args = process.argv.slice(2);
+const list = JSON.parse(process.env.LIST);
+if (args[0] === '-test.list') {
+  process.stdout.write([...list[name], 'BenchmarkIgnored'].join('\\n') + '\\n');
+  process.exit(0);
+}
+const pattern = new RegExp(args[args.indexOf('-test.run') + 1]);
+const matched = list[name].filter(test => pattern.test(test));
+fs.appendFileSync(process.env.CAPTURE, JSON.stringify({ name, args, matched }) + '\\n');
+let failed = false;
+for (const test of matched) {
+  const fail = test === process.env.FAILING;
+  failed ||= fail;
+  process.stdout.write('=== RUN   ' + test + '\\n    --- PASS: ' + test + '/sub (0.00s)\\n--- ' + (fail ? 'FAIL' : 'PASS') + ': ' + test + ' (0.01s)\\n');
+}
+process.exit(failed ? 1 : 0);
+`);
+    writeFileSync(join(dir, 'go'), `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+if (!args.includes('-c')) process.exit(2);
+const out = args[args.indexOf('-o') + 1];
+const bins = out.endsWith('/') ? args.filter(arg => arg.startsWith('./')).map(pkg => path.join(out, path.basename(pkg) + '.test')) : [out];
+for (const bin of bins) {
+  if (args.includes('-race') !== path.basename(bin).includes('-race')) process.exit(3);
+  fs.copyFileSync(${JSON.stringify(fakeTest)}, bin);
+  fs.chmodSync(bin, 0o755);
+}
+`);
+    chmodSync(join(dir, 'go'), 0o755);
+    const githubEnv = join(dir, 'github-env.txt');
+    writeFileSync(githubEnv, '');
+    const result = spawnSync('bash', ['-c', script], {
+      cwd: backend,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        CAPTURE: capture,
+        LIST: JSON.stringify(list),
+        FAILING: failing,
+        STORAGE_PACKAGES: './internal/storage/sqlite',
+        GITHUB_ENV: githubEnv,
+      },
+    });
+    const runs = readFileSync(capture, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    const timed = runs.filter(run => run.name === 'sqlite' && run.args.includes('-test.timeout=5m'));
+    assert.deepEqual(runs.filter(run => !timed.includes(run)).flatMap(run => run.matched).sort(), ['TestMigrationSnapshotsMatchTheRequestedVersion', 'TestOpenReturnsCurrentIsolatedStores']);
+    for (const run of timed) assert.equal(run.matched.length, 1, JSON.stringify(run.args));
+    assert.deepEqual(timed.map(run => run.matched[0]).sort(), [...migrations].sort());
+    for (const test of raceOnly) assert.ok(!timed.some(run => run.matched.includes(test)), test);
+    const count = Number(result.stdout.match(/running (\d+) !race migration tests/)?.[1]);
+    assert.equal(count, migrations.length);
+    assert.equal(result.stdout.match(/\[[^\]]+\] --- (PASS|SKIP): /g)?.length ?? 0, count - (failing ? 1 : 0));
+    assert.equal(result.stdout.match(/\[[^\]]+\] --- FAIL: /g)?.length ?? 0, failing ? 1 : 0);
+    return result;
+  };
+  const passing = runScenario('');
+  assert.equal(passing.status, 0, passing.stderr);
+  const failed = runScenario('TestMigration0');
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stdout, /FAIL \[TestMigration0\]/);
+});
+
 test('vitest matrix and command agree on the shard count', () => {
   const block = job(frontend, 'vitest');
   assert.match(block, /shard: \[1, 2, 3, 4, 5\]/);
