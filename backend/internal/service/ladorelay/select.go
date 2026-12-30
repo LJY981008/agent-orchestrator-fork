@@ -126,7 +126,7 @@ func (s *Service) pickWorker(ctx context.Context, task domain.LadoTask, named do
 			if e.Execution.SessionID != named {
 				continue
 			}
-			if reason := gone(e); reason != "" {
+			if reason := domain.LadoWorkerGone(e); reason != "" {
 				return domain.LadoExecution{}, noWorker(task.ID, reason, named)
 			}
 			return e.Execution, nil
@@ -137,7 +137,7 @@ func (s *Service) pickWorker(ctx context.Context, task domain.LadoTask, named do
 	}
 	var live []domain.LadoExecution
 	for _, e := range executions {
-		if gone(e) == "" {
+		if domain.LadoWorkerGone(e) == "" {
 			live = append(live, e.Execution)
 		}
 	}
@@ -146,7 +146,7 @@ func (s *Service) pickWorker(ctx context.Context, task domain.LadoTask, named do
 		reason := domain.LadoRelayNoWorkerNone
 		if len(executions) > 0 {
 			// Executions come newest first.
-			reason = gone(executions[0])
+			reason = domain.LadoWorkerGone(executions[0])
 		}
 		return domain.LadoExecution{}, noWorker(task.ID, reason, "")
 	case 1:
@@ -161,22 +161,6 @@ func (s *Service) pickWorker(ctx context.Context, task domain.LadoTask, named do
 	return domain.LadoExecution{}, apierr.Conflict(domain.LadoRelayAmbiguous,
 		fmt.Sprintf("Task %s has %d live workers; name one with --session.", task.ID, len(live)),
 		map[string]any{"taskId": string(task.ID), "candidates": candidates})
-}
-
-// gone is why an execution takes no more messages, "" while it does. A
-// settled or timed out execution says more than its ended session.
-func gone(e domain.LadoRelayExecution) string {
-	switch {
-	case !e.Execution.SettledAt.IsZero():
-		return domain.LadoRelayNoWorkerSettled
-	case !e.Execution.TimedOutAt.IsZero():
-		return domain.LadoRelayNoWorkerTimedOut
-	case e.Execution.SessionTerminated:
-		return domain.LadoRelayNoWorkerEnded
-	case e.SessionActivity == domain.ActivityExited:
-		return domain.LadoRelayNoWorkerExited
-	}
-	return ""
 }
 
 // noWorkerText says why no worker takes the relay.

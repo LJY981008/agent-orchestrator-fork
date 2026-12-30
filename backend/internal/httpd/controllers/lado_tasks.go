@@ -81,6 +81,7 @@ func (c *LadoController) listTasks(w http.ResponseWriter, r *http.Request) {
 	for i := range resp.Tasks {
 		c.addSessionAgents(r.Context(), &resp.Tasks[i])
 	}
+	c.addTaskTurns(r.Context(), domain.ProjectID(projectID), tasks, resp.Tasks)
 	envelope.WriteJSON(w, http.StatusOK, resp)
 }
 

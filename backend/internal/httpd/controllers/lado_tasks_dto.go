@@ -46,6 +46,7 @@ type LadoTaskResponse struct {
 	// PreviousExecution is the newest execution when it is not Execution.
 	PreviousExecution *LadoTaskExecutionResponse    `json:"previousExecution,omitempty" description:"The newest execution when it belongs to an older approval and ended without a merge (it timed out or its session ended without a PR, or its PR closed), so it no longer decides the task's state; omitted otherwise. The daemon refuses a new approval while its session lives."`
 	Parts             *LadoTaskPartsSummaryResponse `json:"parts,omitempty" description:"How far the parts run of the newest approval got; omitted for a task without parts. GET /api/v1/lado/tasks/{taskId}/parts lists the parts."`
+	Turn              *LadoTaskTurnResponse         `json:"turn,omitempty" description:"Whose turn the task waits on and what moves it on; omitted for a cancelled, completed or closed task and in single-task reads."`
 	CreatedAt         time.Time                     `json:"createdAt"`
 	CancelledAt       *time.Time                    `json:"cancelledAt,omitempty"`
 }
