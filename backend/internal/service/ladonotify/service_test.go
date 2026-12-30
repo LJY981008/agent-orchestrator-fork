@@ -172,7 +172,7 @@ type fixture struct {
 
 func newFixture() *fixture {
 	f := &fixture{store: &fakeStore{since: t0, tasks: map[domain.ProjectID][]domain.LadoTask{}}, orch: &fakeOrchestrators{live: true, activity: domain.ActivityIdle}, now: t0.Add(time.Hour)}
-	f.svc = New(Deps{Store: f.store, Orchestrators: f.orch, Clock: func() time.Time { return f.now }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	f.svc = New(Deps{Store: f.store, Orchestrators: f.orch, Clock: func() time.Time { return f.now }, Local: time.UTC, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	return f
 }
 
@@ -605,6 +605,37 @@ func TestWaitingResultsAreToldOnceAWeekToALiveOrchestrator(t *testing.T) {
 	f.tick(t)
 	if got := f.noticesWithPrefix("waiting:"); len(got) != 2 {
 		t.Fatalf("notices = %+v, want none when nothing waits", got)
+	}
+}
+
+// The week of the waiting notice starts at Monday 0:00 of the PC's time
+// zone, not of UTC, also across a new year, and the notice keeps a UTC stamp.
+func TestWaitingWeekFollowsThePCTimeZone(t *testing.T) {
+	seoul := time.FixedZone("KST", 9*60*60)
+	for name, tc := range map[string]struct {
+		sunday, monday time.Time
+		before, after  string
+	}{
+		"within a year": {time.Date(2026, 11, 1, 23, 59, 0, 0, seoul), time.Date(2026, 11, 2, 0, 0, 0, 0, seoul), "2026-W44", "2026-W45"},
+		"across a year": {time.Date(2027, 1, 3, 23, 59, 0, 0, seoul), time.Date(2027, 1, 4, 0, 0, 0, 0, seoul), "2026-W53", "2027-W01"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture()
+			f.svc.deps.Local = seoul
+			f.withWaiting(WaitingFacts{RuleProposals: 1})
+			f.now = tc.sunday.UTC()
+			f.tick(t)
+			f.now = tc.monday.UTC()
+			f.svc.counted = map[domain.ProjectID]time.Time{}
+			f.tick(t)
+			got := f.noticesWithPrefix("waiting:")
+			if len(got) != 2 || got[0].Key != "waiting:demo:"+tc.before || got[1].Key != "waiting:demo:"+tc.after {
+				t.Fatalf("notices = %+v, want %s then %s", got, tc.before, tc.after)
+			}
+			if got[1].CreatedAt.Location() != time.UTC || !got[1].CreatedAt.Equal(tc.monday) {
+				t.Fatalf("created at %v, want %v in UTC", got[1].CreatedAt, tc.monday)
+			}
+		})
 	}
 }
 

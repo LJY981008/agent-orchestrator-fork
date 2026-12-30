@@ -25,6 +25,10 @@
 | 7 | 생성 파일(`openapi.yaml`, `schema.ts`, sqlc `gen/`)이 파트마다 낡은 base 위에서 만들어졌다 | 모든 파트 | 최신 base 를 병합한 뒤 `npm run sqlc`, `npm run api` 로 한 번에 다시 만듦 | 생성 파일 커밋 |
 | 8 | 비평 `checkable` 렌즈의 화면 이름이 옛 질문("diff 로 지켰는지 알 수 있나")이었다. 이 렌즈는 이제 검사가 읽는 것만으로 막을 예와 통과할 예를 가르는지 묻는다. 격리 화면에서 stop_check 카드의 비평을 보고 찾았다 | case-run ↔ screen | 열 개 언어의 `lado.ruleProposals.lens.checkable` 값과 그 값을 쓰는 컴포넌트 테스트 한 줄 | `bcaf942565` |
 
+### #285 함께 고침
+
+개발자 지시로 [#285](https://github.com/LJY981008/agent-orchestrator-fork/issues/285)를 이 PR 에서 고쳤다. 주 1회 대기 알림의 주(`waitingKey`)를 UTC 가 아니라 데몬이 도는 PC 의 시간대로 나눈다(`ladonotify.Deps.Local`, 없으면 `time.Local`, `ladowatch` 와 같은 방식). 서울이면 월요일 0시에 새 주가 시작한다. 알림에 저장하는 시각은 그대로 UTC 이고, 재료 알림·주 1회·1시간 간격은 그대로다. `TestWaitingWeekFollowsThePCTimeZone` 이 서울 시간대를 주입해 일요일 23:59 와 월요일 0:00 이 다른 주인지, 해가 바뀌는 주(2026-W53 → 2027-W01)도 맞는지, 저장 시각이 UTC 인지 본다. 고치기 전 코드로 돌리면 실패한다.
+
 같은 일을 두 번 한 곳은 없었다. 지시문의 바이트 상한(`plan_text_size_test.go`)은 파트 instructions 가 잰 값 그대로 통과한다.
 
 ## 확인

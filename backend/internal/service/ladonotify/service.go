@@ -84,6 +84,9 @@ type Deps struct {
 	Waiting Waiting
 	// Clock stamps notices; nil uses time.Now.
 	Clock func() time.Time
+	// Local is the time zone the weekly waiting notice's week is read in
+	// (#285); nil uses time.Local. Notices are still stamped in UTC.
+	Local *time.Location
 	Log   *slog.Logger
 }
 
@@ -119,6 +122,9 @@ type Service struct {
 func New(deps Deps) *Service {
 	if deps.Clock == nil {
 		deps.Clock = time.Now
+	}
+	if deps.Local == nil {
+		deps.Local = time.Local
 	}
 	if deps.Log == nil {
 		deps.Log = slog.Default()

@@ -17,8 +17,8 @@ const (
 
 // collectWaiting reads each project's waiting facts at most once an hour,
 // only while it has a live orchestrator, and queues one waiting notice per
-// ISO week and one material notice each time a feature's material passes
-// another doubling step from 5.
+// ISO week of the PC's time zone and one material notice each time a
+// feature's material passes another doubling step from 5.
 func (s *Service) collectWaiting(ctx context.Context, lang domain.LadoResponseLanguage, now time.Time) error {
 	if s.deps.Waiting == nil {
 		return nil
@@ -47,7 +47,7 @@ func (s *Service) collectWaiting(ctx context.Context, lang domain.LadoResponseLa
 			continue
 		}
 		if facts.waitingTotal() > 0 {
-			s.add(ctx, project, waitingKey(project, now), waitingNoticeIn(lang, facts), now, now)
+			s.add(ctx, project, waitingKey(project, now, s.deps.Local), waitingNoticeIn(lang, facts), now, now)
 		}
 		features := make([]string, 0, len(facts.Material))
 		for feature := range facts.Material {
@@ -80,8 +80,8 @@ func (s *Service) markCounted(project domain.ProjectID, now time.Time) {
 	s.counted[project] = now
 }
 
-func waitingKey(project domain.ProjectID, now time.Time) string {
-	year, week := now.ISOWeek()
+func waitingKey(project domain.ProjectID, now time.Time, local *time.Location) string {
+	year, week := now.In(local).ISOWeek()
 	return fmt.Sprintf("waiting:%s:%d-W%02d", project, year, week)
 }
 
