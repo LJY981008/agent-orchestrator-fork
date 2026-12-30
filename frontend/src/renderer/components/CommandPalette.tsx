@@ -671,7 +671,7 @@ const CommandPaletteBody = memo(function CommandPaletteBody({
 			}),
 			...buildSettingsCommands(t, { developerMode, diagnostics, mac: isMac, windows: isWindowsPlatform(), notificationsEnabled, prefs }),
 			// The bell's panel and the footer's Connect mobile, which have no route.
-			{ id: "global-lado-my-turn", group: "global" as const, title: t("lado.myTurn.title"), subtitle: myTurnCount > 0 ? t("lado.myTurn.count", { n: myTurnCount }) : undefined, icon: <Hand aria-hidden="true" />, keywords: ["my turn", "approvals", "questions", "decisions", "waiting"], action: { kind: "run" as const, run: () => void navigate({ to: "/my-turn" }) } },
+			{ id: "global-lado-my-turn", group: "global" as const, title: t("lado.myTurn.title"), subtitle: myTurnCount > 0 ? t("lado.myTurn.count", { n: myTurnCount }) : undefined, icon: <Hand aria-hidden="true" />, keywords: ["my turn", "approvals", "questions", "decisions", "waiting"], action: { kind: "run" as const, run: (): void => { void navigate({ to: "/my-turn" }); } } },
 			{ id: "global-notifications", group: "global" as const, title: t("notify.title"), icon: <Bell aria-hidden="true" />, keywords: ["alerts", "inbox", "bell"], action: { kind: "run" as const, run: () => runAppMenuAction("toggle-notifications") } },
 			...(isMac && stayAwake.supported
 				? [{ id: "global-stay-awake", group: "global" as const, title: t("awake.title"), icon: <Coffee aria-hidden="true" />, keywords: ["awake", "sleep", "caffeinate", "lid closed", "keep awake"], searchOnly: true, toggled: stayAwake.on, keepOpen: true, action: { kind: "run" as const, run: () => stayToggleRef.current() } }]
