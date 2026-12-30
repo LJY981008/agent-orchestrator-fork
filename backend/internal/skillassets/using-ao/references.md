@@ -51,6 +51,7 @@ Natural-language-to-command mappings for common Orchestrator tasks.
 | Read or update project rules / instructions (worker or orchestrator) | `ao project get <id> --json`, then `ao project set-config <id> --agent-rules "<text>" --orchestrator-rules "<text>"` |
 | Bring a repository's Conductor scripts, env, or prompt over | Read [commands/conductor.md](commands/conductor.md); then `ao project set-config` |
 | Import or continue an existing Claude Code, Codex, or other supported agent session from a terminal | Read [commands/import.md](commands/import.md). Use **Settings → Agents → agent → Import** |
+| See which LADO features are on in a project and what waits for the developer | `ao lado features --project <id> --json`; read [commands/lado.md](commands/lado.md) |
 | See the account usage limits LADO holds new workers for | `ao lado limits`; read [commands/lado.md](commands/lado.md) |
 | Release an account usage limit after logging in to another account | `ao lado limits release <account-key> --reason "<why>"` (never edit LADO's database) |
 | Import projects from a legacy Orchestrator install | `ao import --dry-run` (preview), then `ao import -y` |

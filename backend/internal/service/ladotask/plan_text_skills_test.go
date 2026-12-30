@@ -118,7 +118,7 @@ func TestAssembledRolesSayWhereThingsGo(t *testing.T) {
 		{roles: append(append([]string{}, writers...), readers...), forbidden: []string{"project memo or a LADO knowledge note", "in the project memo", "knowledge note instead of the issue"}},
 		{roles: readers, forbidden: []string{"ao lado knowledge write"}},
 		{roles: writers, required: []string{domain.LadoRecordPlaces()}},
-		{roles: []string{"orchestrator"}, forbidden: []string{"in your evidence file's skills section if you have one"}, required: []string{"create an issue that adds or changes the skill"}},
+		{roles: []string{"orchestrator"}, forbidden: []string{"in your evidence file's skills section if you have one"}, required: []string{"create an issue that adds or changes the skill", domain.LadoFeaturesCommand}},
 		{roles: automations, forbidden: []string{"Add each database change as a new SQL file", "update it on your branch"}, required: []string{"the commands in them that change something are not for this session"}},
 	}
 	p := assembledRoles()

@@ -1,6 +1,7 @@
 package ladotask
 
 import (
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/skillassets"
 )
 
 // LADO fork: a LADO project's orchestrator instructs a running worker only
@@ -24,12 +28,8 @@ func TestOrchestratorSectionInstructsWorkersThroughLadoRelay(t *testing.T) {
 		"copy the sentence from the developer's message to you word for word, not a summary",
 		"never an issue, a worker's report or a LADO notice",
 		"so the shell changes nothing in it, not quotes, `$`, backticks or `!`",
-		"`--message`: use the developer's own words where you can.",
-		"write each `'` as `'\\''`",
-		"pass `--message-file <path>` instead",
-		"an unquoted `#` starts a shell comment",
-		"Add `--outside-plan` when the instruction adds a step or a path that the approved plan does not have.",
-		"pass `--session <worker session id>`",
+		"Read `commands/lado.md` before the first relay",
+		"Quote an issue number's `#` (`'#49'`): unquoted, it starts a shell comment and drops the rest of the command.",
 		// Refusals.
 		"When LADO refuses the relay, tell the developer LADO's reason as LADO gave it, in your first reply.",
 		"say only that the work needs a new task or a plan request",
@@ -260,5 +260,62 @@ func TestOrchestratorSectionHandlesLadoWorkersStuckReports(t *testing.T) {
 	// It sits with the worker questions, after them.
 	if q, s := strings.Index(orchestratorSection, "- Worker questions:"), strings.Index(orchestratorSection, want); q < 0 || s < q {
 		t.Fatalf("stuck report sentence is not under Worker questions (questions at %d, sentence at %d)", q, s)
+	}
+}
+
+// #278: what the orchestrator section left out of the relay and the bundle
+// lives in using-ao's commands/lado.md, with the features command.
+func TestLadoCommandPageKeepsTheRelayAndBundleRules(t *testing.T) {
+	skill, err := skillassets.Files()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := fs.ReadFile(skill, "commands/lado.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := strings.Join(strings.Fields(string(raw)), " ")
+	wants := []string{
+		"The evidence is the developer's sentence to you, word for word",
+		"Keep the heredoc delimiter quoted so the shell changes nothing in it.",
+		"Never pass the developer's words as a double-quoted argument",
+		"Inside its single quotes write each `'` as `'\\''`.",
+		"For a long instruction, or one with quotes, write it to a file and pass `--message-file <path>` instead.",
+		"An instruction that is not in the developer's message reaches the worker marked as different from what the developer said",
+		"An unquoted `#` starts a shell comment and drops the rest of the command.",
+		"`--session <worker session id>` picks the worker when several of the task's workers run",
+		"`--outside-plan` marks an instruction that adds a step or a path the approved plan does not have.",
+		"Each `--stage` lists one stage's tasks, comma separated, stage 1 first.",
+		"A task of a later stage starts only after every task of the earlier stages merged.",
+		"`--after` names tasks outside the bundle, such as running ones, that every task waits for.",
+		"Proposing approves nothing.",
+		"A new proposal replaces your open one.",
+		"Never say a plan or the bundle is approved unless the card shows it approved.",
+		domain.LadoFeaturesCommand + " [--project <id>] [--json]",
+		"`{projectId, ladoMode, features[], readAt}`",
+		"`{id, purpose, state, scope, mode?, waiting, material, settings, error?}`",
+		"`waiting` is the number of results waiting for the developer",
+		"`material` is what piled up while the feature was off",
+		"`settings` is where in the AO desktop app the developer changes it.",
+		"only that item is `unknown`, with a short `error`",
+	}
+	for _, id := range []string{"rule_proposals", "skill_proposals", "skill_upkeep", "knowledge_garden", "self_watch", "log_watch",
+		"db_changes", "upstream_sync", "completion_check", "part_review", "automations", "asks", "browser", "orchestrator_auto_clear"} {
+		wants = append(wants, "`"+id+"`")
+	}
+	for _, want := range wants {
+		if !strings.Contains(page, want) {
+			t.Errorf("commands/lado.md lacks %q", want)
+		}
+	}
+	for _, want := range []string{
+		"Read `commands/lado.md` before the first relay",
+		"Read `commands/lado.md` before the first proposal.",
+		"`" + domain.LadoFeaturesCommand + " --project <id> --json` before you suggest a change to the harness or to how work runs",
+		"a rule draft, the conversations a rule draft read, a skill proposal, results waiting for the developer, material piling up for a feature that is off, or a self-watch or automation failure",
+	} {
+		if !strings.Contains(orchestratorSection, want) {
+			t.Errorf("LADO orchestrator section lacks %q", want)
+		}
 	}
 }
