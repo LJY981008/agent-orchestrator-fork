@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -703,44 +704,97 @@ func requestHash(sessionID string, prints []string) string {
 }
 
 // declaredCovers says whether a declared item covers an observed one: the
-// same kind and place, the declared recipient in the observed recipient
-// field or the page's title and address, every declared content line among
-// the observed ones, and no observed input left unexplained. An observed
-// line is explained by a declared line, by being the recipient field, or by
-// being the page's title or address the gate adds to a refund.
+// same kind and place, the declared recipient as a whole token of the observed
+// recipient field (of the page only when that field was not read), every
+// declared line equal to an observed line or its value, and every other
+// observed line being the recipient field or exactly the page, its title or
+// its address.
 func declaredCovers(declared, observed *Item) bool {
 	if declared.Kind != observed.Kind || !strings.EqualFold(clean(declared.Place), clean(observed.Place)) {
 		return false
 	}
 	to := strings.ToLower(clean(declared.To))
-	if to == "" || (!strings.Contains(strings.ToLower(clean(observed.To)), to) && !strings.Contains(strings.ToLower(clean(observed.Page)), to)) {
+	if to == "" {
 		return false
 	}
-	want := lines(declared.Content)
+	if !hasToken(observed.To, to) && (observed.ToKnown || !hasToken(observed.Page, to)) {
+		return false
+	}
 	got := lines(observed.Content)
-	for _, line := range want {
-		if !slices.Contains(got, line) {
+	used := make([]bool, len(got))
+	for _, want := range lines(declared.Content) {
+		found := false
+		for i, line := range got {
+			if !used[i] && (line == want || lineValue(line) == want) {
+				used[i], found = true, true
+				break
+			}
+		}
+		if !found {
 			return false
 		}
 	}
-	page := strings.ToLower(clean(observed.Page))
-	for _, line := range got {
-		if slices.Contains(want, line) {
+	parts := pageParts(observed.Page)
+	recipient := strings.ToLower(clean(observed.To))
+	for i, line := range got {
+		if used[i] {
 			continue
 		}
 		value := strings.ToLower(lineValue(line))
-		if value == "" {
+		if observed.ToKnown && value == recipient {
 			continue
 		}
-		if observed.ToKnown && value == strings.ToLower(clean(observed.To)) {
-			continue
-		}
-		if page != "" && strings.Contains(page, value) {
+		if slices.Contains(parts, strings.ToLower(line)) || slices.Contains(parts, value) {
 			continue
 		}
 		return false
 	}
 	return true
+}
+
+func hasToken(text, token string) bool {
+	text = strings.ToLower(clean(text))
+	for at := 0; ; {
+		i := strings.Index(text[at:], token)
+		if i < 0 {
+			return false
+		}
+		start, end := at+i, at+i+len(token)
+		if (start == 0 || tokenEdge(text[start-1])) && (end == len(text) || tokenEdge(text[end])) {
+			return true
+		}
+		at = start + 1
+	}
+}
+
+func tokenEdge(c byte) bool {
+	return strings.IndexByte(" <>,;\"'", c) >= 0
+}
+
+func pageParts(page string) []string {
+	var parts []string
+	add := func(part string) {
+		if part = strings.ToLower(clean(part)); part != "" && !slices.Contains(parts, part) {
+			parts = append(parts, part)
+		}
+	}
+	add(page)
+	for _, line := range lines(page) {
+		add(line)
+		var title []string
+		for _, field := range strings.Fields(line) {
+			if !strings.Contains(field, "/") {
+				title = append(title, field)
+				continue
+			}
+			add(field)
+			if u, err := url.Parse(field); err == nil && u.Host != "" {
+				add(u.Path)
+			}
+		}
+		add(strings.TrimRight(strings.Join(title, " "), " -|"))
+	}
+	return parts
 }
 
 func lines(content string) []string {

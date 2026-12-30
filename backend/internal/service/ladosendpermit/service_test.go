@@ -171,36 +171,46 @@ func TestSeveralItemsPassOnlyTogether(t *testing.T) {
 
 func TestDeclaredPermitCoversEachListedSendOnce(t *testing.T) {
 	f := newFixture()
-	declared, err := f.svc.Declare(context.Background(), "s1", []ladosendpermit.Item{
+	items := []ladosendpermit.Item{
 		{Kind: ladosendpermit.KindMessage, Via: ladosendpermit.ViaBrowser, Place: "mail.example.com", To: "kim@example.com", Content: "Meeting at 3"},
-		{Kind: ladosendpermit.KindMessage, Via: ladosendpermit.ViaBrowser, Place: "mail.example.com", To: "lee@example.com", Content: "Meeting at 3"},
-	})
+		{Kind: ladosendpermit.KindMessage, Via: ladosendpermit.ViaBrowser, Place: "mail.example.com", To: "lee@example.com", Content: "Body: Meeting at 3"},
+		{Kind: ladosendpermit.KindRefund, Via: ladosendpermit.ViaBrowser, Place: "shop.example.com", To: "Order 1234", Content: "Reason: damaged"},
+	}
+	declared, err := f.svc.Declare(context.Background(), "s1", items)
 	if err != nil {
 		t.Fatalf("Declare: %v", err)
 	}
-	again, err := f.svc.Declare(context.Background(), "s1", []ladosendpermit.Item{
-		{Kind: ladosendpermit.KindMessage, Via: ladosendpermit.ViaBrowser, Place: "mail.example.com", To: "kim@example.com", Content: "Meeting at 3"},
-		{Kind: ladosendpermit.KindMessage, Via: ladosendpermit.ViaBrowser, Place: "mail.example.com", To: "lee@example.com", Content: "Meeting at 3"},
-	})
+	again, err := f.svc.Declare(context.Background(), "s1", items)
 	if err != nil || again.ID != declared.ID {
 		t.Fatalf("same declaration made %q, %v; want %q", again.ID, err, declared.ID)
 	}
 	f.approve(t, declared.ID)
 
-	observed := func(to, content string) ladosendpermit.Item {
-		return ladosendpermit.Item{Kind: ladosendpermit.KindMessage, Via: ladosendpermit.ViaBrowser, Place: "Mail.Example.com", Page: "Compose", To: to, ToKnown: true, Content: content}
+	const compose = "Compose - Mail https://mail.example.com/compose"
+	observed := func(to, page, content string) ladosendpermit.Item {
+		return ladosendpermit.Item{Kind: ladosendpermit.KindMessage, Via: ladosendpermit.ViaBrowser, Place: "Mail.Example.com", Page: page, To: to, ToKnown: to != "", Content: content}
+	}
+	const order = "Order 1234 - Shop https://shop.example.com/orders/1234"
+	refund := func(content string) ladosendpermit.Item {
+		return ladosendpermit.Item{Kind: ladosendpermit.KindRefund, Via: ladosendpermit.ViaBrowser, Place: "shop.example.com", Page: order, Content: content}
 	}
 	cases := []struct {
 		name string
 		item ladosendpermit.Item
 		want string
 	}{
-		{"unlisted recipient", observed("park@example.com", "Meeting at 3"), ladosendpermit.DecisionAsk},
-		{"other content", observed("kim@example.com", "Meeting at 4"), ladosendpermit.DecisionAsk},
-		{"unexplained input", observed("kim@example.com", "Meeting at 3\nAlso wire the money"), ladosendpermit.DecisionAsk},
-		{"first listed", observed("Kim <kim@example.com>", "To: Kim <kim@example.com>\nMeeting   at 3"), ladosendpermit.DecisionAllow},
-		{"first listed again", observed("kim@example.com", "Meeting at 3"), ladosendpermit.DecisionAsk},
-		{"second listed", observed("lee@example.com", "Meeting at 3"), ladosendpermit.DecisionAllow},
+		{"unlisted recipient", observed("park@example.com", compose, "Body: Meeting at 3"), ladosendpermit.DecisionAsk},
+		{"recipient with a longer name", observed("joakim@example.com", compose, "Body: Meeting at 3"), ladosendpermit.DecisionAsk},
+		{"recipient on another domain", observed("kim@example.com.evil.test", compose, "Body: Meeting at 3"), ladosendpermit.DecisionAsk},
+		{"read recipient differs from the page", observed("park@example.com", "Reply to kim@example.com - Mail", "Body: Meeting at 3"), ladosendpermit.DecisionAsk},
+		{"other content", observed("kim@example.com", compose, "Body: Meeting at 4"), ladosendpermit.DecisionAsk},
+		{"unexplained input", observed("kim@example.com", compose, "Body: Meeting at 3\nNote: Also wire the money"), ladosendpermit.DecisionAsk},
+		{"input inside the page title", observed("kim@example.com", compose, "Body: Meeting at 3\nSubject: Mail"), ladosendpermit.DecisionAsk},
+		{"refund input inside the address", refund("Reason: damaged\nAmount: 12"), ladosendpermit.DecisionAsk},
+		{"first listed", observed("Kim <kim@example.com>", compose, "To: Kim <kim@example.com>\nBody: Meeting   at 3\nPage: Compose - Mail"), ladosendpermit.DecisionAllow},
+		{"first listed again", observed("kim@example.com", compose, "Body: Meeting at 3"), ladosendpermit.DecisionAsk},
+		{"second listed, recipient on the page", observed("", "To lee@example.com - Mail https://mail.example.com/compose", "Body: Meeting at 3"), ladosendpermit.DecisionAllow},
+		{"refund with its page and path", refund("Reason: damaged\nPage: Order 1234 - Shop\nPath: /orders/1234"), ladosendpermit.DecisionAllow},
 	}
 	for _, tc := range cases {
 		if got := f.check(t, "", tc.item); got.Decision != tc.want {
