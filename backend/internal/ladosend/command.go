@@ -129,13 +129,17 @@ func segmentProgram(seg []string) (string, []string) {
 	return "", nil
 }
 
+func envNameRune(i int, r rune) bool {
+	return r == '_' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || i > 0 && r >= '0' && r <= '9'
+}
+
 func assignment(w string) bool {
 	name, _, ok := strings.Cut(w, "=")
 	if !ok || name == "" {
 		return false
 	}
 	for i, r := range name {
-		if !(r == '_' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || i > 0 && r >= '0' && r <= '9') {
+		if !envNameRune(i, r) {
 			return false
 		}
 	}

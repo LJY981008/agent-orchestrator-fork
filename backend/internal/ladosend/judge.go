@@ -219,7 +219,8 @@ func presetValues(t *tab) ([]string, []string) {
 		}
 	}
 	sort.Strings(refs)
-	var lines, to []string
+	lines := make([]string, 0, len(refs))
+	var to []string
 	for _, ref := range refs {
 		el := t.elements[ref]
 		if recipientField(normName(el.name), el.role) {
@@ -266,7 +267,7 @@ var (
 
 func words(name string) []string {
 	return strings.FieldsFunc(name, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r > 0x7f)
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r <= 0x7f
 	})
 }
 

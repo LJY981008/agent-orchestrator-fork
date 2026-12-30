@@ -498,11 +498,12 @@ func shellWords(line string) []string {
 				cur.WriteRune(r)
 			}
 		case quote == '"':
-			if r == '"' {
+			switch r {
+			case '"':
 				quote = 0
-			} else if r == '\\' {
+			case '\\':
 				escaped = true
-			} else {
+			default:
 				cur.WriteRune(r)
 			}
 		case r == '\\':
