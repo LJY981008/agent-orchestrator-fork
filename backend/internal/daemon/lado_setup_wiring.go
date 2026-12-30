@@ -105,6 +105,10 @@ type ladoSetupDeps struct {
 	// cleanup keeps (#185); nil keeps none. Only the daemon passes
 	// ladoNativeHostKeepPaths, so tests read no real browser manifests.
 	keepHomePaths func(context.Context) []string
+	// automations reads the access an automation session runs with (#164):
+	// the LADO gate. Nil gives every automation session the read-only
+	// section.
+	automations ladotask.AutomationSessionAccess
 }
 
 // ladoNativeHostKeepPaths reads the browsers' Claude in Chrome native host
@@ -178,6 +182,7 @@ func wireLadoSetup(cfg config.Config, store *sqlite.Store, blobs *ladoblob.Store
 			Workspaces: store,
 			// Issue #189: the skill startLadoBrowser writes at start.
 			BrowserSkill: domain.LadoBrowserSkillPath(cfg.DataDir),
+			Automations:  deps.automations,
 		}.Standing)
 		reviewers := deps.reviewers
 		if reviewers == nil {

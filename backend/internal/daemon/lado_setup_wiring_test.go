@@ -502,3 +502,51 @@ func TestLadoNativeHostKeepPathsNamesTheManifestsTarget(t *testing.T) {
 		t.Fatalf("keep paths = %v, want %s and %s", keep, target, manifest)
 	}
 }
+
+// The setup's standing instructions replace wireLado's, so they read the
+// gate too: a worker automation's session gets the worker automation's
+// section, a read-only automation's the read-only one.
+func TestLadoSetupWiringGivesAWorkerAutomationItsSection(t *testing.T) {
+	ctx := context.Background()
+	useLadoStoredTokens(t, nil)
+	f := newReadOnlyAutomationFixture(t)
+	f.automation(t, "lado", "auto-w", true)
+	f.automation(t, "lado", "auto-r", true)
+	proof := &domain.LadoPresenceProof{Nonce: "nonce-w", Action: domain.LadoPresenceAutomationAccess, SubjectID: "auto-w",
+		ExpiresAt: f.base.Add(time.Hour), UsedAt: f.base}
+	if _, err := f.store.SetLadoAutomationAccess(ctx, "auto-w", domain.LadoAutomationWorker, proof, domain.LadoAuditEvent{Actor: "human", At: f.base}); err != nil {
+		t.Fatalf("SetLadoAutomationAccess: %v", err)
+	}
+	worker := f.chatSession(t, "lado", "auto-w", "run-w", f.base.Add(time.Minute))
+	readOnly := f.chatSession(t, "lado", "auto-r", "run-r", f.base.Add(2*time.Minute))
+
+	home := t.TempDir()
+	cfg := config.Config{DataDir: t.TempDir(), StateDir: t.TempDir()}
+	sessions := &ladoSetupSink{}
+	wireLadoWork(ctx, cfg, f.store, &recordingProjectCloner{}, ladoWorkDeps{setup: ladoSetupDeps{
+		folders:     ladoToolFolders{claudeDir: filepath.Join(home, ".claude"), claudeJSON: filepath.Join(home, ".claude.json"), codexHome: filepath.Join(home, ".codex")},
+		sessions:    sessions,
+		agents:      ladoAgents{},
+		processes:   func(context.Context) ([]procmem.Process, error) { return nil, nil },
+		reviewers:   func(reviewcore.LadoSystemSection) {},
+		automations: f.gate,
+	}}, slog.New(slog.DiscardHandler))
+	if sessions.prompt == nil {
+		t.Fatal("the setup installed no standing instructions")
+	}
+	for _, c := range []struct {
+		rec       domain.SessionRecord
+		want, not string
+	}{
+		{worker, "with the permissions of a LADO worker", "LADO lets an automation run only read-only"},
+		{readOnly, "LADO lets an automation run only read-only", "with the permissions of a LADO worker"},
+	} {
+		section, err := sessions.prompt(ctx, domain.KindWorker, c.rec.ProjectID, c.rec.ID, domain.HarnessClaudeCode)
+		if err != nil {
+			t.Fatalf("prompt %s: %v", c.rec.ID, err)
+		}
+		if !strings.Contains(section.Text, c.want) || strings.Contains(section.Text, c.not) {
+			t.Fatalf("section of %s lacks %q or has %q:\n%s", c.rec.ID, c.want, c.not, section.Text)
+		}
+	}
+}
