@@ -10728,7 +10728,7 @@
 	"lado.ruleProposals.critiques": "Contre-examens",
 	"lado.ruleProposals.lens.prevents": "Aurait-elle évité les erreurs",
 	"lado.ruleProposals.lens.falsePositive": "Signalerait-elle des changements normaux",
-	"lado.ruleProposals.lens.checkable": "Un diff montre-t-il qu'elle a été respectée",
+	"lado.ruleProposals.lens.checkable": "Peut-on trancher avec ce qu'il lit seulement",
 	"lado.ruleProposals.verdict.hold": "Tient",
 	"lado.ruleProposals.verdict.refute": "Réfutée",
 	"lado.ruleProposals.related": "Règles liées",

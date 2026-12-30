@@ -454,7 +454,7 @@ describe("LadoRuleProposalSettings", () => {
 		expect(runs[0]).toHaveTextContent("Demo");
 		expect(within(runs[0]).getByTestId("lado-rule-proposal-run-counts")).toHaveTextContent("Agent calls 4");
 		expect(within(runs[0]).getByTestId("lado-rule-proposal-refuted")).toHaveTextContent(
-			"Keep PRs small · Can a diff show it was kept — Size is not a rule a diff can judge.",
+			"Keep PRs small · Can it be decided from what it reads — Size is not a rule a diff can judge.",
 		);
 		expect(runs[1]).toHaveTextContent("Other");
 		expect(runs[1]).toHaveTextContent("Nothing to do — No comment or failure repeated in two different tasks.");

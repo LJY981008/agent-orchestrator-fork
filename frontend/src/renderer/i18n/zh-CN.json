@@ -10364,7 +10364,7 @@
 	"lado.ruleProposals.critiques": "反驳检查",
 	"lado.ruleProposals.lens.prevents": "能否防止实际错误",
 	"lado.ruleProposals.lens.falsePositive": "会不会误报正常更改",
-	"lado.ruleProposals.lens.checkable": "能否从 diff 判断是否遵守",
+	"lado.ruleProposals.lens.checkable": "能否仅凭读到的内容判定",
 	"lado.ruleProposals.verdict.hold": "通过",
 	"lado.ruleProposals.verdict.refute": "被反驳",
 	"lado.ruleProposals.related": "相关规则",

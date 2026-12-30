@@ -10362,7 +10362,7 @@
 	"lado.ruleProposals.critiques": "Karşı değerlendirmeler",
 	"lado.ruleProposals.lens.prevents": "Hataları önler miydi",
 	"lado.ruleProposals.lens.falsePositive": "Sıradan değişiklikleri işaretler mi",
-	"lado.ruleProposals.lens.checkable": "Uyulduğu diff'ten anlaşılır mı",
+	"lado.ruleProposals.lens.checkable": "Yalnızca okuduğuyla karar verilebilir mi",
 	"lado.ruleProposals.verdict.hold": "Geçerli",
 	"lado.ruleProposals.verdict.refute": "Çürütüldü",
 	"lado.ruleProposals.related": "İlgili kurallar",

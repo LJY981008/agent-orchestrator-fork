@@ -11066,7 +11066,7 @@
 	"lado.ruleProposals.critiques": "Контрпроверки",
 	"lado.ruleProposals.lens.prevents": "Предотвратило бы оно ошибки",
 	"lado.ruleProposals.lens.falsePositive": "Не отметит ли оно обычные изменения",
-	"lado.ruleProposals.lens.checkable": "Видно ли по diff, что оно соблюдено",
+	"lado.ruleProposals.lens.checkable": "Можно ли решить только по тому, что оно читает",
 	"lado.ruleProposals.verdict.hold": "Выдержало",
 	"lado.ruleProposals.verdict.refute": "Опровергнуто",
 	"lado.ruleProposals.related": "Связанные правила",

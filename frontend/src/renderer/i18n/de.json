@@ -10382,7 +10382,7 @@
 	"lado.ruleProposals.critiques": "Gegenprüfungen",
 	"lado.ruleProposals.lens.prevents": "Hätte sie die Fehler verhindert",
 	"lado.ruleProposals.lens.falsePositive": "Würde sie normale Änderungen beanstanden",
-	"lado.ruleProposals.lens.checkable": "Lässt sich am Diff erkennen, ob sie eingehalten wurde",
+	"lado.ruleProposals.lens.checkable": "Lässt es sich allein aus dem Gelesenen entscheiden",
 	"lado.ruleProposals.verdict.hold": "Hält",
 	"lado.ruleProposals.verdict.refute": "Widerlegt",
 	"lado.ruleProposals.related": "Verwandte Regeln",

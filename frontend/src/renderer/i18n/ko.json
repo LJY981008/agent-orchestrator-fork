@@ -10382,7 +10382,7 @@
 	"lado.ruleProposals.critiques": "반박 검토",
 	"lado.ruleProposals.lens.prevents": "실제 실수를 막았을까",
 	"lado.ruleProposals.lens.falsePositive": "정상 변경을 잡지 않을까",
-	"lado.ruleProposals.lens.checkable": "diff 로 지켰는지 알 수 있나",
+	"lado.ruleProposals.lens.checkable": "읽는 것만으로 판정할 수 있나",
 	"lado.ruleProposals.verdict.hold": "통과",
 	"lado.ruleProposals.verdict.refute": "반박됨",
 	"lado.ruleProposals.related": "관련 규칙",

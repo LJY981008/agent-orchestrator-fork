@@ -10382,7 +10382,7 @@
 	"lado.ruleProposals.critiques": "反論チェック",
 	"lado.ruleProposals.lens.prevents": "実際のミスを防げたか",
 	"lado.ruleProposals.lens.falsePositive": "通常の変更を誤検出しないか",
-	"lado.ruleProposals.lens.checkable": "diff で守られたか判断できるか",
+	"lado.ruleProposals.lens.checkable": "読むものだけで判定できるか",
 	"lado.ruleProposals.verdict.hold": "通過",
 	"lado.ruleProposals.verdict.refute": "反論あり",
 	"lado.ruleProposals.related": "関連ルール",

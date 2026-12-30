@@ -10728,7 +10728,7 @@
 	"lado.ruleProposals.critiques": "Contra-argumentos",
 	"lado.ruleProposals.lens.prevents": "Teria evitado os erros",
 	"lado.ruleProposals.lens.falsePositive": "Marcaria mudanças normais",
-	"lado.ruleProposals.lens.checkable": "Um diff mostra se foi seguida",
+	"lado.ruleProposals.lens.checkable": "Dá para decidir só com o que ele lê",
 	"lado.ruleProposals.verdict.hold": "Se sustenta",
 	"lado.ruleProposals.verdict.refute": "Refutada",
 	"lado.ruleProposals.related": "Regras relacionadas",
