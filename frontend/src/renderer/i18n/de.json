@@ -11102,6 +11102,7 @@
 	"lado.turn.reason.plan_request_failed": "Die Plananforderung ist fehlgeschlagen",
 	"lado.turn.label": "Wer ist dran",
 	"lado.myTurn.title": "Ich bin dran",
+	"lado.myTurn.count": "Warten auf dich: {{n}}",
 	"lado.myTurn.list": "Wartet auf dich",
 	"lado.myTurn.empty": "Nichts wartet auf dich",
 	"lado.myTurn.unreadable": "Nicht lesbar",

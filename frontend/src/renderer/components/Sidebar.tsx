@@ -209,6 +209,8 @@ import { hideDropLine, showDropLine } from "@aoagents/product-ui";
 import { RemoteHostsSection } from "./RemoteHostsSection";
 // LADO fork: open Ask list questions beside a project's name (#129).
 import { LadoAskCountBadge } from "./lado/LadoAskCountBadge";
+import { LadoMyTurnIcon } from "./lado/LadoMyTurnNav";
+import { useLadoMyTurnCount } from "../hooks/useLadoMyTurn";
 
 // macOS paints framed chrome: the fixed TitlebarNav cluster carries the
 // sidebar toggle + history arrows above this surface. Windows hangs the sidebar
@@ -605,6 +607,7 @@ function useSelection() {
 		select: (state) => state.location.pathname,
 	});
 	const goHome = useCallback(() => void navigate({ to: "/" }), [navigate]);
+	const goMyTurn = useCallback(() => void navigate({ to: "/my-turn" }), [navigate]);
 	const goAutomations = useCallback(() => void navigate({ to: "/automations" }), [navigate]);
 	const goArtifacts = useCallback(() => void navigate({ to: "/artifacts" }), [navigate]);
 	const goWrapped = useCallback(() => void navigate({ to: "/wrapped" }), [navigate]);
@@ -634,6 +637,7 @@ function useSelection() {
 	);
 	return useMemo(() => ({
 		isHome: pathname === "/",
+		isMyTurn: pathname === "/my-turn",
 		isAutomations: pathname === "/automations",
 		isArtifacts: pathname === "/artifacts",
 		isWrapped: pathname === "/wrapped",
@@ -645,6 +649,7 @@ function useSelection() {
 		activeProjectId: params.hostId ? undefined : params.projectId,
 		activeSessionId: params.hostId ? undefined : params.sessionId,
 		goHome,
+		goMyTurn,
 		goAutomations,
 		goArtifacts,
 		goWrapped,
@@ -658,7 +663,7 @@ function useSelection() {
 		goSettings,
 		goProject,
 		goSession,
-	}), [goArtifacts, goWrapped, goAutomations, goThreads, goUsage, goConnectMobile, goGlobalSettings, goHome, goProject, goSession, goSettings, goStandaloneBoard, params.hostId, params.projectId, params.sessionId, pathname]);
+	}), [goArtifacts, goWrapped, goAutomations, goMyTurn, goThreads, goUsage, goConnectMobile, goGlobalSettings, goHome, goProject, goSession, goSettings, goStandaloneBoard, params.hostId, params.projectId, params.sessionId, pathname]);
 }
 
 // The sidebar's resize line traces the center panel's left border, wherever its inset puts it.
@@ -784,6 +789,8 @@ export const Sidebar = memo(function Sidebar({
 	const kept = useKeptArtifacts().data;
 	// The Threads item and its unread count, once the control plane has the threads view.
 	const threads = useUnreadCommentThreads();
+	// LADO fork: what waits for the developer across the LADO projects (issue #280).
+	const myTurnCount = useLadoMyTurnCount();
 	const artifactTotal = useMemo(
 		() => artifactCount(withKeptArtifacts(groupArtifactsByProject(cloudArtifacts ? workspaces : workspaces.filter((workspace) => workspace.kind !== "cloud")), kept, workspaces, "")),
 		[cloudArtifacts, workspaces, kept],
@@ -1339,6 +1346,18 @@ export const Sidebar = memo(function Sidebar({
 					</SidebarGroupContent>
 				</SidebarGroup>
 				<SidebarMenu className="mb-4 gap-1 group-data-[collapsible=icon]:gap-1">
+					<SidebarMenuItem>
+						<SidebarTopNavRow
+							active={selection.isMyTurn}
+							icon={<LadoMyTurnIcon count={isCollapsed ? myTurnCount : 0} />}
+							label={t("lado.myTurn.title")}
+							onClick={selection.goMyTurn}
+							tooltip={t("lado.myTurn.title")}
+							trailing={!isCollapsed && myTurnCount > 0 ? String(myTurnCount) : undefined}
+							trailingLabel={myTurnCount > 0 ? t("lado.myTurn.count", { n: myTurnCount }) : undefined}
+							trailingTone="unread"
+						/>
+					</SidebarMenuItem>
 					<SidebarMenuItem>
 						<SidebarTopNavRow
 							active={selection.isAutomations}

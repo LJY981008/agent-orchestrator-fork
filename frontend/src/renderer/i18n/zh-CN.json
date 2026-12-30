@@ -11084,6 +11084,7 @@
 	"lado.turn.reason.plan_request_failed": "计划请求失败",
 	"lado.turn.label": "轮到谁",
 	"lado.myTurn.title": "轮到我",
+	"lado.myTurn.count": "等待你处理：{{n}}",
 	"lado.myTurn.list": "等你处理的事项",
 	"lado.myTurn.empty": "没有等你处理的事项",
 	"lado.myTurn.unreadable": "无法读取",

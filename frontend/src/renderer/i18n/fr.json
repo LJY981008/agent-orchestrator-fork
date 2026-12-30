@@ -11461,6 +11461,7 @@
 	"lado.turn.reason.plan_request_failed": "La demande de plan a échoué",
 	"lado.turn.label": "À qui le tour",
 	"lado.myTurn.title": "À moi",
+	"lado.myTurn.count": "En attente de vous : {{n}}",
 	"lado.myTurn.list": "En attente de vous",
 	"lado.myTurn.empty": "Rien ne vous attend",
 	"lado.myTurn.unreadable": "Lecture impossible",

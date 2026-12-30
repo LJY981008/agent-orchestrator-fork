@@ -11461,6 +11461,7 @@
 	"lado.turn.reason.plan_request_failed": "La solicitud del plan falló",
 	"lado.turn.label": "De quién es el turno",
 	"lado.myTurn.title": "Mi turno",
+	"lado.myTurn.count": "Esperando por ti: {{n}}",
 	"lado.myTurn.list": "Esperándote",
 	"lado.myTurn.empty": "Nada te espera",
 	"lado.myTurn.unreadable": "No se pudo leer",

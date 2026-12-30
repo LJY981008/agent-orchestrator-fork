@@ -11082,6 +11082,7 @@
 	"lado.turn.reason.plan_request_failed": "Plan isteği başarısız oldu",
 	"lado.turn.label": "Sıra kimde",
 	"lado.myTurn.title": "Sıra bende",
+	"lado.myTurn.count": "Seni bekleyen: {{n}}",
 	"lado.myTurn.list": "Seni bekleyenler",
 	"lado.myTurn.empty": "Seni bekleyen bir şey yok",
 	"lado.myTurn.unreadable": "Okunamadı",

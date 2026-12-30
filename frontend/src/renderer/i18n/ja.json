@@ -11102,6 +11102,7 @@
 	"lado.turn.reason.plan_request_failed": "計画の依頼に失敗",
 	"lado.turn.label": "誰の番か",
 	"lado.myTurn.title": "あなたの番",
+	"lado.myTurn.count": "あなたの対応待ち: {{n}}",
 	"lado.myTurn.list": "あなたを待っているもの",
 	"lado.myTurn.empty": "待っているものはありません",
 	"lado.myTurn.unreadable": "読み込めません",

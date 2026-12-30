@@ -95,9 +95,7 @@ export function ladoTurnReasonText(t: TFunction, reason: string): string {
 
 /** The turn the daemon gave a task; undefined for no turn, or a daemon that does not send one. */
 export function ladoTaskTurn(task: LadoTask | undefined): LadoTaskTurn | undefined {
-	const turn = (task as { turn?: Partial<LadoTaskTurn> } | undefined)?.turn;
-	if (!turn || typeof turn.owner !== "string" || typeof turn.unblock !== "string") return undefined;
-	return { owner: turn.owner, reason: turn.reason ?? "", unblock: turn.unblock, detail: turn.detail ?? "" };
+	return task?.turn;
 }
 
 /** Whether a turn says more than "the worker is at it": a running task's plain worker turn shows nothing. */

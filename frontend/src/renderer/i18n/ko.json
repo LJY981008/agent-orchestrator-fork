@@ -11102,6 +11102,7 @@
 	"lado.turn.reason.plan_request_failed": "계획 요청 실패",
 	"lado.turn.label": "누구 차례",
 	"lado.myTurn.title": "내 차례",
+	"lado.myTurn.count": "내 차례 대기: {{n}}",
 	"lado.myTurn.list": "나를 기다리는 일",
 	"lado.myTurn.empty": "기다리는 일이 없습니다",
 	"lado.myTurn.unreadable": "읽지 못함",

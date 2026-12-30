@@ -11812,6 +11812,7 @@
 	"lado.turn.reason.plan_request_failed": "Запрос плана не удался",
 	"lado.turn.label": "Чья очередь",
 	"lado.myTurn.title": "Моя очередь",
+	"lado.myTurn.count": "Ждут вас: {{n}}",
 	"lado.myTurn.list": "Ждёт вас",
 	"lado.myTurn.empty": "Ничего не ждёт вас",
 	"lado.myTurn.unreadable": "Не удалось прочитать",

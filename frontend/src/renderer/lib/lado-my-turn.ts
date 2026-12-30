@@ -1,96 +1,38 @@
 // LADO fork: the My turn page (issue #280): every LADO project's decisions
-// that wait for the developer, in one list the daemon builds and orders. The
-// shapes mirror the daemon's JSON until the generated schema carries them.
+// that wait for the developer, in one list the daemon builds and orders.
 import type { Mutation } from "@tanstack/react-query";
+import type { components } from "../../api/schema";
 import { apiClient } from "./api-client";
 import { ladoError } from "./lado";
-import type { LadoAsk } from "./lado-asks";
-
-export type LadoTurnOwner = "developer" | "worker" | "ci" | "review" | "other_task" | "account_limit" | "lado";
-
-export type LadoTurnUnblock =
-	| "approve_plan"
-	| "retry_plan"
-	| "review_again"
-	| "clear_block"
-	| "approve_integration"
-	| "merge"
-	| "answer"
-	| "restart_task"
-	| "resolve_conflict"
-	| "check_completion"
-	| "add_db_secret"
-	| "apply_db_change"
-	| "check_db_change"
-	| "free_disk"
-	| "turn_on_lado"
-	| "check_pull_request"
-	| "worker_finishes"
-	| "ci_finishes"
-	| "review_finishes"
-	| "other_task_finishes"
-	| "account_limit_resets"
-	| "automatic";
 
 /** Whose turn a task is, why, and what moves it on. */
-export type LadoTaskTurn = { owner: LadoTurnOwner; reason: string; unblock: LadoTurnUnblock; detail: string };
+export type LadoTaskTurn = components["schemas"]["LadoTaskTurnResponse"];
+export type LadoTurnOwner = LadoTaskTurn["owner"];
+export type LadoTurnUnblock = LadoTaskTurn["unblock"];
 
-export type LadoMyTurnKind = "plan_approval" | "plan_bundle" | "integration_approval" | "merge" | "db_change" | "ask" | "attention";
+export type LadoMyTurnItem = components["schemas"]["LadoMyTurnItem"];
+export type LadoMyTurnKind = LadoMyTurnItem["kind"];
+export type LadoMyTurnResponse = components["schemas"]["LadoMyTurnResponse"];
 
+export type LadoMyTurnHandled = components["schemas"]["LadoMyTurnHandledRequest"];
 /** The kinds a decision on the page reports as handled there. */
-export type LadoMyTurnHandledKind = Exclude<LadoMyTurnKind, "merge" | "attention">;
-
-export type LadoMyTurnItem = {
-	id: string;
-	kind: LadoMyTurnKind;
-	ref: string;
-	projectId: string;
-	projectName: string;
-	taskId?: string;
-	sessionId?: string;
-	issue: number;
-	title: string;
-	turn: LadoTaskTurn;
-	waitingSince: string;
-	blocking: boolean;
-	ask?: LadoAsk;
-	bundleId?: string;
-	orchestratorSessionId?: string;
-};
-
-export type LadoMyTurnResponse = {
-	items: LadoMyTurnItem[];
-	failedProjects: { projectId: string; projectName: string }[];
-};
-
-export type LadoMyTurnHandled = { projectId: string; kind: LadoMyTurnHandledKind; ref: string; sessionId?: string };
+export type LadoMyTurnHandledKind = LadoMyTurnHandled["kind"];
 
 export const ladoMyTurnQueryKey = ["lado", "my-turn"] as const;
 
 /** How often the page and the sidebar count read the list again; a new question raises no event. */
 export const LADO_MY_TURN_REFRESH_MS = 10_000;
 
-type LooseResult = { data?: unknown; error?: unknown };
-type LooseClient = {
-	GET(path: string, init?: { signal?: AbortSignal }): Promise<LooseResult>;
-	POST(path: string, init: { body: unknown }): Promise<LooseResult>;
-};
-const client = apiClient as unknown as LooseClient;
-
 export async function fetchLadoMyTurn(signal?: AbortSignal): Promise<LadoMyTurnResponse> {
-	const { data, error } = await client.GET("/api/v1/lado/my-turn", { signal });
+	const { data, error } = await apiClient.GET("/api/v1/lado/my-turn", { signal });
 	if (error) throw ladoError(error, "Could not load your turn");
-	const response = data as Partial<LadoMyTurnResponse> | undefined;
-	return {
-		items: Array.isArray(response?.items) ? response.items : [],
-		failedProjects: Array.isArray(response?.failedProjects) ? response.failedProjects : [],
-	};
+	return { items: data?.items ?? [], failedProjects: data?.failedProjects ?? [] };
 }
 
 /** Records that a decision was made on the page; only measured, so a failure is dropped. */
 export async function sendLadoMyTurnHandled(handled: LadoMyTurnHandled): Promise<void> {
 	try {
-		await client.POST("/api/v1/lado/my-turn/handled", { body: handled });
+		await apiClient.POST("/api/v1/lado/my-turn/handled", { body: handled });
 	} catch {
 		// The decision stands either way.
 	}

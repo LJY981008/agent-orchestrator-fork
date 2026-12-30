@@ -139,8 +139,7 @@ export function useResolveLadoAsk(projectId: string) {
 
 /** The answer a needs-input or done report question recommends; empty when it recommends none. */
 export function ladoAskRecommendation(ask: LadoAsk): string {
-	const recommendation = (ask as { recommendation?: unknown }).recommendation;
-	return typeof recommendation === "string" ? recommendation.trim() : "";
+	return ask.recommendation?.trim() ?? "";
 }
 
 /**

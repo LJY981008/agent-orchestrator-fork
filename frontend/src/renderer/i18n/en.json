@@ -11082,6 +11082,7 @@
 	"lado.turn.reason.plan_request_failed": "The plan request failed",
 	"lado.turn.label": "Whose turn",
 	"lado.myTurn.title": "My turn",
+	"lado.myTurn.count": "Waiting for you: {{n}}",
 	"lado.myTurn.list": "Waiting for you",
 	"lado.myTurn.empty": "Nothing waits for you",
 	"lado.myTurn.unreadable": "Could not read",
