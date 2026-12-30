@@ -706,4 +706,17 @@ describe("preload LADO connector access and Slack draft bridge", () => {
 			["lado:presence:approveSlackDraft", { draftId: "draft_0123456789abcdef01234567", sha256: "a".repeat(64) }],
 		]);
 	});
+
+	// LADO fork (#282): allowing a send sends only the permit and the sha256
+	// the card showed; the items the renderer holds stay behind.
+	it("shapes a send permit approval into the main request", async () => {
+		electronMocks.invoke.mockResolvedValueOnce({ status: "cancelled" });
+		const presence = exposedBridge().lado.presence;
+		await expect(
+			presence.approveSendPermit({ permitId: "permit-1", sha256: "b".repeat(64), items: [{ to: "x@example.com" }] } as never),
+		).resolves.toEqual({ status: "cancelled" });
+		expect(electronMocks.invoke.mock.calls).toEqual([
+			["lado:presence:approveSendPermit", { permitId: "permit-1", sha256: "b".repeat(64) }],
+		]);
+	});
 });

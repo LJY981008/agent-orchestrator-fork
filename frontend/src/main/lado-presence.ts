@@ -9,7 +9,8 @@
 // completion check and changing the completion settings (#122), or letting a
 // project's run workers run more routine commands without asking (#196),
 // or changing which sessions get a connector and which Slack channels they
-// may use, or sending one Slack message draft (#253),
+// may use, or sending one Slack message draft (#253), or allowing a send
+// or refund the gate stopped (#282),
 // through the human at the desktop app
 // (docs/LJY-PRD/adr/0002-human-presence-approval-channel.md).
 // Any local process can call the daemon's loopback API, so these must come
@@ -38,6 +39,7 @@ import {
 	LADO_PRESENCE_APPROVE_BUNDLE_CHANNEL,
 	LADO_PRESENCE_APPROVE_INTEGRATION_CHANNEL,
 	LADO_PRESENCE_APPROVE_PLAN_CHANNEL,
+	LADO_PRESENCE_APPROVE_SEND_PERMIT_CHANNEL,
 	LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_AUTOMATION_ALLOWANCES_CHANNEL,
@@ -109,6 +111,8 @@ import {
 	type LadoPresenceSetupChangeResult,
 	type LadoPresenceSetupEntry,
 	type LadoPresenceSetupRestore,
+	type LadoPresenceSendPermit,
+	type LadoPresenceSendPermitResult,
 	type LadoPresenceSlackDraft,
 	type LadoPresenceSlackDraftResult,
 	type LadoPresenceSplitRepoSetupResult,
@@ -254,6 +258,18 @@ const SLACK_DRAFT_ID = /^draft_[0-9a-f]{24}$/;
 const MAX_DRAFT_LINES_SHOWN = 20;
 const MAX_DRAFT_CHARS_SHOWN = 1200;
 const SLACK_DRAFT_STATES: readonly unknown[] = ["pending", "sending", "sent", "failed", "unknown", "declined", "expired"];
+// A send permit id (#282): one path segment.
+const SEND_PERMIT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const SEND_PERMIT_STATUSES: readonly unknown[] = ["pending", "approved", "used", "declined"];
+// Only a waiting permit or one the developer declined can be allowed.
+const SEND_PERMIT_APPROVABLE: readonly unknown[] = ["pending", "declined"];
+const SEND_ITEM_KINDS: readonly unknown[] = ["message", "refund"];
+const SEND_ITEM_VIAS: readonly unknown[] = ["browser", "tool", "command"];
+// A permit's items the dialog names one by one, and how much of each one's
+// content it quotes when it names several.
+const MAX_SEND_ITEMS_SHOWN = 5;
+const MAX_SEND_ITEM_LINES_SHOWN = 6;
+const MAX_SEND_ITEM_CHARS_SHOWN = 300;
 // How many changed entries a revert's confirmation names one by one.
 const MAX_REVERT_CHANGED_SHOWN = 10;
 const SETUP_TOOLS = ["claude-code", "codex"] as const;
@@ -578,6 +594,7 @@ export function registerLadoPresenceIpc(deps: LadoPresenceDeps): void {
 	handle(LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL, changeRoutineSettings, "The automatic approval settings change failed.");
 	handle(LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL, changeConnectorAccess, "The connector's access change failed.");
 	handle(LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL, approveSlackDraft, "Approving the Slack message failed.");
+	handle(LADO_PRESENCE_APPROVE_SEND_PERMIT_CHANNEL, approveSendPermit, "Allowing the send failed.");
 }
 
 async function approvePlan(
@@ -2170,6 +2187,84 @@ async function approveSlackDraft(
 	const approved = slackDraft(record(sent.body)?.draft, draftId);
 	if (!approved) return failure(ANSWER_UNREADABLE, "The message was approved, but the AO daemon's answer could not be read.");
 	return { status: "approved", draft: approved };
+}
+
+// LADO fork (#282): a message send or refund cannot be taken back, and the
+// gate let it run only with a permit the human allowed, so only the human may
+// allow one. Main reads the permit again from the daemon, refuses without a
+// dialog when it is not the one the card showed or no longer waits, names
+// where, to whom and what each item does from that read alone, then signs
+// the approval of the permit's hash.
+async function approveSendPermit(
+	deps: LadoPresenceDeps,
+	sender: WebContents,
+	input: unknown,
+): Promise<LadoPresenceSendPermitResult> {
+	if (!deps.isTrustedSender(sender)) {
+		return failure("LADO_PRESENCE_UNTRUSTED_SENDER", "Only the AO app window can allow a send.");
+	}
+	const request = record(input);
+	const permitId = request?.permitId;
+	const shown = request?.sha256;
+	if (typeof permitId !== "string" || !SEND_PERMIT_ID.test(permitId)) {
+		return failure("SEND_PERMIT_ID_INVALID", "Invalid send permit id.");
+	}
+	if (typeof shown !== "string" || !SHA256_HEX.test(shown)) {
+		return failure("SEND_PERMIT_SHA256_INVALID", "Name the permit's sha256 as the card showed it.");
+	}
+	const permitPath = `/api/v1/lado/send-permits/${permitId}`;
+	const read = await callDaemon(deps, permitPath, { method: "GET", headers: { accept: "application/json" } });
+	if (!read.ok) return read.failure;
+	const permit = sendPermit(record(read.body)?.permit, permitId);
+	if (!permit) return failure(ANSWER_UNREADABLE, "The AO daemon's answer about this send permit could not be read.");
+	if (permit.sha256 !== shown) {
+		return failure("SEND_PERMIT_CHANGED", "The permit is not the one the card shows. Look at it again.");
+	}
+	if (!SEND_PERMIT_APPROVABLE.includes(permit.status)) {
+		return failure("SEND_PERMIT_NOT_WAITING", "The permit is no longer waiting for a decision.", { status: permit.status });
+	}
+
+	const t = await translator(deps);
+	const many = permit.items.length > 1;
+	const title = many
+		? t("lado.presence.sendPermit.titleMany", {
+				count: permit.items.length,
+				messages: permit.items.filter((item) => item.kind === "message").length,
+				refunds: permit.items.filter((item) => item.kind === "refund").length,
+			})
+		: permit.items[0]!.kind === "refund"
+			? t("lado.presence.sendPermit.titleRefund")
+			: t("lado.presence.sendPermit.titleMessage");
+	const blocks = permit.items.slice(0, MAX_SEND_ITEMS_SHOWN).map((item, index) => {
+		const place = item.page ? `${excerpt(item.place, 120)} — ${excerpt(item.page, 160)}` : excerpt(item.place, 120);
+		const about = [
+			t("lado.presence.sendPermit.place", { place }),
+			item.toKnown
+				? t("lado.presence.sendPermit.to", { to: excerpt(item.to, 200) })
+				: t("lado.presence.sendPermit.toUnknown", { to: excerpt(item.to, 200) }),
+		];
+		const content = many
+			? sendContentExcerpt(t, item.content, MAX_SEND_ITEM_LINES_SHOWN, MAX_SEND_ITEM_CHARS_SHOWN)
+			: sendContentExcerpt(t, item.content, MAX_DRAFT_LINES_SHOWN, MAX_DRAFT_CHARS_SHOWN);
+		return [`${many ? `${index + 1}. ` : ""}${about.join("\n")}`, content].filter(Boolean).join("\n");
+	});
+	if (permit.items.length > MAX_SEND_ITEMS_SHOWN) {
+		blocks.push(t("lado.presence.sendPermit.more", { count: permit.items.length - MAX_SEND_ITEMS_SHOWN }));
+	}
+	blocks.push(t("lado.presence.sendPermit.warning"));
+	if (!(await confirm(deps, t, title, blocks.join("\n\n"), t("lado.presence.sendPermit.confirm")))) {
+		return { status: "cancelled" };
+	}
+
+	// The proof names exactly this path and body, and the daemon binds it to
+	// the stored permit's hash: the full items', whatever the dialog cut.
+	const approvePath = `${permitPath}/approve`;
+	const body = JSON.stringify({ sha256: permit.sha256 });
+	const sent = await callDaemon(deps, approvePath, signed(deps, "POST", approvePath, body));
+	if (!sent.ok) return sent.failure;
+	const approved = sendPermit(record(sent.body)?.permit, permitId);
+	if (!approved) return failure(ANSWER_UNREADABLE, "The send was allowed, but the AO daemon's answer could not be read.");
+	return { status: "approved", permit: approved };
 }
 
 // A LADO mode automation with worker access runs its Claude Code sessions up
@@ -4252,24 +4347,78 @@ function slackDraft(value: unknown, draftId: string): LadoPresenceSlackDraft | n
 	return draft as LadoPresenceSlackDraft;
 }
 
-// The draft's text as the dialog shows it: each line with what could fake
-// other lines taken out, and the first part only when the whole would not fit
-// a message box that does not scroll. The count is of the whole text.
+// The draft's text as the dialog shows it, with its whole size when cut.
 function draftExcerpt(t: Translate, text: string): string {
+	const head = textHead(text, MAX_DRAFT_LINES_SHOWN, MAX_DRAFT_CHARS_SHOWN);
+	if (!head.cut) return head.shown;
+	return `${head.shown}\n${t("lado.presence.slackDraft.truncated", { lines: head.lines, chars: head.chars })}`;
+}
+
+// A send item's content as the dialog shows it, each line quoted so that no
+// field's value can pass for the dialog's own lines, with its whole size when cut.
+function sendContentExcerpt(t: Translate, text: string, maxLines: number, maxChars: number): string {
+	if (text === "") return "";
+	const head = textHead(text, maxLines, maxChars);
+	const quoted = head.shown
+		.split("\n")
+		.map((line) => `> ${line}`)
+		.join("\n");
+	if (!head.cut) return quoted;
+	return `${quoted}\n${t("lado.presence.sendPermit.truncated", { lines: head.lines, chars: head.chars })}`;
+}
+
+// A text as a message box shows it: each line with what could fake other
+// lines taken out, and the first part only when the whole would not fit a
+// box that does not scroll. lines and chars count the whole text.
+function textHead(text: string, maxLines: number, maxChars: number): { shown: string; cut: boolean; lines: number; chars: number } {
 	const lines = text.split("\n").map((line) => line.replace(/\t/g, "    ").replace(UNSAFE_TEXT, ""));
-	const total = Array.from(text).length;
 	let chars = 0;
 	const shown: string[] = [];
 	for (const line of lines) {
-		if (shown.length >= MAX_DRAFT_LINES_SHOWN || chars >= MAX_DRAFT_CHARS_SHOWN) break;
-		const room = MAX_DRAFT_CHARS_SHOWN - chars;
+		if (shown.length >= maxLines || chars >= maxChars) break;
+		const room = maxChars - chars;
 		const characters = Array.from(line);
 		shown.push(characters.length > room ? `${characters.slice(0, room).join("")}…` : line);
 		chars += Math.min(characters.length, room);
 	}
 	const cut = shown.length < lines.length || chars < Array.from(lines.join("")).length;
-	if (!cut) return shown.join("\n");
-	return `${shown.join("\n")}\n${t("lado.presence.slackDraft.truncated", { lines: lines.length, chars: total })}`;
+	return { shown: shown.join("\n"), cut, lines: lines.length, chars: Array.from(text).length };
+}
+
+// A send permit, from the daemon's permit envelope.
+function sendPermit(value: unknown, permitId: string): LadoPresenceSendPermit | null {
+	const permit = record(value);
+	if (
+		permit?.id !== permitId ||
+		!SEND_PERMIT_STATUSES.includes(permit.status) ||
+		(permit.source !== "blocked" && permit.source !== "declared") ||
+		typeof permit.sha256 !== "string" ||
+		!SHA256_HEX.test(permit.sha256) ||
+		typeof permit.sessionId !== "string" ||
+		typeof permit.projectId !== "string" ||
+		typeof permit.createdAt !== "string" ||
+		!Array.isArray(permit.items) ||
+		permit.items.length === 0 ||
+		!permit.items.every(isSendItem)
+	) {
+		return null;
+	}
+	return permit as LadoPresenceSendPermit;
+}
+
+function isSendItem(value: unknown): boolean {
+	const item = record(value);
+	return (
+		SEND_ITEM_KINDS.includes(item?.kind) &&
+		SEND_ITEM_VIAS.includes(item?.via) &&
+		typeof item?.place === "string" &&
+		typeof item.page === "string" &&
+		typeof item.to === "string" &&
+		typeof item.toKnown === "boolean" &&
+		typeof item.content === "string" &&
+		typeof item.summary === "string" &&
+		typeof item.used === "boolean"
+	);
 }
 
 // An automation's LADO access, from the daemon's access view.
