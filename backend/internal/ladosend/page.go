@@ -220,6 +220,10 @@ func observe(events []toolEvent, isFinal finalCheck) *pages {
 }
 
 func browserSteps(name string, input json.RawMessage) ([]step, bool) {
+	if name == "Bash" {
+		steps := commandBrowserSteps(commandText(input))
+		return steps, len(steps) > 0
+	}
 	server, tool := splitToolName(name)
 	switch {
 	case server == "ao" && tool == "browser":
