@@ -8,6 +8,7 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
+	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
 )
 
@@ -17,16 +18,21 @@ const (
 	actorDeveloper = "api"
 	// staleReason is the decision reason of a retire proposal closed as stale.
 	staleReason = "the target rule changed after the proposal was made"
+	// needsRejudgeCode refuses the approval of a proposal made before
+	// failure cases.
+	needsRejudgeCode = "LADO_RULE_PROPOSAL_NEEDS_REJUDGE"
 )
 
 // Approve approves a pending proposal. An add proposal creates its prompt
 // rule through the rule service, with the developer's changes: in the
 // project scope it is forced on for that project and off at Global, in the
 // global scope it is on at Global. A retire proposal archives its target
-// rule. The rule service's errors come back as they are. A retire proposal
-// whose target rule changed is closed as stale and refused with
-// ErrLadoRuleProposalStale; a proposal no longer pending is refused with
-// ErrLadoRuleProposalDecided.
+// rule. An issue proposal files its issue (approveIssue). The rule service's
+// errors come back as they are. A retire proposal whose target rule changed
+// is closed as stale and refused with ErrLadoRuleProposalStale; a proposal
+// no longer pending is refused with ErrLadoRuleProposalDecided; an add
+// proposal made before failure cases, which waits to be judged again, is
+// refused with LADO_RULE_PROPOSAL_NEEDS_REJUDGE.
 //
 // An approval that failed after the rule changed is safe to retry: an add
 // proposal's rule has the id LadoRuleProposalRuleID, which Create returns as
@@ -38,9 +44,18 @@ func (s *Service) Approve(ctx context.Context, id domain.LadoRuleProposalID, app
 	}
 	s.decideMu.Lock()
 	defer s.decideMu.Unlock()
-	p, err := s.pending(ctx, id)
+	p, err := s.read(ctx, id)
 	if err != nil {
 		return domain.LadoRuleProposal{}, err
+	}
+	if p.Kind == domain.LadoRuleProposalIssue {
+		return s.approveIssue(ctx, p, approval)
+	}
+	if p.State != domain.LadoRuleProposalPending {
+		return domain.LadoRuleProposal{}, errors.Errorf("%w: %s is %s", domain.ErrLadoRuleProposalDecided, id, p.State)
+	}
+	if p.NeedsRejudge() {
+		return domain.LadoRuleProposal{}, apierr.Conflict(needsRejudgeCode, "The rule proposal has no failure case yet; the next run judges it again", nil)
 	}
 	switch p.Kind {
 	case domain.LadoRuleProposalAdd:
@@ -51,7 +66,8 @@ func (s *Service) Approve(ctx context.Context, id domain.LadoRuleProposalID, app
 	return domain.LadoRuleProposal{}, errors.Errorf("%w: proposal %s has the kind %q", domain.ErrLadoRuleProposalInvalid, p.ID, p.Kind)
 }
 
-// Reject rejects a pending proposal with the developer's reason, at most
+// Reject rejects a pending proposal, or an issue proposal whose approval a
+// stopped daemon left interrupted, with the developer's reason, at most
 // LadoRuleDecisionReasonMax characters. A later run does not propose its key
 // again.
 func (s *Service) Reject(ctx context.Context, id domain.LadoRuleProposalID, reason string) (domain.LadoRuleProposal, error) {
@@ -62,22 +78,26 @@ func (s *Service) Reject(ctx context.Context, id domain.LadoRuleProposalID, reas
 	}
 	s.decideMu.Lock()
 	defer s.decideMu.Unlock()
-	if _, err := s.pending(ctx, id); err != nil {
+	p, err := s.read(ctx, id)
+	if err != nil {
 		return domain.LadoRuleProposal{}, err
+	}
+	if p.Kind == domain.LadoRuleProposalIssue {
+		return s.rejectIssue(ctx, p, reason)
+	}
+	if p.State != domain.LadoRuleProposalPending {
+		return domain.LadoRuleProposal{}, errors.Errorf("%w: %s is %s", domain.ErrLadoRuleProposalDecided, id, p.State)
 	}
 	return s.transition(ctx, domain.LadoRuleProposalTransition{
 		ID: id, To: domain.LadoRuleProposalRejected, Actor: actorDeveloper, Reason: reason,
 	}, nil)
 }
 
-// pending reads a proposal and refuses one that is not pending.
-func (s *Service) pending(ctx context.Context, id domain.LadoRuleProposalID) (domain.LadoRuleProposal, error) {
+// read reads a proposal.
+func (s *Service) read(ctx context.Context, id domain.LadoRuleProposalID) (domain.LadoRuleProposal, error) {
 	p, err := s.deps.Store.LadoRuleProposal(ctx, id)
 	if err != nil {
 		return domain.LadoRuleProposal{}, errors.Errorf("read the rule proposal %s: %w", id, err)
-	}
-	if p.State != domain.LadoRuleProposalPending {
-		return domain.LadoRuleProposal{}, errors.Errorf("%w: %s is %s", domain.ErrLadoRuleProposalDecided, id, p.State)
 	}
 	return p, nil
 }

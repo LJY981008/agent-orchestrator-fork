@@ -158,11 +158,17 @@ func (f *ladoProposalE2E) draftCiting(project domain.ProjectID, verdict string, 
 	for prURL, n := range prs {
 		signals = append(signals, domain.LadoRuleReviewSignalKey(prURL, "PRRC_kwDOzz"+n))
 	}
+	var ruledOut []domain.LadoRuleRuledOut
+	for _, means := range domain.LadoRuleMeansInstruction.Stronger() {
+		ruledOut = append(ruledOut, domain.LadoRuleRuledOut{Means: means, Why: "no tool or check sees how an error is wrapped"})
+	}
 	draft, err := json.Marshal(map[string]any{
 		"candidates": []domain.LadoRuleCandidate{{
 			Key: "repeat-review", Name: "Wrap returned errors", Category: "errors",
 			Instruction: "Wrap every returned error with internal/errors and its context.",
 			Rationale:   "Two tasks were told the same.", Signals: signals,
+			Role: domain.LadoRuleRoleWorker, Means: domain.LadoRuleMeansInstruction, RuledOut: ruledOut,
+			Case: domain.LadoRuleFailureCase{Asked: "return errors with their context", Did: "returned bare errors", Right: "wrap them with internal/errors"},
 		}},
 		"hits": []any{},
 	})
@@ -260,8 +266,8 @@ func TestLadoRuleProposalWiredEndToEnd(t *testing.T) {
 
 	f.draftCiting("pa", "hold", map[string]string{a1: "1", a2: "2"})
 	run := f.runByHand("pa")
-	if run["state"] != "done" || run["proposed"] != float64(1) || run["calls"] != float64(4) {
-		t.Fatalf("(a) run = %v, want done with one proposal in 4 calls", run)
+	if run["state"] != "done" || run["proposed"] != float64(1) || run["calls"] != float64(5) {
+		t.Fatalf("(a) run = %v, want done with one proposal in 5 calls", run)
 	}
 	list := f.proposals("pa")
 	if len(list) != 1 {

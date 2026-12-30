@@ -31,9 +31,14 @@ import (
 // over one project, scheduled runs on or off, and answers it running; while
 // a run of the project is running it answers that run. Approve applies a
 // pending proposal through the rule service with the developer's changes and
-// answers it approved; Reject answers it rejected.
+// answers it approved; an issue proposal it files as an issue instead, or
+// files again when retry is set and its filing was interrupted. Reject
+// answers it rejected.
 //
-// It returns apierr errors as they are, or the domain's:
+// It returns apierr errors as they are (409
+// LADO_RULE_PROPOSAL_NEEDS_REJUDGE for a proposal without a failure case,
+// 400 LADO_RULE_ISSUE_* for an issue body it refuses, 503
+// LADO_RULE_ISSUE_UNAVAILABLE without a task service), or the domain's:
 // ErrLadoRuleProposalNotFound (404), ErrLadoRuleProposalDecided,
 // ErrLadoRuleProposalStale and ErrLadoRuleProposalLimit (409),
 // ErrLadoRuleProposalInvalid and ErrLadoRuleProposalSettingsInvalid (400),

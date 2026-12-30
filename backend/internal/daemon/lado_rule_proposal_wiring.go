@@ -26,6 +26,8 @@ var (
 	_ ladoproposal.Rules                  = (*ladopolicy.Service)(nil)
 	_ ladoproposal.Runner                 = (*sessionmanager.Manager)(nil)
 	_ ladoproposal.StageAgents            = (*ladotask.Service)(nil)
+	_ ladoproposal.Tasks                  = (*ladotask.Service)(nil)
+	_ ladoproposal.Notices                = (*sqlite.Store)(nil)
 )
 
 // errLadoRuleProposalNoRunner means the session manager the daemon built
@@ -63,16 +65,17 @@ func ladoPitfallTitles(knowledge ladoKnowledgeIndex) func(context.Context, domai
 }
 
 // wireLadoRuleProposals builds the rule proposal service. sessions is the
-// session manager the daemon built; the daemon starts the loop with Start
-// once workers may spawn and calls Wait after the loop's context ended and
-// before the store closes.
+// session manager the daemon built; tasks also files an approved issue
+// proposal's issue when it is a task service. The daemon starts the loop
+// with Start once workers may spawn and calls Wait after the loop's context
+// ended and before the store closes.
 func wireLadoRuleProposals(store *sqlite.Store, rules *ladopolicy.Service, sessions any, tasks ladoproposal.StageAgents, knowledge ladoKnowledgeIndex, language ladolanguage.File, log *slog.Logger) *ladoproposal.Service {
 	runner, ok := sessions.(ladoproposal.Runner)
 	if !ok {
 		log.Warn("lado rule proposals: the session manager cannot make a background call; every run fails")
 		runner = ladoRuleProposalRunnerMissing{}
 	}
-	return ladoproposal.New(ladoproposal.Deps{
+	deps := ladoproposal.Deps{
 		Store:    store,
 		Rules:    rules,
 		Runner:   runner,
@@ -80,6 +83,11 @@ func wireLadoRuleProposals(store *sqlite.Store, rules *ladopolicy.Service, sessi
 		Projects: store.ListLadoModeProjectIDs,
 		Pitfalls: ladoPitfallTitles(knowledge),
 		Language: language.ResponseLanguage,
+		Notices:  store,
 		Log:      log,
-	})
+	}
+	if filer, ok := tasks.(*ladotask.Service); ok && filer != nil {
+		deps.Tasks = filer
+	}
+	return ladoproposal.New(deps)
 }
