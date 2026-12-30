@@ -3181,6 +3181,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/decision-metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Measure the developer's decisions over [from, to) from the existing records: decisions per day, waits per kind, project switches with and without those handled in the My turn list, and status questions. Computed at read time, days split at the daemon's local midnight; 400 INVALID_QUERY when from or to is missing or from is later than to */
+        get: operations["getLadoDecisionMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/dispatch-settings": {
         parameters: {
             query?: never;
@@ -3482,6 +3499,40 @@ export interface paths {
         put?: never;
         /** Bring an archived knowledge note back for a running session as the revision after the archived one; baseRevision is the revision it was archived at, and a slug notes/ holds is refused */
         post: operations["restoreLadoKnowledgeNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/my-turn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List every decision the developer owes across the LADO mode projects: plan approvals and bundles, integration approvals, merges, database changes, worker questions and tasks that need a look, blocking ones first and the longest waiting first. A project that cannot be read goes to failedProjects and the others still list */
+        get: operations["getLadoMyTurn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/my-turn/handled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that a decision was made from the My turn list, for the decision metrics only. The daemon finds the decision record by ref and writes one my_turn.handled audit event per record, once; 400 LADO_MY_TURN_INVALID for another kind, a project without LADO mode or a ref or sessionId over 200 bytes, 404 LADO_MY_TURN_NOT_FOUND when no such decision is in the project. Neither writes anything */
+        post: operations["recordLadoMyTurnHandled"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15061,6 +15112,8 @@ export interface components {
             projectId: string;
             /** @description The latest note as the worker wrote it, or the chat request's summary. */
             question: string;
+            /** @description The answer the needs_input note's or report question's recommendation line offers, sent as written when the developer takes it; omitted when there is none, the line says none, or the kind is a chat request. */
+            recommendation?: string;
             /** @description How many times the worker asked it since it was last closed; 1 for a chat request. */
             repeatCount: number;
             /** @description A chat request's provider request id. */
@@ -15760,6 +15813,57 @@ export interface components {
              */
             state: "apply_waiting" | "applying" | "apply_failed" | "preflight_blocked" | "merge_failed" | "after_deploy_pending" | "merged_unapplied";
             taskId: string;
+        };
+        LadoDecisionMetricsDecisions: {
+            count: number;
+            perDayMax: number;
+            /**
+             * Format: double
+             * @description Median decisions per day, over days with a decision.
+             */
+            perDayMedian: number;
+            /** @description Decisions made within one minute of the previous decision. */
+            withinOneMinute: number;
+        };
+        LadoDecisionMetricsProjectSwitches: {
+            /**
+             * Format: double
+             * @description Switches leaving out pairs whose two decisions were both handled in the My turn list.
+             */
+            outsideMyTurnPerDayAverage: number;
+            /** Format: double */
+            perDayAverage: number;
+            /** Format: double */
+            projectsPerDayMedian: number;
+        };
+        LadoDecisionMetricsResponse: {
+            decisions: components["schemas"]["LadoDecisionMetricsDecisions"];
+            /** Format: date-time */
+            from: string;
+            projectSwitches: components["schemas"]["LadoDecisionMetricsProjectSwitches"];
+            statusMessages: components["schemas"]["LadoDecisionMetricsStatusMessages"];
+            /** Format: date-time */
+            to: string;
+            /** @description One row per kind: plan_approval, integration_approval, ask, db_change. */
+            waits: components["schemas"]["LadoDecisionMetricsWait"][];
+        };
+        LadoDecisionMetricsStatusMessages: {
+            count: number;
+            /**
+             * Format: double
+             * @description Over every calendar day of the period.
+             */
+            perDayAverage: number;
+        };
+        LadoDecisionMetricsWait: {
+            /** @description Decisions whose wait is known. */
+            count: number;
+            /** @enum {string} */
+            kind: "plan_approval" | "integration_approval" | "ask" | "db_change";
+            /** Format: double */
+            medianSeconds: number;
+            /** Format: double */
+            p90Seconds: number;
         };
         LadoDispatchSettingsResponse: {
             /** @description The number of heavy runs at once that maxHeavyRuns -1 stands for on this computer: the core count divided by 10, kept within 1 to 4. */
@@ -16575,6 +16679,47 @@ export interface components {
             reason?: string;
             /** @enum {string} */
             state: "draft" | "planned" | "review_required" | "blocked" | "approved" | "queued" | "dispatching" | "running" | "validating" | "integration_pending" | "integrating" | "failed" | "completed" | "cancelled" | "closed_unmerged";
+        };
+        LadoMyTurnHandledRequest: {
+            /** @enum {string} */
+            kind: "plan_approval" | "plan_bundle" | "integration_approval" | "ask" | "db_change";
+            projectId: string;
+            ref: string;
+            /** @description The asking session; required for an ask. */
+            sessionId?: string;
+        };
+        LadoMyTurnItem: {
+            /** @description The question of an ask item. */
+            ask?: components["schemas"]["LadoAskResponse"];
+            /** @description False for a question that does not stop its worker. */
+            blocking: boolean;
+            bundleId?: string;
+            /** @description <kind>:<projectId>:<ref>, stable while the item waits. */
+            id: string;
+            issue: number;
+            /** @enum {string} */
+            kind: "plan_approval" | "plan_bundle" | "integration_approval" | "merge" | "db_change" | "ask" | "attention";
+            orchestratorSessionId?: string;
+            projectId: string;
+            projectName: string;
+            /** @description The plan revision id, the bundle id, the execution session id, the ask key, or the task id for attention. */
+            ref: string;
+            sessionId?: string;
+            taskId?: string;
+            title: string;
+            turn: components["schemas"]["LadoTaskTurnResponse"];
+            /** Format: date-time */
+            waitingSince: string;
+        };
+        LadoMyTurnProjectResponse: {
+            projectId: string;
+            projectName: string;
+        };
+        LadoMyTurnResponse: {
+            /** @description LADO projects whose items could not be read. */
+            failedProjects: components["schemas"]["LadoMyTurnProjectResponse"][];
+            /** @description Blocking items first, the longest waiting first; questions that do not stop a worker last. */
+            items: components["schemas"]["LadoMyTurnItem"][];
         };
         LadoOrchestratorAutoClearBody: {
             /**
@@ -19191,6 +19336,8 @@ export interface components {
              * @enum {string}
              */
             stateReason?: "rules_changed" | "issue_edited" | "plan_superseded" | "approved_before_queue" | "blocking_snapshot" | "base_ref_mismatch" | "agent_unsupported" | "attempts_exhausted" | "timed_out" | "ended_without_pr" | "reported_pr_untracked" | "slot_global" | "slot_project" | "slot_workers" | "memory_tight" | "disk_low" | "paths_overlap" | "issue_unreadable" | "retry" | "lado_mode_off" | "run_live" | "account_limited" | "agent_unavailable" | "predecessors" | "predecessor_failed" | "wait_cycle" | "verifying" | "checks_pending" | "checks_failed" | "commands_running" | "worktree_not_at_head" | "worktree_dirty" | "worktree_changed" | "head_unavailable" | "commands_failed" | "command_timed_out" | "worktree_missing" | "commit_messages_failed" | "protected_path" | "pr_repo_not_in_workspace" | "review_pending" | "changes_requested" | "db_change_secrets_missing" | "completion_pending" | "completion_incomplete" | "completion_stale" | "completion_escalated" | "status_not_posted" | "merged_without_approval" | "base_overlap" | "merge_conflict" | "resolving" | "conflict_unresolved" | "pr_missing" | "checks_with_review";
+            /** @description Whose turn the task waits on and what moves it on; omitted for a cancelled, completed or closed task and in single-task reads. */
+            turn?: components["schemas"]["LadoTaskTurnResponse"];
         };
         LadoTaskTimelineResponse: {
             approvals: number;
@@ -19217,6 +19364,22 @@ export interface components {
             taskId: string;
             timeline: components["schemas"]["LadoTaskTimelineResponse"];
             title: string;
+        };
+        LadoTaskTurnResponse: {
+            /** @description What the turn waits on, such as the issue of the task it waits for. */
+            detail?: string;
+            /**
+             * @description Who moves the task on next.
+             * @enum {string}
+             */
+            owner: "developer" | "worker" | "ci" | "review" | "other_task" | "account_limit" | "lado";
+            /** @description The code the turn rests on: the task's stateReason or queue waiting reason, ask_open while one of its workers asks a blocking question, plan_writing or plan_request_failed for a plan request, a DB change board state, or the task state when it has no reason. For the app to translate. */
+            reason: string;
+            /**
+             * @description What moves the task on.
+             * @enum {string}
+             */
+            unblock: "approve_plan" | "retry_plan" | "review_again" | "clear_block" | "approve_integration" | "merge" | "answer" | "restart_task" | "resolve_conflict" | "check_completion" | "add_db_secret" | "apply_db_change" | "check_db_change" | "free_disk" | "turn_on_lado" | "check_pull_request" | "worker_finishes" | "ci_finishes" | "review_finishes" | "other_task_finishes" | "account_limit_resets" | "automatic";
         };
         LadoTaskUsageResponse: {
             /** @description The plan sessions, the earlier plan worker attempts, the executions, then the completion judges. */
@@ -35837,6 +36000,58 @@ export interface operations {
             };
         };
     };
+    getLadoDecisionMetrics: {
+        parameters: {
+            query: {
+                /** @description Start of the period, inclusive (RFC 3339). */
+                from: string;
+                /** @description End of the period, exclusive (RFC 3339). Must not be before from. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoDecisionMetricsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
     getLadoDispatchSettings: {
         parameters: {
             query?: never;
@@ -37019,6 +37234,102 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoMyTurn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoMyTurnResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    recordLadoMyTurnHandled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LadoMyTurnHandledRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

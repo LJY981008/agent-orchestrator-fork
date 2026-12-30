@@ -9333,6 +9333,59 @@ paths:
       summary: Check a host token with the host, then store it
       tags:
       - lado
+  /api/v1/lado/decision-metrics:
+    get:
+      operationId: getLadoDecisionMetrics
+      parameters:
+      - description: Start of the period, inclusive (RFC 3339).
+        in: query
+        name: from
+        required: true
+        schema:
+          description: Start of the period, inclusive (RFC 3339).
+          format: date-time
+          type: string
+      - description: End of the period, exclusive (RFC 3339). Must not be before from.
+        in: query
+        name: to
+        required: true
+        schema:
+          description: End of the period, exclusive (RFC 3339). Must not be before
+            from.
+          format: date-time
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoDecisionMetricsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'Measure the developer''s decisions over [from, to) from the existing
+        records: decisions per day, waits per kind, project switches with and without
+        those handled in the My turn list, and status questions. Computed at read
+        time, days split at the daemon''s local midnight; 400 INVALID_QUERY when from
+        or to is missing or from is later than to'
+      tags:
+      - lado
   /api/v1/lado/dispatch-settings:
     get:
       operationId: getLadoDispatchSettings
@@ -10329,6 +10382,78 @@ paths:
       summary: Bring an archived knowledge note back for a running session as the
         revision after the archived one; baseRevision is the revision it was archived
         at, and a slug notes/ holds is refused
+      tags:
+      - lado
+  /api/v1/lado/my-turn:
+    get:
+      operationId: getLadoMyTurn
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LadoMyTurnResponse'
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: 'List every decision the developer owes across the LADO mode projects:
+        plan approvals and bundles, integration approvals, merges, database changes,
+        worker questions and tasks that need a look, blocking ones first and the longest
+        waiting first. A project that cannot be read goes to failedProjects and the
+        others still list'
+      tags:
+      - lado
+  /api/v1/lado/my-turn/handled:
+    post:
+      operationId: recordLadoMyTurnHandled
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LadoMyTurnHandledRequest'
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Record that a decision was made from the My turn list, for the decision
+        metrics only. The daemon finds the decision record by ref and writes one my_turn.handled
+        audit event per record, once; 400 LADO_MY_TURN_INVALID for another kind, a
+        project without LADO mode or a ref or sessionId over 200 bytes, 404 LADO_MY_TURN_NOT_FOUND
+        when no such decision is in the project. Neither writes anything
       tags:
       - lado
   /api/v1/lado/part-reviews/{reviewId}/submit:
@@ -45071,6 +45196,11 @@ components:
           description: The latest note as the worker wrote it, or the chat request's
             summary.
           type: string
+        recommendation:
+          description: The answer the needs_input note's or report question's recommendation
+            line offers, sent as written when the developer takes it; omitted when
+            there is none, the line says none, or the kind is a chat request.
+          type: string
         repeatCount:
           description: How many times the worker asked it since it was last closed;
             1 for a chat request.
@@ -46653,6 +46783,107 @@ components:
       - state
       - pending
       - failed
+      type: object
+    LadoDecisionMetricsDecisions:
+      properties:
+        count:
+          type: integer
+        perDayMax:
+          type: integer
+        perDayMedian:
+          description: Median decisions per day, over days with a decision.
+          format: double
+          type: number
+        withinOneMinute:
+          description: Decisions made within one minute of the previous decision.
+          type: integer
+      required:
+      - count
+      - perDayMedian
+      - perDayMax
+      - withinOneMinute
+      type: object
+    LadoDecisionMetricsProjectSwitches:
+      properties:
+        outsideMyTurnPerDayAverage:
+          description: Switches leaving out pairs whose two decisions were both handled
+            in the My turn list.
+          format: double
+          type: number
+        perDayAverage:
+          format: double
+          type: number
+        projectsPerDayMedian:
+          format: double
+          type: number
+      required:
+      - perDayAverage
+      - outsideMyTurnPerDayAverage
+      - projectsPerDayMedian
+      type: object
+    LadoDecisionMetricsResponse:
+      properties:
+        decisions:
+          $ref: '#/components/schemas/LadoDecisionMetricsDecisions'
+        from:
+          format: date-time
+          type: string
+        projectSwitches:
+          $ref: '#/components/schemas/LadoDecisionMetricsProjectSwitches'
+        statusMessages:
+          $ref: '#/components/schemas/LadoDecisionMetricsStatusMessages'
+        to:
+          format: date-time
+          type: string
+        waits:
+          description: 'One row per kind: plan_approval, integration_approval, ask,
+            db_change.'
+          items:
+            $ref: '#/components/schemas/LadoDecisionMetricsWait'
+          type: array
+      required:
+      - from
+      - to
+      - decisions
+      - waits
+      - projectSwitches
+      - statusMessages
+      type: object
+    LadoDecisionMetricsStatusMessages:
+      properties:
+        count:
+          type: integer
+        perDayAverage:
+          description: Over every calendar day of the period.
+          format: double
+          type: number
+      required:
+      - count
+      - perDayAverage
+      type: object
+    LadoDecisionMetricsWait:
+      properties:
+        count:
+          description: Decisions whose wait is known.
+          type: integer
+        kind:
+          enum:
+          - plan_approval
+          - integration_approval
+          - ask
+          - db_change
+          type: string
+        medianSeconds:
+          format: double
+          type: number
+        p90Seconds:
+          format: double
+          type: number
+      required:
+      - kind
+      - count
+      - medianSeconds
+      - p90Seconds
       type: object
     LadoDispatchSettingsResponse:
       properties:
@@ -48752,6 +48983,113 @@ components:
       required:
       - ready
       - state
+      type: object
+    LadoMyTurnHandledRequest:
+      properties:
+        kind:
+          enum:
+          - plan_approval
+          - plan_bundle
+          - integration_approval
+          - ask
+          - db_change
+          type: string
+        projectId:
+          type: string
+        ref:
+          type: string
+        sessionId:
+          description: The asking session; required for an ask.
+          type: string
+      required:
+      - projectId
+      - kind
+      - ref
+      type: object
+    LadoMyTurnItem:
+      properties:
+        ask:
+          $ref: '#/components/schemas/LadoAskResponse'
+          description: The question of an ask item.
+        blocking:
+          description: False for a question that does not stop its worker.
+          type: boolean
+        bundleId:
+          type: string
+        id:
+          description: <kind>:<projectId>:<ref>, stable while the item waits.
+          type: string
+        issue:
+          type: integer
+        kind:
+          enum:
+          - plan_approval
+          - plan_bundle
+          - integration_approval
+          - merge
+          - db_change
+          - ask
+          - attention
+          type: string
+        orchestratorSessionId:
+          type: string
+        projectId:
+          type: string
+        projectName:
+          type: string
+        ref:
+          description: The plan revision id, the bundle id, the execution session
+            id, the ask key, or the task id for attention.
+          type: string
+        sessionId:
+          type: string
+        taskId:
+          type: string
+        title:
+          type: string
+        turn:
+          $ref: '#/components/schemas/LadoTaskTurnResponse'
+        waitingSince:
+          format: date-time
+          type: string
+      required:
+      - id
+      - kind
+      - ref
+      - projectId
+      - projectName
+      - issue
+      - title
+      - turn
+      - waitingSince
+      - blocking
+      type: object
+    LadoMyTurnProjectResponse:
+      properties:
+        projectId:
+          type: string
+        projectName:
+          type: string
+      required:
+      - projectId
+      - projectName
+      type: object
+    LadoMyTurnResponse:
+      properties:
+        failedProjects:
+          description: LADO projects whose items could not be read.
+          items:
+            $ref: '#/components/schemas/LadoMyTurnProjectResponse'
+          type: array
+        items:
+          description: Blocking items first, the longest waiting first; questions
+            that do not stop a worker last.
+          items:
+            $ref: '#/components/schemas/LadoMyTurnItem'
+          type: array
+      required:
+      - items
+      - failedProjects
       type: object
     LadoOrchestratorAutoClearBody:
       properties:
@@ -55192,6 +55530,10 @@ components:
           - pr_missing
           - checks_with_review
           type: string
+        turn:
+          $ref: '#/components/schemas/LadoTaskTurnResponse'
+          description: Whose turn the task waits on and what moves it on; omitted
+            for a cancelled, completed or closed task and in single-task reads.
       required:
       - id
       - projectId
@@ -55256,6 +55598,60 @@ components:
       - title
       - timeline
       - sessions
+      type: object
+    LadoTaskTurnResponse:
+      properties:
+        detail:
+          description: What the turn waits on, such as the issue of the task it waits
+            for.
+          type: string
+        owner:
+          description: Who moves the task on next.
+          enum:
+          - developer
+          - worker
+          - ci
+          - review
+          - other_task
+          - account_limit
+          - lado
+          type: string
+        reason:
+          description: 'The code the turn rests on: the task''s stateReason or queue
+            waiting reason, ask_open while one of its workers asks a blocking question,
+            plan_writing or plan_request_failed for a plan request, a DB change board
+            state, or the task state when it has no reason. For the app to translate.'
+          type: string
+        unblock:
+          description: What moves the task on.
+          enum:
+          - approve_plan
+          - retry_plan
+          - review_again
+          - clear_block
+          - approve_integration
+          - merge
+          - answer
+          - restart_task
+          - resolve_conflict
+          - check_completion
+          - add_db_secret
+          - apply_db_change
+          - check_db_change
+          - free_disk
+          - turn_on_lado
+          - check_pull_request
+          - worker_finishes
+          - ci_finishes
+          - review_finishes
+          - other_task_finishes
+          - account_limit_resets
+          - automatic
+          type: string
+      required:
+      - owner
+      - reason
+      - unblock
       type: object
     LadoTaskUsageResponse:
       properties:
