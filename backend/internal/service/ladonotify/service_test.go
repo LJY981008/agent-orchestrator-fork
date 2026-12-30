@@ -579,7 +579,7 @@ func TestWaitingResultsAreToldOnceAWeekToALiveOrchestrator(t *testing.T) {
 	if len(got) != 1 || got[0].Key != "waiting:demo:2026-W44" || got[0].ProjectID != "demo" {
 		t.Fatalf("notices = %+v, want one for demo in 2026-W44", got)
 	}
-	want := "LADO 알림: 승인 대기 — 규칙 제안 14개, 규칙 폐기 1개, 스킬 제안 2개. 프로젝트 설정의 규칙 제안·스킬 제안에서 승인하거나 거절"
+	want := "LADO 알림: 승인 대기 — 규칙 제안 14개, 규칙 폐기 1개, 스킬 제안 2개. 설정 › 규칙 또는 프로젝트 설정 › LADO에서 승인하거나 거절"
 	if got[0].Text != want {
 		t.Fatalf("text = %q, want %q", got[0].Text, want)
 	}
@@ -627,7 +627,7 @@ func TestMaterialIsToldWhenItDoubles(t *testing.T) {
 		t.Fatalf("keys = %q, want %q", keys, want)
 	}
 	first := f.noticesWithPrefix("material:")[0].Text
-	if first != "LADO 알림: 꺼진 스킬 제안에 재료가 쌓임 — 열린 스킬 노트 5개. 켜려면 프로젝트 설정의 스킬 제안" {
+	if first != "LADO 알림: 꺼진 스킬 제안에 재료가 쌓임 — 열린 스킬 노트 5개. 켜려면 프로젝트 설정 › LADO › 스킬 제안" {
 		t.Fatalf("text = %q", first)
 	}
 	if got := f.noticesWithPrefix("waiting:"); len(got) != 0 {

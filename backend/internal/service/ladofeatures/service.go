@@ -141,7 +141,7 @@ const projectLado = "Project settings › LADO › "
 var definitions = []definition{
 	{id: "rule_proposals", scope: ScopeGlobal, read: (*Service).ruleProposals,
 		purpose:  "Proposes rules from review comments and verification failures that repeat across tasks",
-		settings: "Settings › Rules › Rule proposals", failure: "could not read the rule proposals"},
+		settings: "Settings › Rules › Rule proposal runs", failure: "could not read the rule proposals"},
 	{id: "skill_proposals", scope: ScopeProject, read: (*Service).skillProposals,
 		purpose:  "Proposes making or fixing the project's skills from its merged tasks and skill notes",
 		settings: projectLado + "Skill proposals", failure: "could not read the skill proposals"},

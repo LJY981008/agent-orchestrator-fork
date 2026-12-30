@@ -156,7 +156,7 @@ func TestWaitingNoticesFollowTheResponseLanguage(t *testing.T) {
 	for _, line := range lines {
 		requireEnglishBody(t, line)
 	}
-	if want := "LADO 알림: waiting for approval — 2 skill proposal(s). Approve or reject them in the project's skill proposals"; lines[1] != want {
+	if want := "LADO 알림: waiting for approval — 2 skill proposal(s). Decide in Project settings › LADO"; lines[1] != want {
 		t.Fatalf("line = %q, want %q", lines[1], want)
 	}
 	if ko := materialNoticeIn(domain.LadoResponseLanguageKorean, "log_watch", 5); ko != "LADO 알림: 꺼진 기능 log_watch 에 재료가 쌓임 — 5개" {

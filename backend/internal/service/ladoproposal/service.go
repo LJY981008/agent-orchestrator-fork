@@ -2,11 +2,13 @@
 // docs/LJY-PRD/HARNESS.md §8). A run reads what LADO holds for one project
 // (the first comment of each human review thread on the PRs it verified,
 // their failed verification items, the plan change notes and the knowledge
-// pitfalls), asks the plan stage's agent for rule drafts in one background
-// call, and lets three critiques, one call each, try to refute every draft.
-// Only a draft that cites evidence repeated in two different LADO tasks and
-// that all three critiques hold becomes a pending proposal. A rule exists
-// only once the developer approves one.
+// pitfalls, and the developer's corrections in chat), asks the plan stage's
+// agent in one background call to turn each failure into a case and pick the
+// strongest means that stops it, and lets four critiques, one call each, try
+// to refute every draft. Only a draft that cites repeated evidence and that
+// all four critiques hold becomes a pending proposal: a worker rule when the
+// means is an instruction for workers, an issue draft otherwise (issue #278).
+// Nothing changes until the developer approves one.
 //
 // The code, not the agent, decides what repeats: ValidateLadoRuleCandidate
 // counts the tasks of each kind of evidence, and a run whose signals cannot

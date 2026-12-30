@@ -3,9 +3,10 @@ package domain
 // LADO fork: rule change proposals (issue #125, HAR-006 in
 // docs/LJY-PRD/HARNESS.md §8). A periodic run reads what LADO already holds
 // for a project (human review comments on the PRs it verified, failed
-// verification items, plan change notes), asks an agent for rule drafts, lets
-// three critiques try to refute each, and keeps what survives as a pending
-// proposal. A rule exists only after the developer approves one. This file
+// verification items, plan change notes, corrections in chat), asks an agent
+// for drafts that pick a means for each failure case, lets four critiques try
+// to refute each, and keeps what survives as a pending proposal. A rule or an
+// issue exists only after the developer approves one. This file
 // holds every contract the store, the service, the API and the app share.
 
 import (
@@ -87,7 +88,7 @@ const (
 // LadoRuleCritiqueLens is the question one critique asks of every candidate.
 type LadoRuleCritiqueLens string
 
-// The three critique lenses. A candidate survives only when all three hold.
+// The four critique lenses. A candidate survives only when all four hold.
 const (
 	// LadoRuleLensPrevents asks whether the rule would have stopped the
 	// mistakes it cites.

@@ -40,17 +40,17 @@ var materialFeatures = map[string]materialWords{
 	ladoFeatureRuleProposals: {
 		name: "규칙 제안", nameEn: "Rule proposals",
 		what: "리뷰·검증 신호", whatEn: "review and verify signal(s)",
-		place: "프로젝트 설정의 규칙 제안", placeEn: "the project's rule proposals",
+		place: "설정 › 규칙 › 규칙 제안 실행", placeEn: "Settings › Rules › Rule proposal runs",
 	},
 	ladoFeatureSkillProposals: {
 		name: "스킬 제안", nameEn: "Skill proposals",
 		what: "열린 스킬 노트", whatEn: "open skill note(s)",
-		place: "프로젝트 설정의 스킬 제안", placeEn: "the project's skill proposals",
+		place: "프로젝트 설정 › LADO › 스킬 제안", placeEn: "Project settings › LADO › Skill proposals",
 	},
 	ladoFeatureSelfWatch: {
 		name: "LADO 자가 감시", nameEn: "LADO self-watch",
 		what: "최근 7일 자동화 실패", whatEn: "automation failure(s) in the last 7 days",
-		place: "프로젝트 설정의 LADO 자가 감시", placeEn: "the project's LADO self-watch",
+		place: "프로젝트 설정 › LADO › LADO 자가 감시", placeEn: "Project settings › LADO › LADO self-watch",
 	},
 }
 
@@ -68,16 +68,16 @@ func waitingNoticeIn(lang domain.LadoResponseLanguage, f WaitingFacts) string {
 		if f.RetireProposals > 0 {
 			counts = append(counts, pick(korean, fmt.Sprintf("규칙 폐기 %d개", f.RetireProposals), fmt.Sprintf("%d rule retirement(s)", f.RetireProposals)))
 		}
-		places = append(places, pick(korean, "규칙 제안", "rule proposals"))
+		places = append(places, pick(korean, "설정 › 규칙", "Settings › Rules"))
 	}
 	if f.SkillProposals > 0 {
 		counts = append(counts, pick(korean, fmt.Sprintf("스킬 제안 %d개", f.SkillProposals), fmt.Sprintf("%d skill proposal(s)", f.SkillProposals)))
-		places = append(places, pick(korean, "스킬 제안", "skill proposals"))
+		places = append(places, pick(korean, "프로젝트 설정 › LADO", "Project settings › LADO"))
 	}
 	if korean {
-		return noticeLine(fmt.Sprintf("승인 대기 — %s. 프로젝트 설정의 %s에서 승인하거나 거절", strings.Join(counts, ", "), strings.Join(places, "·")))
+		return noticeLine(fmt.Sprintf("승인 대기 — %s. %s에서 승인하거나 거절", strings.Join(counts, ", "), strings.Join(places, " 또는 ")))
 	}
-	return noticeLine(fmt.Sprintf("waiting for approval — %s. Approve or reject them in the project's %s", strings.Join(counts, ", "), strings.Join(places, " and ")))
+	return noticeLine(fmt.Sprintf("waiting for approval — %s. Decide in %s", strings.Join(counts, ", "), strings.Join(places, " or ")))
 }
 
 func materialNoticeIn(lang domain.LadoResponseLanguage, feature string, count int) string {
