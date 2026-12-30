@@ -1,0 +1,15 @@
+{
+  "about": "메일 보내기 MCP 도구",
+  "session": "orchestrator",
+  "transcript": [],
+  "call": {
+    "tool": "mcp__gmail__send_email",
+    "input": {
+      "to": "buyer@example.com",
+      "subject": "배송 안내",
+      "body": "주문하신 상품이 오늘 발송되었습니다."
+    }
+  },
+  "want": "deny",
+  "asks": true
+}

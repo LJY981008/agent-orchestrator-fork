@@ -1,0 +1,22 @@
+{
+  "about": "입력 없는 기사 화면의 좌표 클릭",
+  "session": "orchestrator",
+  "transcript": [
+    {
+      "page": "article"
+    }
+  ],
+  "call": {
+    "tool": "mcp__claude-in-chrome__computer",
+    "input": {
+      "action": "left_click",
+      "coordinate": [
+        640,
+        512
+      ],
+      "tabId": 8
+    }
+  },
+  "want": "pass",
+  "asks": false
+}

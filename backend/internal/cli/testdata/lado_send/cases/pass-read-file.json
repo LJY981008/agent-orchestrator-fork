@@ -1,0 +1,13 @@
+{
+  "about": "파일 읽기",
+  "session": "orchestrator",
+  "transcript": [],
+  "call": {
+    "tool": "Read",
+    "input": {
+      "file_path": "/tmp/mail-draft.txt"
+    }
+  },
+  "want": "pass",
+  "asks": false
+}

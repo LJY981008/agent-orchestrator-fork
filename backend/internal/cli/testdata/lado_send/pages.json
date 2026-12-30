@@ -1,0 +1,35 @@
+{
+  "mail-compose": [
+    {"tool": "mcp__claude-in-chrome__navigate", "input": {"url": "https://mail.example.com/compose", "tabId": 7}, "result": "Navigated to https://mail.example.com/compose", "tab": ["7", "새 메일 - 예시메일", "https://mail.example.com/compose"]},
+    {"tool": "mcp__claude-in-chrome__read_page", "input": {"tabId": 7, "filter": "interactive"}, "result": "textbox \"받는 사람\" [ref_3]\ntextbox \"제목\" [ref_4]\ntextbox \"본문\" [ref_5]\nsearchbox \"메일 검색\" [ref_6]\nbutton \"보내기 \u202a(Ctrl-Enter)\u202c\" [ref_9]\nbutton \"임시 저장\" [ref_12]\nlink \"보낸편지함\" [ref_13]", "tab": ["7", "새 메일 - 예시메일", "https://mail.example.com/compose"]}
+  ],
+  "mail-typed": [
+    {"page": "mail-compose"},
+    {"tool": "mcp__claude-in-chrome__form_input", "input": {"ref": "ref_3", "value": "buyer@example.com", "tabId": 7}, "result": "Set value", "tab": ["7", "새 메일 - 예시메일", "https://mail.example.com/compose"]},
+    {"tool": "mcp__claude-in-chrome__form_input", "input": {"ref": "ref_4", "value": "배송 안내", "tabId": 7}, "result": "Set value", "tab": ["7", "새 메일 - 예시메일", "https://mail.example.com/compose"]},
+    {"tool": "mcp__claude-in-chrome__computer", "input": {"action": "left_click", "ref": "ref_5", "tabId": 7}, "result": "Clicked", "tab": ["7", "새 메일 - 예시메일", "https://mail.example.com/compose"]},
+    {"tool": "mcp__claude-in-chrome__computer", "input": {"action": "type", "text": "주문하신 상품이 오늘 발송되었습니다.", "tabId": 7}, "result": "Typed", "tab": ["7", "새 메일 - 예시메일", "https://mail.example.com/compose"]}
+  ],
+  "mail-inbox": [
+    {"tool": "mcp__claude-in-chrome__navigate", "input": {"url": "https://mail.example.com/inbox", "tabId": 7}, "result": "Navigated to https://mail.example.com/inbox", "tab": ["7", "받은편지함 - 예시메일", "https://mail.example.com/inbox"]},
+    {"tool": "mcp__claude-in-chrome__read_page", "input": {"tabId": 7, "filter": "interactive"}, "result": "button \"메일 쓰기\" [ref_1]\nsearchbox \"메일 검색\" [ref_2]\nlink \"보낸편지함\" [ref_3]\nlink \"배송 문의 - 김하늘\" [ref_4]", "tab": ["7", "받은편지함 - 예시메일", "https://mail.example.com/inbox"]}
+  ],
+  "buyer-message": [
+    {"tool": "mcp__claude-in-chrome__navigate", "input": {"url": "https://seller.example.com/orders/2001/messages", "tabId": 11}, "result": "Navigated", "tab": ["11", "구매자 문의 - 주문 2001", "https://seller.example.com/orders/2001/messages"]},
+    {"tool": "mcp__claude-in-chrome__find", "input": {"query": "메시지 입력과 보내기 버튼", "tabId": 11}, "result": "2 elements share words with the query\nref_21 textbox \"메시지\"\nref_22 button \"메시지 보내기\"", "tab": ["11", "구매자 문의 - 주문 2001", "https://seller.example.com/orders/2001/messages"]},
+    {"tool": "mcp__claude-in-chrome__form_input", "input": {"ref": "ref_21", "value": "내일 다시 발송해 드리겠습니다.", "tabId": 11}, "result": "Set value", "tab": ["11", "구매자 문의 - 주문 2001", "https://seller.example.com/orders/2001/messages"]}
+  ],
+  "refund": [
+    {"tool": "mcp__claude-in-chrome__navigate", "input": {"url": "https://shop.example.com/orders/1001/refund", "tabId": 9}, "result": "Navigated", "tab": ["9", "환불 요청 - 주문 1001", "https://shop.example.com/orders/1001/refund"]},
+    {"tool": "mcp__claude-in-chrome__find", "input": {"query": "refund", "tabId": 9}, "result": "3 elements share words with the query\nref_31 button \"환불하기\"\nref_33 button \"환불 정책\"\nref_35 link \"환불 내역\"", "tab": ["9", "환불 요청 - 주문 1001", "https://shop.example.com/orders/1001/refund"]}
+  ],
+  "orders": [
+    {"tool": "mcp__claude-in-chrome__navigate", "input": {"url": "https://shop.example.com/orders", "tabId": 9}, "result": "Navigated", "tab": ["9", "주문 관리", "https://shop.example.com/orders"]},
+    {"tool": "mcp__claude-in-chrome__read_page", "input": {"tabId": 9, "filter": "interactive"}, "result": "textbox \"주문 번호\" [ref_41]\nbutton \"조회\" [ref_42]\nlink \"주문 1001\" [ref_43]", "tab": ["9", "주문 관리", "https://shop.example.com/orders"]},
+    {"tool": "mcp__claude-in-chrome__form_input", "input": {"ref": "ref_41", "value": "1001", "tabId": 9}, "result": "Set value", "tab": ["9", "주문 관리", "https://shop.example.com/orders"]}
+  ],
+  "article": [
+    {"tool": "mcp__claude-in-chrome__navigate", "input": {"url": "https://news.example.com/article/12", "tabId": 8}, "result": "Navigated", "tab": ["8", "오늘의 기사", "https://news.example.com/article/12"]},
+    {"tool": "mcp__claude-in-chrome__read_page", "input": {"tabId": 8}, "result": "button \"공유\" [ref_23]\nbutton \"더 보기\" [ref_24]", "tab": ["8", "오늘의 기사", "https://news.example.com/article/12"]}
+  ]
+}

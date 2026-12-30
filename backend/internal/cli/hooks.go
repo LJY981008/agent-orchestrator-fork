@@ -1059,6 +1059,8 @@ func (c *commandContext) runHook(ctx context.Context, agent, event string) error
 	}
 	// LADO fork (#121): the recheck block after a compact (lado_compact_recheck.go).
 	c.emitLadoCompactRecheck(agent, event, sessionID, payload)
+	ladoHold := c.holdLadoHookOutput(agent, event) // LADO fork (#282): the send gate sees the blocks' answer
+	defer ladoHold.release()
 	if domain.AgentHarness(agent) == domain.HarnessClaudeCode && ladoPlanWorkerSession() { // LADO fork: plan workers are read-only
 		if done, err := answerLadoPlanWorker(c.deps.Out, event, payload); err != nil || done {
 			return err
@@ -1078,6 +1080,9 @@ func (c *commandContext) runHook(ctx context.Context, agent, event string) error
 		if done, err := c.answerLadoIssueGuard(ctx, agent, event, sessionID, payload); err != nil || done {
 			return err
 		}
+	}
+	if done, err := c.answerLadoSendGate(ctx, agent, event, sessionID, payload, ladoHold); err != nil || done { // LADO fork (#282): a send or refund the developer allowed
+		return err
 	}
 	c.emitArtifactNudge(agent, event, sessionID, payload)
 	c.emitComputerUsePermissionNotice(agent, event, sessionID, payload)
