@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { aoBridge } from "../../lib/bridge";
@@ -373,5 +373,118 @@ describe("LadoAskPanel", () => {
 		const gone = await screen.findByTestId("lado-ask-gone");
 		expect(within(gone).getByText("Run: npm")).toHaveAttribute("data-lado-ask-title");
 		expect(gone.querySelector("pre")?.textContent).toBe("npm test -- --grep '*x*'");
+	});
+
+	// #280: a question's recommendation is shown and taken with one click; answering otherwise stays.
+	it("shows a needs-input question's recommendation beside its button and sends it as the answer", async () => {
+		const user = userEvent.setup();
+		const risky = ask({ question: "[risk] Drop the legacy table?\n\n1. Drop it\n2. Keep it\n\nBackground: nothing reads it.", recommendation: "Drop it after the backup." } as Partial<LadoAsk>);
+		renderPanel(list({ open: [risky] }));
+		const block = await screen.findByText("Recommended");
+		const recommendation = block.closest("[data-lado-ask-recommendation]") as HTMLElement;
+		expect(within(recommendation).getByText("Drop it after the backup.")).toBeInTheDocument();
+		// The risk badge stays beside a single button.
+		expect(document.querySelector("[data-lado-ask-risky]")).not.toBeNull();
+		expect(screen.getByRole("textbox", { name: "Answer to lado-frontend" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Resolve without sending" })).toBeInTheDocument();
+		expect(screen.getByText("Background")).toBeInTheDocument();
+
+		post.mockResolvedValue({ data: list({ open: [] }), error: undefined });
+		await user.click(within(recommendation).getByRole("button", { name: "Use the recommendation" }));
+		expect(post).toHaveBeenCalledWith("/api/v1/lado/asks/answer", {
+			body: { projectId: "p-1", sessionId: "w-ask", key: "ni:0123456789abcdef", text: "Drop it after the backup." },
+		});
+	});
+
+	it("offers no recommendation button for a question without one", async () => {
+		renderPanel(list({ open: [ask({ recommendation: "  " } as Partial<LadoAsk>)] }));
+		await screen.findByRole("textbox", { name: "Answer to lado-frontend" });
+		expect(screen.queryByRole("button", { name: "Use the recommendation" })).not.toBeInTheDocument();
+		expect(document.querySelector("[data-lado-ask-recommendation]")).toBeNull();
+	});
+
+	it("takes a done report question's recommendation as the answer to the orchestrator", async () => {
+		const user = userEvent.setup();
+		renderPanel(
+			list({
+				open: [],
+				nonBlocking: [ask({ key: "rq:lado-report-question-1", kind: "report_question", question: "Keep the old route?", recommendation: "Keep it for a release." } as Partial<LadoAsk>)],
+			}),
+		);
+		const nonBlocking = await screen.findByTestId("lado-ask-non-blocking");
+		post.mockResolvedValue({ data: list({ open: [] }), error: undefined });
+		expect(within(nonBlocking).getByRole("textbox")).toBeInTheDocument();
+		await user.click(within(nonBlocking).getByRole("button", { name: "Use the recommendation" }));
+		expect(post).toHaveBeenCalledWith("/api/v1/lado/asks/answer", {
+			body: { projectId: "p-1", sessionId: "w-ask", key: "rq:lado-report-question-1", text: "Keep it for a release." },
+		});
+	});
+
+	const choiceQuestion = (languages: { const: string; title: string }[]) =>
+		ask({
+			key: "chat:req-3",
+			kind: "chat_input",
+			repeatCount: 1,
+			requestId: "req-3",
+			question: "Pick the approach",
+			activity: {
+				kind: "activity",
+				id: "act-3",
+				turnId: "turn-1",
+				sequence: 4,
+				revision: 1,
+				activityKind: "user_input",
+				status: "pending",
+				summary: "Pick the approach",
+				requestId: "req-3",
+				detail: {
+					message: "Pick the approach",
+					inputMode: "form",
+					schema: {
+						type: "object",
+						required: ["question_0", "question_1"],
+						properties: {
+							question_0: {
+								type: "string",
+								title: "Approach",
+								description: "Which approach?",
+								oneOf: [
+									{ const: "Native", title: "Native (Recommended)" },
+									{ const: "Bridge", title: "Bridge" },
+								],
+							},
+							question_1: { type: "string", title: "Language", description: "Which language?", oneOf: languages },
+						},
+					},
+				},
+				createdAt: recent,
+			} as never,
+		});
+
+	it("takes a choice question's recommended options with one click when each question marks exactly one", async () => {
+		const user = userEvent.setup();
+		renderPanel(list({ open: [choiceQuestion([{ const: "Go", title: "Go (권장)" }, { const: "TypeScript", title: "TypeScript" }])] }));
+		const recommendation = (await screen.findByText("Recommended")).closest("[data-lado-ask-recommendation]") as HTMLElement;
+		expect(within(recommendation).getByText("Which approach?: Native")).toBeInTheDocument();
+		expect(within(recommendation).getByText("Which language?: Go")).toBeInTheDocument();
+		// The form stays for another answer.
+		expect(screen.getAllByRole("radio").length).toBeGreaterThan(0);
+
+		post.mockResolvedValue({ data: list({ open: [] }), error: undefined });
+		await user.click(within(recommendation).getByRole("button", { name: "Use the recommendation" }));
+		expect(post).toHaveBeenCalledWith("/api/v1/lado/asks/answer", {
+			body: { projectId: "p-1", sessionId: "w-ask", key: "chat:req-3", action: "accept", content: { question_0: "Native", question_1: "Go" } },
+		});
+	});
+
+	it("offers no recommendation for a choice question when a question marks none or more than one", async () => {
+		renderPanel(list({ open: [choiceQuestion([{ const: "Go", title: "Go" }, { const: "TypeScript", title: "TypeScript" }])] }));
+		await screen.findAllByRole("radio");
+		expect(screen.queryByRole("button", { name: "Use the recommendation" })).not.toBeInTheDocument();
+		cleanup();
+
+		renderPanel(list({ open: [choiceQuestion([{ const: "Go", title: "Go (추천)" }, { const: "TypeScript", title: "TypeScript (Recommended)" }])] }));
+		await screen.findAllByRole("radio");
+		expect(screen.queryByRole("button", { name: "Use the recommendation" })).not.toBeInTheDocument();
 	});
 });

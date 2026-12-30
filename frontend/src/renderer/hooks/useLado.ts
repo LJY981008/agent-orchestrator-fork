@@ -167,6 +167,7 @@ import {
 	type LadoCompletionRating,
 	type LadoCompletionSettingsInput,
 } from "../lib/lado-completion";
+import { ladoDecisionMutationKey } from "../lib/lado-my-turn";
 import { sessionScmSummaryQueryKey } from "./useSessionScmSummary";
 import { workspaceQueryKeyForHost } from "./useWorkspaceQuery";
 
@@ -547,6 +548,7 @@ export function useApproveLadoPlan(projectId: string, taskId: string) {
 	const invalidate = useInvalidateLadoTask(projectId, taskId);
 	const queryClient = useQueryClient();
 	return useMutation({
+		mutationKey: ladoDecisionMutationKey("plan_approval", projectId),
 		mutationFn: (input: { revisionId: string; sha256: string; policySha256?: string; acceptIssueSnapshotSha256?: string }) =>
 			input.acceptIssueSnapshotSha256
 				? approveLadoPlan(input.revisionId, input.sha256, input.policySha256 ?? "", input.acceptIssueSnapshotSha256)
@@ -654,6 +656,7 @@ function useInvalidateLadoRun(projectId: string, sessionId: string) {
 export function useApproveLadoIntegration(projectId: string, sessionId: string) {
 	const invalidate = useInvalidateLadoRun(projectId, sessionId);
 	return useMutation({
+		mutationKey: ladoDecisionMutationKey("integration_approval", projectId, sessionId),
 		mutationFn: () => approveLadoIntegration(sessionId),
 		onSuccess: (result) => {
 			if (result) invalidate();
@@ -1082,6 +1085,7 @@ export function useLadoDBChangeFile(sessionId: string, prUrl: string, blobSha: s
 export function useApplyLadoDBChanges(projectId: string, sessionId: string) {
 	const queryClient = useQueryClient();
 	return useMutation({
+		mutationKey: ladoDecisionMutationKey("db_change", projectId, sessionId),
 		mutationFn: ({ pr, phase }: { pr: Pick<LadoDBChangePR, "prUrl" | "headSha" | "files">; phase: LadoDBChangePhase }) =>
 			applyLadoDBChanges(sessionId, pr, phase),
 		onSettled: () => {
