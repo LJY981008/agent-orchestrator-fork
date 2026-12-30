@@ -130,8 +130,9 @@ func TestVerdictsAsksPendingPreMergeAndFailsClosed(t *testing.T) {
 	if db.asked != 1 {
 		t.Fatalf("PendingPreMerge read the applied paths %d times, want 1", db.asked)
 	}
-	if got.Ready || got.Reason != domain.LadoMergeStateUnreadable {
-		t.Fatalf("verdict = %+v, want not ready with %s", got, domain.LadoMergeStateUnreadable)
+	want := domain.LadoMergeVerdict{Ready: false, State: domain.LadoTaskValidating, Reason: domain.LadoMergeStateUnreadable}
+	if got != want {
+		t.Fatalf("verdict = %+v, want %+v", got, want)
 	}
 }
 

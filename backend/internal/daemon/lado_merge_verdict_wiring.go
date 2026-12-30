@@ -50,11 +50,10 @@ func newLadoMergeNotices(lc ladoMergeNoticeLifecycle, executions ladoMergeNotice
 type ladoMergeEventPayload struct {
 	Kind      string `json:"kind"`
 	SessionID string `json:"sessionId"`
-	Op        string `json:"op"`
 }
 
 // Observe queues the session of a lado_execution or lado_db_change change; a
-// database change setting without a session queues every execution.
+// lado_db_change without a session queues every execution.
 func (n *ladoMergeNotices) Observe(ev cdc.Event) {
 	if ev.Type != cdc.EventSessionUpdated || len(ev.Payload) == 0 {
 		return
@@ -70,7 +69,7 @@ func (n *ladoMergeNotices) Observe(ev cdc.Event) {
 	switch {
 	case payload.SessionID != "":
 		n.pending[domain.SessionID(payload.SessionID)] = true
-	case payload.Kind == "lado_db_change" && payload.Op == "settings":
+	case payload.Kind == "lado_db_change":
 		n.all = true
 	default:
 		n.mu.Unlock()

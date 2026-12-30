@@ -116,6 +116,7 @@ func TestLadoMergeNoticesRejudgeSessionsOfLadoChanges(t *testing.T) {
 	n.Observe(ladoMergeEvent(t, map[string]any{"kind": "lado_execution", "sessionId": "lado-1"}))
 	n.Observe(ladoMergeEvent(t, map[string]any{"kind": "lado_db_change", "projectId": "p1", "sessionId": "lado-2", "op": "run"}))
 	n.Observe(ladoMergeEvent(t, map[string]any{"kind": "lado_execution", "sessionId": "lado-1"}))
+	n.Observe(ladoMergeEvent(t, map[string]any{"kind": "lado_execution", "sessionId": nil}))
 	n.Observe(ladoMergeEvent(t, map[string]any{"kind": "lado_plan", "sessionId": "other"}))
 	n.Observe(cdc.Event{Type: cdc.EventPRUpdated, SessionID: "pr-only"})
 	startLadoMergeNotices(t, n)
@@ -125,8 +126,26 @@ func TestLadoMergeNoticesRejudgeSessionsOfLadoChanges(t *testing.T) {
 	}
 	receiveSessionIDs(t, lc.resolved)
 
-	n.Observe(ladoMergeEvent(t, map[string]any{"kind": "lado_db_change", "projectId": "p1", "sessionId": nil, "op": "settings"}))
-	if got := receiveSessionIDs(t, lc.rejudged); !slices.Equal(got, []domain.SessionID{"lado-1", "lado-3"}) {
-		t.Fatalf("settings change re-judged %v, want every execution session", got)
+	for _, op := range []string{"application", "run", "settings"} {
+		n.Observe(ladoMergeEvent(t, map[string]any{"kind": "lado_db_change", "projectId": "p1", "sessionId": nil, "op": op}))
+		if got := receiveSessionIDs(t, lc.rejudged); !slices.Equal(got, []domain.SessionID{"lado-1", "lado-3"}) {
+			t.Fatalf("%s change without a session re-judged %v, want every execution session", op, got)
+		}
+	}
+
+	burst := &fakeLadoMergeLifecycle{resolved: make(chan []domain.SessionID, 4), rejudged: make(chan []domain.SessionID, 4)}
+	coalesced := newLadoMergeNotices(burst, executions, time.Hour, slog.New(slog.DiscardHandler))
+	coalesced.Observe(ladoMergeEvent(t, map[string]any{"kind": "lado_db_change", "projectId": "p1", "sessionId": nil, "op": "application"}))
+	coalesced.Observe(ladoMergeEvent(t, map[string]any{"kind": "lado_db_change", "projectId": "p1", "sessionId": nil, "op": "run"}))
+	coalesced.Observe(ladoMergeEvent(t, map[string]any{"kind": "lado_db_change", "projectId": "p1", "sessionId": "lado-2", "op": "run"}))
+	startLadoMergeNotices(t, coalesced)
+
+	if got := receiveSessionIDs(t, burst.rejudged); !slices.Equal(got, []domain.SessionID{"lado-1", "lado-2", "lado-3"}) {
+		t.Fatalf("queued changes re-judged %v, want each session once in one pass", got)
+	}
+	select {
+	case ids := <-burst.rejudged:
+		t.Fatalf("queued changes re-judged again for %v", ids)
+	case <-time.After(20 * time.Millisecond):
 	}
 }
