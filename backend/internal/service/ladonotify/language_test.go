@@ -141,3 +141,25 @@ func TestNoticesWithoutALanguageStayKorean(t *testing.T) {
 		t.Fatalf("notices =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// The waiting and material notices follow the response language too.
+func TestWaitingNoticesFollowTheResponseLanguage(t *testing.T) {
+	en := domain.LadoResponseLanguageEnglish
+	lines := []string{
+		waitingNoticeIn(en, WaitingFacts{RuleProposals: 3, RetireProposals: 1, SkillProposals: 2}),
+		waitingNoticeIn(en, WaitingFacts{SkillProposals: 2}),
+		materialNoticeIn(en, "rule_proposals", 7),
+		materialNoticeIn(en, "skill_proposals", 12),
+		materialNoticeIn(en, "self_watch", 5),
+		materialNoticeIn(en, "log_watch", 5),
+	}
+	for _, line := range lines {
+		requireEnglishBody(t, line)
+	}
+	if want := "LADO 알림: waiting for approval — 2 skill proposal(s). Approve or reject them in the project's skill proposals"; lines[1] != want {
+		t.Fatalf("line = %q, want %q", lines[1], want)
+	}
+	if ko := materialNoticeIn(domain.LadoResponseLanguageKorean, "log_watch", 5); ko != "LADO 알림: 꺼진 기능 log_watch 에 재료가 쌓임 — 5개" {
+		t.Fatalf("line = %q", ko)
+	}
+}

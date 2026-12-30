@@ -511,3 +511,134 @@ func TestWithoutAWebhookNoticesStillGoToTheOrchestrator(t *testing.T) {
 		t.Fatal("the sent notice is not marked")
 	}
 }
+
+// fakeWaiting is each project's waiting facts, in memory.
+type fakeWaiting struct {
+	mu    sync.Mutex
+	facts map[domain.ProjectID]WaitingFacts
+	reads int
+}
+
+func (w *fakeWaiting) WaitingFacts(_ context.Context, id domain.ProjectID) (WaitingFacts, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.reads++
+	return w.facts[id], nil
+}
+
+func (w *fakeWaiting) Projects(context.Context) ([]domain.ProjectID, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := make([]domain.ProjectID, 0, len(w.facts))
+	for id := range w.facts {
+		out = append(out, id)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func (w *fakeWaiting) set(id domain.ProjectID, facts WaitingFacts) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.facts[id] = facts
+}
+
+func (f *fixture) withWaiting(facts WaitingFacts) *fakeWaiting {
+	w := &fakeWaiting{facts: map[domain.ProjectID]WaitingFacts{"demo": facts}}
+	f.svc.deps.Waiting = w
+	return w
+}
+
+func (f *fixture) noticesWithPrefix(prefix string) []domain.LadoOrchestratorNotice {
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	var out []domain.LadoOrchestratorNotice
+	for _, n := range f.store.notices {
+		if strings.HasPrefix(n.Key, prefix) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// A project's waiting results are told at most once an ISO week, counted
+// at most once an hour, and not before it has a live orchestrator: a notice
+// made earlier would be dropped unseen.
+func TestWaitingResultsAreToldOnceAWeekToALiveOrchestrator(t *testing.T) {
+	f := newFixture()
+	f.orch.live = false
+	w := f.withWaiting(WaitingFacts{RuleProposals: 14, RetireProposals: 1, SkillProposals: 2})
+	f.tick(t)
+	if got := f.noticesWithPrefix("waiting:"); len(got) != 0 || w.reads != 0 {
+		t.Fatalf("without an orchestrator: notices %+v, reads %d", got, w.reads)
+	}
+	f.orch.live = true
+	f.now = f.now.Add(time.Minute)
+	f.tick(t)
+	got := f.noticesWithPrefix("waiting:")
+	if len(got) != 1 || got[0].Key != "waiting:demo:2026-W44" || got[0].ProjectID != "demo" {
+		t.Fatalf("notices = %+v, want one for demo in 2026-W44", got)
+	}
+	want := "LADO 알림: 승인 대기 — 규칙 제안 14개, 규칙 폐기 1개, 스킬 제안 2개. 프로젝트 설정의 규칙 제안·스킬 제안에서 승인하거나 거절"
+	if got[0].Text != want {
+		t.Fatalf("text = %q, want %q", got[0].Text, want)
+	}
+	f.now = f.now.Add(10 * time.Minute)
+	f.tick(t)
+	if w.reads != 1 {
+		t.Fatalf("read %d times within an hour, want once", w.reads)
+	}
+	for range 5 {
+		f.now = f.now.Add(waitingCountEvery)
+		f.tick(t)
+	}
+	if w.reads != 6 || len(f.noticesWithPrefix("waiting:")) != 1 {
+		t.Fatalf("reads %d, notices %d; want hourly reads and one notice in the week", w.reads, len(f.noticesWithPrefix("waiting:")))
+	}
+	f.now = f.now.Add(7 * 24 * time.Hour)
+	f.tick(t)
+	if got := f.noticesWithPrefix("waiting:"); len(got) != 2 || got[1].Key != "waiting:demo:2026-W45" {
+		t.Fatalf("notices = %+v, want a second one in 2026-W45", got)
+	}
+	w.set("demo", WaitingFacts{})
+	f.now = f.now.Add(7 * 24 * time.Hour)
+	f.tick(t)
+	if got := f.noticesWithPrefix("waiting:"); len(got) != 2 {
+		t.Fatalf("notices = %+v, want none when nothing waits", got)
+	}
+}
+
+// A feature that is off is told of its material only when the amount
+// reaches 5 and each time it doubles, once per step.
+func TestMaterialIsToldWhenItDoubles(t *testing.T) {
+	f := newFixture()
+	w := f.withWaiting(WaitingFacts{Material: map[string]int{"skill_proposals": 4, "self_watch": 0}})
+	var keys []string
+	for _, count := range []int{4, 5, 9, 10, 19, 12, 20, 41} {
+		w.set("demo", WaitingFacts{Material: map[string]int{"skill_proposals": count}})
+		f.tick(t)
+		f.now = f.now.Add(waitingCountEvery)
+	}
+	for _, n := range f.noticesWithPrefix("material:") {
+		keys = append(keys, n.Key)
+	}
+	want := []string{"material:demo:skill_proposals:5", "material:demo:skill_proposals:10", "material:demo:skill_proposals:20", "material:demo:skill_proposals:40"}
+	if !slices.Equal(keys, want) {
+		t.Fatalf("keys = %q, want %q", keys, want)
+	}
+	first := f.noticesWithPrefix("material:")[0].Text
+	if first != "LADO 알림: 꺼진 스킬 제안에 재료가 쌓임 — 열린 스킬 노트 5개. 켜려면 프로젝트 설정의 스킬 제안" {
+		t.Fatalf("text = %q", first)
+	}
+	if got := f.noticesWithPrefix("waiting:"); len(got) != 0 {
+		t.Fatalf("waiting notices = %+v, want none", got)
+	}
+}
+
+func TestMaterialStep(t *testing.T) {
+	for count, want := range map[int]int{-1: 0, 0: 0, 4: 0, 5: 5, 9: 5, 10: 10, 39: 20, 40: 40, 81: 80} {
+		if got := materialStep(count); got != want {
+			t.Errorf("materialStep(%d) = %d, want %d", count, got, want)
+		}
+	}
+}
