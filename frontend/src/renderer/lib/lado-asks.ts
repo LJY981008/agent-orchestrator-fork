@@ -13,6 +13,7 @@ import type { ConversationActivity } from "../types/conversation";
 import { toAgentProvider, toSessionActivity, toSessionStatus, type WorkspaceSession } from "../types/workspace";
 import { apiClient } from "./api-client";
 import { ladoError } from "./lado";
+import { ladoDecisionMutationKey, ladoMyTurnQueryKey } from "./lado-my-turn";
 
 export type LadoAskList = components["schemas"]["LadoAskListResponse"];
 export type LadoAskWorker = components["schemas"]["LadoAskWorkerResponse"];
@@ -115,23 +116,31 @@ export function ladoAskNonBlocking(list: LadoAskList | undefined): LadoAsk[] {
 	return Array.isArray(list?.nonBlocking) ? list.nonBlocking : [];
 }
 
-function useLadoAskMutation<T>(projectId: string, call: (body: T) => Promise<LadoAskList>) {
+function useLadoAskMutation<T>(projectId: string, call: (body: T) => Promise<LadoAskList>, mutationKey?: readonly unknown[]) {
 	const queryClient = useQueryClient();
 	return useMutation({
+		mutationKey,
 		mutationFn: call,
 		onSuccess: (list) => {
 			queryClient.setQueryData(ladoAsksQueryKey(projectId), list);
 			void queryClient.invalidateQueries({ queryKey: ladoAsksQueryRoot });
+			void queryClient.invalidateQueries({ queryKey: ladoMyTurnQueryKey });
 		},
 	});
 }
 
 export function useAnswerLadoAsk(projectId: string) {
-	return useLadoAskMutation(projectId, answerLadoAsk);
+	return useLadoAskMutation(projectId, answerLadoAsk, ladoDecisionMutationKey("ask", projectId));
 }
 
 export function useResolveLadoAsk(projectId: string) {
 	return useLadoAskMutation(projectId, resolveLadoAsk);
+}
+
+/** The answer a needs-input or done report question recommends; empty when it recommends none. */
+export function ladoAskRecommendation(ask: LadoAsk): string {
+	const recommendation = (ask as { recommendation?: unknown }).recommendation;
+	return typeof recommendation === "string" ? recommendation.trim() : "";
 }
 
 /**

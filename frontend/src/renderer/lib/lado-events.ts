@@ -24,6 +24,7 @@ import {
 import type { LadoAlertEvent } from "./lado-alert-notifications";
 import { ladoDBChangeExecutionQueryKey, ladoDBChangeProjectQueryKey } from "./lado-db-changes";
 import { ladoLogWatchProjectQueryKey } from "./lado-log-watch";
+import { ladoMyTurnQueryKey } from "./lado-my-turn";
 import { ladoSetupQueryRoot } from "./lado-setup";
 
 type LadoEventPayload =
@@ -115,6 +116,8 @@ export function createLadoEventBatch(queryClient: Pick<QueryClient, "getQueryDat
 	// or applications changed, and the runs whose SQL files moved.
 	const dbChangeProjects = new Set<string>();
 	const dbChangeSessions = new Set<string>();
+	// Whether a change can move what waits for the developer (#280).
+	let myTurnChanged = false;
 	return {
 		note(payload: LadoEventPayload, event?: LadoEventEnvelope): boolean {
 			// A session's limit, stall or compactions changed, or an alert was
@@ -144,12 +147,14 @@ export function createLadoEventBatch(queryClient: Pick<QueryClient, "getQueryDat
 			if (payload?.kind === "lado_db_change" && typeof payload.projectId === "string" && payload.projectId) {
 				dbChangeProjects.add(payload.projectId);
 				if (typeof payload.sessionId === "string" && payload.sessionId) dbChangeSessions.add(payload.sessionId);
+				myTurnChanged = true;
 				return true;
 			}
 			if (payload?.kind === "lado_task" && typeof payload.projectId === "string" && payload.projectId) {
 				if (typeof payload.taskId === "string" && payload.taskId) {
 					tasks.set(`${payload.projectId}\0${payload.taskId}`, { projectId: payload.projectId, taskId: payload.taskId });
 				}
+				myTurnChanged = true;
 				return true;
 			}
 			// Rules are global; the daemon sends one event for each LADO project a
@@ -157,6 +162,7 @@ export function createLadoEventBatch(queryClient: Pick<QueryClient, "getQueryDat
 			if (payload?.kind === "lado_rules") {
 				rulesChanged = true;
 				if (typeof payload.projectId === "string" && payload.projectId) ruleProjects.add(payload.projectId);
+				myTurnChanged = true;
 				return true;
 			}
 			// A verification recorded what a rule blocked or would have blocked
@@ -171,6 +177,7 @@ export function createLadoEventBatch(queryClient: Pick<QueryClient, "getQueryDat
 			if (payload?.kind === "lado_setup") {
 				setupChanged = true;
 				if (typeof payload.projectId === "string" && payload.projectId) setupProjects.add(payload.projectId);
+				myTurnChanged = true;
 				return true;
 			}
 			// A run started, or LADO stopped it at its deadline.
@@ -178,6 +185,7 @@ export function createLadoEventBatch(queryClient: Pick<QueryClient, "getQueryDat
 				executionProjects.add(payload.projectId);
 				if (typeof payload.sessionId === "string" && payload.sessionId) executions.add(payload.sessionId);
 				if (typeof payload.taskId === "string" && payload.taskId) executionTasks.add(payload.taskId);
+				myTurnChanged = true;
 				return true;
 			}
 			// Not LADO's own event, but it can end a run, bring it back when AO
@@ -194,6 +202,7 @@ export function createLadoEventBatch(queryClient: Pick<QueryClient, "getQueryDat
 					executions.add(event.sessionId);
 					// A PR that moved to another session also leaves its old run.
 					if (typeof payload?.fromSession === "string" && payload.fromSession) executions.add(payload.fromSession);
+					myTurnChanged = true;
 				}
 			}
 			return false;
@@ -263,6 +272,10 @@ export function createLadoEventBatch(queryClient: Pick<QueryClient, "getQueryDat
 			dbChangeProjects.clear();
 			for (const sessionId of dbChangeSessions) invalidate(ladoDBChangeExecutionQueryKey(sessionId));
 			dbChangeSessions.clear();
+			if (myTurnChanged) {
+				invalidate(ladoMyTurnQueryKey);
+				myTurnChanged = false;
+			}
 			if (newAlerts.size > 0) {
 				const raised = [...newAlerts.values()];
 				newAlerts.clear();

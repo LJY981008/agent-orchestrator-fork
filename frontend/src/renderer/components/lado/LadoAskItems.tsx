@@ -8,22 +8,23 @@
 // keeping each line of the note on its own line, and a chat request's
 // question leads with its headline over the original command, folded letter
 // for letter and never through Markdown.
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
 import { formatTimeCompact } from "../../lib/format-time";
 import { LadoApiError } from "../../lib/lado";
-import { type LadoAsk, ladoAskActivity, useAnswerLadoAsk, useResolveLadoAsk } from "../../lib/lado-asks";
+import { type LadoAsk, ladoAskActivity, ladoAskRecommendation, useAnswerLadoAsk, useResolveLadoAsk } from "../../lib/lado-asks";
 import { ladoErrorText } from "../../lib/lado-errors";
 import { ladoRoutineCategoryText, ladoRoutineReasonOf } from "../../lib/lado-routine";
 import { LADO_QUESTION_REMARK_PLUGINS, splitLadoAskText, splitLadoQuestion } from "../../lib/lado-question";
 import { ChatMarkdown } from "../chat/ChatMarkdown";
 import { ApprovalCard } from "../chat/ChatTimelineItems";
 import { CopyButton } from "../chat/CopyButton";
-import { ElicitationDock } from "../chat/ElicitationDock";
+import { ElicitationDock, enumOptions, type PropertyEntry, questionForm, questionFormPrompt } from "../chat/ElicitationDock";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
+import type { ConversationActivity } from "../../types/conversation";
 
 /** The longest needs-input answer the daemon takes. */
 export const LADO_ASK_ANSWER_MAX = 4000;
@@ -146,8 +147,20 @@ function NeedsInputAnswer({ ask, projectId, workerName }: { ask: LadoAsk; projec
 		resolve.reset();
 		answer.mutate({ projectId, sessionId: ask.sessionId, key: ask.key, text: answerText }, { onSuccess: () => setText("") });
 	};
+	const recommendation = ladoAskRecommendation(ask);
 	return (
 		<div className="flex flex-col gap-1.5">
+			{recommendation && recommendation.length <= LADO_ASK_ANSWER_MAX ? (
+				<LadoAskRecommendation
+					busy={busy}
+					onAccept={() => {
+						resolve.reset();
+						answer.mutate({ projectId, sessionId: ask.sessionId, key: ask.key, text: recommendation }, { onSuccess: () => setText("") });
+					}}
+				>
+					<p className="select-text whitespace-pre-wrap break-words text-sm text-foreground">{recommendation}</p>
+				</LadoAskRecommendation>
+			) : null}
 			<Textarea
 				aria-label={t("lado.ask.answerLabel", { name: workerName })}
 				className="min-h-16 text-sm"
@@ -223,20 +236,88 @@ function ChatApprovalAnswer({ ask, projectId }: { ask: LadoAsk; projectId: strin
 function ChatInputAnswer({ ask, harness, projectId }: { ask: LadoAsk; harness?: string; projectId: string }) {
 	const { t } = useTranslation();
 	const answer = useAnswerLadoAsk(projectId);
+	const accept = useAnswerLadoAsk(projectId);
 	const activity = ladoAskActivity(ask);
 	if (!activity) return <LadoAskQuestion kind={ask.kind} text={ask.question} />;
+	const recommended = ladoAskRecommendedChoices(activity, harness);
+	const busy = answer.isPending || accept.isPending;
 	return (
-		<ElicitationDock
-			activity={activity}
-			harness={harness}
-			onResolve={async (_requestId, action, content) => {
-				try {
-					await answer.mutateAsync({ projectId, sessionId: ask.sessionId, key: ask.key, action, ...(content ? { content } : {}) });
-				} catch (reason) {
-					// The form shows the error's message: the daemon's reason in the app's language.
-					throw new AoError((reason instanceof LadoApiError && reason.code) || "LADO_ASK_ANSWER_FAILED", ladoErrorText(t, reason), { cause: reason });
-				}
-			}}
-		/>
+		<div className="flex flex-col gap-1.5">
+			{recommended ? (
+				<LadoAskRecommendation
+					busy={busy}
+					onAccept={() =>
+						accept.mutate({ projectId, sessionId: ask.sessionId, key: ask.key, action: "accept", content: Object.fromEntries(recommended.map((choice) => [choice.name, choice.value])) })
+					}
+				>
+					<ul className="flex flex-col gap-0.5">
+						{recommended.map((choice) => (
+							<li className="select-text break-words text-sm text-foreground" key={choice.name}>
+								{recommended.length > 1 ? `${choice.prompt}: ${choice.label}` : choice.label}
+							</li>
+						))}
+					</ul>
+				</LadoAskRecommendation>
+			) : null}
+			{recommended && accept.error ? (
+				<p className="text-xs text-destructive" role="alert">
+					{ladoErrorText(t, accept.error)}
+				</p>
+			) : null}
+			<ElicitationDock
+				activity={activity}
+				harness={harness}
+				onResolve={async (_requestId, action, content) => {
+					try {
+						await answer.mutateAsync({ projectId, sessionId: ask.sessionId, key: ask.key, action, ...(content ? { content } : {}) });
+					} catch (reason) {
+						// The form shows the error's message: the daemon's reason in the app's language.
+						throw new AoError((reason instanceof LadoApiError && reason.code) || "LADO_ASK_ANSWER_FAILED", ladoErrorText(t, reason), { cause: reason });
+					}
+				}}
+			/>
+		</div>
+	);
+}
+
+const RECOMMENDED_OPTION = /\s*\((recommended|권장|추천)\)\s*$/i;
+
+type LadoAskRecommendedChoice = { name: string; prompt: string; label: string; value: string };
+
+/**
+ * The recommended choice of each question a chat request shows, only when
+ * every question takes one choice and marks exactly one option recommended.
+ */
+export function ladoAskRecommendedChoices(activity: ConversationActivity, harness?: string): LadoAskRecommendedChoice[] | null {
+	const properties: PropertyEntry[] = Object.entries(activity.detail?.schema?.properties ?? {});
+	const form = questionForm(properties, harness);
+	const questions = form ? form.groups.flatMap((group) => (group[0] ? [group[0]] : [])) : properties;
+	if (questions.length === 0) return null;
+	const choices: LadoAskRecommendedChoice[] = [];
+	for (const question of questions) {
+		const [name, property] = question;
+		if (property.type === "array") return null;
+		const marked = enumOptions(property).filter((option) => RECOMMENDED_OPTION.test(option.label));
+		if (marked.length !== 1) return null;
+		const title = typeof property.title === "string" && property.title ? property.title : name;
+		const prompt = form ? questionFormPrompt(form, question, activity.detail?.message) : title;
+		choices.push({ name, prompt, label: marked[0].label.replace(RECOMMENDED_OPTION, ""), value: marked[0].value });
+	}
+	return choices;
+}
+
+/** A question's recommended answer, sent as the answer with one click; the developer can still answer otherwise. */
+export function LadoAskRecommendation({ busy, onAccept, children }: { busy: boolean; onAccept: () => void; children: ReactNode }) {
+	const { t } = useTranslation();
+	return (
+		<div className="flex min-w-0 flex-col gap-1 rounded-(--radius-control) border border-border px-2.5 py-2" data-lado-ask-recommendation="">
+			<p className="text-xs text-muted-foreground">{t("lado.ask.recommendation")}</p>
+			{children}
+			<div>
+				<Button disabled={busy} onClick={onAccept} size="xs" variant="accent">
+					{t("lado.ask.acceptRecommendation")}
+				</Button>
+			</div>
+		</div>
 	);
 }

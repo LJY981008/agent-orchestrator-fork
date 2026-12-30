@@ -344,6 +344,36 @@ test("the second line says why an approval needs the human again", async () => {
 	}
 });
 
+test("a stopped card says whose turn it is, why, and what moves it on, without repeating its reason (issue #280)", async () => {
+	const approvedPlan = { requestPending: false, latest: revision, approvedRevisionId: revision.id };
+	const withTurn = (id: string, fields: Partial<lado.LadoTask>, turn: Record<string, string> | undefined) =>
+		({ ...task, id, plan: approvedPlan, issue: { ...task.issue, title: id }, ...fields, ...(turn ? { turn } : {}) }) as lado.LadoTask;
+	vi.mocked(lado.fetchLadoTasks).mockResolvedValue([
+		withTurn("parts", { state: "running", parts: { total: 3, merged: 1 }, createdAt: "2026-10-19T09:00:00Z" }, { owner: "developer", reason: "completion_escalated", unblock: "check_completion", detail: "" }),
+		withTurn("blocked", { state: "blocked", stateReason: "base_ref_mismatch", createdAt: "2026-10-19T08:00:00Z" }, { owner: "developer", reason: "base_ref_mismatch", unblock: "clear_block", detail: "" }),
+		withTurn("waits", { state: "queued", stateReason: "paths_overlap", queue: entry(), createdAt: "2026-10-19T07:00:00Z" }, { owner: "other_task", reason: "paths_overlap", unblock: "other_task_finishes", detail: "#9" }),
+		withTurn("plain", { state: "running", parts: { total: 2, merged: 0 }, createdAt: "2026-10-19T06:00:00Z" }, { owner: "worker", reason: "running", unblock: "worker_finishes", detail: "" }),
+		withTurn("older daemon", { state: "blocked", stateReason: "base_ref_mismatch", createdAt: "2026-10-19T05:00:00Z" }, undefined),
+	]);
+	renderLane();
+
+	const card = async (name: string) => (await screen.findByText(name)).closest("[data-testid='lado-task-card']") as HTMLElement;
+	const parts = await card("parts");
+	expect(within(parts).getByTestId("lado-task-reason")).toHaveTextContent("Parts 1/3");
+	expect(within(parts).getByTestId("lado-task-turn")).toHaveTextContent("Your turn · The completion check stopped for you · Check the completion report");
+	expect(within(parts).getByTestId("lado-task-turn")).toHaveAttribute("data-turn-owner", "developer");
+
+	const blocked = await card("blocked");
+	expect(within(blocked).getByTestId("lado-task-reason")).toHaveTextContent("The plan's base is not the branch workers start from");
+	expect(within(blocked).getByTestId("lado-task-turn")).toHaveTextContent(/^Your turn · Clear the block and approve again$/);
+
+	const waits = await card("waits");
+	expect(within(waits).getByTestId("lado-task-turn")).toHaveTextContent(/^Waiting for another task · Moves on when the other task finishes · #9$/);
+
+	expect(within(await card("plain")).queryByTestId("lado-task-turn")).not.toBeInTheDocument();
+	expect(within(await card("older daemon")).queryByTestId("lado-task-turn")).not.toBeInTheDocument();
+});
+
 test("a task whose worker started leaves the lanes; its session card carries it", async () => {
 	const approvedPlan = { requestPending: false, latest: revision, approvedRevisionId: revision.id };
 	const execution: lado.LadoTaskExecution = { sessionId: "demo-7", planRevisionId: revision.id, startedAt: "2026-10-19T08:30:00Z", sessionEnded: false, timedOut: false };
