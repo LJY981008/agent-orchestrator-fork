@@ -178,6 +178,9 @@ type APIDeps struct {
 	// LadoPartReviews reads a parts run's part reviews and their reviewers'
 	// usage for the parts read (issue #106).
 	LadoPartReviews controllers.LadoPartReviewReader
+	// LadoSendPermits keeps the developer's permits for message sends and
+	// refunds (issue #282).
+	LadoSendPermits controllers.LadoSendPermitService
 	// ProjectMemos serves the orchestrator's project memo (issue #50). Nil
 	// builds the default over Projects and the config's data dir.
 	ProjectMemos controllers.ProjectMemoService
@@ -347,6 +350,7 @@ type API struct {
 	ladoSkillProp *controllers.LadoSkillProposalsController
 	// LADO fork (issue #253)
 	ladoConnects  *controllers.LadoConnectorsController
+	ladoSendPerms *controllers.LadoSendPermitsController // LADO fork (issue #282)
 	projectMemos  *controllers.ProjectMemoController
 	conversations *controllers.ConversationsController
 	settings      *controllers.SettingsController
@@ -445,6 +449,7 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		ladoSkillProp: &controllers.LadoSkillProposalsController{Service: deps.LadoSkillProposals, Log: log},
 		// LADO fork (issue #253)
 		ladoConnects:  &controllers.LadoConnectorsController{Svc: ladoConnectorService(deps.Connectors), Presence: deps.LadoPresence},
+		ladoSendPerms: &controllers.LadoSendPermitsController{Svc: deps.LadoSendPermits, Presence: deps.LadoPresence}, // LADO fork (issue #282)
 		projectMemos:  &controllers.ProjectMemoController{Svc: projectMemoServiceFor(cfg, deps)},
 		conversations: &controllers.ConversationsController{Svc: deps.Conversations, BotMentions: deps.BotMentions, Renders: attachmentstore.New(cfg.DataDir), Search: deps.ConversationSearch, UserMessages: userMessageRecorder(deps.Sessions), Models: deps.Agents, Tasks: deps.TaskStatus},
 		settings:      &controllers.SettingsController{Svc: deps.Settings, ClaudeInChrome: deps.ClaudeInChrome, DataDir: cfg.DataDir, Orchestrators: orchestratorModeMarker(deps.Sessions)},
@@ -791,6 +796,7 @@ func (a *API) Register(root chi.Router) {
 			a.ladoSkillProp.Register(r)
 			// LADO fork (issue #253)
 			a.ladoConnects.Register(r)
+			a.ladoSendPerms.Register(r) // LADO fork (issue #282)
 			a.projectMemos.Register(r)
 			a.conversations.Register(r)
 			a.settings.Register(r)
