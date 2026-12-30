@@ -298,7 +298,7 @@ func TestLadoAskQuestionCheckWiring(t *testing.T) {
 		!strings.Contains(typed.Message, "ao report --stuck") {
 		t.Fatalf("statement = %v", err)
 	}
-	if _, err := reports.Create(ctx, reportsvc.CreateInput{SessionID: exec, State: domain.ReportNeedsInput, Note: "Merge now?\nOptions: merge / wait"}); err != nil {
+	if _, err := reports.Create(ctx, reportsvc.CreateInput{SessionID: exec, State: domain.ReportNeedsInput, Note: "Merge now?\nOptions: merge / wait\nRecommendation: merge"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := reports.Create(ctx, reportsvc.CreateInput{SessionID: plainExec, State: domain.ReportNeedsInput, Note: statement}); err != nil {
@@ -321,7 +321,7 @@ func TestLadoAskQuestionCheckWiring(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(notes) != 2 || !slices.Equal(notes[exec], []string{"Merge now?\nOptions: merge / wait"}) || !slices.Equal(notes[plainExec], []string{statement}) {
+	if len(notes) != 2 || !slices.Equal(notes[exec], []string{"Merge now?\nOptions: merge / wait\nRecommendation: merge"}) || !slices.Equal(notes[plainExec], []string{statement}) {
 		t.Fatalf("stored notes = %q", notes)
 	}
 

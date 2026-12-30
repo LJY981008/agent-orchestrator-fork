@@ -33,6 +33,8 @@ func TestCheckReportRefusesANeedsInputThatIsNotAQuestion(t *testing.T) {
 		{"only the mark", "[risk]\nDrop the table?", "its first line is empty"},
 		{"too long", strings.Repeat("a", domain.LadoAskQuestionMaxFirstLine) + "?", "its first line is 141 characters, more than 140"},
 		{"statement", "Tests pass. (A) merge (B) wait", `its first line does not end in "?"`},
+		{"no recommendation", note, "it has no Recommendation: line above Background:"},
+		{"recommendation only in the background", "Which one?\nBackground: x\nRecommendation: a", "it has no Recommendation: line above Background:"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, id := range []domain.SessionID{"w1", "part"} {
@@ -45,7 +47,10 @@ func TestCheckReportRefusesANeedsInputThatIsNotAQuestion(t *testing.T) {
 					"one question for the developer, at most 140 characters, ending in \"?\"",
 					"start it with [risk]",
 					"Options:", "Recommendation:", "If no answer:", "Background:",
+					"Recommendation: none when you recommend none",
+					"sends it back to you as written",
 					"the whole note at most 1000 characters",
+					"For example:\n" + domain.LadoAskNoteExample,
 					"A tool, permission or precondition error is not a question for the developer: report it with `ao report --stuck`.",
 				} {
 					if !strings.Contains(typed.Message, want) {
@@ -61,13 +66,19 @@ func TestCheckReportPassesAQuestion(t *testing.T) {
 	f := newFixture(t)
 	f.store.addWorker("w1", project, execID)
 	for _, n := range []string{
-		note,
+		note + "\nRecommendation: Postgres",
 		"[risk] Apply the SQL to the production database?\nOptions: apply / skip\nRecommendation: skip",
-		"[위험] 운영 DB 에 적용할까요？",
+		"[위험] 운영 DB 에 적용할까요？\n권장: 적용하지 않는다",
+		"Which one?\nOptions: a / b\nRecommendation: none\nBackground: both work",
+		domain.LadoAskNoteExample,
 	} {
 		if err := f.checkReport(t, "w1", domain.ReportNeedsInput, n); err != nil {
 			t.Fatalf("CheckReport(%q) = %v", n, err)
 		}
+	}
+	// #280: a "none" line passes but offers the Ask list no answer.
+	if got := domain.LadoAskRecommendation("Which one?\nRecommendation: none"); got != "" {
+		t.Fatalf("recommendation of a none line = %q, want empty", got)
 	}
 }
 

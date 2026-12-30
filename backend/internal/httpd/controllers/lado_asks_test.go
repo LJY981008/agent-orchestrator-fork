@@ -63,14 +63,14 @@ func TestLadoAPI_ListProjectAsks(t *testing.T) {
 		}},
 		Open: []domain.LadoAsk{
 			{Key: "ni:0123456789abcdef", Kind: domain.LadoAskNeedsInput, ProjectID: "proj", SessionID: "w-1", TaskID: "lado-task-1", Issue: 129,
-				Question: "Which <b>port</b>?", RepeatCount: 2, FirstAskedAt: at, LastAskedAt: at},
-			{Key: "chat:req-1", Kind: domain.LadoAskChatApproval, ProjectID: "proj", SessionID: "w-1", Question: "Run npm test",
+				Question: "Which <b>port</b>?\nRecommendation: 3001, the default", RepeatCount: 2, FirstAskedAt: at, LastAskedAt: at},
+			{Key: "chat:req-1", Kind: domain.LadoAskChatApproval, ProjectID: "proj", SessionID: "w-1", Question: "Run npm test\nRecommendation: allow",
 				RepeatCount: 1, FirstAskedAt: at, LastAskedAt: at, RequestID: "req-1", Activity: activity},
 		},
 		Gone: []domain.LadoAsk{{Key: "ni:fedcba9876543210", Kind: domain.LadoAskNeedsInput, ProjectID: "proj", SessionID: "w-2",
-			Question: "Still there?", RepeatCount: 1, FirstAskedAt: at, LastAskedAt: at, Gone: true}},
+			Question: "Still there?\nRecommendation: none", RepeatCount: 1, FirstAskedAt: at, LastAskedAt: at, Gone: true}},
 		NonBlocking: []domain.LadoAsk{{Key: "rq:lado-report-question-1", Kind: domain.LadoAskReportQuestion, ProjectID: "proj", SessionID: "w-3",
-			TaskID: "lado-task-1", Issue: 191, Question: "Keep port 3001?\n  or 3002", RepeatCount: 1, FirstAskedAt: at, LastAskedAt: at}},
+			TaskID: "lado-task-1", Issue: 191, Question: "Keep port 3001?\n  or 3002\n권장: 3001", RepeatCount: 1, FirstAskedAt: at, LastAskedAt: at}},
 		Resolved: []ladoask.Closed{
 			{SessionID: "w-1", Key: "ni:1", Kind: domain.LadoAskNeedsInput, Issue: 129, Question: "Q1", Outcome: domain.LadoAskAnswered, Answer: "A1", At: at},
 			{SessionID: "w-1", Key: "ni:2", Question: "Q2", By: domain.LadoAskClosedByRelay, At: at},
@@ -90,8 +90,8 @@ func TestLadoAPI_ListProjectAsks(t *testing.T) {
 		}},
 		Open: []controllers.LadoAskResponse{
 			{Key: "ni:0123456789abcdef", Kind: "needs_input", ProjectID: "proj", SessionID: "w-1", TaskID: "lado-task-1", Issue: 129,
-				Question: "Which <b>port</b>?", RepeatCount: 2, FirstAskedAt: utc, LastAskedAt: utc},
-			{Key: "chat:req-1", Kind: "chat_approval", ProjectID: "proj", SessionID: "w-1", Question: "Run npm test",
+				Question: "Which <b>port</b>?\nRecommendation: 3001, the default", Recommendation: "3001, the default", RepeatCount: 2, FirstAskedAt: utc, LastAskedAt: utc},
+			{Key: "chat:req-1", Kind: "chat_approval", ProjectID: "proj", SessionID: "w-1", Question: "Run npm test\nRecommendation: allow",
 				RepeatCount: 1, FirstAskedAt: utc, LastAskedAt: utc, RequestID: "req-1",
 				Activity: &controllers.ConversationActivityResponse{
 					Kind: "activity", ID: "act-1", TurnID: "turn-1", Sequence: 7, Revision: 2, ActivityKind: "approval", Status: "pending",
@@ -100,9 +100,9 @@ func TestLadoAPI_ListProjectAsks(t *testing.T) {
 				}},
 		},
 		Gone: []controllers.LadoAskResponse{{Key: "ni:fedcba9876543210", Kind: "needs_input", ProjectID: "proj", SessionID: "w-2",
-			Question: "Still there?", RepeatCount: 1, FirstAskedAt: utc, LastAskedAt: utc, Gone: true}},
+			Question: "Still there?\nRecommendation: none", RepeatCount: 1, FirstAskedAt: utc, LastAskedAt: utc, Gone: true}},
 		NonBlocking: []controllers.LadoAskResponse{{Key: "rq:lado-report-question-1", Kind: "report_question", ProjectID: "proj", SessionID: "w-3",
-			TaskID: "lado-task-1", Issue: 191, Question: "Keep port 3001?\n  or 3002", RepeatCount: 1, FirstAskedAt: utc, LastAskedAt: utc}},
+			TaskID: "lado-task-1", Issue: 191, Question: "Keep port 3001?\n  or 3002\n권장: 3001", Recommendation: "3001", RepeatCount: 1, FirstAskedAt: utc, LastAskedAt: utc}},
 		Resolved: []controllers.LadoAskClosedResponse{
 			{SessionID: "w-1", Key: "ni:1", Kind: "needs_input", Issue: 129, Question: "Q1", Outcome: "answered", Answer: "A1", At: utc},
 			{SessionID: "w-1", Key: "ni:2", Question: "Q2", By: "relay", At: utc},

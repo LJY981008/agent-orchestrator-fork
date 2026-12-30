@@ -36,17 +36,19 @@ type LadoAskWorkerResponse struct {
 
 // LadoAskResponse is one open question of a LADO worker.
 type LadoAskResponse struct {
-	Key          string    `json:"key" description:"Names the question within its session: ni:<hash> for a needs-input note, chat:<requestId> for a chat request, rq:<question id> for a question of a done report."`
-	Kind         string    `json:"kind" enum:"needs_input,chat_approval,chat_input,report_question"`
-	ProjectID    string    `json:"projectId"`
-	SessionID    string    `json:"sessionId"`
-	TaskID       string    `json:"taskId"`
-	Issue        int       `json:"issue"`
-	Question     string    `json:"question" description:"The latest note as the worker wrote it, or the chat request's summary."`
-	RepeatCount  int       `json:"repeatCount" description:"How many times the worker asked it since it was last closed; 1 for a chat request."`
-	FirstAskedAt time.Time `json:"firstAskedAt"`
-	LastAskedAt  time.Time `json:"lastAskedAt"`
-	RequestID    string    `json:"requestId,omitempty" description:"A chat request's provider request id."`
+	Key       string `json:"key" description:"Names the question within its session: ni:<hash> for a needs-input note, chat:<requestId> for a chat request, rq:<question id> for a question of a done report."`
+	Kind      string `json:"kind" enum:"needs_input,chat_approval,chat_input,report_question"`
+	ProjectID string `json:"projectId"`
+	SessionID string `json:"sessionId"`
+	TaskID    string `json:"taskId"`
+	Issue     int    `json:"issue"`
+	Question  string `json:"question" description:"The latest note as the worker wrote it, or the chat request's summary."`
+	// Recommendation is read from the note at each read (#280).
+	Recommendation string    `json:"recommendation,omitempty" description:"The answer the needs_input note's or report question's recommendation line offers, sent as written when the developer takes it; omitted when there is none, the line says none, or the kind is a chat request."`
+	RepeatCount    int       `json:"repeatCount" description:"How many times the worker asked it since it was last closed; 1 for a chat request."`
+	FirstAskedAt   time.Time `json:"firstAskedAt"`
+	LastAskedAt    time.Time `json:"lastAskedAt"`
+	RequestID      string    `json:"requestId,omitempty" description:"A chat request's provider request id."`
 	// Activity is a chat request's pending activity, as the conversation
 	// routes carry it.
 	Activity *ConversationActivityResponse `json:"activity,omitempty" description:"A chat request's pending approval or input activity, the shape the conversation timeline uses."`

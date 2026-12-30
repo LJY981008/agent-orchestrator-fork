@@ -12,15 +12,17 @@ import (
 // it shows in the tests.
 const wantAskForm = "## Questions for the developer\n\n" +
 	"An `ao report --needs-input` note is a question the developer answers in LADO's Ask list, which shows its first line as the title. " +
-	"Write the note in this form; LADO refuses a note whose first line breaks it, and says why:\n\n" +
+	"Write the note in this form; LADO refuses a note whose first line breaks it or that has no `Recommendation:` line above `Background:`, and says why:\n\n" +
 	"- First line: one question in one sentence, at most 140 characters, ending in `?`. " +
 	"When the question asks to allow something risky, such as writing to a production database, sending data outside or anything that cannot be undone, start the line with `[risk]`.\n" +
-	"- Then, each on its own line: `Options:` the choices and what happens with each; `Recommendation:` the choice you recommend and why; `If no answer:` what happens while nobody answers.\n" +
+	"- Then, each on its own line: `Options:` the choices and what happens with each; " +
+	"`Recommendation:` the choice you recommend and why, in one line that makes sense as the answer when the developer takes it with one press and it is sent back to you as written, " +
+	"or `Recommendation: none` when you recommend none; `If no answer:` what happens while nobody answers.\n" +
 	"- Last, `Background:` the evidence and details, which the Ask list folds away.\n" +
 	"- Keep the whole note within 1000 characters.\n\n" +
 	"For example: `ao report --needs-input --note \"Should the cache key include the locale?\n" +
 	"Options: yes (one entry per locale) / no (one shared entry)\n" +
-	"Recommendation: yes, the pages differ by locale.\n" +
+	"Recommendation: include the locale, the pages differ by locale.\n" +
 	"If no answer: the work waits.\n" +
 	"Background: <what you found>\"`\n\n" +
 	"A tool, permission or precondition error is not a question for the developer: report it with `ao report --stuck`. " +
@@ -84,6 +86,12 @@ func TestNeedsInputNoteExamplesPassTheQuestionCheck(t *testing.T) {
 			seen[first] = true
 			if err := domain.CheckLadoAskQuestion(note); err != nil {
 				t.Errorf("%s prompt: note %q: %v", role, first, err)
+			}
+			// #280: a note written out in full carries its recommendation line.
+			if strings.Contains(note, "\n") {
+				if err := domain.CheckLadoAskRecommendation(note); err != nil {
+					t.Errorf("%s prompt: note %q: %v", role, first, err)
+				}
 			}
 		}
 	}

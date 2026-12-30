@@ -79,6 +79,14 @@ not to the worker. A question you cannot go on without is a `--needs-input`
 report. Other report states, and sessions that are not LADO workers, refuse
 `--question`.
 
+A LADO worker's `--needs-input` note is a question for the LADO Ask list: one
+question on the first line, at most 140 characters and ending in `?`, then
+`Options:`, `Recommendation:`, `If no answer:` and `Background:` lines. LADO
+refuses the note when its first line breaks this or when no `Recommendation:`
+line comes before `Background:`; write `Recommendation: none` when you
+recommend none. The developer can take the recommendation with one press, and
+it reaches you as written, so write it as one line that reads as the answer.
+
 `--needs-input` requests immediate non-interrupting delivery. `--stuck`
 requests immediate delivery plus a rate-limited interrupt. Informational work
 batches for up to one hour. The first done report opens a five minute
