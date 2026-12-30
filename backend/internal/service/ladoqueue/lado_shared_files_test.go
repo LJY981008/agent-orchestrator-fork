@@ -55,7 +55,7 @@ func TestEveryWorkerPromptNamesTheReservedMigrationNumber(t *testing.T) {
 			"move it to the reserved number with `git mv` and fix the tests and code that name its old number",
 			// #192: a question for the developer in every role, the resolve
 			// worker's too, whose needs-input stays its needs_human path.
-			"do not pick another one: run `ao report --needs-input --note \"LADO reserved <number> for <track> but the base has <its largest number>: which number should <track> use?\"` and wait.",
+			"do not pick another one: run `ao report --needs-input --note \"LADO reserved <number> for <track> but the base has <its largest number>: which number should <track> use?\nRecommendation: <the number you would use, or none>\"` and wait.",
 			"A track numbered by time (14 digits or more) gets no reservation",
 			"## Generated files",
 			"- `backend/internal/storage/sqlite/gen/**`: `npm run sqlc`\n",

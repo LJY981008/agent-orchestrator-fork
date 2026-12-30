@@ -66,17 +66,18 @@ func TestNeedsInputNoteExamplesPassTheQuestionCheck(t *testing.T) {
 
 	seen := map[string]bool{}
 	for role, prompt := range prompts {
-		var notes []string
-		for _, m := range needsInputNote.FindAllStringSubmatch(prompt, -1) {
-			notes = append(notes, m[1])
-		}
-		for _, m := range needsInputFirstLine.FindAllStringSubmatch(prompt, -1) {
-			notes = append(notes, m[1])
+		type shown struct{ note, after string }
+		var notes []shown
+		for _, re := range []*regexp.Regexp{needsInputNote, needsInputFirstLine} {
+			for _, m := range re.FindAllStringSubmatchIndex(prompt, -1) {
+				notes = append(notes, shown{prompt[m[2]:m[3]], sentenceAfter(prompt[m[1]:])})
+			}
 		}
 		if len(notes) == 0 {
 			t.Errorf("%s prompt shows no needs-input note", role)
 		}
-		for _, note := range notes {
+		for _, n := range notes {
+			note := n.note
 			if role == "resolve" && note == "<the decision>" {
 				// A resolve worker is no Ask worker (domain.IsLadoAskWorkerClientRequestID):
 				// its decision goes to needs_human unchecked, so the plan keeps it.
@@ -87,11 +88,10 @@ func TestNeedsInputNoteExamplesPassTheQuestionCheck(t *testing.T) {
 			if err := domain.CheckLadoAskQuestion(note); err != nil {
 				t.Errorf("%s prompt: note %q: %v", role, first, err)
 			}
-			// #280: a note written out in full carries its recommendation line.
-			if strings.Contains(note, "\n") {
-				if err := domain.CheckLadoAskRecommendation(note); err != nil {
-					t.Errorf("%s prompt: note %q: %v", role, first, err)
-				}
+			// #280: a note written out in full carries its recommendation line;
+			// one shown only in part asks for the line in the words after it.
+			if err := domain.CheckLadoAskRecommendation(note); err != nil && !strings.Contains(n.after, "`Recommendation:") {
+				t.Errorf("%s prompt: note %q has no Recommendation: line and the words after it ask for none (%q): %v", role, first, n.after, err)
 			}
 		}
 	}
@@ -106,6 +106,13 @@ func TestNeedsInputNoteExamplesPassTheQuestionCheck(t *testing.T) {
 			t.Errorf("no prompt shows the note %q; saw %v", want, seen)
 		}
 	}
+}
+
+func sentenceAfter(rest string) string {
+	if end := strings.IndexAny(rest, ".\n"); end >= 0 {
+		return rest[:end]
+	}
+	return rest
 }
 
 // #192: the workers whose questions reach the Ask list (single run, part,
@@ -124,13 +131,14 @@ func TestAskWorkerPromptsCarryTheQuestionForm(t *testing.T) {
 }
 
 // #192: the decision questions of the part, merge, integration and contract
-// lines ask for a one-sentence question, with the choices below it.
+// lines ask for a one-sentence question, with the choices and a
+// Recommendation: line below it (#280).
 func TestDecisionPlaceholdersAreQuestions(t *testing.T) {
 	prompts := sharedFilesPrompts(sharedFilesInput())
 	for role, line := range map[string]string{
-		"part":        "- If you cannot go on without a decision, run `ao report --needs-input --note \"<one-sentence question>?\"` with the choices on the lines below, and wait.\n",
-		"merge":       "- If resolving needs a decision the plan does not make, run `ao report --needs-input --note \"<one-sentence question>?\"` with the choices on the lines below, and wait.\n",
-		"integration": "run `ao report --needs-input --note \"<one-sentence question>?\"` that names the contradiction, with the choices on the lines below, and wait for the developer.",
+		"part":        "- If you cannot go on without a decision, run `ao report --needs-input --note \"<one-sentence question>?\"` with the choices and a `Recommendation:` line on the lines below, and wait.\n",
+		"merge":       "- If resolving needs a decision the plan does not make, run `ao report --needs-input --note \"<one-sentence question>?\"` with the choices and a `Recommendation:` line on the lines below, and wait.\n",
+		"integration": "run `ao report --needs-input --note \"<one-sentence question>?\"` that names the contradiction, with the choices and a `Recommendation:` line on the lines below, and wait for the developer.",
 	} {
 		if !strings.Contains(prompts[role], line) {
 			t.Errorf("%s prompt lacks %q", role, line)

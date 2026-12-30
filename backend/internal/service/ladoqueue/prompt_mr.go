@@ -42,7 +42,7 @@ func changeRequestParagraph(task domain.LadoTask, cr changeRequest) string {
 	}
 	if provider != domain.TrackerProviderGitLab {
 		return "If `gh` is not installed or not logged in, push the branch you work on and run " +
-			"`ao report --needs-input --note \"gh is unavailable here and <branch> is pushed: can you open the pull request from it?\"`: " +
+			"`ao report --needs-input --note \"gh is unavailable here and <branch> is pushed: can you open the pull request from it?\nRecommendation: none\"`: " +
 			"a pull request the developer opens from that branch is tracked as this session's.\n"
 	}
 	target := ""
@@ -74,7 +74,7 @@ func changeRequestParagraph(task domain.LadoTask, cr changeRequest) string {
 	b.WriteString("Git refuses a push option with a line break, so keep the title and the description on one line. ")
 	b.WriteString("Do not add `merge_request.merge_when_pipeline_succeeds` or `merge_request.auto_merge`: the developer approves the merge in LADO. ")
 	b.WriteString("If the push output shows no merge request URL (\"View merge request\"), run `ao report --needs-input` with the note's first line " +
-		"`The push printed no merge request URL: can you open the merge request for <branch>?` and the push output on the lines below it. ")
+		"`The push printed no merge request URL: can you open the merge request for <branch>?` and `Recommendation: none` and the push output on the lines below it. ")
 	b.WriteString("If `glab` is installed and logged in, you may use it instead.\n")
 	return b.String()
 }
