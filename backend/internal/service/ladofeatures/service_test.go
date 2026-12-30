@@ -239,6 +239,30 @@ func TestFeaturesMaterialOnlyWhileOff(t *testing.T) {
 	}
 }
 
+func TestFeaturesUpstreamSyncNeedsThePeriodicCheck(t *testing.T) {
+	for _, tc := range []struct {
+		remote string
+		check  bool
+		want   State
+	}{
+		{remote: "", check: true, want: StateOff},
+		{remote: "upstream", check: false, want: StateOff},
+		{remote: "upstream", check: true, want: StateOn},
+	} {
+		store := newFakeStore()
+		store.upstream = domain.LadoUpstreamSync{Remote: tc.remote, CheckEnabled: tc.check}
+		status, err := newTestService(store, fakeGarden(true), fakeAsks(0)).Features(context.Background(), "p")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range status.Features {
+			if f.ID == "upstream_sync" && f.State != tc.want {
+				t.Errorf("remote %q, check %v: upstream_sync = %s, want %s", tc.remote, tc.check, f.State, tc.want)
+			}
+		}
+	}
+}
+
 func TestFeaturesUnreadableFeatureIsUnknownAlone(t *testing.T) {
 	store := newFakeStore()
 	store.brokenDB = true

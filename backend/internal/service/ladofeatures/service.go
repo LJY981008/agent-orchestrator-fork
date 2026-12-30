@@ -382,7 +382,7 @@ func (s *Service) upstreamSync(ctx context.Context, r reading, f *Feature) error
 	if err != nil {
 		return err
 	}
-	f.State = onOff(sync.Remote != "")
+	f.State = onOff(sync.Remote != "" && sync.CheckEnabled)
 	return nil
 }
 
