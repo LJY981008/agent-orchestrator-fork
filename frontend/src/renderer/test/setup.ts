@@ -766,6 +766,7 @@ if (typeof window !== "undefined") {
 				changeRoutineSettings: async () => null,
 				changeConnectorAccess: async () => null,
 				approveSlackDraft: async () => null,
+				approveSendPermit: async () => null,
 			},
 		},
 	};

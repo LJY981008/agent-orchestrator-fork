@@ -11,7 +11,9 @@ package cli
 // in lado_timings.go, `ao lado limits` in lado_limits.go and `ao lado
 // completion submit`, a completion judge's verdict (#122), in
 // lado_completion.go. `ao lado heavy`, a heavy build or test in a
-// computer-wide turn (#257), is in lado_heavy.go.
+// computer-wide turn (#257), is in lado_heavy.go. `ao lado permit request`,
+// permission for several sends or refunds at once (#282), is in
+// lado_send_permit.go.
 
 import (
 	"encoding/json"
@@ -70,7 +72,7 @@ type ladoPlanSubmitResponse struct {
 func newLadoCommand(ctx *commandContext) *cobra.Command {
 	lado := &cobra.Command{
 		Use:   "lado",
-		Short: "LADO commands: hand LADO a plan, a review of one, a part review, a completion verdict or a self-watch report, write project knowledge, relay the developer's instruction to a worker, show how long tasks took, measure what workers carry into their first model call, list or release account usage limits, open pages in a worker's own browser, and run a heavy build or test in a computer-wide turn",
+		Short: "LADO commands: hand LADO a plan, a review of one, a part review, a completion verdict or a self-watch report, write project knowledge, relay the developer's instruction to a worker, show how long tasks took, measure what workers carry into their first model call, list or release account usage limits, open pages in a worker's own browser, run a heavy build or test in a computer-wide turn, and ask the developer to allow messages or refunds",
 	}
 	plan := &cobra.Command{
 		Use:   "plan",
@@ -78,7 +80,7 @@ func newLadoCommand(ctx *commandContext) *cobra.Command {
 	}
 	plan.AddCommand(newLadoPlanSubmitCommand(ctx), newLadoCritiqueCommand(ctx))
 	lado.AddCommand(plan, newLadoPartReviewCommand(ctx), newLadoKnowledgeCommand(ctx), newLadoRelayCommand(ctx), newLadoTimingsCommand(ctx), newLadoLimitsCommand(ctx), newLadoBundleCommand(ctx),
-		newLadoCompletionCommand(ctx), newLadoSelfWatchCommand(ctx), newLadoContextCommand(ctx), newLadoBrowserCommand(ctx), newLadoHeavyCommand(ctx))
+		newLadoCompletionCommand(ctx), newLadoSelfWatchCommand(ctx), newLadoContextCommand(ctx), newLadoBrowserCommand(ctx), newLadoHeavyCommand(ctx), newLadoPermitCommand(ctx))
 	return lado
 }
 

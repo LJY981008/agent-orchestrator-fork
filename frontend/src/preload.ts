@@ -20,6 +20,7 @@ import {
 	LADO_PRESENCE_CHANGE_DB_CHANGES_CHANNEL,
 	LADO_PRESENCE_CHANGE_PROJECT_CHECKS_CHANNEL,
 	LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL,
+	LADO_PRESENCE_APPROVE_SEND_PERMIT_CHANNEL,
 	LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL,
 	LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL,
 	LADO_PRESENCE_CHANGE_RULE_CHANNEL,
@@ -57,6 +58,8 @@ import {
 	type LadoPresenceRoutineSettingsResult,
 	type LadoPresenceSlackDraftRequest,
 	type LadoPresenceSlackDraftResult,
+	type LadoPresenceSendPermitRequest,
+	type LadoPresenceSendPermitResult,
 	type LadoPresenceDbChangesRequest,
 	type LadoPresenceDbChangesResult,
 	type LadoPresenceIntegrationResult,
@@ -1653,6 +1656,15 @@ const api = {
 					draftId: request.draftId,
 					sha256: request.sha256,
 				} satisfies LadoPresenceSlackDraftRequest) as Promise<LadoPresenceSlackDraftResult | null>,
+			// Allowing a send or refund the gate stopped (#282): only the permit
+			// and the sha256 the card showed cross. Main reads the permit again,
+			// refuses it if the sha256 or its status differs, and shows each item
+			// it read before it signs.
+			approveSendPermit: (request: LadoPresenceSendPermitRequest) =>
+				ipcRenderer.invoke(LADO_PRESENCE_APPROVE_SEND_PERMIT_CHANNEL, {
+					permitId: request.permitId,
+					sha256: request.sha256,
+				} satisfies LadoPresenceSendPermitRequest) as Promise<LadoPresenceSendPermitResult | null>,
 		},
 	},
 };

@@ -11,7 +11,8 @@
 // back (#119), or a completion check whose session's work to accept or the
 // completion settings as they should be (#122), or a project's automatic
 // approval settings for its run workers' routine commands (#196), or a
-// project's worker browser roles as they should be (#193), and nothing else.
+// project's worker browser roles as they should be (#193), or a send or
+// refund permit the gate asked for (#282), and nothing else.
 // Main reads the subject from the daemon, asks the human in a native dialog,
 // and signs the request itself, so the renderer never holds the key.
 import type { components } from "../api/schema";
@@ -38,6 +39,7 @@ export const LADO_PRESENCE_CHANGE_COMPLETION_SETTINGS_CHANNEL = "lado:presence:c
 export const LADO_PRESENCE_CHANGE_ROUTINE_SETTINGS_CHANNEL = "lado:presence:changeRoutineSettings";
 export const LADO_PRESENCE_CHANGE_CONNECTOR_ACCESS_CHANNEL = "lado:presence:changeConnectorAccess";
 export const LADO_PRESENCE_APPROVE_SLACK_DRAFT_CHANNEL = "lado:presence:approveSlackDraft";
+export const LADO_PRESENCE_APPROVE_SEND_PERMIT_CHANNEL = "lado:presence:approveSendPermit";
 
 /**
  * acceptIssueChanges asks main to approve while accepting the issue's changes
@@ -590,5 +592,29 @@ export type LadoPresenceSlackDraft = components["schemas"]["LadoSlackDraft"];
 
 export type LadoPresenceSlackDraftResult =
 	| { status: "approved"; draft: LadoPresenceSlackDraft }
+	| { status: "cancelled" }
+	| LadoPresenceFailure;
+
+/**
+ * One message send or refund an agent was about to do, as the gate saw it
+ * (#282). page and summary are only shown: the permit's hash leaves them out.
+ * When toKnown is false the recipient field was not read and to holds the
+ * screen's title and path instead.
+ */
+export type LadoPresenceSendItem = Omit<components["schemas"]["LadoSendPermitItem"], "used">;
+
+/** A send permit as the daemon shows it (GET /api/v1/lado/send-permits/{permitId}). */
+export type LadoPresenceSendPermit = components["schemas"]["LadoSendPermit"];
+
+/**
+ * Allowing the sends and refunds of one permit, each once (#282, presence
+ * action send.permit). sha256 is the permit's hash as the card showed it:
+ * main reads the permit again from the daemon, refuses without a dialog when
+ * it differs or the permit no longer waits, and names only what it read.
+ */
+export type LadoPresenceSendPermitRequest = { permitId: string; sha256: string };
+
+export type LadoPresenceSendPermitResult =
+	| { status: "approved"; permit: LadoPresenceSendPermit }
 	| { status: "cancelled" }
 	| LadoPresenceFailure;

@@ -4505,6 +4505,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lado/send-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask whether the message sends and refunds of one tool call may run. allow uses the developer's permits once, all items together or none; ask makes a pending permit, or returns the pending one with the same items; declined means the developer declined one of them in this session. The same toolUseId gets the same answer again. Permits live in memory and are gone after a daemon restart */
+        post: operations["checkLadoSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/send-permits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the send permits of a project, a session or both, oldest first; 400 INVALID_QUERY without either */
+        get: operations["listLadoSendPermits"];
+        put?: never;
+        /** Declare sends and refunds a session asks the developer to allow ahead, each with its recipient; a pending declaration with the same items is returned instead of a new one */
+        post: operations["createLadoSendPermit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/send-permits/{permitId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one send permit with its items as they bind; 404 LADO_SEND_PERMIT_NOT_FOUND */
+        get: operations["getLadoSendPermit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/send-permits/{permitId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Allow a pending or declined send permit; each item then passes once. Needs a human-presence proof for send.permit on <permitId>:<sha256>; 403 LADO_PRESENCE_REQUIRED or LADO_PRESENCE_REPLAYED without a fresh one, 409 LADO_SEND_PERMIT_CHANGED when sha256 differs and LADO_SEND_PERMIT_NOT_OPEN for an approved or used one. The session is told to do it again */
+        post: operations["approveLadoSendPermit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lado/send-permits/{permitId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline a pending send permit, or an approved one not used up; the session is told not to do it again. 409 LADO_SEND_PERMIT_CHANGED when sha256 differs and LADO_SEND_PERMIT_NOT_OPEN for a used or declined one */
+        post: operations["declineLadoSendPermit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lado/sessions/{sessionId}/claude-chrome": {
         parameters: {
             query?: never;
@@ -13978,6 +14064,10 @@ export interface components {
             /** @description The project or task id; empty at global. */
             scopeId?: string;
         };
+        CreateLadoSendPermitRequest: {
+            items: components["schemas"]["LadoSendItem"][];
+            sessionId: string;
+        };
         CreateLadoSetupItemRequest: {
             /** @description A string with the text for a file or a one-file skill's SKILL.md; the value itself for a setting or an MCP server. */
             content: unknown;
@@ -14025,6 +14115,10 @@ export interface components {
             /** @description False when the project already had a folder with this name, which was used. */
             created: boolean;
             folder: components["schemas"]["SessionFolderResponse"];
+        };
+        DecideLadoSendPermitRequest: {
+            /** @description sha256 of the permit as shown; 409 LADO_SEND_PERMIT_CHANGED when it differs. */
+            sha256: string;
         };
         DegradedProject: {
             id: string;
@@ -17733,6 +17827,73 @@ export interface components {
             /** @description Automatic plan requests. */
             plans: number;
         };
+        LadoSendCheckRequest: {
+            items: components["schemas"]["LadoSendItem"][];
+            sessionId: string;
+            /** @description Tool call ID; the same one gets the same answer again. */
+            toolUseId: string;
+        };
+        LadoSendCheckResponse: {
+            /** @enum {string} */
+            decision: "allow" | "ask" | "declined";
+            permitId: string;
+            /** @description What the agent is told. */
+            reason: string;
+        };
+        LadoSendItem: {
+            /** @description Everything that goes out: the message or the refund's amount and reason. */
+            content: string;
+            /** @enum {string} */
+            kind: "message" | "refund";
+            /** @description Title and address of the page it is done on; shown only. */
+            page?: string;
+            /** @description Site host, tool name or command it goes through. */
+            place: string;
+            /** @description One line for the card; shown only. */
+            summary?: string;
+            /** @description Recipient, or for a refund the order or person it goes to. */
+            to?: string;
+            /** @description The gate read to from the recipient field itself. */
+            toKnown?: boolean;
+            /**
+             * @description How it is done: a browser step, an MCP tool or a shell command.
+             * @enum {string}
+             */
+            via: "browser" | "tool" | "command";
+        };
+        LadoSendPermit: {
+            /** Format: date-time */
+            createdAt: string;
+            id: string;
+            items: components["schemas"]["LadoSendPermitItem"][];
+            projectId: string;
+            sessionId: string;
+            /** @description Hash of the session and the items an approval binds to. */
+            sha256: string;
+            /**
+             * @description blocked: the gate stopped a step; declared: the session asked ahead.
+             * @enum {string}
+             */
+            source: "blocked" | "declared";
+            /** @enum {string} */
+            status: "pending" | "approved" | "used" | "declined";
+        };
+        LadoSendPermitEnvelope: {
+            permit: components["schemas"]["LadoSendPermit"];
+        };
+        LadoSendPermitItem: {
+            content: string;
+            /** @enum {string} */
+            kind: "message" | "refund";
+            page: string;
+            place: string;
+            summary: string;
+            to: string;
+            toKnown: boolean;
+            used: boolean;
+            /** @enum {string} */
+            via: "browser" | "tool" | "command";
+        };
         LadoSessionClaudeChromeResponse: {
             /** @enum {string} */
             basis?: "launch" | "setting";
@@ -19625,6 +19786,9 @@ export interface components {
         };
         ListFollowUpsResponse: {
             followUps: components["schemas"]["FollowUpResponse"][];
+        };
+        ListLadoSendPermitsResponse: {
+            permits: components["schemas"]["LadoSendPermit"][];
         };
         ListLadoSlackDraftsResponse: {
             drafts: components["schemas"]["LadoSlackDraft"][];
@@ -41333,6 +41497,429 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LadoSelfIncidentResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    checkLadoSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LadoSendCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSendCheckResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    listLadoSendPermits: {
+        parameters: {
+            query?: {
+                /** @description Project whose sessions' permits to list. */
+                projectId?: string;
+                /** @description Session whose permits to list. */
+                sessionId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListLadoSendPermitsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    createLadoSendPermit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLadoSendPermitRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSendPermitEnvelope"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    getLadoSendPermit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Send permit ID. */
+                permitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSendPermitEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    approveLadoSendPermit: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Human-presence proof v1.<nonce>.<expires>.<mac>, signed by the AO desktop app over the method, path and body. */
+                "X-LADO-Presence"?: string;
+            };
+            path: {
+                /** @description Send permit ID. */
+                permitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideLadoSendPermitRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSendPermitEnvelope"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Not Implemented */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIError"];
+                };
+            };
+        };
+    };
+    declineLadoSendPermit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Send permit ID. */
+                permitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideLadoSendPermitRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LadoSendPermitEnvelope"];
                 };
             };
             /** @description Bad Request */

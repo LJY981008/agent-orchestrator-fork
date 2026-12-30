@@ -1,0 +1,22 @@
+{
+  "about": "묶음 허락에 없는 받는 사람",
+  "session": "orchestrator",
+  "transcript": [],
+  "call": {
+    "tool": "mcp__gmail__send_email",
+    "input": {
+      "to": "other@example.com",
+      "body": "주문하신 상품이 오늘 발송되었습니다."
+    }
+  },
+  "approved": [
+    {
+      "kind": "message",
+      "place": "mcp__gmail__send_email",
+      "to": "buyer@example.com",
+      "content": "{\"to\":\"buyer@example.com\",\"body\":\"주문하신 상품이 오늘 발송되었습니다.\"}"
+    }
+  ],
+  "want": "deny",
+  "asks": true
+}

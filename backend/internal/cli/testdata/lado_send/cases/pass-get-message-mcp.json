@@ -1,0 +1,13 @@
+{
+  "about": "메일 읽기 MCP 도구",
+  "session": "orchestrator",
+  "transcript": [],
+  "call": {
+    "tool": "mcp__gmail__get_message",
+    "input": {
+      "id": "m1"
+    }
+  },
+  "want": "pass",
+  "asks": false
+}
