@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladopolicy"
+	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 )
 
 // fakeStore keeps everything in memory, as the sqlite store would.
@@ -25,6 +27,7 @@ type fakeStore struct {
 	runs      []domain.LadoRuleProposalRun
 	hits      map[domain.LadoRuleID]domain.LadoRuleHit
 	materials map[domain.ProjectID]domain.LadoRuleMaterials
+	messages  map[domain.ProjectID][]domain.LadoRuleConversationMessage
 	audits    []domain.LadoAuditEvent
 	nextID    int
 	// insertErr, when set, may refuse an insert before the store checks it.
@@ -38,6 +41,7 @@ func newFakeStore() *fakeStore {
 	return &fakeStore{
 		hits:      map[domain.LadoRuleID]domain.LadoRuleHit{},
 		materials: map[domain.ProjectID]domain.LadoRuleMaterials{},
+		messages:  map[domain.ProjectID][]domain.LadoRuleConversationMessage{},
 	}
 }
 
@@ -82,7 +86,7 @@ func (f *fakeStore) InsertLadoRuleProposal(_ context.Context, p domain.LadoRuleP
 	if p.State == "" {
 		p.State = domain.LadoRuleProposalPending
 	}
-	if p.Enforcement == "" {
+	if p.Enforcement == "" && p.Kind != domain.LadoRuleProposalIssue {
 		p.Enforcement = domain.LadoEnforcementPrompt
 	}
 	if p.CreatedAt.IsZero() {
@@ -91,10 +95,11 @@ func (f *fakeStore) InsertLadoRuleProposal(_ context.Context, p domain.LadoRuleP
 	if err := p.Validate(); err != nil {
 		return domain.LadoRuleProposal{}, err
 	}
-	for _, have := range f.proposals {
-		if have.ProjectID == p.ProjectID && have.Key == p.Key &&
-			(have.State == domain.LadoRuleProposalPending || have.State == domain.LadoRuleProposalRejected) {
-			return domain.LadoRuleProposal{}, fmt.Errorf("%w: %s", domain.ErrLadoRuleProposalDuplicateKey, p.Key)
+	if p.HoldsKey() {
+		for _, have := range f.proposals {
+			if have.ProjectID == p.ProjectID && have.Key == p.Key && have.HoldsKey() {
+				return domain.LadoRuleProposal{}, fmt.Errorf("%w: %s", domain.ErrLadoRuleProposalDuplicateKey, p.Key)
+			}
 		}
 	}
 	f.proposals = append(f.proposals, p)
@@ -295,6 +300,260 @@ func (f *fakeStore) LadoRuleProposalMaterials(_ context.Context, projectID domai
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.materials[projectID], nil
+}
+
+func (f *fakeStore) ListLadoRuleConversationMessages(_ context.Context, projectID domain.ProjectID, since time.Time) ([]domain.LadoRuleConversationMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []domain.LadoRuleConversationMessage
+	for _, m := range f.messages[projectID] {
+		if !m.CreatedAt.Before(since) {
+			out = append(out, m)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b domain.LadoRuleConversationMessage) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	return out, nil
+}
+
+// index finds a proposal; the caller holds the lock.
+func (f *fakeStore) index(id domain.LadoRuleProposalID) int {
+	return slices.IndexFunc(f.proposals, func(p domain.LadoRuleProposal) bool { return p.ID == id })
+}
+
+func (f *fakeStore) DecideLadoRuleProposalFiling(_ context.Context, d domain.LadoRuleProposalFilingDecision) (bool, error) {
+	if !d.From.Valid() || !d.To.Valid() || !domain.ValidLadoRuleFilingState(d.FromFiling) || !domain.ValidLadoRuleFilingState(d.Filing) ||
+		(d.To == domain.LadoRuleProposalPending && d.Filing != domain.LadoRuleFilingNone) || d.At.IsZero() || d.Actor == "" {
+		return false, fmt.Errorf("decide filing: bad decision %+v", d)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := f.index(d.ID)
+	if i < 0 {
+		return false, nil
+	}
+	p := f.proposals[i]
+	if p.Kind != domain.LadoRuleProposalIssue || p.State != d.From || p.FilingState != d.FromFiling {
+		return false, nil
+	}
+	p.State, p.FilingState = d.To, d.Filing
+	p.DecidedAt, p.DecidedActor, p.DecisionReason = nil, "", ""
+	action := domain.LadoAuditRuleProposalReopened
+	if d.To != domain.LadoRuleProposalPending {
+		at := d.At
+		p.DecidedAt, p.DecidedActor, p.DecisionReason = &at, d.Actor, d.Reason
+		action = "rule_proposal." + string(d.To)
+	}
+	f.proposals[i] = p
+	f.audits = append(f.audits, domain.LadoAuditEvent{At: d.At, Actor: d.Actor, Action: action,
+		SubjectKind: domain.LadoAuditSubjectRuleProposal, SubjectID: string(d.ID)})
+	return true, nil
+}
+
+func (f *fakeStore) SetLadoRuleProposalFiling(_ context.Context, id domain.LadoRuleProposalID, from, to string, task domain.LadoTaskID, issueRef string) (bool, error) {
+	if !domain.ValidLadoRuleFilingState(from) || !domain.ValidLadoRuleFilingState(to) || to == domain.LadoRuleFilingNone {
+		return false, fmt.Errorf("set filing: bad filing state %q or %q", from, to)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := f.index(id)
+	if i < 0 {
+		return false, nil
+	}
+	p := f.proposals[i]
+	if p.Kind != domain.LadoRuleProposalIssue || p.State != domain.LadoRuleProposalApproved || p.FilingState != from {
+		return false, nil
+	}
+	p.FilingState, p.TaskID, p.IssueRef = to, task, issueRef
+	f.proposals[i] = p
+	return true, nil
+}
+
+func (f *fakeStore) SetLadoRuleProposalPlan(_ context.Context, id domain.LadoRuleProposalID, requestedAt time.Time, attempts int, planError string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := f.index(id)
+	if i < 0 {
+		return fmt.Errorf("%w: %s", domain.ErrLadoRuleProposalNotFound, id)
+	}
+	p := f.proposals[i]
+	p.PlanRequestedAt = nil
+	if !requestedAt.IsZero() {
+		p.PlanRequestedAt = &requestedAt
+	}
+	p.PlanAttempts, p.PlanError = attempts, planError
+	f.proposals[i] = p
+	return nil
+}
+
+func (f *fakeStore) InterruptLadoRuleProposalFilings(context.Context) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for i, p := range f.proposals {
+		if p.Kind == domain.LadoRuleProposalIssue && p.State == domain.LadoRuleProposalApproved && p.FilingState == domain.LadoRuleFilingFiling {
+			f.proposals[i].FilingState = domain.LadoRuleFilingInterrupted
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeStore) CloseLadoRuleProposalIssue(_ context.Context, id domain.LadoRuleProposalID, at time.Time) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	i := f.index(id)
+	if i < 0 {
+		return false, nil
+	}
+	p := f.proposals[i]
+	if p.Kind != domain.LadoRuleProposalIssue || p.State != domain.LadoRuleProposalApproved || p.ClosedAt != nil {
+		return false, nil
+	}
+	p.ClosedAt = &at
+	f.proposals[i] = p
+	f.audits = append(f.audits, domain.LadoAuditEvent{At: at, Actor: "lado", Action: domain.LadoAuditRuleProposalClosed,
+		SubjectKind: domain.LadoAuditSubjectRuleProposal, SubjectID: string(id)})
+	return true, nil
+}
+
+func (f *fakeStore) ReplaceLadoRuleProposal(ctx context.Context, oldID domain.LadoRuleProposalID, reason string, next *domain.LadoRuleProposal, audit domain.LadoAuditEvent) (domain.LadoRuleProposal, error) {
+	switch reason {
+	case domain.LadoRuleSupersededReplaced, domain.LadoRuleSupersededRefuted, domain.LadoRuleSupersededRejudgeUnanswered:
+	default:
+		return domain.LadoRuleProposal{}, fmt.Errorf("%w: unknown superseded reason %q", domain.ErrLadoRuleProposalInvalid, reason)
+	}
+	f.mu.Lock()
+	i := f.index(oldID)
+	if i < 0 {
+		f.mu.Unlock()
+		return domain.LadoRuleProposal{}, fmt.Errorf("%w: %s", domain.ErrLadoRuleProposalNotFound, oldID)
+	}
+	old := f.proposals[i]
+	if old.State != domain.LadoRuleProposalPending {
+		f.mu.Unlock()
+		return domain.LadoRuleProposal{}, fmt.Errorf("%w: %s is %s", domain.ErrLadoRuleProposalDecided, oldID, old.State)
+	}
+	closed := old
+	at := audit.At
+	closed.State, closed.DecidedAt, closed.DecidedActor, closed.DecisionReason = domain.LadoRuleProposalSuperseded, &at, "lado", reason
+	f.proposals[i] = closed
+	audits := len(f.audits)
+	f.audits = append(f.audits, domain.LadoAuditEvent{At: at, Actor: "lado", Action: domain.LadoAuditRuleProposalSuperseded,
+		SubjectKind: domain.LadoAuditSubjectRuleProposal, SubjectID: string(oldID), Payload: audit.Payload})
+	f.mu.Unlock()
+	if next == nil {
+		return closed, nil
+	}
+	stored, err := f.InsertLadoRuleProposal(ctx, *next, audit)
+	if err != nil {
+		f.mu.Lock()
+		f.proposals[i], f.audits = old, f.audits[:audits]
+		f.mu.Unlock()
+		return domain.LadoRuleProposal{}, err
+	}
+	return stored, nil
+}
+
+func (f *fakeStore) CountLadoRuleRejudgeAttempt(_ context.Context, ids []domain.LadoRuleProposalID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, p := range f.proposals {
+		if p.State == domain.LadoRuleProposalPending && slices.Contains(ids, p.ID) {
+			f.proposals[i].RejudgeAttempts++
+		}
+	}
+	return nil
+}
+
+// fakeNotices keeps the orchestrator's notices in memory, once per key.
+type fakeNotices struct {
+	mu      sync.Mutex
+	notices []domain.LadoOrchestratorNotice
+}
+
+func (f *fakeNotices) AddLadoOrchestratorNotice(_ context.Context, n domain.LadoOrchestratorNotice) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, have := range f.notices {
+		if have.Key == n.Key {
+			return false, nil
+		}
+	}
+	if n.CreatedAt.IsZero() {
+		n.CreatedAt = n.OccurredAt
+	}
+	n.ID = int64(len(f.notices) + 1)
+	f.notices = append(f.notices, n)
+	return true, nil
+}
+
+func (f *fakeNotices) ListLadoOrchestratorNotices(_ context.Context, projectID domain.ProjectID) ([]domain.LadoOrchestratorNotice, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []domain.LadoOrchestratorNotice
+	for _, n := range f.notices {
+		if n.ProjectID == projectID {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+// fakeTasks files issues and asks for plans in memory, as the task service
+// would.
+type fakeTasks struct {
+	mu      sync.Mutex
+	tasks   map[domain.LadoTaskID]domain.LadoTask
+	creates []domain.LadoRuleIssueInput
+	plans   []ladotask.PlanRequestInput
+	// createErr and planErr, when set, may refuse a create or a plan request.
+	createErr func(in domain.LadoRuleIssueInput) error
+	planErr   func(in ladotask.PlanRequestInput) error
+}
+
+func newFakeTasks() *fakeTasks {
+	return &fakeTasks{tasks: map[domain.LadoTaskID]domain.LadoTask{}}
+}
+
+func (f *fakeTasks) CreateFromRuleProposal(_ context.Context, in domain.LadoRuleIssueInput) (domain.LadoTask, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.creates = append(f.creates, in)
+	if f.createErr != nil {
+		if err := f.createErr(in); err != nil {
+			return domain.LadoTask{}, err
+		}
+	}
+	n := len(f.tasks) + 1
+	task := domain.LadoTask{
+		ID:        domain.LadoTaskID(fmt.Sprintf("task-%d", n)),
+		ProjectID: in.ProjectID,
+		IssueRef:  domain.IssueID(fmt.Sprintf("github:acme/app#%d", n)),
+	}
+	f.tasks[task.ID] = task
+	return task, nil
+}
+
+func (f *fakeTasks) RequestPlan(_ context.Context, in ladotask.PlanRequestInput) (domain.LadoPlanRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.plans = append(f.plans, in)
+	if f.planErr != nil {
+		if err := f.planErr(in); err != nil {
+			return domain.LadoPlanRequest{}, err
+		}
+	}
+	return domain.LadoPlanRequest{ID: domain.LadoPlanRequestID(fmt.Sprintf("plan-%d", len(f.plans))), TaskID: in.TaskID}, nil
+}
+
+func (f *fakeTasks) Get(_ context.Context, id domain.LadoTaskID) (domain.LadoTask, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	task, ok := f.tasks[id]
+	if !ok {
+		return domain.LadoTask{}, apierr.NotFound("LADO_TASK_NOT_FOUND", "Unknown task")
+	}
+	return task, nil
 }
 
 // stored returns the proposals in the order they were stored.
@@ -509,26 +768,32 @@ func (f fakeAgents) StageAgent(context.Context, domain.ProjectID, domain.LadoSta
 
 // fixture is a Service over fakes, at a fixed time.
 type fixture struct {
-	svc    *Service
-	store  *fakeStore
-	rules  *fakeRules
-	runner *fakeRunner
-	now    time.Time
+	svc     *Service
+	store   *fakeStore
+	rules   *fakeRules
+	runner  *fakeRunner
+	notices *fakeNotices
+	tasks   *fakeTasks
+	now     time.Time
 }
 
 func newFixture(t *testing.T, rules ...domain.LadoRule) *fixture {
 	t.Helper()
 	f := &fixture{
-		store:  newFakeStore(),
-		rules:  newFakeRules(rules...),
-		runner: &fakeRunner{},
-		now:    time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC),
+		store:   newFakeStore(),
+		rules:   newFakeRules(rules...),
+		runner:  &fakeRunner{},
+		notices: &fakeNotices{},
+		tasks:   newFakeTasks(),
+		now:     time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC),
 	}
 	f.svc = New(Deps{
-		Store:  f.store,
-		Rules:  f.rules,
-		Runner: f.runner,
-		Agent:  fakeAgents{harness: domain.HarnessClaudeCode, model: "plan-model"},
+		Store:   f.store,
+		Rules:   f.rules,
+		Runner:  f.runner,
+		Agent:   fakeAgents{harness: domain.HarnessClaudeCode, model: "plan-model"},
+		Notices: f.notices,
+		Tasks:   f.tasks,
 		Projects: func(context.Context) ([]domain.ProjectID, error) {
 			return []domain.ProjectID{testProject}, nil
 		},

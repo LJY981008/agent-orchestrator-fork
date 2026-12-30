@@ -38,6 +38,8 @@ const (
 	// LadoRuleProposalRetire archives a user rule that has not been needed
 	// for a long time.
 	LadoRuleProposalRetire LadoRuleProposalKind = "retire"
+	// LadoRuleProposalIssue files an issue to build its means (#278).
+	LadoRuleProposalIssue LadoRuleProposalKind = "issue"
 )
 
 // LadoRuleProposalState is where a proposal stands. Only a pending proposal
@@ -52,12 +54,15 @@ const (
 	// LadoRuleProposalStale is a retire proposal whose target rule changed
 	// after it was made.
 	LadoRuleProposalStale LadoRuleProposalState = "stale"
+	// LadoRuleProposalSuperseded is a proposal a run judged again and
+	// replaced or closed, with one of the LadoRuleSuperseded reasons.
+	LadoRuleProposalSuperseded LadoRuleProposalState = "superseded"
 )
 
-// Valid reports whether s is one of the four states.
+// Valid reports whether s is one of the five states.
 func (s LadoRuleProposalState) Valid() bool {
 	switch s {
-	case LadoRuleProposalPending, LadoRuleProposalApproved, LadoRuleProposalRejected, LadoRuleProposalStale:
+	case LadoRuleProposalPending, LadoRuleProposalApproved, LadoRuleProposalRejected, LadoRuleProposalStale, LadoRuleProposalSuperseded:
 		return true
 	}
 	return false
@@ -74,6 +79,9 @@ const (
 	// LadoRuleEvidenceVerifyFailure is a failed verification item of such a
 	// PR, named by its kind and its check, command or code.
 	LadoRuleEvidenceVerifyFailure LadoRuleEvidenceKind = "verify_failure"
+	// LadoRuleEvidenceCorrection is a message the developer wrote in a chat
+	// of the project, signal key LadoRuleCorrectionSignalKey.
+	LadoRuleEvidenceCorrection LadoRuleEvidenceKind = "correction"
 )
 
 // LadoRuleCritiqueLens is the question one critique asks of every candidate.
@@ -90,6 +98,9 @@ const (
 	// LadoRuleLensCheckable asks whether a diff shows that the rule was kept,
 	// and whether it repeats an existing rule or a rejected proposal.
 	LadoRuleLensCheckable LadoRuleCritiqueLens = "checkable"
+	// LadoRuleLensStrongest asks whether a stronger means could stop the
+	// cited case (#278).
+	LadoRuleLensStrongest LadoRuleCritiqueLens = "strongest"
 )
 
 // LadoRuleCritiqueLenses are the lenses in the order the critiques run.
@@ -190,7 +201,7 @@ const (
 const (
 	// LadoRuleProposalCallsPerRun is the most agent calls of one run: one
 	// draft and one critique per lens.
-	LadoRuleProposalCallsPerRun = 4
+	LadoRuleProposalCallsPerRun = 5
 	// LadoRuleProposalCallTimeout bounds each call.
 	LadoRuleProposalCallTimeout = 10 * time.Minute
 	// LadoRuleProposalListMax is the most proposals or runs a list returns.
@@ -209,6 +220,13 @@ const (
 	LadoAuditRuleProposalApproved = "rule_proposal.approved"
 	LadoAuditRuleProposalRejected = "rule_proposal.rejected"
 	LadoAuditRuleProposalStale    = "rule_proposal.stale"
+	// LadoAuditRuleProposalSuperseded: a run judged the proposal again.
+	LadoAuditRuleProposalSuperseded = "rule_proposal.superseded"
+	// LadoAuditRuleProposalReopened: an approval whose issue was not made
+	// went back to pending.
+	LadoAuditRuleProposalReopened = "rule_proposal.reopened"
+	// LadoAuditRuleProposalClosed: the task of an issue proposal ended.
+	LadoAuditRuleProposalClosed = "rule_proposal.closed"
 )
 
 // The API error codes of proposals.
@@ -242,7 +260,8 @@ var (
 	// LADO_RULE_PROPOSAL_SETTINGS_INVALID.
 	ErrLadoRuleProposalSettingsInvalid = errors.New("invalid rule proposal settings")
 	// ErrLadoRuleProposalDuplicateKey: a pending or rejected proposal of the
-	// project holds the key already.
+	// project, or an approved issue proposal whose task has not ended, holds
+	// the key already.
 	ErrLadoRuleProposalDuplicateKey = errors.New("a rule proposal with this key exists")
 )
 
@@ -284,25 +303,89 @@ type LadoRuleProposal struct {
 	DecisionReason string     `json:"decisionReason,omitempty"`
 	// RuleID is the rule an approval created or archived.
 	RuleID LadoRuleID `json:"ruleId,omitempty"`
+	// Role is the role the case is about; empty before #278.
+	Role string `json:"role,omitempty"`
+	// Case, Means, Change, Check and RuledOut are the failure case and how
+	// to stop it (lado_rule_case.go). An empty Means is a proposal made
+	// before #278.
+	Case     LadoRuleFailureCase `json:"case"`
+	Means    LadoRuleMeans       `json:"means,omitempty"`
+	Change   string              `json:"change,omitempty"`
+	Check    LadoRuleCheck       `json:"check"`
+	RuledOut []LadoRuleRuledOut  `json:"ruledOut"`
+	// FilingState, TaskID, IssueRef, PlanRequestedAt, PlanAttempts and
+	// PlanError are an approved issue proposal's issue and plan request, as
+	// for a skill proposal.
+	FilingState     string     `json:"filingState,omitempty"`
+	TaskID          LadoTaskID `json:"taskId,omitempty"`
+	IssueRef        string     `json:"issueRef,omitempty"`
+	PlanRequestedAt *time.Time `json:"planRequestedAt,omitempty"`
+	PlanAttempts    int        `json:"planAttempts,omitempty"`
+	PlanError       string     `json:"planError,omitempty"`
+	// ClosedAt is when the task of an approved issue proposal ended; until
+	// then the proposal holds its key.
+	ClosedAt *time.Time `json:"closedAt,omitempty"`
+	// RejudgeAttempts counts the runs that judged the proposal again and got
+	// no answer about it.
+	RejudgeAttempts int `json:"rejudgeAttempts,omitempty"`
+}
+
+// NeedsRejudge reports whether a run must judge the proposal again: a
+// pending add proposal made before #278, without a means.
+func (p LadoRuleProposal) NeedsRejudge() bool {
+	return p.State == LadoRuleProposalPending && p.Kind == LadoRuleProposalAdd && p.Means == ""
+}
+
+// HoldsKey reports whether the proposal keeps its key from a new proposal of
+// the project: pending or rejected, or an approved issue proposal whose task
+// has not ended.
+func (p LadoRuleProposal) HoldsKey() bool {
+	switch p.State {
+	case LadoRuleProposalPending, LadoRuleProposalRejected:
+		return true
+	case LadoRuleProposalApproved:
+		return p.Kind == LadoRuleProposalIssue && p.ClosedAt == nil
+	}
+	return false
 }
 
 // Validate refuses a proposal the store cannot keep: an unknown kind, state,
-// scope or enforcement, an empty key or name, texts over their limits, an
-// add proposal without a project or instruction, a retire proposal without a
-// target, or a project scope without its project.
+// scope, role, means or filing state, an enforcement other than prompt (none
+// for an issue proposal), an empty key or name, texts over their limits, an
+// add proposal without a project or instruction, an add proposal with a
+// means other than an instruction for workers, an issue proposal without a
+// project or means, a retire proposal without a target, a filing state or
+// close time outside an issue proposal, a close time before approval, or a
+// project scope without its project.
 func (p LadoRuleProposal) Validate() error {
 	invalid := func(format string, args ...any) error {
 		return errors.Errorf("%w: "+format, append([]any{ErrLadoRuleProposalInvalid}, args...)...)
 	}
+	wantEnforcement := LadoEnforcementPrompt
+	if p.Kind == LadoRuleProposalIssue {
+		wantEnforcement = ""
+	}
 	switch {
-	case p.Kind != LadoRuleProposalAdd && p.Kind != LadoRuleProposalRetire:
+	case p.Kind != LadoRuleProposalAdd && p.Kind != LadoRuleProposalRetire && p.Kind != LadoRuleProposalIssue:
 		return invalid("unknown kind %q", p.Kind)
 	case !p.State.Valid():
 		return invalid("unknown state %q", p.State)
 	case p.Key == "" || utf8.RuneCountInString(p.Key) > LadoRuleProposalStoredKeyMax:
 		return invalid("key %q is empty or too long", p.Key)
-	case p.Enforcement != LadoEnforcementPrompt:
-		return invalid("enforcement %q is not prompt", p.Enforcement)
+	case p.Enforcement != wantEnforcement:
+		return invalid("enforcement %q is not %q", p.Enforcement, wantEnforcement)
+	case p.Role != "" && !ValidLadoRuleRole(p.Role):
+		return invalid("unknown role %q", p.Role)
+	case p.Means != "" && !p.Means.Valid():
+		return invalid("unknown means %q", p.Means)
+	case !ValidLadoRuleFilingState(p.FilingState):
+		return invalid("unknown filing state %q", p.FilingState)
+	case p.Kind != LadoRuleProposalIssue && (p.FilingState != "" || p.ClosedAt != nil):
+		return invalid("only an issue proposal has a filing state or a close time")
+	case p.ClosedAt != nil && p.State != LadoRuleProposalApproved:
+		return invalid("only an approved proposal is closed")
+	case p.PlanAttempts < 0 || p.RejudgeAttempts < 0:
+		return invalid("a count is negative")
 	case strings.TrimSpace(p.Name) == "" || utf8.RuneCountInString(p.Name) > LadoRuleProposalNameMax:
 		return invalid("name is empty or longer than %d characters", LadoRuleProposalNameMax)
 	case utf8.RuneCountInString(p.Category) > LadoRuleProposalCategoryMax:
@@ -326,6 +409,16 @@ func (p LadoRuleProposal) Validate() error {
 	case LadoRuleProposalAdd:
 		if p.ProjectID == "" || strings.TrimSpace(p.Instruction) == "" {
 			return invalid("an add proposal needs its project and an instruction")
+		}
+		if p.Means != "" && (p.Means != LadoRuleMeansInstruction || p.Role != LadoRuleRoleWorker) {
+			return invalid("an add proposal is an instruction for workers, not %s for %q", p.Means, p.Role)
+		}
+	case LadoRuleProposalIssue:
+		if p.ProjectID == "" || p.Means == "" {
+			return invalid("an issue proposal needs its project and a means")
+		}
+		if p.Means == LadoRuleMeansInstruction && p.Role == LadoRuleRoleWorker {
+			return invalid("an instruction for workers is an add proposal")
 		}
 	case LadoRuleProposalRetire:
 		if p.TargetRuleID == "" || p.TargetVersion < 1 {
@@ -355,6 +448,8 @@ type LadoRuleEvidence struct {
 	// Excerpt is the comment or failure text, at most
 	// LadoRuleEvidenceExcerptMax characters.
 	Excerpt string `json:"excerpt"`
+	// OccurredAt is when a correction was written; nil for other kinds.
+	OccurredAt *time.Time `json:"occurredAt,omitempty"`
 }
 
 // Inline reports whether the evidence is a review comment on a file.
@@ -398,6 +493,13 @@ type LadoRuleProposalRun struct {
 	Candidates int                        `json:"candidates"`
 	Proposed   int                        `json:"proposed"`
 	Refuted    []LadoRuleRefutedCandidate `json:"refuted"`
+	// SkippedSignals counts the signals left out of the agent's input for
+	// its size; Rejudged the proposals the run judged again.
+	SkippedSignals int `json:"skippedSignals"`
+	Rejudged       int `json:"rejudged"`
+	// Corrections counts the corrections read; nil when the run read no
+	// chats.
+	Corrections *int `json:"corrections,omitempty"`
 	// Error is the message of a failed run.
 	Error      string     `json:"error,omitempty"`
 	StartedAt  time.Time  `json:"startedAt"`
@@ -558,6 +660,10 @@ type LadoRuleProposalView struct {
 	// TargetLastHitAt is when signals about the target rule were last seen;
 	// nil when never.
 	TargetLastHitAt *time.Time `json:"targetLastHitAt,omitempty"`
+	// IssueDraft is the issue a pending issue proposal would file.
+	IssueDraft *LadoRuleIssueDraft `json:"issueDraft,omitempty"`
+	// RecurrenceOf is the latest closed issue proposal of the same key.
+	RecurrenceOf LadoRuleProposalID `json:"recurrenceOf,omitempty"`
 }
 
 // LadoRuleProposalApproval is what the developer changes when approving. A
@@ -567,6 +673,48 @@ type LadoRuleProposalApproval struct {
 	Category    *string       `json:"category,omitempty"`
 	Instruction *string       `json:"instruction,omitempty"`
 	Scope       LadoRuleScope `json:"scope,omitempty"`
+	// Issue is the issue an issue proposal files, as the developer saw it.
+	Issue *LadoRuleIssueApproval `json:"issue,omitempty"`
+	// Retry files an interrupted approval's issue again.
+	Retry bool `json:"retry,omitempty"`
+}
+
+// LadoRuleIssueApproval is the issue the developer approved: its title and
+// body, and the project and repository it is filed in (empty: the
+// proposal's project and its repository).
+type LadoRuleIssueApproval struct {
+	Title      string    `json:"title"`
+	Body       string    `json:"body"`
+	ProjectID  ProjectID `json:"projectId,omitempty"`
+	Repository string    `json:"repository,omitempty"`
+}
+
+// LadoRuleProposalFilingDecision moves a proposal from one state and filing
+// state to another, only when it is still in the first (a compare-and-swap),
+// as LadoSkillProposalDecision does.
+type LadoRuleProposalFilingDecision struct {
+	ID         LadoRuleProposalID
+	From       LadoRuleProposalState
+	FromFiling string
+	To         LadoRuleProposalState
+	Filing     string
+	Actor      string
+	// Reason is a reject reason; empty otherwise.
+	Reason string
+	At     time.Time
+}
+
+// LadoRuleConversationMessage is a message the developer wrote in a chat of
+// a project: a user message from a human, not sent by another session, not
+// a continuation, and not an answer the Ask list sent. TaskID is the task of
+// the worker session the chat belongs to; empty for the orchestrator.
+type LadoRuleConversationMessage struct {
+	ID             string
+	ConversationID string
+	SessionID      SessionID
+	TaskID         LadoTaskID
+	Text           string
+	CreatedAt      time.Time
 }
 
 // Validate refuses a scope other than project or global.
@@ -655,6 +803,16 @@ type LadoRuleCandidate struct {
 	Rationale    string       `json:"rationale"`
 	Signals      []string     `json:"signals"`
 	RelatedRules []LadoRuleID `json:"relatedRules"`
+	// Role, Case, Means, Change, Check and RuledOut are the failure case and
+	// how to stop it, checked by ValidateLadoRuleCase.
+	Role     string              `json:"role"`
+	Case     LadoRuleFailureCase `json:"case"`
+	Means    LadoRuleMeans       `json:"means"`
+	Change   string              `json:"change"`
+	Check    LadoRuleCheck       `json:"check"`
+	RuledOut []LadoRuleRuledOut  `json:"ruledOut"`
+	// Rejudges is the pending proposal this candidate judges again.
+	Rejudges LadoRuleProposalID `json:"rejudges"`
 }
 
 // LadoRuleCandidateError is why ValidateLadoRuleCandidate refused a
@@ -688,12 +846,14 @@ func LadoRuleCandidateRefusal(err error) string {
 // ValidateLadoRuleCandidate checks a draft against the run's work list, one
 // entry per signal, and returns it normalized with the evidence it cites, in
 // the order it cites them. The key is normalized and the texts trimmed; the
-// key, name and instruction must not be empty, and no text may pass its
-// limit. Every cited signal must be in the work list. The evidence must
-// repeat: the inline review comments it cites (a review comment without a
-// file does not count), or its failures of one (verifyKind, verifyName),
-// must come from LadoRuleMinTasks different tasks. Each group counts on its
-// own; mixed kinds never add up, and the PRs of one task count once.
+// key and name must not be empty, nor the instruction unless the means is
+// other than an instruction, and no text may pass its limit. Every cited
+// signal must be in the work list. The evidence must repeat: the inline
+// review comments it cites (a review comment without a file does not
+// count), or its failures of one (verifyKind, verifyName), must come from
+// LadoRuleMinTasks different tasks, or its corrections from that many tasks
+// or LadoRuleMinDays days. Each group counts on its own; mixed kinds never
+// add up, and the PRs of one task count once.
 func ValidateLadoRuleCandidate(c LadoRuleCandidate, work []LadoRuleEvidence) (LadoRuleCandidate, []LadoRuleEvidence, error) {
 	refuse := func(reason, format string, args ...any) error {
 		detail := ""
@@ -707,6 +867,21 @@ func ValidateLadoRuleCandidate(c LadoRuleCandidate, work []LadoRuleEvidence) (La
 	c.Category = strings.TrimSpace(c.Category)
 	c.Instruction = strings.TrimSpace(c.Instruction)
 	c.Rationale = strings.TrimSpace(c.Rationale)
+	c.Role = strings.TrimSpace(c.Role)
+	c.Means = LadoRuleMeans(strings.TrimSpace(string(c.Means)))
+	c.Change = strings.TrimSpace(c.Change)
+	c.Case = c.Case.trimmed()
+	c.Check = c.Check.trimmed()
+	c.Rejudges = LadoRuleProposalID(strings.TrimSpace(string(c.Rejudges)))
+	ruledOut := make([]LadoRuleRuledOut, 0, len(c.RuledOut))
+	for _, r := range c.RuledOut {
+		r.Means = LadoRuleMeans(strings.TrimSpace(string(r.Means)))
+		if r.Why = strings.TrimSpace(r.Why); r.Means != "" || r.Why != "" {
+			ruledOut = append(ruledOut, r)
+		}
+	}
+	c.RuledOut = ruledOut
+	needsInstruction := c.Means == "" || c.Means == LadoRuleMeansInstruction
 	switch {
 	case c.Key == "":
 		return c, nil, refuse(LadoRuleRefusedInvalidText, "the key is empty")
@@ -714,7 +889,7 @@ func ValidateLadoRuleCandidate(c LadoRuleCandidate, work []LadoRuleEvidence) (La
 		return c, nil, refuse(LadoRuleRefusedInvalidText, "the name is empty or longer than %d characters", LadoRuleProposalNameMax)
 	case utf8.RuneCountInString(c.Category) > LadoRuleProposalCategoryMax:
 		return c, nil, refuse(LadoRuleRefusedInvalidText, "the category is longer than %d characters", LadoRuleProposalCategoryMax)
-	case c.Instruction == "" || utf8.RuneCountInString(c.Instruction) > LadoRuleProposalInstructionMax:
+	case (needsInstruction && c.Instruction == "") || utf8.RuneCountInString(c.Instruction) > LadoRuleProposalInstructionMax:
 		return c, nil, refuse(LadoRuleRefusedInvalidText, "the instruction is empty or longer than %d characters", LadoRuleProposalInstructionMax)
 	}
 	byKey := make(map[string]LadoRuleEvidence, len(work))
@@ -764,8 +939,10 @@ func LadoRuleSignalsRepeat(work []LadoRuleEvidence) bool {
 }
 
 // ladoRuleEvidenceRepeats counts the tasks of each evidence group: the inline
-// review comments, and the failures of each (verifyKind, verifyName).
+// review comments, the failures of each (verifyKind, verifyName), and the
+// corrections, which also repeat on LadoRuleMinDays local days.
 func ladoRuleEvidenceRepeats(evidence []LadoRuleEvidence) bool {
+	correctionDays := map[string]bool{}
 	type group struct {
 		kind       LadoRuleEvidenceKind
 		verifyKind LadoVerifyKind
@@ -775,6 +952,14 @@ func ladoRuleEvidenceRepeats(evidence []LadoRuleEvidence) bool {
 	for _, e := range evidence {
 		var g group
 		switch {
+		case e.Kind == LadoRuleEvidenceCorrection:
+			if day := ladoRuleCorrectionDay(e.OccurredAt); day != "" {
+				correctionDays[day] = true
+				if len(correctionDays) >= LadoRuleMinDays {
+					return true
+				}
+			}
+			g = group{kind: LadoRuleEvidenceCorrection}
 		case e.Inline():
 			g = group{kind: LadoRuleEvidenceReviewComment}
 		case e.Kind == LadoRuleEvidenceVerifyFailure && e.VerifyKind != "" && e.VerifyName != "":
