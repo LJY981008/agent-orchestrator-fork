@@ -3,6 +3,7 @@ package ladodecision
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,6 +123,37 @@ func TestMetricsCountsDecisionsWaitsSwitchesAndStatusMessages(t *testing.T) {
 	}
 	if want := (StatusMessages{Count: 2, PerDayAverage: 1}); m.StatusMessages != want {
 		t.Fatalf("status messages = %+v, want %+v", m.StatusMessages, want)
+	}
+}
+
+func TestIsStatusMessageReadsOnlyWhatTheDeveloperTyped(t *testing.T) {
+	long := strings.Repeat("가", 300)
+	for text, want := range map[string]bool{
+		"배포 됐나요":                true,
+		"빌드 끝났어?":               true,
+		"오늘 현황 알려 줘":            true,
+		"그 작업도 진행중인 거야?":        true,
+		"아직도 돌고 있어?":            true,
+		"지금 무슨 상태야":             true,
+		"뭐 남았어?":                true,
+		"어케된 거야":                true,
+		"진행 상황 어때?":             true,
+		"막혔던 부분은 내가 풀었어":        false,
+		"어제 멈췄던 테스트는 지웠어":       false,
+		"멈춘 거 같은 창은 닫았어":        false,
+		"다 끝났어 고마워":             false,
+		"이 버튼은 어떻게 돼 있는지 설명해 줘": false,
+		"고마워\n\n<ao-worker-reports>\n진행 상황 보고</ao-worker-reports>":      false,
+		"고마워\nAttached files (read them first): 현황.md":                  false,
+		"현황 어때?\n\n<ao-worker-reports>" + long + "</ao-worker-reports>": true,
+		"현황" + strings.Repeat("가", 198):                                 true,
+		"현황" + strings.Repeat("가", 199):                                 false,
+		"현황 어때?\n" + long:                                               false,
+		"LADO 알림: 진행 상황이 바뀌었습니다":                                        false,
+	} {
+		if got := IsStatusMessage(text); got != want {
+			t.Errorf("IsStatusMessage(%.40q) = %v, want %v", text, got, want)
+		}
 	}
 }
 

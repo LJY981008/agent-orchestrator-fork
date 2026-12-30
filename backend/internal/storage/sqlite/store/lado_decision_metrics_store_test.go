@@ -120,6 +120,12 @@ func TestLadoDecisionMetricsReads(t *testing.T) {
 	message("m-assistant", "assistant", "provider", false, "진행 상황", at(2*time.Hour))
 	message("m-ask", "user", "automation", true, domain.LadoAskAnswerHeads()[0]+"\n\n진행 상황", at(2*time.Hour))
 	message("m-before", "user", "human", false, "진행 상황?", from.Add(-time.Minute))
+	if _, err := s.SetLadoMode(ctx, "mer", true, from); err != nil {
+		t.Fatalf("SetLadoMode: %v", err)
+	}
+	exec(`INSERT INTO conversations (id, scope, project_id, created_at, updated_at) VALUES ('conversation-not-lado', 'project', 'ask', ?, ?)`, from, from)
+	exec(`INSERT INTO conversation_messages (id, conversation_id, sequence, revision, role, origin, text, created_at, updated_at,
+		authored_by_user) VALUES ('m-not-lado', 'conversation-not-lado', 1, 1, 'user', 'human', '현황 어때?', ?, ?, 0)`, at(time.Hour), at(time.Hour))
 
 	plans, err := s.ListLadoDecisionPlanApprovals(ctx, from, to)
 	var planLines []string

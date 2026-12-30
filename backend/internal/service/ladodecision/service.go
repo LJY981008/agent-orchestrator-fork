@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
@@ -32,11 +33,21 @@ const (
 
 // StatusWords are the phrases that mark a message as asking how work stands.
 var StatusWords = []string{
-	"어떻게 됐", "어떻게 되고", "어떻게 돼", "진행 상황", "진행상황", "어디까지",
-	"왜 멈", "멈췄", "멈춘 거", "막혔", "끝났어", "끝났나", "다 됐어", "뭐 하고 있", "뭐하고 있",
+	"어떻게 됐", "어떻게 되고", "진행 상황", "진행상황", "어디까지", "왜 멈", "끝났나", "다 됐어", "뭐 하고 있", "뭐하고 있",
+	"현황", "멈췄어?", "막혔어?", "끝났어?", "끝난거", "끝난 거", "끝난건가", "끝난 건가", "됐어?", "됐나",
+	"진행됐", "진행중인", "진행 중인", "어케된", "어케 된", "뭐남았", "뭐 남았", "아직도",
+	"상태야", "상태지", "상태인건가", "상태인 건가",
 	"what's the status", "what is the status", "any progress", "how is it going", "how's it going",
 	"are you stuck", "is it done",
 }
+
+// statusMessageEnds start the text appended after what the developer typed.
+var statusMessageEnds = []string{"<ao-worker-reports>", "Attached files (read"}
+
+const (
+	statusMessageMaxRunes = 200
+	ladoNoticePrefix      = "LADO 알림"
+)
 
 // PlanApproval is one plan approval with its revision and approval bundle.
 type PlanApproval struct {
@@ -526,8 +537,18 @@ func calendarDays(from, to time.Time, loc *time.Location) int {
 	return int(last.Sub(first).Hours()/24) + 1
 }
 
-// IsStatusMessage reports whether text asks how work stands.
+// IsStatusMessage reports whether text asks how work stands. It reads only
+// what the developer typed, and leaves out long texts and LADO notices.
 func IsStatusMessage(text string) bool {
+	for _, end := range statusMessageEnds {
+		if i := strings.Index(text, end); i >= 0 {
+			text = text[:i]
+		}
+	}
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, ladoNoticePrefix) || utf8.RuneCountInString(text) > statusMessageMaxRunes {
+		return false
+	}
 	lower := strings.ToLower(text)
 	for _, word := range StatusWords {
 		if strings.Contains(lower, word) {

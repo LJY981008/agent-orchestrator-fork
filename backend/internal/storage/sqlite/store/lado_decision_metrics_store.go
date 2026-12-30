@@ -165,9 +165,9 @@ func (s *Store) ListLadoDecisionHandled(ctx context.Context, from time.Time) ([]
 	return out, nil
 }
 
-// ListLadoDecisionUserMessages returns the messages people wrote in session
-// and project chats in [from, to), leaving out Ask answers, each cut to its
-// first 400 characters.
+// ListLadoDecisionUserMessages returns the messages people wrote in the
+// session and project chats of LADO mode projects in [from, to), leaving out
+// Ask answers, each cut to its first 400 characters.
 func (s *Store) ListLadoDecisionUserMessages(ctx context.Context, from, to time.Time) ([]ladodecision.UserMessage, error) {
 	heads := domain.LadoAskAnswerHeads()
 	rows, err := s.qr.ListLadoDecisionUserMessages(ctx, gen.ListLadoDecisionUserMessagesParams{

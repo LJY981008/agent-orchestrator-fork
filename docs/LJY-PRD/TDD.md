@@ -1365,7 +1365,7 @@ Every LADO project's plan approvals, integration approvals, merges, database cha
   - decisions: plan approvals (one bundle counts once), integration approvals, Ask answers and database change confirmations;
   - waits per kind: revision created → approved, verified → integration approved, asked → answered, run created → the confirmation's `used_at`;
   - project switches between neighbouring decisions within a day, in the daemon's local time zone;
-  - user messages matching `ladodecision.StatusWords`, leaving out those an Ask answer sent. No message body leaves the daemon.
+  - user messages of LADO mode projects matching `ladodecision.StatusWords`, leaving out those an Ask answer sent (#286). `IsStatusMessage` first cuts the text at `<ao-worker-reports>` or `Attached files (read`, then skips what is left when it is longer than 200 characters or starts with `LADO 알림`. No message body leaves the daemon.
   - A decision is "handled on My turn" only when a `my_turn.handled` event has its record's id as subject_id. There is no pairing by time. `outsideMyTurnPerDayAverage` leaves out the switches whose two decisions were both handled there.
 - **The screens.**
   - `LadoMyTurnPage` (route `routes/_shell.my-turn.tsx`) lists the items and handles the selected one in place with the existing components (`LadoTaskDialog`, `LadoIntegrationAction`, `LadoDBChangePanel`, `LadoAskItems`, `LadoAskNonBlocking`, `LadoApprovalBundleDock`). The desktop confirmations are unchanged.

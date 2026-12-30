@@ -81,14 +81,15 @@ WHERE subject_kind IN ('plan_approval', 'integration_approval', 'ask_answer', 'd
 ORDER BY id;
 
 -- name: ListLadoDecisionUserMessages :many
--- The developer's chat messages in a period: user messages from a human or
--- sent in the developer's name, leaving out the answers the Ask list sent
--- (their text starts with one of its head lines, passed as LIKE prefix
--- patterns). Only the start of the text is read.
+-- The developer's chat messages in a period in LADO mode projects: user
+-- messages from a human or sent in the developer's name, leaving out the
+-- answers the Ask list sent (their text starts with one of its head lines,
+-- passed as LIKE prefix patterns). Only the start of the text is read.
 SELECT m.created_at, CAST(substr(m.text, 1, 400) AS TEXT) AS text
 FROM conversation_messages AS m
 JOIN conversations AS c ON c.id = m.conversation_id
 WHERE c.scope IN ('session', 'project')
+  AND c.project_id IN (SELECT project_id FROM lado_project_settings WHERE lado_mode = 1)
   AND m.role = 'user'
   AND (m.origin = 'human' OR m.authored_by_user = 1)
   AND m.text NOT LIKE sqlc.arg(ask_answer_pattern)
