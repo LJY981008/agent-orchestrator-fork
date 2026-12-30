@@ -10,13 +10,15 @@ import (
 )
 
 // Five real processes share two turns: no more than two commands run at any
-// moment, and they start in the order their tickets were taken, though each
-// runs from a different folder (separate copies of a repository).
+// moment, and they get their turns in the order their tickets were taken,
+// though each runs from a different folder (separate copies of a repository).
 func TestLadoTurnsCapConcurrencyAndKeepOrder(t *testing.T) {
 	t.Parallel()
 	dataDir := t.TempDir()
 	logPath := filepath.Join(t.TempDir(), "log")
+	release := filepath.Join(t.TempDir(), "release")
 	writePolicy(t, dataDir, 2)
+	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
 
 	const n = 5
 	wrappers := make([]*wrapper, n)
@@ -24,14 +26,22 @@ func TestLadoTurnsCapConcurrencyAndKeepOrder(t *testing.T) {
 		id := strconv.Itoa(i)
 		w := startWrapper(t, wrapOptions{
 			dataDir: dataDir, session: "s" + id, log: logPath, id: id,
-			sleep: 700 * time.Millisecond, dir: t.TempDir(),
+			sleep: 700 * time.Millisecond, waitFile: release, dir: t.TempDir(),
 		})
 		wrappers[i] = w
 		// The next one starts only once this one is in line or running, so
 		// the line order is i's order.
-		waitFor(t, 10*time.Second, "wrapper "+id+" in line", func() bool {
+		waitFor(t, 30*time.Second, "wrapper "+id+" in line", func() bool {
 			return hasTicket(dataDir, w.cmd.Process.Pid) || logHas(t, logPath, "start "+id+" ")
 		})
+		// Spreads the waiters' polls so one that skipped the line would get ahead.
+		time.Sleep(pollInterval / 3)
+	}
+	waitFor(t, 30*time.Second, "0 and 1 running", func() bool {
+		return logHas(t, logPath, "start 0 ") && logHas(t, logPath, "start 1 ")
+	})
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	for i, w := range wrappers {
 		select {
@@ -45,27 +55,41 @@ func TestLadoTurnsCapConcurrencyAndKeepOrder(t *testing.T) {
 		}
 	}
 
+	lines := logLines(t, logPath)
+	log := strings.Join(lines, "\n")
 	running, most := 0, 0
-	var starts []string
-	for _, line := range logLines(t, logPath) {
+	turns := map[string]int64{}
+	for _, line := range lines {
 		fields := strings.Fields(line)
 		switch fields[0] {
+		case "turn":
+			at, err := strconv.ParseInt(fields[2], 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			turns[fields[1]] = at
 		case "start":
 			running++
-			starts = append(starts, fields[1])
 		case "end":
 			running--
 		}
 		most = max(most, running)
 	}
 	if most > 2 {
-		t.Fatalf("%d commands ran at once, want at most 2; log:\n%s", most, strings.Join(logLines(t, logPath), "\n"))
+		t.Fatalf("%d commands ran at once, want at most 2; log:\n%s", most, log)
 	}
 	if most < 2 {
 		t.Fatalf("never two commands at once; the turns did not run side by side")
 	}
-	if got := strings.Join(starts, ","); got != "0,1,2,3,4" {
-		t.Fatalf("start order %s, want 0,1,2,3,4", got)
+	for i := range n {
+		id := strconv.Itoa(i)
+		at, ok := turns[id]
+		if !ok {
+			t.Fatalf("command %s ran without a turn; log:\n%s", id, log)
+		}
+		if i > 0 && at < turns[strconv.Itoa(i-1)] {
+			t.Fatalf("command %d got its turn before %d; log:\n%s", i, i-1, log)
+		}
 	}
 	entries, _ := os.ReadDir(filepath.Join(Dir(dataDir), ticketsDir))
 	if len(entries) != 0 {

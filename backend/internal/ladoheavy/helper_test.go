@@ -20,7 +20,8 @@ import (
 // The test binary doubles as the processes the tests start:
 //
 //	wrap   calls Run like `ao lado heavy -- <this binary in child mode>`
-//	child  logs "start <id> <pid>", waits, logs "end <id>", exits
+//	child  logs "turn <id> <unix ns>" when its wrapper holds a slot, then
+//	       "start <id> <pid>", waits, logs "end <id>", exits
 const (
 	envMode     = "LADOHEAVY_TEST_MODE"
 	envData     = "LADOHEAVY_TEST_DATA"
@@ -68,6 +69,11 @@ func helperWrap() int {
 
 func helperChild() int {
 	id := os.Getenv(envID)
+	for _, h := range runningHolders(os.Getenv(envData)) {
+		if h.PID == os.Getppid() {
+			appendLog(fmt.Sprintf("turn %s %d", id, h.Since.UnixNano()))
+		}
+	}
 	appendLog(fmt.Sprintf("start %s %d", id, os.Getpid()))
 	if file := os.Getenv(envWaitFile); file != "" {
 		for {
