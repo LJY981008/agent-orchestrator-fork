@@ -384,6 +384,24 @@ func TestJudgeBrowserAction(t *testing.T) {
 	if len(v.Actions) != 1 || v.Actions[0].Content != "메시지 입력: 다시 안내드립니다" || v.Actions[0].Place != "chat.example.com" || v.Actions[0].ToKnown {
 		t.Fatalf("app actions = %+v", v.Actions)
 	}
+
+	title := strings.Repeat("메일", 1500)
+	longURL := composeURL + "?body=" + strings.Repeat("%EC%95%88", 600)
+	v, err = judgeAfter(t, func(l *fakeLog) {
+		ctx := chromeContext("7", title, longURL)
+		l.call("n1", chromeTool+"navigate", map[string]any{"url": longURL, "tabId": 7}, "Navigated"+ctx)
+		l.call("n2", chromeTool+"read_page", map[string]any{"tabId": 7}, `button "보내기" [ref_9]`+ctx)
+	}, chromeTool+"computer", map[string]any{"action": "left_click", "ref": "ref_9", "tabId": 7, "action_summary": title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Actions) != 1 {
+		t.Fatalf("long page actions = %+v", v.Actions)
+	}
+	if cut := title[:4092] + "…"; v.Actions[0].Page != cut || v.Actions[0].To != cut || v.Actions[0].Summary != cut {
+		a := v.Actions[0]
+		t.Fatalf("long page fields are %d, %d and %d bytes, want each cut at a rune boundary and ended with …", len(a.Page), len(a.To), len(a.Summary))
+	}
 }
 
 func TestJudgeToolAndCommandActions(t *testing.T) {

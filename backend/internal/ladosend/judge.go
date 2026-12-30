@@ -6,12 +6,39 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 // Judge sorts one tool call into pass, reread or final. It returns an error
 // only when ctx is done or when it could not read the transcript it needs to
 // judge a browser click or Enter.
 func Judge(ctx context.Context, call Call) (Verdict, error) {
+	v, err := judge(ctx, call)
+	for i := range v.Actions {
+		a := &v.Actions[i]
+		a.Place, a.Page, a.To, a.Summary = clipField(a.Place), clipField(a.Page), clipField(a.To), clipField(a.Summary)
+	}
+	return v, err
+}
+
+// maxFieldBytes matches the daemon's limit on place, page, to and summary.
+const maxFieldBytes = 4 << 10
+
+// clipField ends a cut field with "…" so its cut tail never reads as a whole
+// recipient token.
+func clipField(s string) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	if len(s) <= maxFieldBytes {
+		return s
+	}
+	i := maxFieldBytes - len("…")
+	for !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return s[:i] + "…"
+}
+
+func judge(ctx context.Context, call Call) (Verdict, error) {
 	if err := ctx.Err(); err != nil {
 		return Verdict{}, err
 	}
