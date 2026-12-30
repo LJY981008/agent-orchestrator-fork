@@ -480,6 +480,9 @@ func screen(drafts []domain.LadoRuleCandidate, in screenInput, answered map[doma
 			refuse(c, reason)
 			continue
 		}
+		if c.Means != domain.LadoRuleMeansInstruction {
+			c.Instruction = ""
+		}
 		switch {
 		case c.Means == domain.LadoRuleMeansInstruction && slices.ContainsFunc(c.Signals, func(key string) bool { return in.failed[key] }):
 			refuse(c, domain.LadoRuleRefusedInstructionFailed)

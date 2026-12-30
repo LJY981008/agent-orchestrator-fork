@@ -685,7 +685,8 @@ func TestRunProposalKinds(t *testing.T) {
 		Instruction: "검증이 끝난 뒤 보고한다.", Signals: errorsRule.Signals})
 	orchestrator.Role = domain.LadoRuleRoleOrchestrator
 	gate := domain.LadoRuleCandidate{Key: "gate-errors", Name: "오류 패키지 검사", Signals: errorsRule.Signals,
-		Role: domain.LadoRuleRoleWorker, Means: domain.LadoRuleMeansToolGate, Change: "편집 도구 훅에 검사를 더한다",
+		Instruction: "fmt.Errorf 대신 internal/errors 를 쓴다.",
+		Role:        domain.LadoRuleRoleWorker, Means: domain.LadoRuleMeansToolGate, Change: "편집 도구 훅에 검사를 더한다",
 		Case: errorsRule.Case,
 		Check: domain.LadoRuleCheck{Input: "편집할 Go 파일", Decides: "fmt.Errorf 를 쓰는가",
 			Blocks: "return fmt.Errorf(\"x\")", Allows: "return errors.Errorf(\"x\")"}}
@@ -709,8 +710,13 @@ func TestRunProposalKinds(t *testing.T) {
 		t.Fatalf("orchestrator instruction = %+v, want an issue proposal", p)
 	}
 	if p := byKey["gate-errors"]; p.Kind != domain.LadoRuleProposalIssue || p.Means != domain.LadoRuleMeansToolGate ||
-		p.Check.Blocks == "" || p.Change == "" {
-		t.Fatalf("tool gate = %+v, want an issue proposal with its check", p)
+		p.Check.Blocks == "" || p.Change == "" || p.Instruction != "" {
+		t.Fatalf("tool gate = %+v, want an issue proposal with its check and no instruction", p)
+	}
+	for i := 2; i <= f.runner.calls(); i++ {
+		if strings.Contains(f.runner.prompt(i), "fmt.Errorf 대신") {
+			t.Fatalf("critique %d got the tool gate's unused instruction", i)
+		}
 	}
 	notices := noticesWithPrefix(f, proposedNoticeKey)
 	if len(notices) != 1 || notices[0].Key != proposedNoticeKey+string(run.ID) ||
