@@ -1,8 +1,8 @@
 # ao lado
 
-LADO commands for a project in LADO mode. This page covers the three an
-orchestrator uses with the developer: `ao lado limits`, `ao lado relay` and
-`ao lado bundle propose`.
+LADO commands for a project in LADO mode. This page covers the four a session
+uses with the developer: `ao lado limits`, `ao lado relay`,
+`ao lado bundle propose` and `ao lado permit request`.
 Run `ao lado --help` for the others (`plan`, `knowledge`, `timings`).
 
 ## Syntax
@@ -12,6 +12,7 @@ ao lado limits [--json]
 ao lado limits release <account-key> --reason <text> [--json]
 ao lado relay --task <task id or issue number> --message '<instruction>' --evidence-file - [--session <id>] [--outside-plan] [--json]
 ao lado bundle propose --stage '<task,task>' [--stage '<task,...>'] [--after '<task,...>'] [--note <text> | --note-file -] [--json]
+ao lado permit request [--json] < items.json
 ```
 
 ---
@@ -100,3 +101,43 @@ ao lado bundle propose --stage '#141,#142' --stage '#150' --after '#139' --note 
 - Never say a plan or the bundle is approved unless the card shows it
   approved. `AO_SESSION_ID` names you; a terminal orchestrator has no card,
   so LADO refuses its proposal.
+
+---
+
+### ao lado permit request
+
+Ask the developer ahead for messages or refunds the send gate would stop.
+
+In a LADO session of Claude Code (orchestrator, worker or automation) a hook
+checks every tool call before it runs. The last step of sending a mail or
+message or of a refund (a send or refund button, Enter in a message field, a
+send or refund MCP tool, a mail or refund command) runs only with the
+developer's permission. Without one the call is refused with a reason that
+starts with `LADO 전송 확인:`, and a card shows what goes to whom above the
+chat input and in the Ask tab. When the developer allows it there, a message
+tells you: do the same step again, unchanged, and it passes once.
+
+When you will send several items, ask for them in one request instead:
+
+```text
+ao lado permit request <<'EOF'
+{"items":[{"kind":"message","via":"browser","place":"mail.example.com","to":"buyer@example.com","content":"Body: Your order shipped today.","summary":"Reply to the buyer"}]}
+EOF
+```
+
+- `kind` is `message` or `refund`; `via` is `browser`, `tool` or `command`;
+  `place` is the site host, tool name or program. `to` is the recipient, or
+  for a refund the order or person; `content` is everything that goes out,
+  one `name: value` line per field you type. `page` and `summary` are only
+  shown.
+- An item matches a step later only when the kind and place are the same, the
+  recipient is in the recipient field or the page's title or address, the
+  content is the same after spacing, and nothing else was typed.
+- Each item passes once. Changing a recipient or a character of the content,
+  or doing it a second time, asks again. A permit is kept in the daemon's
+  memory only: after a daemon restart an unused one is gone.
+- A permit used by a step that did not run (the tool failed or another check
+  stopped it) is not given back.
+- A declined item is refused again without a new card. Do not try it another
+  way: no other tool, coordinate click or script.
+- `AO_SESSION_ID` must name the session that sends.
