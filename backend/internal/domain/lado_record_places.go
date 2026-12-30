@@ -5,7 +5,7 @@ package domain
 const LadoFeaturesCommand = "ao lado features"
 
 const ladoRecordPlaces = "Where things go: a feature's behaviour, intent and constraints in the project's skills; " +
-	"what the developer told you to keep and facts of the environment or operations in LADO knowledge notes; " +
+	"what the developer told you to keep and environment and operations facts in LADO knowledge notes; " +
 	"work to do in an issue. The project memo is AO's handoff note from /clear, not a place to record things."
 
 // LadoRecordPlaces is what goes where, the same for every LADO role (#278):

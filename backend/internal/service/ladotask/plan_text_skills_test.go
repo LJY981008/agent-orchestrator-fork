@@ -57,12 +57,13 @@ func TestKnowledgeSectionReportsSkillCandidates(t *testing.T) {
 		role knowledgeRole
 		want string
 	}{
-		{knowledgeWriter, "report a skill candidate instead of a note: in your evidence file's skills section if you have one, else as `스킬 후보: <name> — <covers>` in your done report or pull request description."},
-		{knowledgeDesigner, "write a skill candidate in the plan's prose instead of a note."},
+		{knowledgeWriter, "report a skill candidate: in your evidence file's skills section if you have one, else as `스킬 후보: <name> — <covers>` in your done report or pull request description."},
+		{knowledgeDesigner, "write a skill candidate in the plan's prose."},
 		{knowledgeGardener, "name it as a skill candidate in your report"},
+		{knowledgeOrchestrator, "tell the developer, and when they agree, create an issue that adds or changes the skill."},
 	} {
 		section := renderKnowledgeSection(tc.role, sizeIndex)
-		for _, want := range []string{knowledgeNotesHold, skillsHoldFeatures, tc.want} {
+		for _, want := range []string{domain.LadoRecordPlaces(), tc.want} {
 			if !strings.Contains(section, want) {
 				t.Errorf("role %d lacks %q:\n%s", tc.role, want, section)
 			}
@@ -85,7 +86,7 @@ func TestSkillCandidateGuidanceWithoutSkills(t *testing.T) {
 		if references != "" {
 			t.Fatalf("%s: a project without skills got a references section:\n%s", name, references)
 		}
-		if !strings.Contains(section, skillsHoldFeatures) || !strings.Contains(section, "skill candidate") {
+		if !strings.Contains(section, domain.LadoRecordPlaces()) || !strings.Contains(section, "skill candidate") {
 			t.Errorf("%s: no candidate guidance without skills:\n%s", name, section)
 		}
 	}
@@ -99,5 +100,51 @@ func TestGardenerNamesFeatureNotesAsCandidates(t *testing.T) {
 		if !strings.Contains(section, want) {
 			t.Errorf("gardener lacks %q:\n%s", want, section)
 		}
+	}
+}
+
+// #278: no assembled role prompt or issue block notice keeps the old record
+// places, and each role gets the wording its job needs.
+func TestAssembledRolesSayWhereThingsGo(t *testing.T) {
+	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	readers := []string{"critic", "part-reviewer", "judge", "self-analyst", "automation-read-only", "automation-worker"}
+	writers := []string{"orchestrator", "single", "part", "integration", "designer", "gardener"}
+	automations := []string{"automation-read-only", "automation-worker"}
+	cases := []struct {
+		roles     []string
+		forbidden []string
+		required  []string
+	}{
+		{roles: append(append([]string{}, writers...), readers...), forbidden: []string{"project memo or a LADO knowledge note", "in the project memo", "knowledge note instead of the issue"}},
+		{roles: readers, forbidden: []string{"ao lado knowledge write"}},
+		{roles: writers, required: []string{domain.LadoRecordPlaces()}},
+		{roles: []string{"orchestrator"}, forbidden: []string{"in your evidence file's skills section if you have one"}, required: []string{"create an issue that adds or changes the skill"}},
+		{roles: automations, forbidden: []string{"Add each database change as a new SQL file", "update it on your branch"}, required: []string{"the commands in them that change something are not for this session"}},
+	}
+	p := assembledRoles()
+	for _, c := range cases {
+		for _, id := range c.roles {
+			rec := p.Sessions.(languageStore).sessions[domain.SessionID(id)]
+			text := flat(standing(t, p, rec.Kind, rec.ID, rec.Harness).Text)
+			for _, f := range c.forbidden {
+				if strings.Contains(text, f) {
+					t.Errorf("%s: has %q", id, f)
+				}
+			}
+			for _, r := range c.required {
+				if !strings.Contains(text, flat(r)) {
+					t.Errorf("%s: missing %q", id, r)
+				}
+			}
+		}
+	}
+	notice := flat(issueWriteBlockedMessage(domain.LadoTask{}, "comment"))
+	for _, f := range []string{"project memo or a LADO knowledge note", "in the project memo", "knowledge note instead of the issue"} {
+		if strings.Contains(notice, f) {
+			t.Errorf("issue block notice has %q", f)
+		}
+	}
+	if !strings.Contains(notice, flat(domain.LadoIssueWriteAlternative())) {
+		t.Errorf("issue block notice misses the record places: %s", notice)
 	}
 }
