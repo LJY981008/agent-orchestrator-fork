@@ -91,6 +91,7 @@ type LadoController struct {
 	// PartReviews reads a parts run's part reviews for the parts read (issue
 	// #106). Nil leaves the parts without their reviews.
 	PartReviews LadoPartReviewReader
+	Turns       LadoMyTurnService
 }
 
 const (
@@ -167,6 +168,7 @@ func (c *LadoController) Register(r chi.Router) {
 	c.registerCompletion(r)
 	// LADO fork: self-watch (issue #170).
 	c.registerSelfWatch(r)
+	c.registerMyTurn(r)
 }
 
 func (c *LadoController) getProjectSettings(w http.ResponseWriter, r *http.Request) {
