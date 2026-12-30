@@ -29,16 +29,17 @@ type LadoSendItem struct {
 	Summary string `json:"summary,omitempty" maxLength:"4096" description:"One line for the card; shown only."`
 }
 
-// LadoSendPermitItem is an item of a permit and whether it was used.
+// LadoSendPermitItem is an item of a permit and whether it was used. Every
+// field is always sent, so the desktop confirmation can check each one.
 type LadoSendPermitItem struct {
 	Kind    string `json:"kind" enum:"message,refund"`
 	Via     string `json:"via" enum:"browser,tool,command"`
 	Place   string `json:"place"`
-	Page    string `json:"page,omitempty"`
-	To      string `json:"to,omitempty"`
-	ToKnown bool   `json:"toKnown,omitempty"`
+	Page    string `json:"page"`
+	To      string `json:"to"`
+	ToKnown bool   `json:"toKnown"`
 	Content string `json:"content"`
-	Summary string `json:"summary,omitempty"`
+	Summary string `json:"summary"`
 	Used    bool   `json:"used"`
 }
 
