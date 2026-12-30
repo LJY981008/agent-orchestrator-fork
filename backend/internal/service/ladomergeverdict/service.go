@@ -87,7 +87,7 @@ func (s *Service) Verdicts(ctx context.Context, ids []domain.SessionID) (map[dom
 		exec := item.Execution
 		pending, err := s.dbPending(ctx, item.ProjectID, exec, records)
 		if err != nil {
-			verdicts[exec.SessionID] = domain.LadoMergeVerdict{State: domain.LadoTaskIntegrating, Reason: domain.LadoMergeStateUnreadable}
+			verdicts[exec.SessionID] = domain.LadoMergeUnreadable()
 			continue
 		}
 		verdicts[exec.SessionID] = domain.LadoMergeVerdictOf(exec, pending)
