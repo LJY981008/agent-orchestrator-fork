@@ -162,6 +162,9 @@ type APIDeps struct {
 	// the signals LADO holds, and files an approved one as an issue (issue
 	// #237).
 	LadoSkillProposals controllers.LadoSkillProposalService
+	// LadoFeatures reads whether each LADO feature is on for a project, with
+	// its waiting results and piled-up material (issue #278).
+	LadoFeatures controllers.LadoFeaturesService
 	// LadoAsk is the Ask list of LADO workers' questions (issue #129).
 	LadoAsk controllers.LadoAskService
 	// LadoBundles are the approval bundles orchestrators propose and the
@@ -348,6 +351,8 @@ type API struct {
 	ladoSkills    *controllers.LadoSkillsController      // LADO fork (issue #236)
 	// LADO fork (issue #237)
 	ladoSkillProp *controllers.LadoSkillProposalsController
+	// LADO fork (issue #278)
+	ladoFeatures *controllers.LadoFeaturesController
 	// LADO fork (issue #253)
 	ladoConnects  *controllers.LadoConnectorsController
 	ladoSendPerms *controllers.LadoSendPermitsController // LADO fork (issue #282)
@@ -447,6 +452,8 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		ladoSkills:    &controllers.LadoSkillsController{Service: deps.LadoSkills, Log: log},                              // LADO fork (issue #236)
 		// LADO fork (issue #237)
 		ladoSkillProp: &controllers.LadoSkillProposalsController{Service: deps.LadoSkillProposals, Log: log},
+		// LADO fork (issue #278)
+		ladoFeatures: &controllers.LadoFeaturesController{Service: deps.LadoFeatures, Log: log},
 		// LADO fork (issue #253)
 		ladoConnects:  &controllers.LadoConnectorsController{Svc: ladoConnectorService(deps.Connectors), Presence: deps.LadoPresence},
 		ladoSendPerms: &controllers.LadoSendPermitsController{Svc: deps.LadoSendPermits, Presence: deps.LadoPresence}, // LADO fork (issue #282)
@@ -794,6 +801,8 @@ func (a *API) Register(root chi.Router) {
 			a.ladoSkills.Register(r)  // LADO fork (issue #236)
 			// LADO fork (issue #237)
 			a.ladoSkillProp.Register(r)
+			// LADO fork (issue #278)
+			a.ladoFeatures.Register(r)
 			// LADO fork (issue #253)
 			a.ladoConnects.Register(r)
 			a.ladoSendPerms.Register(r) // LADO fork (issue #282)
