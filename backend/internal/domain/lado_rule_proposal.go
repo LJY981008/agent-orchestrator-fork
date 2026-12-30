@@ -105,7 +105,7 @@ const (
 
 // LadoRuleCritiqueLenses are the lenses in the order the critiques run.
 func LadoRuleCritiqueLenses() []LadoRuleCritiqueLens {
-	return []LadoRuleCritiqueLens{LadoRuleLensPrevents, LadoRuleLensFalsePositive, LadoRuleLensCheckable}
+	return []LadoRuleCritiqueLens{LadoRuleLensStrongest, LadoRuleLensPrevents, LadoRuleLensFalsePositive, LadoRuleLensCheckable}
 }
 
 // LadoRuleCritiqueVerdict is what one critique decided about a candidate.

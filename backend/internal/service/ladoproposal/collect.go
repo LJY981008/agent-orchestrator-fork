@@ -170,10 +170,14 @@ func itemFailures(item domain.LadoVerifyItem) []verifyFailure {
 
 // withoutCited leaves out the signals any of the proposals cites as
 // evidence, whatever its state: a signal is evidence of one proposal at most,
-// so a rejected proposal's evidence never makes another.
+// so a rejected proposal's evidence never makes another. A proposal closed
+// because judging it again got no answer gives its signals back.
 func withoutCited(work []domain.LadoRuleEvidence, proposals []domain.LadoRuleProposal) []domain.LadoRuleEvidence {
 	cited := map[string]bool{}
 	for _, p := range proposals {
+		if p.State == domain.LadoRuleProposalSuperseded && p.DecisionReason == domain.LadoRuleSupersededRejudgeUnanswered {
+			continue
+		}
 		for _, e := range p.Evidence {
 			cited[e.SignalKey] = true
 		}

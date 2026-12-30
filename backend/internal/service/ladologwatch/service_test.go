@@ -17,13 +17,8 @@ import (
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
-	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/controllers"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/ladotask"
 )
-
-// The runner serves the log watch API with the signature the controller
-// defines.
-var _ controllers.LadoLogWatchService = (*Service)(nil)
 
 // serviceFakeStore is an in-memory ServiceStore.
 type serviceFakeStore struct {

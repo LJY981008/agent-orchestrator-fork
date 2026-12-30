@@ -2,6 +2,8 @@ package ladoproposal
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -77,19 +79,24 @@ func (s *Service) executeRun(ctx context.Context, run domain.LadoRuleProposalRun
 	return stored, nil
 }
 
-// work is a run's steps, in a fixed order: read the signals and leave out
-// those an earlier proposal cites; stop when no kind of them comes from two
-// tasks (too_few_prs); for a scheduled run, stop when they are the signals
-// of the project's last judged run (no_new_signals); then one draft call
-// and one critique call per lens, and store each candidate all three held.
-// It sets run's state and counts and returns the error of a failed run.
+// work is a run's steps, in a fixed order: read the review and verify
+// signals, and the developer's corrections when the run reads chats, and
+// leave out those an earlier proposal cites; take the proposals to judge
+// again; stop when nothing could repeat and nothing waits to be judged again
+// (too_few_prs), or for a scheduled run when the signals are those of the
+// project's last judged run and nothing waits (no_new_signals); then one
+// draft call and one critique call per lens, store each candidate every
+// lens held, settle the proposals judged again and notify the orchestrator
+// of what the run stored. It sets run's state and counts and returns the
+// error of a failed run.
 func (s *Service) work(ctx context.Context, run *domain.LadoRuleProposalRun) error {
 	settings, err := s.deps.Store.LadoRuleProposalSettings(ctx)
 	if err != nil {
 		return errors.Errorf("read the rule proposal settings: %w", err)
 	}
 	now := s.now()
-	materials, err := s.deps.Store.LadoRuleProposalMaterials(ctx, run.ProjectID, now.Add(-time.Duration(settings.WindowDays)*24*time.Hour))
+	since := now.Add(-time.Duration(settings.WindowDays) * 24 * time.Hour)
+	materials, err := s.deps.Store.LadoRuleProposalMaterials(ctx, run.ProjectID, since)
 	if err != nil {
 		return errors.Errorf("read the rule proposal materials: %w", err)
 	}
@@ -100,16 +107,28 @@ func (s *Service) work(ctx context.Context, run *domain.LadoRuleProposalRun) err
 	run.PRs = len(materials.PRs)
 
 	// ① A signal is evidence of one proposal at most.
-	work := withoutCited(collectSignals(materials), proposals)
-	run.Signals = len(work)
-	run.SignalsSHA256 = domain.LadoRuleSignalsSHA256(signalKeys(work))
-	// ② Nothing could repeat: no agent call.
-	if !domain.LadoRuleSignalsRepeat(work) {
+	review := withoutCited(collectSignals(materials), proposals)
+	var corrections []domain.LadoRuleEvidence
+	if s.readsChats(ctx, run, now) {
+		messages, err := s.deps.Store.ListLadoRuleConversationMessages(ctx, run.ProjectID, since)
+		if err != nil {
+			return errors.Errorf("read the developer's messages: %w", err)
+		}
+		corrections = withoutCited(collectCorrections(messages), proposals)
+		count := len(corrections)
+		run.Corrections = &count
+	}
+	queue := rejudgeQueue(proposals)
+	all := append(slices.Clone(review), corrections...)
+	run.Signals = len(all)
+	run.SignalsSHA256 = domain.LadoRuleSignalsSHA256(signalKeys(all))
+	// ② Nothing could repeat and nothing waits: no agent call.
+	if !domain.LadoRuleSignalsRepeat(all) && len(queue) == 0 {
 		run.State, run.Reason = domain.LadoRuleRunNothingToDo, domain.LadoRuleRunReasonTooFewPRs
 		return nil
 	}
 	// ③ A scheduled run does not judge the same signals twice.
-	if run.Trigger == domain.LadoRuleRunSchedule {
+	if run.Trigger == domain.LadoRuleRunSchedule && len(queue) == 0 {
 		last, ok, err := s.deps.Store.LastJudgedLadoRuleProposalRun(ctx, run.ProjectID)
 		if err != nil {
 			return errors.Errorf("read the last judged rule proposal run: %w", err)
@@ -132,11 +151,20 @@ func (s *Service) work(ctx context.Context, run *domain.LadoRuleProposalRun) err
 	if err != nil {
 		return err
 	}
-	work, err = cutToSize(prioritized(work), settings.MaxInputKiB*1024)
+	budget := settings.MaxInputKiB * 1024
+	judged, used := []domain.LadoRuleProposal(nil), 0
+	if len(queue) > 0 {
+		if judged, used, err = fitRejudge(queue, budget/2); err != nil {
+			return err
+		}
+	}
+	run.Rejudged = len(judged)
+	work, skipped, err := allocate(prioritized(review), prioritizedCorrections(corrections, rules), budget-used)
 	if err != nil {
 		return err
 	}
-	if !domain.LadoRuleSignalsRepeat(work) {
+	run.SkippedSignals = skipped
+	if !domain.LadoRuleSignalsRepeat(work) && len(judged) == 0 {
 		run.State, run.Reason = domain.LadoRuleRunNothingToDo, domain.LadoRuleRunReasonTooFewPRs
 		return nil
 	}
@@ -154,7 +182,7 @@ func (s *Service) work(ctx context.Context, run *domain.LadoRuleProposalRun) err
 		return nil
 	}
 
-	prompt, err := draftPrompt(pc, work, settings.MaxCandidates)
+	prompt, err := draftPrompt(pc, work, judged, settings.MaxCandidates)
 	if err != nil {
 		return err
 	}
@@ -165,7 +193,22 @@ func (s *Service) work(ctx context.Context, run *domain.LadoRuleProposalRun) err
 	run.Candidates = len(draft.Candidates)
 	s.recordHits(ctx, draft.Hits, work, rules, now)
 
-	candidates := screen(draft.Candidates, work, settings.MaxCandidates, takenKeys(proposals, rules), rules, run)
+	byID := make(map[domain.LadoRuleProposalID]domain.LadoRuleProposal, len(judged))
+	for _, p := range judged {
+		byID[p.ID] = p
+	}
+	answered := map[domain.LadoRuleProposalID]bool{}
+	for _, d := range draft.Dismissals {
+		if _, ok := byID[d.Proposal]; ok {
+			answered[d.Proposal] = true
+		}
+	}
+	in := screenInput{
+		work: work, judged: byID, maxCandidates: settings.MaxCandidates,
+		taken: takenKeys(proposals, rules), rules: rules, failed: failedSignals(draft.Hits, rules),
+		corrections: correctionTexts(work),
+	}
+	candidates := screen(draft.Candidates, in, answered, run)
 	for _, lens := range domain.LadoRuleCritiqueLenses() {
 		alive := make([]critiqueCandidate, 0, len(candidates))
 		for _, c := range candidates {
@@ -186,12 +229,14 @@ func (s *Service) work(ctx context.Context, run *domain.LadoRuleProposalRun) err
 		}
 		judge(candidates, lens, critique.Verdicts, run)
 	}
+	var names []string
 	for _, c := range candidates {
-		if c.refuted {
+		if c.refuted || c.candidate.Rejudges != "" {
 			continue
 		}
 		if err := s.propose(ctx, run, c); err != nil {
 			if !errors.Is(err, domain.ErrLadoRuleProposalDuplicateKey) {
+				s.notifyProposed(ctx, run, names, now)
 				return err
 			}
 			run.Refuted = append(run.Refuted, domain.LadoRuleRefutedCandidate{
@@ -199,7 +244,14 @@ func (s *Service) work(ctx context.Context, run *domain.LadoRuleProposalRun) err
 			})
 			continue
 		}
+		names = append(names, c.candidate.Name)
 		run.Proposed++
+	}
+	replaced, err := s.settleRejudge(ctx, run, judged, candidates, answered)
+	names = append(names, replaced...)
+	s.notifyProposed(ctx, run, names, now)
+	if err != nil {
+		return err
 	}
 	run.State = domain.LadoRuleRunDone
 	return nil
@@ -236,7 +288,7 @@ func (s *Service) promptContext(ctx context.Context, projectID domain.ProjectID,
 		}
 	}
 	for _, p := range proposals {
-		if p.Kind == domain.LadoRuleProposalAdd && counts(p, rules) {
+		if holdsKey(p, rules) {
 			pc.Proposals = append(pc.Proposals, newPromptProposal(p))
 		}
 	}
@@ -278,15 +330,43 @@ func counts(p domain.LadoRuleProposal, rules activeRules) bool {
 	return false
 }
 
-// takenKeys are the keys a new add proposal of the project may not take.
+// holdsKey reports whether an earlier add or issue proposal keeps its key
+// from a new proposal: an add proposal that counts, or an issue proposal
+// that holds its key.
+func holdsKey(p domain.LadoRuleProposal, rules activeRules) bool {
+	switch p.Kind {
+	case domain.LadoRuleProposalAdd:
+		return counts(p, rules)
+	case domain.LadoRuleProposalIssue:
+		return p.HoldsKey()
+	}
+	return false
+}
+
+// takenKeys are the keys a new proposal of the project may not take.
 func takenKeys(proposals []domain.LadoRuleProposal, rules activeRules) map[string]bool {
 	taken := map[string]bool{}
 	for _, p := range proposals {
-		if p.Kind == domain.LadoRuleProposalAdd && counts(p, rules) {
+		if holdsKey(p, rules) {
 			taken[p.Key] = true
 		}
 	}
 	return taken
+}
+
+// failedSignals are the signals the draft named a violation of an active
+// rule.
+func failedSignals(hits []draftHit, rules activeRules) map[string]bool {
+	failed := map[string]bool{}
+	for _, hit := range hits {
+		if _, ok := rules[hit.RuleID]; !ok {
+			continue
+		}
+		for _, key := range hit.Signals {
+			failed[strings.TrimSpace(key)] = true
+		}
+	}
+	return failed
 }
 
 // recordHits counts a hit for each active user rule the draft says some
@@ -327,20 +407,47 @@ func (c *candidate) view() critiqueCandidate {
 	for i, e := range c.evidence {
 		evidence[i] = promptSignal(e)
 	}
-	return critiqueCandidate{
-		Key: c.candidate.Key, Name: c.candidate.Name, Category: c.candidate.Category,
-		Instruction: c.candidate.Instruction, Rationale: c.candidate.Rationale,
-		RelatedRules: c.candidate.RelatedRules, Evidence: evidence,
+	d := c.candidate
+	v := critiqueCandidate{
+		Key: d.Key, Name: d.Name, Category: d.Category, Role: d.Role, Case: d.Case, Means: d.Means,
+		Change: d.Change, RuledOut: d.RuledOut, Instruction: d.Instruction, Rationale: d.Rationale,
+		RelatedRules: d.RelatedRules, Evidence: evidence,
 	}
+	if !d.Check.Empty() {
+		check := d.Check
+		v.Check = &check
+	}
+	return v
 }
 
-// screen checks the drafts in order and keeps at most maxCandidates: each
-// must pass ValidateLadoRuleCandidate against the work list, and take a key
-// no earlier proposal holds and no earlier draft of the run took. A draft it
+// screenInput is what screen checks the drafts against: the work list, the
+// proposals judged again by id, the keys earlier proposals hold, the active
+// rules, the signals the draft named a violation of one, and the excerpts
+// of the corrections in the work list.
+type screenInput struct {
+	work          []domain.LadoRuleEvidence
+	judged        map[domain.LadoRuleProposalID]domain.LadoRuleProposal
+	maxCandidates int
+	taken         map[string]bool
+	rules         activeRules
+	failed        map[string]bool
+	corrections   []string
+}
+
+// screen checks the drafts in order. Each must pass
+// ValidateLadoRuleCandidate against the work list, or a draft judging a
+// proposal again against that proposal's evidence, then ValidateLadoRuleCase;
+// an instruction must not cite a signal of a rule already broken, no text
+// may repeat a correction, and the key must be one no earlier proposal holds
+// and no earlier draft of the run took, except the key of the proposal a
+// draft judges again. At most maxCandidates new drafts stay; each proposal
+// judged again takes its first draft, which answered records. A draft it
 // drops goes to run.Refuted with its reason. The related rules keep only
 // active rules.
-func screen(drafts []domain.LadoRuleCandidate, work []domain.LadoRuleEvidence, maxCandidates int, taken map[string]bool, rules activeRules, run *domain.LadoRuleProposalRun) []*candidate {
+func screen(drafts []domain.LadoRuleCandidate, in screenInput, answered map[domain.LadoRuleProposalID]bool, run *domain.LadoRuleProposalRun) []*candidate {
 	var out []*candidate
+	fresh := 0
+	drafted := map[domain.LadoRuleProposalID]bool{}
 	refuse := func(c domain.LadoRuleCandidate, reason string) {
 		run.Refuted = append(run.Refuted, domain.LadoRuleRefutedCandidate{
 			Key:    domain.ClipLadoRuleText(c.Key, domain.LadoRuleProposalKeyMax),
@@ -349,7 +456,22 @@ func screen(drafts []domain.LadoRuleCandidate, work []domain.LadoRuleEvidence, m
 		})
 	}
 	for _, draft := range drafts {
+		work := in.work
+		old, rejudging := in.judged[domain.LadoRuleProposalID(strings.TrimSpace(string(draft.Rejudges)))]
+		draft.Rejudges = ""
+		if rejudging {
+			draft.Rejudges = old.ID
+			if drafted[old.ID] {
+				refuse(draft, domain.LadoRuleRefusedOverLimit)
+				continue
+			}
+			drafted[old.ID], answered[old.ID] = true, true
+			work = old.Evidence
+		}
 		c, evidence, err := domain.ValidateLadoRuleCandidate(draft, work)
+		if err == nil {
+			err = domain.ValidateLadoRuleCase(c)
+		}
 		if err != nil {
 			reason := domain.LadoRuleCandidateRefusal(err)
 			if reason == "" {
@@ -358,18 +480,30 @@ func screen(drafts []domain.LadoRuleCandidate, work []domain.LadoRuleEvidence, m
 			refuse(c, reason)
 			continue
 		}
-		if taken[c.Key] {
+		if c.Means != domain.LadoRuleMeansInstruction {
+			c.Instruction = ""
+		}
+		switch {
+		case c.Means == domain.LadoRuleMeansInstruction && slices.ContainsFunc(c.Signals, func(key string) bool { return in.failed[key] }):
+			refuse(c, domain.LadoRuleRefusedInstructionFailed)
+			continue
+		case quotesCorrection(c, append(slices.Clone(in.corrections), correctionTexts(evidence)...)):
+			refuse(c, domain.LadoRuleRefusedQuotesCorrection)
+			continue
+		case in.taken[c.Key] && (!rejudging || c.Key != old.Key):
 			refuse(c, domain.LadoRuleRefusedDuplicateKey)
 			continue
-		}
-		if len(out) >= maxCandidates {
+		case !rejudging && fresh >= in.maxCandidates:
 			refuse(c, domain.LadoRuleRefusedOverLimit)
 			continue
 		}
-		taken[c.Key] = true
+		in.taken[c.Key] = true
+		if !rejudging {
+			fresh++
+		}
 		related := []domain.LadoRuleID{}
 		for _, id := range c.RelatedRules {
-			if _, ok := rules[id]; ok {
+			if _, ok := in.rules[id]; ok {
 				related = append(related, id)
 			}
 		}
@@ -377,6 +511,22 @@ func screen(drafts []domain.LadoRuleCandidate, work []domain.LadoRuleEvidence, m
 		out = append(out, &candidate{candidate: c, evidence: evidence})
 	}
 	return out
+}
+
+// quotesCorrection reports whether a text the model wrote for the candidate
+// repeats one of the corrections.
+func quotesCorrection(c domain.LadoRuleCandidate, corrections []string) bool {
+	if len(corrections) == 0 {
+		return false
+	}
+	texts := []string{
+		c.Name, c.Category, c.Instruction, c.Rationale, c.Case.Asked, c.Case.Did, c.Case.Right, c.Change,
+		c.Check.Input, c.Check.Decides, c.Check.Blocks, c.Check.Allows,
+	}
+	for _, r := range c.RuledOut {
+		texts = append(texts, r.Why)
+	}
+	return slices.ContainsFunc(texts, func(text string) bool { return domain.LadoRuleQuotesCorrection(text, corrections) })
 }
 
 // judge records one lens's verdicts on the candidates still standing. A
@@ -412,29 +562,46 @@ func judge(candidates []*candidate, lens domain.LadoRuleCritiqueLens, verdicts [
 	}
 }
 
-// propose stores a candidate all three lenses held as a pending add
-// proposal of the run's project, scoped to that project.
+// propose stores a new candidate every lens held as a pending proposal of
+// the run's project, scoped to that project.
 func (s *Service) propose(ctx context.Context, run *domain.LadoRuleProposalRun, c *candidate) error {
-	now := s.now()
-	_, err := s.deps.Store.InsertLadoRuleProposal(ctx, domain.LadoRuleProposal{
-		ProjectID:    run.ProjectID,
-		Kind:         domain.LadoRuleProposalAdd,
-		State:        domain.LadoRuleProposalPending,
-		Key:          c.candidate.Key,
-		Scope:        domain.LadoScopeProject,
-		ScopeID:      string(run.ProjectID),
-		Name:         c.candidate.Name,
-		Category:     c.candidate.Category,
-		Instruction:  c.candidate.Instruction,
-		Enforcement:  domain.LadoEnforcementPrompt,
-		Evidence:     c.evidence,
-		Critiques:    c.critiques,
-		RelatedRules: c.candidate.RelatedRules,
-		RunID:        run.ID,
-		CreatedAt:    now,
-	}, domain.LadoAuditEvent{At: now, Actor: actorLADO})
-	if err != nil {
+	p := s.newProposal(run, c)
+	if _, err := s.deps.Store.InsertLadoRuleProposal(ctx, p, domain.LadoAuditEvent{At: p.CreatedAt, Actor: actorLADO}); err != nil {
 		return errors.Errorf("store the rule proposal %q: %w", c.candidate.Key, err)
 	}
 	return nil
+}
+
+// newProposal is the pending proposal a candidate becomes: an add proposal
+// for an instruction for workers, an issue proposal for any other case.
+func (s *Service) newProposal(run *domain.LadoRuleProposalRun, c *candidate) domain.LadoRuleProposal {
+	d := c.candidate
+	kind := domain.LadoRuleCaseKind(d)
+	enforcement := domain.LadoEnforcementPrompt
+	if kind == domain.LadoRuleProposalIssue {
+		enforcement = ""
+	}
+	return domain.LadoRuleProposal{
+		ProjectID:    run.ProjectID,
+		Kind:         kind,
+		State:        domain.LadoRuleProposalPending,
+		Key:          d.Key,
+		Scope:        domain.LadoScopeProject,
+		ScopeID:      string(run.ProjectID),
+		Name:         d.Name,
+		Category:     d.Category,
+		Instruction:  d.Instruction,
+		Enforcement:  enforcement,
+		Role:         d.Role,
+		Case:         d.Case,
+		Means:        d.Means,
+		Change:       d.Change,
+		Check:        d.Check,
+		RuledOut:     d.RuledOut,
+		Evidence:     c.evidence,
+		Critiques:    c.critiques,
+		RelatedRules: d.RelatedRules,
+		RunID:        run.ID,
+		CreatedAt:    s.now(),
+	}
 }
